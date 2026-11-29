@@ -574,23 +574,31 @@ _SUMMARY_HTML: Final = (
 )
 
 
-def _summary(tally: _Tally, prefix: str = _SUMMARY_TEXT) -> str | None:
-    """The last line: what the text tree leaves out, with counts."""
+_TEXTS_IN_PLACE: Final = "texts outside rows: {} (shown in place, in small grey type)"
+
+
+def _summary(
+    tally: _Tally, prefix: str = _SUMMARY_TEXT, *, in_place: bool = False
+) -> str | None:
+    """The last line: what the text tree leaves out, with counts. `in_place`
+    (the HTML page) takes the texts out of the list: the page shows them among
+    the rows, and says so in a clause of its own."""
     parts = [
         f"{label}: {tally.ends[kind]}" for kind, label in _SUMMARY if kind in tally.ends
     ]
     for count, label in (
         (tally.popup_rows, "rows inside popups"),
         (tally.desc_only, "rows named only by a description"),
-        (tally.texts, "texts outside rows"),
+        (0 if in_place else tally.texts, "texts outside rows"),
         (tally.unnamed, "unnamed elements"),
         (tally.unmatched, "skip records not matched to a row"),
     ):
         if count:
             parts.append(f"{label}: {count}")
+    placed = _TEXTS_IN_PLACE.format(tally.texts) if in_place and tally.texts else ""
     if not parts:
-        return None
-    return prefix + ", ".join(parts)
+        return placed or None
+    return prefix + ", ".join(parts) + (f"; {placed}" if placed else "")
 
 
 def _orphan_heading(tree: RunTree, sid: str) -> str:
@@ -1009,7 +1017,7 @@ def render_html(tree: RunTree, *, ids: bool = False, why: bool = False) -> str:
             for mark, text in _LEGENDS
             if mark in marks
         ],
-        summary=_summary(drawn.tally, _SUMMARY_HTML),
+        summary=_summary(drawn.tally, _SUMMARY_HTML, in_place=True),
     )
     return render_page(page)
 

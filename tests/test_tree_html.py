@@ -240,7 +240,8 @@ def test_the_legend_and_the_summary_are_at_the_bottom(tmp_path, capsys):
         LEGEND_ARROW,
         LEGEND_SEE,
         LEGEND_EMPTY,
-        SUMMARY.replace(SUMMARY_HEAD, HTML_HEAD),
+        SUMMARY.replace(SUMMARY_HEAD, HTML_HEAD).replace(", texts outside rows: 2", "")
+        + "; texts outside rows: 2 (shown in place, in small grey type)",
     ]
     assert text.index("<footer>") > text.rindex('<span class="name">')
     assert text.index("</footer>") > text.index(HTML_HEAD)
