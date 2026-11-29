@@ -139,6 +139,9 @@ class Row:
     # In memory and in the JSON (``action_ids``): for a row made of two versions
     # with more than one tap, the action id of each tap, the main one first.
     action_ids: list[int] = field(default_factory=list)
+    # In memory only (not in the JSON): the element's bounds (left, top, right,
+    # bottom) in its own read, for the HTML page to put texts among the rows.
+    bounds: tuple[int, int, int, int] | None = None
 
 
 @dataclass(slots=True)
@@ -513,6 +516,12 @@ def _row_of(
         texts=texts,
         hidden=hidden,
         name_from=name_from,
+        bounds=(
+            element.bounds.left,
+            element.bounds.top,
+            element.bounds.right,
+            element.bounds.bottom,
+        ),
     )
 
 

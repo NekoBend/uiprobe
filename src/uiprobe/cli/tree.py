@@ -19,9 +19,11 @@ from uiprobe.cli.tree_html import (
     HPage,
     HRow,
     HSection,
+    HText,
     anchor_id,
     render_page,
 )
+from uiprobe.cli.tree_texts import RowSpot, TextSpot, place_texts
 from uiprobe.crawl_tree import (
     Row,
     RunTree,
@@ -141,6 +143,9 @@ class _Entry:
     # For the HTML page: the row starts a new group of the screen's list, and
     # the text between the rows there (already made safe for display).
     gap: tuple[str, ...] | None = None
+    # For the HTML page: the lines of text outside rows that go above the row
+    # (after its gap), each already made safe for display.
+    outside: tuple[str, ...] = ()
 
 
 def _heading_text(tree: RunTree, sid: str) -> str:
@@ -320,6 +325,8 @@ class _Others:
 
     def __init__(self) -> None:
         self.lines: list[str] = []
+        # The lines of text outside rows that go after the last row.
+        self.tail: list[str] = []
 
     def unmatched(self, node: ScreenNode) -> None:
         self.lines.extend(_unmatched_lines(node))
@@ -352,12 +359,11 @@ def _unmatched_lines(node: ScreenNode) -> list[str]:
 
 
 def _left_out(row: Row, *, kept: bool) -> list[str]:
-    """The lines of the HTML page for what the text tree leaves out of a row."""
+    """The lines of the HTML page for what the text tree leaves out of a row
+    (not a text outside rows: the page puts those among the rows)."""
     shown = _label(row.name)
     lines: list[str] = []
-    if row.kind == "text":
-        lines.append(f"text outside rows: {shown}")
-    elif not kept:
+    if not kept:
         what = (
             "unnamed element"
             if row.name_from == "none"
@@ -374,6 +380,10 @@ class _Written:
 
     def __init__(self) -> None:
         self.skip: dict[int, int] = {}
+
+    def groups(self) -> set[int]:
+        """The groups a line was written for."""
+        return set(self.skip)
 
     def free(self, group: int) -> int:
         """The first group at or after `group` that is not written yet."""
@@ -454,16 +464,20 @@ def _entries(
     previous: int | None = None  # the group of the last line drawn
     written = None if others is None or isinstance(others, _NoOthers) else _Written()
     folds: dict[str, list[Row]] = {}
+    ranks: dict[int | None, int] = {}  # each read, by its first row
     for row in node.rows:
+        ranks.setdefault(row.view_key, len(ranks))
         if row.folded_into is not None:
             folds.setdefault(row.folded_into, []).append(row)
-    for line_row in node.rows:
+    spots: list[tuple[_Entry, RowSpot]] = []
+    outside: list[tuple[int, Row]] = []
+    for number, line_row in enumerate(node.rows):
         if line_row.folded_into is not None:
             continue  # it is on the line of the row it folds into
         row = _merged(line_row, folds.get(line_row.element_id, []))
         if row.kind == "text":
             tally.texts += 1
-            extra.row(row, kept=False)
+            outside.append((number, row))  # the page puts it among the rows
             continue
         kept = _keeps_line(row, folded=line_row.element_id in folds)
         extra.row(row, kept=kept)
@@ -492,7 +506,57 @@ def _entries(
         entry.more = _more(row)
         previous = _mark_gap(entry, node, previous, line_row.group, written)
         entries.append(entry)
+        spots.append(
+            (entry, RowSpot(ranks[line_row.view_key], line_row.bounds, number))
+        )
+    if written is not None and outside:
+        _place_outside(node, spots, outside, ranks, written, extra)
     return entries
+
+
+def _place_outside(
+    node: ScreenNode,
+    spots: list[tuple[_Entry, RowSpot]],
+    outside: list[tuple[int, Row]],
+    ranks: dict[int | None, int],
+    written: _Written,
+    extra: _Others,
+) -> None:
+    """Put the texts outside rows among the row entries (HTML only). A text
+    that a gap line already shows (the text of a separator) is not shown again,
+    and neither is a text that an earlier read of the screen showed already."""
+    starts = written.groups()
+    shown = {
+        _label(t) for g in starts if g < len(node.groups) and (t := node.groups[g])
+    }
+    taken: set[int] = set()
+    kept: list[TextSpot] = []
+    seen: list[str] = []  # the labels of the reads before the one in hand
+    current = 0
+    for number, row in sorted(outside, key=lambda p: (ranks[p[1].view_key], p[0])):
+        rank = ranks[row.view_key]
+        if rank != current:
+            shown.update(seen)
+            seen.clear()
+            current = rank
+        group = row.group
+        if (
+            group in starts
+            and group not in taken
+            and group is not None
+            and node.groups[group] == row.name
+        ):
+            taken.add(group)  # this one is the separator, written as a gap line
+            continue
+        label = _label(row.name)
+        if rank > 0 and label in shown:
+            continue
+        seen.append(label)
+        kept.append(TextSpot(label, rank, row.bounds, number))
+    lines = place_texts([spot for _, spot in spots], kept)
+    for (entry, _), found in zip(spots, lines, strict=False):
+        entry.outside = tuple(found)
+    extra.tail.extend(lines[-1])
 
 
 _SUMMARY: Final = (
@@ -845,7 +909,10 @@ class _HtmlBuilder:
                 drawn.tree, sid, ids=False, why=drawn.why, tally=scratch, others=others
             )
             drawn.html_marks |= scratch.marks - {"popup"}
-            children: list[HRow | HFold | str] = [self.retried(e) for e in entries]
+            children: list[HRow | HFold | HText | str] = [
+                self.retried(e) for e in entries
+            ]
+            children.extend(HText(t) for t in others.tail)
             fold = self.other_fold(others)
             if fold is not None:
                 children.append(fold)
@@ -878,17 +945,22 @@ class _HtmlBuilder:
             entry.reasons,
             entry.kinds,
             gap=entry.gap,
+            outside=entry.outside,
         )
 
-    def forest(self, section: _Section) -> list[HRow | HFold]:
+    def forest(self, section: _Section) -> list[HRow | HFold | HText]:
         """The rows of a section, with the folds that hang on them."""
-        roots: list[HRow | HFold] = []
+        roots: list[HRow | HFold | HText] = []
         stack: list[tuple[int, HRow, str | None]] = []
 
         def finish(opens: str | None, row: HRow | None) -> None:
-            fold = self.other_fold(self.drawn.others.get(opens)) if opens else None
+            others = self.drawn.others.get(opens) if opens else None
+            fold = self.other_fold(others)
+            into = roots if row is None else row.children
+            if others is not None:
+                into.extend(HText(t) for t in others.tail)
             if fold is not None:
-                (roots if row is None else row.children).append(fold)
+                into.append(fold)
 
         for node in section.nodes:
             while stack and stack[-1][0] >= node.depth:
