@@ -64,13 +64,10 @@ class HRow:
     see: tuple[str, str] | None = None  # (anchor id, name shown)
     anchor: str | None = None
     children: list[HRow | HFold | HText] = field(default_factory=list)
-    # None, or the row starts a new group of its screen's list: a gap is left
-    # above it, with one small line for each text between the rows (none when
-    # the separators have no text).
-    gap: tuple[str, ...] | None = None
-    # Lines of text outside rows above the row (after its gap lines), each one
-    # line of the page: texts at the same height are already joined.
-    outside: tuple[str, ...] = ()
+    # The lines above the row, as (kind, text): "between" for the text of a
+    # separator before it (an empty one is a gap with no text), "outside" for a
+    # text outside rows. Texts at the same height are already joined.
+    before: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(slots=True)
@@ -162,12 +159,10 @@ def _items(children: Sequence[HRow | HFold | HText | str], out: list[str]) -> No
         if isinstance(child, HText):
             out.append(f'<li class="outside">{_esc(child.text)}</li>')
             continue
-        if isinstance(child, HRow) and child.gap is not None:
-            out.extend(
-                f'<li class="between">{_esc(t)}</li>' for t in child.gap or ("",)
-            )
         if isinstance(child, HRow):
-            out.extend(f'<li class="outside">{_esc(t)}</li>' for t in child.outside)
+            out.extend(
+                f'<li class="{kind}">{_esc(text)}</li>' for kind, text in child.before
+            )
         if isinstance(child, HFold):
             summary = f'<span class="head">{_esc(child.label)}</span>'
             item, kind, opened, nested = "<li>", ' class="fold"', "", level

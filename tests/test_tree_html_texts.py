@@ -195,20 +195,22 @@ def test_a_separator_text_with_no_gap_line_is_still_shown(tmp_path, capsys):
     assert body(page).count("Privacy") == 1
 
 
-def scrolled(tmp_path, first_extra, after_extra):
+def scrolled(tmp_path, first_extra, after_extra, *, same_id=True):
     """Rows A B C, then (after a scroll) C D E; two texts outside rows whose
     words and places differ between the reads."""
 
     def screen(rows, extra):
         base = scroll_listing(rows)
         elements = list(base.elements)
-        for number, (text, bounds) in enumerate(extra, 100):
-            elements.append(el(number, 1, text=text, bounds=bounds))
+        for number, (text, bounds, *rid) in enumerate(extra, 100):
+            elements.append(
+                el(number, 1, text=text, bounds=bounds, resource_id=(rid or [""])[0])
+            )
         return make_screen(base.activity, elements)
 
     first = screen("ABC", first_extra)
     after = screen("CDE", after_extra)
-    assert first.screen_id == after.screen_id
+    assert (first.screen_id == after.screen_id) is same_id
     folder = Folder(tmp_path)
     folder.screen(first)
     folder.start("launch")
@@ -330,4 +332,237 @@ def test_place_texts_keeps_rows_with_unknown_bounds_in_their_place():
         TextSpot("blind", 0, None, 4),  # no bounds: before the row after it
         TextSpot("below", 0, (0, 900, 10, 920), 6),
     ]
-    assert place_texts(rows, texts) == [["above"], [], ["middle", "blind"], ["below"]]
+    found = place_texts(rows, texts)
+    assert [[line.text for line in gap] for gap in found] == [
+        ["above"],
+        [],
+        ["middle", "blind"],
+        ["below"],
+    ]
+
+
+# -- what a review of the first version found ---------------------------------
+
+
+def test_two_elements_with_the_same_words_after_a_scroll_both_show(tmp_path, capsys):
+    folder = scrolled(
+        tmp_path,
+        [("OK", spot(1000), "first_ok")],
+        [("OK", spot(1000), "second_ok")],
+        same_id=False,
+    )
+    page = html_of(tmp_path, capsys, folder)
+    assert seq(page).count("~OK") == 2
+
+
+def test_the_same_element_seen_again_is_not_repeated_but_a_second_one_is(
+    tmp_path, capsys, monkeypatch
+):
+    monkeypatch.setattr(crawl_tree, "SCROLLED_REPEATS", "as_seen")
+    folder = scrolled(
+        tmp_path,
+        [("OK", spot(1000), "same_ok")],
+        [("OK", spot(1000), "same_ok")],
+    )
+    page = html_of(tmp_path, capsys, folder)
+    assert seq(page).count("~OK") == 1
+
+
+def test_a_separator_text_is_not_also_shown_as_a_caption_of_an_earlier_read(
+    tmp_path, capsys
+):
+    first = listing(
+        [("row", "A"), ("row", "B"), ("row", "C"), ("sep", "Privacy")], footer=False
+    )
+    second = listing(
+        [("row", "B"), ("row", "C"), ("sep", "Privacy"), ("row", "D"), ("row", "E")]
+    )
+    folder = Folder(tmp_path)
+    folder.screen(first)
+    folder.screen(second)
+    folder.start("launch")
+    folder.end(first.screen_id)
+    scroll(folder, first, second)
+    folder.finish()
+    page = html_of(tmp_path, capsys, folder)
+    assert body(page).count("Privacy") == 1
+    assert '<li class="between">Privacy</li>' in page
+
+
+def list_screen(rows, captions):
+    """A list of ("row", text, top) and ("sep", text, top) children, and texts
+    outside it: ("text", text, top)."""
+    elements = [
+        el(1, cls="FrameLayout"),
+        el(2, 1, cls="RecyclerView", flags=("scrollable",)),
+    ]
+    number = 3
+    for kind, text, top in rows:
+        box = Bounds(0, top, 500, top + 40)
+        if kind == "row":
+            elements.append(el(number, 2, cls="LinearLayout", flags=CLICK, bounds=box))
+        else:
+            elements.append(el(number, 2, cls="LinearLayout", bounds=box))
+        elements.append(el(number + 1, number, text=text, bounds=box))
+        number += 2
+    for _, text, top in captions:
+        elements.append(el(number, 1, text=text, bounds=Bounds(0, top, 500, top + 20)))
+        number += 1
+    return make_screen(".Mixed", elements)
+
+
+def test_a_separator_and_a_caption_are_ordered_together_by_position(tmp_path, capsys):
+    screen = list_screen(
+        [
+            ("row", "A", 50),
+            ("sep", "Privacy", 150),
+            ("row", "B", 250),
+            ("row", "C", 350),
+        ],
+        [("text", "Caption", 100)],
+    )
+    folder = run_of(tmp_path / "r", screen)
+    page = html_of(tmp_path, capsys, folder)
+    lines = re.findall(r'<li class="(between|outside)">(.*?)</li>', body(page))
+    assert lines == [("outside", "Caption"), ("between", "Privacy")]
+
+
+def test_a_caption_below_a_separator_comes_after_its_line(tmp_path, capsys):
+    screen = list_screen(
+        [
+            ("row", "A", 50),
+            ("sep", "Privacy", 150),
+            ("row", "B", 250),
+            ("row", "C", 350),
+        ],
+        [("text", "Late", 200)],
+    )
+    page = html_of(tmp_path, capsys, run_of(tmp_path / "r", screen))
+    lines = re.findall(r'<li class="(between|outside)">(.*?)</li>', body(page))
+    assert lines == [("between", "Privacy"), ("outside", "Late")]
+
+
+def test_texts_of_the_same_height_group_with_an_earlier_line_across_a_tall_one(
+    tmp_path, capsys
+):
+    items = [
+        ("row", "R", 10),
+        ("text", "Tall", 200, 105, 500, 300),
+        ("text", "First", 0, 100, 100, 140),
+        ("text", "Third", 100, 110, 190, 150),
+    ]
+    page, _ = page_of(tmp_path, capsys, items)
+    assert seq(page) == ["R", "~First   Third", "~Tall"]
+
+
+def test_every_joined_pair_follows_the_rule():
+    # the middles of the three are 120, 130 and 100: each lies in the others
+    a, b, c = (0, 100, 10, 140), (0, 110, 10, 150), (0, 60, 10, 140)
+    texts = [
+        TextSpot(n, 0, box, i)
+        for i, (n, box) in enumerate(zip("abc", (a, b, c), strict=True))
+    ]
+    boxes = {t.label: t.bounds for t in texts}
+    for gap in place_texts([], texts):
+        for line in gap:
+            members = [boxes[name] for name in line.text.split(LINE_JOIN)]
+            for x in members:
+                for y in members:
+                    assert x is not None
+                    assert y is not None
+                    assert same_line(x, y)
+
+
+def test_a_caption_of_a_read_keeps_its_place_when_a_fuller_row_replaces_the_row(
+    tmp_path, capsys
+):
+    from tests.test_tree_scroll import shelf
+
+    first, _ = shelf([(("Cut",), 2300, 2400)])
+    # the caption is the last element of the first read, above the row
+    first = make_screen(
+        first.activity,
+        [*first.elements, el(90, 1, text="Caption", bounds=Bounds(0, 100, 300, 120))],
+    )
+    after, _ = shelf([(("Cut", "On"), 300, 500)])
+    folder = Folder(tmp_path)
+    for screen in (first, after):
+        folder.screen(screen)
+    folder.start("launch")
+    folder.end(first.screen_id)
+    scroll(folder, first, after)
+    folder.finish()
+    page = html_of(tmp_path, capsys, folder)
+    assert seq(page) == ["~Caption", "Cut"]
+
+
+def footer_run(tmp_path):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    home = screen_of([("row", "Go", 100)])
+    first = make_screen(
+        ".A",
+        [
+            el(1, cls="FrameLayout"),
+            el(
+                2,
+                1,
+                cls="Button",
+                text="A1",
+                flags=CLICK,
+                bounds=Bounds(0, 100, 500, 140),
+            ),
+            el(3, 1, text="Footer of A", bounds=Bounds(0, 900, 500, 920)),
+        ],
+    )
+    second = make_screen(
+        ".B",
+        [
+            el(1, cls="FrameLayout"),
+            el(
+                2,
+                1,
+                cls="Button",
+                text="B1",
+                flags=CLICK,
+                bounds=Bounds(0, 100, 500, 140),
+            ),
+        ],
+    )
+    folder = Folder(tmp_path)
+    ids = [folder.screen(s) for s in (home, first, second)]
+    folder.start("launch")
+    folder.end(ids[0])
+    folder.tap(home, 2, ids[1])
+    folder.start("back", ids[1])
+    folder.end(ids[0])
+    folder.tap(home, 2, ids[2])
+    folder.finish()
+    return folder
+
+
+def test_the_footer_of_a_screen_comes_before_the_screen_a_further_press_led_to(
+    tmp_path, capsys
+):
+    page = html_of(tmp_path, capsys, footer_run(tmp_path / "f"))
+    order = seq(page)
+    assert order.index("~Footer of A") < order.index("(pressed again)")
+    assert order.index("A1") < order.index("~Footer of A")
+    assert order.index("(pressed again)") < order.index("B1")
+
+
+def test_many_texts_are_placed_and_grouped_quickly():
+    import time
+
+    rows = [RowSpot(0, (0, 10 * n, 10, 10 * n + 5), n) for n in range(4000)]
+    texts = [
+        TextSpot(f"t{n}", 0, (0, 50000 + n, 10, 50004 + n), n) for n in range(4000)
+    ]
+    start = time.perf_counter()
+    gaps = place_texts(rows, texts)
+    assert time.perf_counter() - start < 0.5
+    assert sum(len(g) for g in gaps) >= 1
+    same = [TextSpot(f"s{n}", 0, (n, 100, n + 1, 140), n) for n in range(4000)]
+    start = time.perf_counter()
+    lines = place_texts([], same)[0]
+    assert time.perf_counter() - start < 0.5
+    assert len(lines) == 1
