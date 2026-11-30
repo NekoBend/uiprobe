@@ -157,8 +157,9 @@ def test_the_other_items_fold_is_closed_and_labelled(tmp_path, capsys):
         assert node["open"] is False
         assert label.startswith(FOLD_OTHER + " (")
     assert FOLD_OTHER == "Other items on this screen"
+    assert '<li class="outside">Welcome</li>' in text  # in its place, not in a fold
+    assert "text outside rows" not in text
     for item in (
-        "text outside rows: Welcome",
         "unnamed element: [icon: ImageButton]",
         "result of pressing Broken: → (could not be read)",
         "result of pressing Blocked: → (not sent: covered_by_other)",
@@ -239,7 +240,8 @@ def test_the_legend_and_the_summary_are_at_the_bottom(tmp_path, capsys):
         LEGEND_ARROW,
         LEGEND_SEE,
         LEGEND_EMPTY,
-        SUMMARY.replace(SUMMARY_HEAD, HTML_HEAD),
+        SUMMARY.replace(SUMMARY_HEAD, HTML_HEAD).replace(", texts outside rows: 2", "")
+        + "; texts outside rows: 2 (shown in place, in small grey type)",
     ]
     assert text.index("<footer>") > text.rindex('<span class="name">')
     assert text.index("</footer>") > text.index(HTML_HEAD)
@@ -606,8 +608,8 @@ def test_duplicate_items_stay_separate_lines_and_match_the_count(tmp_path, capsy
     folder.finish()
     out_dir = _html_run(tmp_path)
     text, page = page_of(out_dir, capsys, folder)
-    assert text.count(">text outside rows: Dup<") == 2
-    assert f"{FOLD_OTHER} (2)" in [s["text"] for s in page.summaries]
+    assert text.count('<li class="outside">Dup</li>') == 2
+    assert not [s for s in page.summaries if s["text"].startswith(FOLD_OTHER)]
 
 
 def test_a_popup_row_keeps_its_further_results(tmp_path, capsys):
