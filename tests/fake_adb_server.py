@@ -95,6 +95,11 @@ def render_devices(devices: list[dict[str, object]]) -> str:
 
 class _Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
+    # The listen backlog (Python's default is 5). The gate opens several
+    # connections in quick succession; on a busy CI runner a short stall of
+    # the accept loop could fill a backlog of 5, and the client then gets
+    # "cannot connect to the adb server: timed out".
+    request_queue_size = 128
     daemon_threads = False
     block_on_close = True
 
