@@ -19,9 +19,11 @@ from uiprobe.cli.tree_html import (
     HPage,
     HRow,
     HSection,
+    HText,
     anchor_id,
     render_page,
 )
+from uiprobe.cli.tree_texts import Key, RowSpot, TextSpot, merge_lines, place_texts
 from uiprobe.crawl_tree import (
     Row,
     RunTree,
@@ -141,6 +143,10 @@ class _Entry:
     # For the HTML page: the row starts a new group of the screen's list, and
     # the text between the rows there (already made safe for display).
     gap: tuple[str, ...] | None = None
+    gap_groups: tuple[int, ...] = ()  # the group each text of `gap` starts
+    # For the HTML page: everything written above the row, as (kind, text): the
+    # separator lines of its gap and the texts outside rows, in one order.
+    before: tuple[tuple[str, str], ...] = ()
 
 
 def _heading_text(tree: RunTree, sid: str) -> str:
@@ -320,6 +326,8 @@ class _Others:
 
     def __init__(self) -> None:
         self.lines: list[str] = []
+        # The lines of text outside rows that go after the last row.
+        self.tail: list[str] = []
 
     def unmatched(self, node: ScreenNode) -> None:
         self.lines.extend(_unmatched_lines(node))
@@ -352,12 +360,11 @@ def _unmatched_lines(node: ScreenNode) -> list[str]:
 
 
 def _left_out(row: Row, *, kept: bool) -> list[str]:
-    """The lines of the HTML page for what the text tree leaves out of a row."""
+    """The lines of the HTML page for what the text tree leaves out of a row
+    (not a text outside rows: the page puts those among the rows)."""
     shown = _label(row.name)
     lines: list[str] = []
-    if row.kind == "text":
-        lines.append(f"text outside rows: {shown}")
-    elif not kept:
+    if not kept:
         what = (
             "unnamed element"
             if row.name_from == "none"
@@ -374,6 +381,10 @@ class _Written:
 
     def __init__(self) -> None:
         self.skip: dict[int, int] = {}
+
+    def groups(self) -> set[int]:
+        """The groups a line was written for."""
+        return set(self.skip)
 
     def free(self, group: int) -> int:
         """The first group at or after `group` that is not written yet."""
@@ -395,25 +406,26 @@ class _Written:
 
 def _gap_texts(
     node: ScreenNode, before: int, group: int, written: _Written
-) -> tuple[str, ...] | None:
+) -> tuple[tuple[str, ...], tuple[int, ...]] | None:
     """The texts between the rows of group `before` and group `group`: one for
     each separator on the way down the list that has text and has no line yet,
     in order, each shortened and escaped as a label. Going back up the list, the
     text of the separator that starts `group`, if it has no line yet. Every
     separator gets at most one line on the page, so None (no gap) when every
-    separator on the way has one already."""
+    separator on the way has one already. Also the group of each text."""
     if group > before:
         found = []
         at = written.free(before + 1)
         while at <= group:
             written.take(at)
-            found.append(node.groups[at])
+            found.append(at)
             at = written.free(at + 1)
     else:
-        found = [node.groups[group]] if written.take(group) else []
+        found = [group] if written.take(group) else []
     if not found:
         return None
-    return tuple(_label(t) for t in found if t is not None)
+    texts = [(g, t) for g in found if (t := node.groups[g]) is not None]
+    return tuple(_label(t) for _, t in texts), tuple(g for g, _ in texts)
 
 
 def _mark_gap(
@@ -429,7 +441,9 @@ def _mark_gap(
     if group is None:
         return previous
     if written is not None and previous is not None and group != previous:
-        entry.gap = _gap_texts(node, previous, group, written)
+        found = _gap_texts(node, previous, group, written)
+        if found is not None:
+            entry.gap, entry.gap_groups = found
     return group
 
 
@@ -454,16 +468,19 @@ def _entries(
     previous: int | None = None  # the group of the last line drawn
     written = None if others is None or isinstance(others, _NoOthers) else _Written()
     folds: dict[str, list[Row]] = {}
+    ranks = _read_ranks(node)
     for row in node.rows:
         if row.folded_into is not None:
             folds.setdefault(row.folded_into, []).append(row)
-    for line_row in node.rows:
+    spots: list[tuple[_Entry, RowSpot]] = []
+    outside: list[tuple[int, Row]] = []
+    for number, line_row in enumerate(node.rows):
         if line_row.folded_into is not None:
             continue  # it is on the line of the row it folds into
         row = _merged(line_row, folds.get(line_row.element_id, []))
         if row.kind == "text":
             tally.texts += 1
-            extra.row(row, kept=False)
+            outside.append((number, row))  # the page puts it among the rows
             continue
         kept = _keeps_line(row, folded=line_row.element_id in folds)
         extra.row(row, kept=kept)
@@ -492,7 +509,118 @@ def _entries(
         entry.more = _more(row)
         previous = _mark_gap(entry, node, previous, line_row.group, written)
         entries.append(entry)
+        faces = tuple((ranks[v], b) for v, b in line_row.faces)
+        spots.append(
+            (entry, RowSpot(ranks[line_row.view_key], line_row.bounds, number, faces))
+        )
+    if written is not None:
+        _place_outside(node, spots, outside, ranks, written, extra)
     return entries
+
+
+def _view_order(view: int | None) -> tuple[int, int]:
+    """The order the reads of a screen come in: its own file, the reads after
+    each scroll in action order, then the files of the other ids."""
+    if view is None:
+        return (0, 0)
+    return (1, view) if view > 0 else (2, -view)
+
+
+def _read_ranks(node: ScreenNode) -> dict[int | None, int]:
+    """The rank of each read of a screen (0 for the first)."""
+    views = {row.view_key for row in node.rows}
+    views.update(v for row in node.rows for v, _ in row.faces)
+    return {v: n for n, v in enumerate(sorted(views, key=_view_order))}
+
+
+def _split_separators(
+    node: ScreenNode,
+    ordered: list[tuple[int, Row]],
+    ranks: dict[int | None, int],
+    starts: set[int],
+    pending: dict[str, int],
+) -> tuple[list[tuple[int, Row]], dict[int, Key]]:
+    """Take the separators themselves out of the texts: the first text of a
+    written group whose words are the group's. Returns the other texts and where
+    each separator lies; `pending` (gap lines not yet matched) is counted down."""
+    taken: set[int] = set()
+    sep_at: dict[int, Key] = {}
+    rest: list[tuple[int, Row]] = []
+    for number, row in ordered:
+        group = row.group
+        if (
+            group is not None
+            and group in starts
+            and group not in taken
+            and node.groups[group] == row.name
+        ):
+            taken.add(group)
+            label = _label(row.name)
+            pending[label] = pending.get(label, 0) - 1
+            if row.bounds is not None:
+                sep_at[group] = (ranks[row.view_key], row.bounds[1], row.bounds[0])
+        else:
+            rest.append((number, row))
+    return rest, sep_at
+
+
+def _place_outside(
+    node: ScreenNode,
+    spots: list[tuple[_Entry, RowSpot]],
+    outside: list[tuple[int, Row]],
+    ranks: dict[int | None, int],
+    written: _Written,
+    extra: _Others,
+) -> None:
+    """Write what goes above each row entry (HTML only): the lines of its gap
+    and the texts outside rows placed among the rows, in one order by position.
+
+    Each text is shown once. A separator text is shown as its gap line only:
+    the text of the separator's own group is that line, and any other text with
+    the words of a gap line shown is taken as the same one (a count of the gap
+    lines is kept, so two texts with the same words need two lines). A text of a
+    later read that is the same element as one of an earlier read (class,
+    resource id and words, n-th time in its read) is not shown again; two
+    different elements with the same words both are."""
+    starts = written.groups()
+    pending: dict[str, int] = {}  # gap lines shown, by their words
+    for g in starts:
+        if g < len(node.groups) and (t := node.groups[g]):
+            pending[_label(t)] = pending.get(_label(t), 0) + 1
+    ordered = sorted(outside, key=lambda p: (ranks[p[1].view_key], p[0]))
+    rest, sep_at = _split_separators(node, ordered, ranks, starts, pending)
+    kept: list[TextSpot] = []
+    earlier: dict[tuple[str, str, str], int] = {}
+    here: dict[tuple[str, str, str], int] = {}
+    current = 0
+    for number, row in rest:
+        rank = ranks[row.view_key]
+        if rank != current:
+            for key, count in here.items():
+                earlier[key] = earlier.get(key, 0) + count
+            here.clear()
+            current = rank
+        label = _label(row.name)
+        ident = (row.class_name, row.resource_id, label)
+        again = rank > 0 and here.get(ident, 0) < earlier.get(ident, 0)
+        here[ident] = here.get(ident, 0) + 1
+        if again:
+            continue
+        if pending.get(label, 0) > 0:  # a gap line shows these words already
+            pending[label] -= 1
+            continue
+        kept.append(TextSpot(label, rank, row.bounds, number))
+    lines = place_texts([spot for _, spot in spots], kept)
+    for (entry, _), found in zip(spots, lines, strict=False):
+        seps = [
+            (text, sep_at.get(group))
+            for text, group in zip(entry.gap or (), entry.gap_groups, strict=True)
+        ]
+        merged = merge_lines(seps, found)
+        if entry.gap is not None and not entry.gap:
+            merged.insert(0, ("between", ""))  # a gap whose separators have no text
+        entry.before = tuple(merged)
+    extra.tail.extend(line.text for line in lines[-1])
 
 
 _SUMMARY: Final = (
@@ -510,23 +638,31 @@ _SUMMARY_HTML: Final = (
 )
 
 
-def _summary(tally: _Tally, prefix: str = _SUMMARY_TEXT) -> str | None:
-    """The last line: what the text tree leaves out, with counts."""
+_TEXTS_IN_PLACE: Final = "texts outside rows: {} (shown in place, in small grey type)"
+
+
+def _summary(
+    tally: _Tally, prefix: str = _SUMMARY_TEXT, *, in_place: bool = False
+) -> str | None:
+    """The last line: what the text tree leaves out, with counts. `in_place`
+    (the HTML page) takes the texts out of the list: the page shows them among
+    the rows, and says so in a clause of its own."""
     parts = [
         f"{label}: {tally.ends[kind]}" for kind, label in _SUMMARY if kind in tally.ends
     ]
     for count, label in (
         (tally.popup_rows, "rows inside popups"),
         (tally.desc_only, "rows named only by a description"),
-        (tally.texts, "texts outside rows"),
+        (0 if in_place else tally.texts, "texts outside rows"),
         (tally.unnamed, "unnamed elements"),
         (tally.unmatched, "skip records not matched to a row"),
     ):
         if count:
             parts.append(f"{label}: {count}")
+    placed = _TEXTS_IN_PLACE.format(tally.texts) if in_place and tally.texts else ""
     if not parts:
-        return None
-    return prefix + ", ".join(parts)
+        return placed or None
+    return prefix + ", ".join(parts) + (f"; {placed}" if placed else "")
 
 
 def _orphan_heading(tree: RunTree, sid: str) -> str:
@@ -845,7 +981,10 @@ class _HtmlBuilder:
                 drawn.tree, sid, ids=False, why=drawn.why, tally=scratch, others=others
             )
             drawn.html_marks |= scratch.marks - {"popup"}
-            children: list[HRow | HFold | str] = [self.retried(e) for e in entries]
+            children: list[HRow | HFold | HText | str] = [
+                self.retried(e) for e in entries
+            ]
+            children.extend(HText(t) for t in others.tail)
             fold = self.other_fold(others)
             if fold is not None:
                 children.append(fold)
@@ -877,18 +1016,29 @@ class _HtmlBuilder:
             entry.dot,
             entry.reasons,
             entry.kinds,
-            gap=entry.gap,
+            before=entry.before,
         )
 
-    def forest(self, section: _Section) -> list[HRow | HFold]:
+    def forest(self, section: _Section) -> list[HRow | HFold | HText]:
         """The rows of a section, with the folds that hang on them."""
-        roots: list[HRow | HFold] = []
+        roots: list[HRow | HFold | HText] = []
         stack: list[tuple[int, HRow, str | None]] = []
 
+        again_at: dict[int, int] = {}  # row -> where its "(pressed again)" lines start
+
         def finish(opens: str | None, row: HRow | None) -> None:
-            fold = self.other_fold(self.drawn.others.get(opens)) if opens else None
+            others = self.drawn.others.get(opens) if opens else None
+            fold = self.other_fold(others)
+            into = roots if row is None else row.children
+            # what the screen leaves out comes before the lines of a further
+            # press, which belong to the next screen
+            at = len(into) if row is None else again_at.get(id(row), len(into))
+            items: list[HRow | HFold | HText] = []
+            if others is not None:
+                items.extend(HText(t) for t in others.tail)
             if fold is not None:
-                (roots if row is None else row.children).append(fold)
+                items.append(fold)
+            into[at:at] = items
 
         for node in section.nodes:
             while stack and stack[-1][0] >= node.depth:
@@ -902,7 +1052,14 @@ class _HtmlBuilder:
             if node.popup is not None:
                 row.popup = True
                 row.children.append(self.popup_fold(node.popup))
-            (stack[-1][1].children if stack else roots).append(row)
+            into = stack[-1][1].children if stack else roots
+            if (
+                stack
+                and node.entry.label is None
+                and node.entry.text.startswith("(pressed again)")
+            ):
+                again_at.setdefault(id(stack[-1][1]), len(into))
+            into.append(row)
             stack.append((node.depth, row, node.opens))
         while stack:
             _, done, opens = stack.pop()
@@ -937,7 +1094,7 @@ def render_html(tree: RunTree, *, ids: bool = False, why: bool = False) -> str:
             for mark, text in _LEGENDS
             if mark in marks
         ],
-        summary=_summary(drawn.tally, _SUMMARY_HTML),
+        summary=_summary(drawn.tally, _SUMMARY_HTML, in_place=True),
     )
     return render_page(page)
 

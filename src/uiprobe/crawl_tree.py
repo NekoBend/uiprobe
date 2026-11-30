@@ -139,6 +139,13 @@ class Row:
     # In memory and in the JSON (``action_ids``): for a row made of two versions
     # with more than one tap, the action id of each tap, the main one first.
     action_ids: list[int] = field(default_factory=list)
+    # In memory only (not in the JSON): the element's bounds (left, top, right,
+    # bottom) in its own read, for the HTML page to put texts among the rows.
+    bounds: tuple[int, int, int, int] | None = None
+    resource_id: str = ""  # in memory only: tells two texts of one label apart
+    # In memory only: (read, bounds) of the cut-off versions of this row that it
+    # replaced, so that texts of those reads keep their place.
+    faces: tuple[tuple[int | None, tuple[int, int, int, int] | None], ...] = ()
 
 
 @dataclass(slots=True)
@@ -513,6 +520,13 @@ def _row_of(
         texts=texts,
         hidden=hidden,
         name_from=name_from,
+        resource_id=element.resource_id,
+        bounds=(
+            element.bounds.left,
+            element.bounds.top,
+            element.bounds.right,
+            element.bounds.bottom,
+        ),
     )
 
 
@@ -1687,6 +1701,11 @@ def _scrolled_rows(
                 )
                 if place is not None:
                     old = rows[place]
+                    row.faces = (
+                        *old.faces,
+                        (old.view_key, old.bounds),
+                        *row.faces,
+                    )
                     rows[place] = row
                     reads[place] = screen
                     replaced.append((old, row))
