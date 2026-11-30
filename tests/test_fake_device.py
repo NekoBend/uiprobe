@@ -1128,3 +1128,9 @@ def test_a_malformed_non_input_command_answers_nothing(fake_adb, android):
     assert Device(adb_server=fake_adb.address)._shell("getprop 'oops") == ""
     assert android.inputs == []
     assert fake_adb.handler_errors == []
+
+
+def test_the_fake_adb_server_listens_with_a_large_backlog() -> None:
+    from tests.fake_adb_server import _Server
+
+    assert _Server.request_queue_size >= 128
