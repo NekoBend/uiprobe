@@ -41,6 +41,8 @@ summary{cursor:pointer}
 .between{margin-top:.9em;font-size:.8em;line-height:1.2;color:#6b7280;overflow-wrap:anywhere}
 @media (prefers-color-scheme:dark){.between{color:#9ca3af}}
 .between:empty{height:.9em;margin-top:0}
+.outside{font-size:.8em;line-height:1.2;color:#6b7280;overflow-wrap:anywhere;white-space:pre-wrap}
+@media (prefers-color-scheme:dark){.outside{color:#9ca3af}}
 .fold>summary{font-style:italic}
 footer{margin-top:1.5em;border-top:1px solid #8884;padding-top:.6em}
 footer ul{padding-left:0}
@@ -61,11 +63,19 @@ class HRow:
     popup: bool = False
     see: tuple[str, str] | None = None  # (anchor id, name shown)
     anchor: str | None = None
-    children: list[HRow | HFold] = field(default_factory=list)
-    # None, or the row starts a new group of its screen's list: a gap is left
-    # above it, with one small line for each text between the rows (none when
-    # the separators have no text).
-    gap: tuple[str, ...] | None = None
+    children: list[HRow | HFold | HText] = field(default_factory=list)
+    # The lines above the row, as (kind, text): "between" for the text of a
+    # separator before it (an empty one is a gap with no text), "outside" for a
+    # text outside rows. Texts at the same height are already joined.
+    before: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(slots=True)
+class HText:
+    """A line of text outside rows, in its place among the rows: small grey
+    type, not a row."""
+
+    text: str
 
 
 @dataclass(slots=True)
@@ -73,7 +83,7 @@ class HFold:
     """A closed fold: rows, or plain text lines."""
 
     label: str
-    children: list[HRow | HFold | str] = field(default_factory=list)
+    children: list[HRow | HFold | HText | str] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -83,7 +93,7 @@ class HSection:
     heading: str
     anchor: str | None = None
     popup: bool = False
-    children: list[HRow | HFold] = field(default_factory=list)
+    children: list[HRow | HFold | HText] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -130,7 +140,7 @@ def _line(row: HRow) -> str:
     return f'<span class="{css}">{"".join(parts)}</span>'
 
 
-def _items(children: Sequence[HRow | HFold | str], out: list[str]) -> None:
+def _items(children: Sequence[HRow | HFold | HText | str], out: list[str]) -> None:
     """Write `<ul>` of `children`. The rows of the first level that have
     something below them are open; every fold and every deeper row is closed.
     Walks with a stack: a run folder can be deeper than the recursion limit."""
@@ -146,9 +156,12 @@ def _items(children: Sequence[HRow | HFold | str], out: list[str]) -> None:
         if isinstance(child, str):
             out.append(f'<li class="item">{_esc(child)}</li>')
             continue
-        if isinstance(child, HRow) and child.gap is not None:
+        if isinstance(child, HText):
+            out.append(f'<li class="outside">{_esc(child.text)}</li>')
+            continue
+        if isinstance(child, HRow):
             out.extend(
-                f'<li class="between">{_esc(t)}</li>' for t in child.gap or ("",)
+                f'<li class="{kind}">{_esc(text)}</li>' for kind, text in child.before
             )
         if isinstance(child, HFold):
             summary = f'<span class="head">{_esc(child.label)}</span>'
