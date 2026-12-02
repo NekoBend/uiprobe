@@ -1,6 +1,6 @@
 # What uiprobe 0.1 does and does not do
 
-This page is a map of what uiprobe does in its first alpha, 0.1.0a1, and what it leaves out. It is short on purpose. Each section links to the page that has the exact rules.
+This page is a map of what uiprobe does in its first alpha, to be tagged 0.1.0a1 (the code says 0.1.0a1.dev0 until then), and what it leaves out. It is short on purpose: it gives the defaults and the main rules, and each rule has conditions and settings that the linked pages spell out.
 
 ## What it is
 
@@ -14,7 +14,7 @@ Reads the device and sends no input (`dump` writes one temporary file on the dev
 
 - `devices` lists the devices adb knows.
 - `dump` prints the screen showing now (text tree, or JSON with `--json`; `--brief` is a shorter text view).
-- `find` lists the visible elements of the screen that match all of the given `--text`, `--id` and `--desc` (at least one is needed).
+- `find` lists the visible elements of the screen that match all of the given `--text`, `--id` and `--desc` (at least one is needed), at most 20 of them.
 - `screenshot -o PATH` saves a PNG file. A screen that forbids screenshots can give an empty result (older Android: the command fails with exit 16) or a mostly black image (seen on API 36); see [Taking a screenshot](commands.md#taking-a-screenshot).
 - `crawl PACKAGE` previews by default: it judges the screen showing now and presses nothing. It does not start the app (see [Crawling an app](crawl.md)).
 - `diagnose tap-window` tells why the tap window check cannot read a device, in a report that by default holds no device values (`--show-device-text` changes that; see [Diagnosing the tap window check](commands.md#diagnosing-the-tap-window-check)).
