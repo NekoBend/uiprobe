@@ -3,6 +3,7 @@ as it always did."""
 
 from __future__ import annotations
 
+import errno
 import json
 
 import pytest
@@ -10,6 +11,7 @@ import pytest
 from tests.crawl_driver.helpers import TRANSPORT, commands, lines, run
 from uiprobe.crawl_tree import read_tree
 from uiprobe.errors import AdbError, DeviceNotFoundError
+from uiprobe.runlog import RunWriter
 
 _INPUTS = ("am ", "input ")
 
@@ -130,3 +132,85 @@ def test_a_device_that_changed_in_the_gate_closes_the_tap_and_sends_nothing_more
         json.loads((out / "run.json").read_text(encoding="utf-8"))["stop_reason"]
         == "error"
     )
+
+
+def _stop_reason(out):
+    path = out / "run.json"
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))["stop_reason"]
+
+
+def _no_duplicates(out):
+    ids = [
+        r["action_id"] for r in lines(out / "transitions.jsonl") if "action" not in r
+    ]
+    assert len(ids) == len(set(ids))
+
+
+def test_an_interrupt_while_the_end_line_is_written_keeps_the_gate_error(
+    tmp_path, device, fake_adb, clock, monkeypatch
+):
+    out = tmp_path / "run"
+    _fail_in_gate(
+        monkeypatch, device, out, "focused_window", lambda: AdbError("lost", details={})
+    )
+
+    original = RunWriter.write_transition_end
+
+    def interrupted(self, action_id, *args, **kwargs):
+        if kwargs.get("not_sent"):
+            raise KeyboardInterrupt
+        return original(self, action_id, *args, **kwargs)
+
+    monkeypatch.setattr(RunWriter, "write_transition_end", interrupted)
+    with pytest.raises(AdbError):  # as on main, not an `interrupted` result
+        run(device, clock, out)
+    assert _stop_reason(out) == "error"
+    assert not [c for c in _sent(fake_adb) if c.startswith("input ")]
+
+
+@pytest.mark.parametrize("how", ["surrogate", "efbig"])
+def test_a_failing_end_write_does_not_replace_the_gate_error(
+    tmp_path, device, clock, monkeypatch, how
+):
+    out = tmp_path / "run"
+    reason = "bad\udcff" if how == "surrogate" else "device_changed"
+    _fail_in_gate(
+        monkeypatch,
+        device,
+        out,
+        "focused_window",
+        lambda: DeviceNotFoundError("x", details={"reason": reason}),
+    )
+    if how == "efbig":
+        original = RunWriter.write_transition_end
+
+        def full(self, action_id, *args, **kwargs):
+            if kwargs.get("not_sent"):
+                raise OSError(errno.EFBIG, "File too large")
+            return original(self, action_id, *args, **kwargs)
+
+        monkeypatch.setattr(RunWriter, "write_transition_end", full)
+    with pytest.raises(DeviceNotFoundError) as info:
+        run(device, clock, out)
+    assert info.value.details["reason"] == reason
+    if how == "surrogate":
+        # The word is not a plain one: the error's code stands in for it.
+        _check_closed(out, info.value.code)
+        assert _stop_reason(out) == "error"
+    _no_duplicates(out)
+
+
+def test_a_system_exit_in_the_gate_closes_the_transition(
+    tmp_path, device, fake_adb, clock, monkeypatch
+):
+    out = tmp_path / "run"
+    _fail_in_gate(monkeypatch, device, out, "foreground", lambda: SystemExit(3))
+    with pytest.raises(SystemExit):
+        run(device, clock, out)
+    records = lines(out / "transitions.jsonl")
+    assert records[-1]["not_sent"] is True
+    assert records[-1]["reason"] == "internal_error"
+    assert not [c for c in _sent(fake_adb) if c.startswith("input ")]
+    _no_duplicates(out)

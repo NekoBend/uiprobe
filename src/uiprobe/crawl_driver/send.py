@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import re
 from typing import TYPE_CHECKING
 
 from uiprobe.crawl import Back, Launch, Observation, Relaunch, Scroll, Tap
@@ -32,6 +33,24 @@ if TYPE_CHECKING:
     from uiprobe.crawl import Action
     from uiprobe.crawl_driver.helpers import _Seen
     from uiprobe.model import Element, Screen
+
+
+_PLAIN_WORD = re.compile(r"[a-z][a-z0-9_]{0,63}")
+
+
+def _safe_word(error: BaseException) -> str:
+    """`_failure_word` of `error` when it is a plain lowercase word, else
+    the error's code when that is one, else ``error``. Never raises."""
+    candidates: list[object] = []
+    try:
+        candidates.append(_failure_word(error))
+        candidates.append(getattr(error, "code", None))
+    except Exception:  # noqa: BLE001, S110 - a hostile error object
+        pass
+    for word in candidates:
+        if isinstance(word, str) and _PLAIN_WORD.fullmatch(word):
+            return word
+    return "error"
 
 
 class _SendMixin(_RunState):
@@ -99,9 +118,9 @@ class _SendMixin(_RunState):
             reason, seen = self.gate(action, observation)
         except _Ended:
             raise  # `run` closes the action with the reason that ended it
-        except Exception as error:
+        except BaseException as error:
             self.close_failed_gate(error)
-            raise
+            raise  # the original, whatever the close did
         self.unsent = None
         if seen is not None and reason != NOT_SENT_RECONNECTED:
             # A read the pin check kept: it names the last screen and app
@@ -239,20 +258,36 @@ class _SendMixin(_RunState):
                 return scroll_id
         return None
 
-    def close_failed_gate(self, error: Exception) -> None:
-        """Close the action whose gate read failed, as not sent, with the
-        error's word (`_failure_word`: ``device_changed``, ``adb_error``,
-        ``timeout`` and so on); the error is then raised again by the caller,
-        so the run ends as it always did. Nothing was sent. A wait for the
-        device that `stop` or the time limit ended (``pin_wait_stopped``) is
-        left to the driver's ending, which closes it with the reason that
-        stopped it. A failure to write the end line is not raised."""
-        if (
-            isinstance(error, DeviceNotFoundError)
-            and error.details.get("reason") == PIN_WAIT_STOPPED
-        ):
-            return
-        self.close_unsent(_failure_word(error))
+    def close_failed_gate(self, error: BaseException) -> None:
+        """Close the action whose gate read failed, as not sent, with a word
+        for the failure; best effort, and never in place of `error`.
+
+        The word is `_failure_word` (``device_changed``, ``adb_error``,
+        ``interrupted``, ``internal_error``, ...), kept only when it is a
+        plain lowercase word; otherwise the error's code, else ``error``.
+        Nothing was sent. The caller raises `error` again with a bare
+        ``raise``, so the stop reason and the exception are those of a run
+        that did not close the action. Whatever the write raises
+        (`RunFolderError`, an interrupt, ``OSError``) is dropped here: the
+        error being raised is the one that matters, and a writer that a
+        failed write broke refuses later writes as it always does. A wait for
+        the device that `stop` or the time limit ended (``pin_wait_stopped``)
+        is left to the driver's ending, which closes it with the reason that
+        stopped it.
+        """
+        try:
+            if (
+                isinstance(error, DeviceNotFoundError)
+                and error.details.get("reason") == PIN_WAIT_STOPPED
+            ):
+                return
+            action_id = self.unsent
+            if action_id is None:
+                return
+            self.unsent = None
+            self.end_not_sent(action_id, _safe_word(error))
+        except BaseException:  # noqa: BLE001, S110 - never replaces `error`
+            pass
 
     def close_unsent(self, reason: str) -> None:
         """Close the action in the gate (if any) as not sent for `reason`.
