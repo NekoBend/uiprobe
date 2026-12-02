@@ -183,6 +183,7 @@ from uiprobe.device.pin import (  # noqa: F401
 from uiprobe.device.reads import (  # noqa: F401
     DUMP_DIRECTORY,
     DUMP_MESSAGE_LIMIT,
+    DUMP_REASON_LIMIT,
     DUMP_TIMEOUT,
     _ReadsMixin,
 )
