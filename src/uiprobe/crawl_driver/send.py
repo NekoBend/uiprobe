@@ -17,7 +17,12 @@ from uiprobe.crawl_driver.constants import (
     NOT_SENT_STOPPED,
     NOT_SENT_TIME_LIMIT,
 )
-from uiprobe.crawl_driver.helpers import _element_of, _failure_word, _kind
+from uiprobe.crawl_driver.helpers import (
+    _element_of,
+    _Ended,
+    _failure_word,
+    _kind,
+)
 from uiprobe.crawl_driver.state import _RunState
 from uiprobe.device import PIN_NOT_PROVEN, PIN_WAIT_STOPPED, SEND_STOPPED
 from uiprobe.errors import DeviceNotFoundError, LaunchFailedError
@@ -90,7 +95,13 @@ class _SendMixin(_RunState):
         screen = None if observation is None else observation.screen
         self.write_start(action_id, action, observation)
         self.unsent = action_id
-        reason, seen = self.gate(action, observation)
+        try:
+            reason, seen = self.gate(action, observation)
+        except _Ended:
+            raise  # `run` closes the action with the reason that ended it
+        except Exception as error:
+            self.close_failed_gate(error)
+            raise
         self.unsent = None
         if seen is not None and reason != NOT_SENT_RECONNECTED:
             # A read the pin check kept: it names the last screen and app
@@ -227,6 +238,21 @@ class _SendMixin(_RunState):
             if elements == screen.elements:
                 return scroll_id
         return None
+
+    def close_failed_gate(self, error: Exception) -> None:
+        """Close the action whose gate read failed, as not sent, with the
+        error's word (`_failure_word`: ``device_changed``, ``adb_error``,
+        ``timeout`` and so on); the error is then raised again by the caller,
+        so the run ends as it always did. Nothing was sent. A wait for the
+        device that `stop` or the time limit ended (``pin_wait_stopped``) is
+        left to the driver's ending, which closes it with the reason that
+        stopped it. A failure to write the end line is not raised."""
+        if (
+            isinstance(error, DeviceNotFoundError)
+            and error.details.get("reason") == PIN_WAIT_STOPPED
+        ):
+            return
+        self.close_unsent(_failure_word(error))
 
     def close_unsent(self, reason: str) -> None:
         """Close the action in the gate (if any) as not sent for `reason`.
