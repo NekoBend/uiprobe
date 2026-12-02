@@ -1,6 +1,6 @@
 # What uiprobe 0.1 does and does not do
 
-This page is a map of what uiprobe does in this version (0.1.0a1.dev0, alpha: no alpha is tagged yet) and what it leaves out. It is short on purpose. Each section links to the page that has the exact rules.
+This page is a map of what uiprobe does in its first alpha, 0.1.0a1, and what it leaves out. It is short on purpose. Each section links to the page that has the exact rules.
 
 ## What it is
 
@@ -94,7 +94,7 @@ The guards are word lists and structure checks on what `uiautomator` reports. Th
 
 - Python 3.12 or newer. CI runs Linux and Windows with Python 3.12, 3.13 and 3.14. macOS is not tested in CI. On Windows no test runs `adb start-server` as a real program (see [README](../README.md#requirements) and [Development](development.md)).
 - Needs `adb` and a device or emulator that adb sees.
-- The guards have been checked only on Android emulators; real devices and other Android versions may behave differently. The docs name no supported range of Android versions. What they record: API levels 24 and 29 to 37 in various notes (for example typing at API 24, 30 and 36, wheel input at API 36 and 37), a Samsung API 36 phone, and one capture on a foldable phone with Android 17.
+- The guards have been checked mostly on Android emulators, and in a few supervised runs on Samsung Galaxy phones (Android 16 and 17, including a foldable); other devices and Android versions may behave differently. The docs name no supported range of Android versions. What they record: API levels 24 and 29 to 37 in various notes (for example typing at API 24, 30 and 36, wheel input at API 36 and 37), a Samsung API 36 phone, and one capture on a foldable phone with Android 17.
 
 ## Not supported
 
