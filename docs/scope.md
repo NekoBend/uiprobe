@@ -8,20 +8,20 @@ uiprobe is a command line tool and a Python library. It uses only the Python sta
 
 ## Commands
 
-Thirteen commands exist. The first group only reads, the second sends input to the device, the last group works on files.
+Thirteen commands exist. The first group reads the device and sends no input, the second sends input or starts the app, then comes the pressing crawl, and the last group works on files.
 
-Reads the device and sends no input:
+Reads the device and sends no input (`dump` writes one temporary file on the device and tries to remove it; see [Network and privacy](network.md)):
 
 - `devices` lists the devices adb knows.
 - `dump` prints the screen showing now (text tree, or JSON with `--json`; `--brief` is a shorter text view).
-- `find` lists the elements of the screen that match `--text`, `--id` or `--desc`.
-- `screenshot -o PATH` saves a PNG file. It fails on a screen that forbids screenshots.
+- `find` lists the visible elements of the screen that match all of the given `--text`, `--id` and `--desc` (at least one is needed).
+- `screenshot -o PATH` saves a PNG file. A screen that forbids screenshots can give an empty result (older Android: the command fails with exit 16) or a mostly black image (seen on API 36); see [Taking a screenshot](commands.md#taking-a-screenshot).
 - `crawl PACKAGE` previews by default: it judges the screen showing now and presses nothing. It does not start the app (see [Crawling an app](crawl.md)).
-- `diagnose tap-window` tells why the tap window check cannot read a device, in a report without device values (see [Diagnosing the tap window check](commands.md#diagnosing-the-tap-window-check)).
+- `diagnose tap-window` tells why the tap window check cannot read a device, in a report that by default holds no device values (`--show-device-text` changes that; see [Diagnosing the tap window check](commands.md#diagnosing-the-tap-window-check)).
 
 Sends input or starts the app on whatever screen is showing, with no deny words:
 
-- `tap` (also `--long`), `swipe` (also `--direction` to scroll), `key` and `type`. `key` refuses device-wide keys such as power and volume. `type` sends printable ASCII only.
+- `tap` (also `--long`), `swipe` (also `--direction` to scroll), `key` and `type`. `key` refuses device-wide keys such as power and calls always, and volume, media and others by default (the settings file's `[keys]` can change those). `type` sends printable ASCII only.
 - `launch PACKAGE` starts the app through its launcher activity (`am start -W`). With `--restart` it first stops the app with `am force-stop`.
 
 Pressing crawl:
@@ -50,41 +50,41 @@ device.tap(login)
 
 ## What a crawl presses and what it never presses
 
-The preview and the pressing crawl use the same rules. The settings file holds the words and switches (see [Settings file](settings.md)). The reasons are listed in [Crawling an app](crawl.md).
+The preview and the pressing crawl use the same rules, and the pressing crawl adds live checks before each send (the pin, the window at the tap point, the focus, the time limit). The rules below are defaults: the settings file holds the words and switches, with the keys named here (see [Settings file](settings.md)). The reasons are listed in [Crawling an app](crawl.md).
 
 Where it presses:
 
 - Only on an emulator. A device that is not an emulator, or whose check cannot be read, is refused (exit 17) unless `--allow-real-device` is given. The settings file cannot give that permission: it is needed on every run.
-- Only in the app named on the command line. A screen of another package gets no tap; the crawl starts the app again instead. Packages named under `[rules] also_target` count as the app (never `com.android.systemui` or the home app).
-- Only where the window at the tap point belongs to the app. This check can be turned off with `--no-tap-window-check`.
-- Never in the screen-edge areas, where a press would pull the status bar or a gesture.
+- By default only in the app named on the command line. A screen of another package gets no tap; the crawl starts the app again instead. Packages named under `[rules] also_target` count as the app (never `com.android.systemui` or the home app); see [Listing more apps](safety.md#listing-more-apps-also_target).
+- By default only where the window at the tap point belongs to the app, read right before the tap. `--no-tap-window-check` turns this off, and a window can still change between the read and the tap (see [Safety](safety.md)).
+- Not in the screen-edge areas, where a press would pull the status bar or a gesture. The sizes are the settings `edge_top_px`, `edge_bottom_px` and `edge_side_px` (24, 32 and 30 in the file `init` writes; they come from an API 36 emulator).
 
 What it does not press:
 
-- Anything with a deny word in its text, description, hint or resource id. The built-in list has Japanese and English words for buying, paying, sending, deleting, signing in and out, turning things off and more. `[deny] except` and `[deny] except_phrases` let words and named rows through; both are empty by default.
-- Confirm buttons ("OK", "Yes", "Allow", ...) when a deny word is on the screen, and the positive button of a dialog.
-- Every element of a screen that says something cannot be undone ("cannot be undone", `元に戻せません`, ...).
-- Switches, checkboxes and radio buttons, rows that hold one, and sliders (a tap changes a value).
-- Text fields and password fields. The crawl never types: it sends only taps, BACK, the app's start and stop, and, if you ask, wheel scrolls.
-- Elements with no label (unless `--tap-unlabeled`), elements whose label is only a number, disabled or covered elements, permission dialogs, and toolbar up buttons.
+- By default, anything with a deny word (`[deny] words`) in its text, description, hint or resource id. The built-in list has Japanese and English words for buying, paying, sending, deleting, signing in and out, turning things off and more. `[deny] except` and `[deny] except_phrases` let words and named rows through; both are empty by default.
+- Confirm buttons (`[confirm] words`: "OK", "Yes", "Allow", ...) when a deny word is anywhere on the screen, and the positive button of a dialog (`refuse_dialog_confirm`, default `true`).
+- Every element of a screen that holds an irreversibility phrase (`[irreversible] phrases`: "cannot be undone", `元に戻せません`, ...), while `refuse_irreversible_screens` is `true` (the default).
+- By default, switches, checkboxes and radio buttons and rows that hold one (`skip_toggles`), and sliders and rows that hold one (`skip_sliders`), because a tap changes a value.
+- Text fields and password fields, always: no setting turns this off. The crawl never types: it sends only taps, BACK, the app's start and stop, and, if you ask, wheel scrolls.
+- By default, elements with no label (`tap_unlabeled`, `--tap-unlabeled`), elements whose label is only a number (`skip_number_only`) and toolbar up buttons (`skip_navigate_up`). Disabled elements, covered elements and permission dialogs are not pressed either.
 
 When it sends BACK:
 
-- On a screen of the app, to go back or close the keyboard. BACK goes only to a window of the app.
-- On a screen of another app only with `--back-on-other-screens` (or `back_on_other_screens = true`). That BACK reaches whichever window has the focus, so it is off by default.
+- On a screen of the app, to go back or close the keyboard. It goes only to a window of the app, judged at the last read before the key (the focus can change after that).
+- On a screen of another app only with `--back-on-other-screens` or the setting `back_on_other_screens = true` (`--no-back-on-other-screens` turns it off for one run). That BACK reaches whichever window has the focus, so it is off by default.
 
 Scrolling:
 
-- Off by default. `--scroll` or `scroll_lists = true` turns a mouse wheel over a list on a screen with nothing left to press, one way only, never a swipe (see [A wheel scroll from the crawl](safety.md#a-wheel-scroll-from-the-crawl)).
+- Off by default. `--scroll` or `scroll_lists = true` turns a mouse wheel over a list on a screen with nothing left to press (or at the depth limit), one way only, never a swipe, and only when the device's `input` usage lists the wheel scroll (see [A wheel scroll from the crawl](safety.md#a-wheel-scroll-from-the-crawl)).
 
 Limits and restart:
 
-- A pressing crawl stops after 300 actions or 30 minutes, and taps at most 5 screens deep on one path (the values `uiprobe init` writes; they come from `[limits]` in the settings file, or from `--actions`, `--minutes` and `--depth`).
-- By default it force-stops the app first, which loses unsaved state. `--no-restart` skips the force-stop, but the launcher activity is still started.
+- The file `uiprobe init` writes sets 300 actions, 30 minutes and a depth of 5 screens on one path (`[limits]`, or `--actions`, `--minutes` and `--depth`). A run can stop earlier for other reasons, and a read in progress can run past the time limit (see [Pressing crawl](crawl.md#pressing-crawl---press)).
+- By default it force-stops the app first, which loses unsaved state. `--no-restart` skips only that first force-stop: the launcher activity is still started, and later relaunches still force-stop the app.
 
 Records:
 
-- Password fields are never written to the run folder with their text. `--no-record-text` keeps all screen texts out of it.
+- Password fields are never written to the run folder with their text (no switch). `--no-record-text` keeps all screen texts out of it. Screenshots (`--screenshots`) are pixels and can show a password's characters; `--no-record-text` refuses them.
 
 ## Known limits
 
@@ -94,11 +94,11 @@ The guards are word lists and structure checks on what `uiautomator` reports. Th
 
 - Python 3.12 or newer. CI runs Linux and Windows with Python 3.12, 3.13 and 3.14. macOS is not tested in CI. On Windows no test runs `adb start-server` as a real program (see [README](../README.md#requirements) and [Development](development.md)).
 - Needs `adb` and a device or emulator that adb sees.
-- The guards have been checked mostly on Android emulators, and in a few supervised runs on Samsung Galaxy phones (Android 16 and 17, including a foldable); other devices and Android versions may behave differently. The docs name no supported range of Android versions. What they record: API levels 24 and 29 to 37 in various notes (for example typing at API 24, 30 and 36, wheel input at API 36 and 37), a Samsung API 36 phone, and one capture on a foldable phone with Android 17.
+- The guards have been checked mostly on Android emulators, and in a few supervised runs on Samsung Galaxy phones (Android 16 and 17, including a foldable); other devices and Android versions may behave differently. The docs name no supported range of Android versions. What they record: API levels 24 to 37 in various notes (API 24 to 28 and 29 to 30 for the window list forms) (for example typing at API 24, 30 and 36, wheel input at API 36 and 37), a Samsung API 36 phone, and one capture on a foldable phone with Android 17.
 
 ## Not supported
 
-- Typing text outside printable ASCII, a newline or a tab. `type` refuses them before anything is sent.
+- Typing anything but printable ASCII (0x20 to 0x7E). `type` refuses other characters before anything is sent: non-ASCII text, a newline or tab (use `key enter`), other control characters and empty text.
 - Crawling an app on a rotated display (landscape): every tap is refused while the check is on.
 - A foldable's cover screen: while it has the focus, the foreground app is unknown and nothing is pressed.
 - Operating an app by typing, long presses or swipes in a crawl. Other ways of operating the app are planned.

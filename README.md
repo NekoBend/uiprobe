@@ -6,15 +6,15 @@ uiprobe saves the screen structure of an Android app and sends taps, swipes and 
 
 ## Safe by default
 
-These defaults keep a crawl from pressing the wrong thing. Each can be changed, and none is a guarantee (see [What uiprobe 0.1 does and does not do](docs/scope.md) and [Safety](docs/safety.md)).
+These are the defaults of a crawl. Most of them are settings you can change in `uiprobe.toml` or with an option; the fixed ones are named below. None is a guarantee (see [What uiprobe 0.1 does and does not do](docs/scope.md) and [Safety](docs/safety.md)).
 
 - `crawl` previews and presses nothing until you give `--press` (or set `press = true` in the settings file).
-- A pressing crawl runs on an emulator only. A real device needs `--allow-real-device` on every run.
-- It never presses a button with a deny word (buy, pay, send, delete, sign in, turn off, ...), a confirm button next to one, or any element of a screen that says it cannot be undone.
-- It never presses switches, checkboxes, sliders, text fields or password fields, and it never types.
-- It presses only in the app you name, and only where a window of that app takes the tap.
-- On a screen of another app it starts your app again; it presses BACK there only with `--back-on-other-screens`.
-- It does not scroll unless you ask (`--scroll`), and it stops after 300 actions or 30 minutes.
+- A pressing crawl runs on an emulator only. A real device needs `--allow-real-device` on every run; the settings file cannot give it.
+- By default it does not press an element with a deny word (`[deny] words`; `[deny] except` and `[deny] except_phrases` let some through), a confirm button on a screen where a deny word appears anywhere (`[confirm] words`), a dialog's positive button (`refuse_dialog_confirm`), or any element of a screen that says it cannot be undone (`refuse_irreversible_screens`).
+- By default it does not press switches, checkboxes and radio buttons (`skip_toggles`), sliders (`skip_sliders`), or elements with no label (`tap_unlabeled`). Text fields and password fields are never pressed, and the crawl never types; no setting changes that.
+- By default it presses only in the app you name; `also_target` adds packages. A tap goes out only when the window at its point belongs to the app, checked at the last read before the tap (`--no-tap-window-check` turns it off). See [Safety](docs/safety.md).
+- On a screen of another app it starts your app again. It presses BACK there only with `--back-on-other-screens` or `back_on_other_screens = true`; that BACK goes to the window that has the focus.
+- It does not scroll unless you ask (`--scroll` or `scroll_lists = true`). The settings file `uiprobe init` writes stops a run after 300 actions or 30 minutes (`[limits]`, `--actions`, `--minutes`); a slow read can run past the time.
 
 ## Status
 
