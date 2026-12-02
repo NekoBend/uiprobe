@@ -13,6 +13,7 @@ from tests.test_model import make_element, make_screen
 from uiprobe import cli
 from uiprobe.errors import ElementNotFoundError
 from uiprobe.guards import normalize
+from uiprobe.model import Bounds
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer
@@ -140,3 +141,58 @@ def test_guards_do_not_use_the_selector_rule():
     judgement = run([el("e2", text=deny)])
     assert reasons(judgement, "e2")
     assert normalize(deny) == "log\u200bout"
+
+
+def test_a_literal_match_is_never_joined_by_a_fallback_match():
+    screen = make_screen(
+        [
+            make_element("e1", text="Wi-Fi"),
+            make_element("e2", text="Wi\u200b-Fi", bounds=Bounds(0, 10, 10, 20)),
+        ]
+    )
+    assert [e.id for e in screen.find(text="Wi-Fi")] == ["e1"]
+    assert [e.id for e in screen.find(text="Wi\u200b-Fi")] == ["e2"]
+    assert screen.find_one(text="Wi-Fi").id == "e1"
+    assert screen.find_one(text="Wi\u200b-Fi").id == "e2"
+    # a third spelling matches neither literally, so the fallback finds both
+    assert [e.id for e in screen.find(text="Wi\u200c-Fi")] == ["e1", "e2"]
+
+
+def test_a_pattern_empty_without_the_characters_stays_literal():
+    screen = make_screen(
+        [
+            make_element("e1", text="", flags=("clickable",)),
+            make_element("e2", text="Go", bounds=Bounds(0, 10, 10, 20)),
+        ]
+    )
+    for pattern in ["\u200b", "\u200b\ufeff", " \u200b "]:
+        assert screen.find(text=pattern) == []
+        with pytest.raises(ElementNotFoundError):
+            screen.find_one(text=pattern)
+    assert [e.id for e in screen.find(text="")] == ["e1"]
+    assert [e.id for e in screen.find(text=" ")] == ["e1"]
+
+
+def test_cli_tap_with_both_spellings_on_screen(fake_adb, capsys):
+    both = Screen(
+        "main",
+        f"{SHOP}/.Main",
+        (
+            El((10, 10, 150, 60), text="Wi-Fi", go="main"),
+            El((10, 100, 150, 150), text="Wi\u200b-Fi", go="main"),
+        ),
+    )
+    android = FakeAndroid(fake_adb, SERIAL, (both,), start="main")
+    assert _cli(capsys, fake_adb, "tap", "--text", "Wi-Fi")[0] == 0
+    assert _cli(capsys, fake_adb, "tap", "--text", "Wi\u200b-Fi")[0] == 0
+    assert [i.point for i in android.inputs if i.kind == "tap"] == [(80, 35), (80, 125)]
+
+
+def test_cli_empty_pattern_does_not_tap_the_unlabeled_button(fake_adb, capsys):
+    blank = Screen(
+        "main", f"{SHOP}/.Main", (El((10, 10, 150, 60), text="", go="main"),)
+    )
+    android = FakeAndroid(fake_adb, SERIAL, (blank,), start="main")
+    code, _, _ = _cli(capsys, fake_adb, "tap", "--text", "\u200b")
+    assert code != 0
+    assert not [i for i in android.inputs if i.kind == "tap"]
