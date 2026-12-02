@@ -69,6 +69,13 @@ not in ``confirm_words``: a dialog button whose whole label is one of them is
 refused, a longer label that merely starts with one is not
 (`DIALOG_ONLY_EXACT_LABELS`). An ``on`` or ``オン`` that an older file lists
 by hand stays a confirm word.
+Version 13 added the rule ``press_row_part_of_switch_rows`` (a missing one reads
+`PRESS_ROW_PART_OF_SWITCH_ROWS`, False); a file written at version 13 must have
+it, and an older uiprobe refuses a version 13 file. With true, a pressing crawl
+may press the text part of a switch row of one of two fixed shapes, never its
+switch, and stops doing so for the run when a switch changed or a result is
+unknown (see `uiprobe.guards.switchrows`). It counts only while ``skip_toggles``
+and ``skip_two_target_rows`` are both true.
 
 ``[deny] except`` holds exception words (see `uiprobe.guards.word_matches`): a
 deny-word hit that lies completely inside one of them, where it stands as a
@@ -157,6 +164,7 @@ from uiprobe.guards import (
     DEFAULT_SCROLLS_PER_SCREEN,
     IRREVERSIBLE_PHRASES,
     MAX_SCROLL_AMOUNT,
+    PRESS_ROW_PART_OF_SWITCH_ROWS,
     Policy,
     _check_word,
     _confirm_form,
@@ -189,7 +197,7 @@ __all__ = [
 
 SETTINGS_FILE: Final = "uiprobe.toml"
 FORMAT_VERSION: Final = 1
-DEFAULTS_VERSION: Final = 12
+DEFAULTS_VERSION: Final = 13
 MAX_SETTINGS_BYTES: Final = 1024 * 1024
 
 # Every default list item with the defaults version that introduced it. Each
@@ -220,6 +228,8 @@ MAX_SETTINGS_BYTES: Final = 1024 * 1024
 # scrolls_per_screen, scroll_amount and scroll_incidents (no list items).
 # Version 12 added the dialog labels on and オン (`_EXACT_LABELS`), which count
 # only as the whole label of a button on a dialog; they are not confirm words.
+# Version 13 added the rule press_row_part_of_switch_rows (no list items; a
+# missing one reads PRESS_ROW_PART_OF_SWITCH_ROWS, False).
 _LATER_DENY: Final[dict[str, int]] = {
     "やり直": 2,
     "元に戻": 2,
@@ -230,7 +240,7 @@ _LATER_DENY: Final[dict[str, int]] = {
 # The [deny] except list has no built-in words. One added later starts at the
 # next defaults version (raise DEFAULTS_VERSION with it); before that, the
 # test that no default is tagged beyond the current version fails.
-_FIRST_EXCEPT: Final = 13
+_FIRST_EXCEPT: Final = 14
 # The dialog exact labels (`DIALOG_ONLY_EXACT_LABELS`) came with version 12.
 # A file lists them under [confirm] words, but they are not confirm words.
 _FIRST_EXACT: Final = 12
@@ -301,6 +311,7 @@ _BOOL_RULES: Final = (
     "replay_path",
     "back_on_other_screens",
     "scroll_lists",
+    "press_row_part_of_switch_rows",
 )
 # table -> key -> (lowest, highest) allowed value
 _INT_RANGES: Final[dict[str, dict[str, tuple[int, int]]]] = {
@@ -334,6 +345,7 @@ _LATER_RULES: Final[dict[str, int]] = {
     "replay_path": 5,
     "back_on_other_screens": 10,
     "scroll_lists": 11,
+    "press_row_part_of_switch_rows": 13,
 }
 # Keys of [limits] that a later version added, with that version (a missing one
 # takes its default).
@@ -359,6 +371,7 @@ _LATER_RULE_VALUES: Final[dict[str, bool]] = {
     "replay_path": True,
     "back_on_other_screens": False,
     "scroll_lists": DEFAULT_SCROLL_LISTS,
+    "press_row_part_of_switch_rows": PRESS_ROW_PART_OF_SWITCH_ROWS,
 }
 _TABLE_KEYS: Final[dict[str, frozenset[str]]] = {
     "deny": frozenset({"words", "except", "except_phrases", "remove"}),
@@ -409,6 +422,9 @@ class Settings:
     ``scroll_amount`` and ``scroll_incidents`` (defaults
     `DEFAULT_SCROLLS_PER_SCREEN`, `DEFAULT_SCROLL_AMOUNT` and
     `DEFAULT_SCROLL_INCIDENTS`), added with defaults version 11.
+    ``press_row_part_of_switch_rows`` (default
+    `PRESS_ROW_PART_OF_SWITCH_ROWS`, False), added with defaults version 13,
+    is the last field.
     """
 
     source: Path
@@ -470,6 +486,9 @@ class Settings:
     # are listed under ``[confirm] words`` in a file, but they are not confirm
     # words.
     dialog_exact_labels: tuple[str, ...] = DIALOG_ONLY_EXACT_LABELS
+    # Added with defaults version 13: press the text part of a switch row of
+    # one of two fixed shapes (off by default; `Policy` has the same field).
+    press_row_part_of_switch_rows: bool = PRESS_ROW_PART_OF_SWITCH_ROWS
 
 
 def _separators() -> str:
@@ -569,6 +588,7 @@ def policy_from_settings(
         also_target=settings.also_target,
         back_on_other_screens=settings.back_on_other_screens,
         scroll_lists=settings.scroll_lists,
+        press_row_part_of_switch_rows=settings.press_row_part_of_switch_rows,
         except_phrases=settings.deny_except_phrases,
         refuse_dialog_confirm=settings.refuse_dialog_confirm,
         edges=(
@@ -719,6 +739,13 @@ def render_default_settings() -> str:
         "# An app's own view of such a class can still react to the wheel (see",
         "# docs/safety.md). --scroll and --no-scroll override it for one run.",
         f"scroll_lists = {_toml_bool(DEFAULT_SCROLL_LISTS)}",
+        "# With true, a pressing crawl may press the TEXT part of a settings row",
+        "# that has a separate switch (Samsung One UI and AOSP rows of two fixed",
+        "# shapes), never the switch, and stops pressing such rows for the run when",
+        "# a switch changed or cannot be told. A switch that still moves under the",
+        "# press stays changed until someone sets it back. It counts only while",
+        "# skip_toggles and skip_two_target_rows are true (see docs/safety.md).",
+        f"press_row_part_of_switch_rows = {_toml_bool(PRESS_ROW_PART_OF_SWITCH_ROWS)}",
         '# also_target = ["com.example.helper"]   # apps the crawl may also press in; system UI and the home app are refused, the controls of permission screens are never tapped (they get BACK when back_on_other_screens is true)',  # noqa: E501
         f"min_visible_px = {MIN_VISIBLE_PX}",
         f"edge_top_px = {API36_TOP_PX}",
@@ -1500,6 +1527,7 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
         also_target=also_target,
         back_on_other_screens=flags["back_on_other_screens"],
         scroll_lists=flags["scroll_lists"],
+        press_row_part_of_switch_rows=flags["press_row_part_of_switch_rows"],
         scrolls_per_screen=limits["scrolls_per_screen"],
         scroll_amount=limits["scroll_amount"],
         scroll_incidents=limits["scroll_incidents"],

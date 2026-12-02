@@ -33,6 +33,7 @@ from uiprobe.crawl.actions import (
     Records,
     Relaunch,
     Reread,
+    RowPartResult,
     Scroll,
     SkippedElement,
     Stop,
@@ -42,9 +43,11 @@ from uiprobe.crawl.actions import (
     _check_clock,
 )
 from uiprobe.crawl.prints import _ids_unique, _Prints
+from uiprobe.crawl.rowpart import Anchor, _RowParts
 
 # Detail at runtime too, so that typing.get_type_hints(SkippedElement) works.
 from uiprobe.guards import (
+    _TWO_TARGET_DIVIDER,
     _WORD_REASONS,
     MAX_ELEMENTS,
     PERMISSION_PACKAGES,
@@ -62,7 +65,7 @@ from uiprobe.guards import (
 from uiprobe.model import Screen  # noqa: TC001
 
 if TYPE_CHECKING:
-    from uiprobe.guards import Judgement, Policy
+    from uiprobe.guards import Decision, Judgement, Policy
     from uiprobe.model import Element
 
 
@@ -110,6 +113,9 @@ class _Plan:
     # Which marks this proposal added (a deadline cancel removes only those).
     new_full: bool = True
     new_bare: bool = False
+    # The anchor of a switch row pressed at its text part (see
+    # `uiprobe.crawl.rowpart`), None for every other row.
+    row_anchor: Anchor | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -359,6 +365,13 @@ class CrawlEngine:
         self._replay_ids: set[int] = set()
         self._approved_bounds: tuple[int, ...] | None = None
         self._init_scrolling()
+        # The watches, results and stop of the row-part presses. Not part of
+        # `_State`: `withdraw` never takes a result or the stop back.
+        self._rowparts = _RowParts(
+            active=policy.press_row_part_of_switch_rows
+            and policy.skip_toggles
+            and policy.skip_two_target_rows
+        )
         # The action `next` returned last, with the state from before that
         # call, while it can still be withdrawn.
         self._returned: tuple[Action, _State] | None = None
@@ -418,6 +431,37 @@ class CrawlEngine:
     def stopped(self) -> Stop | None:
         """The stop that ended the crawl, or None while it goes on."""
         return self._stop
+
+    @property
+    def row_part_results(self) -> tuple[RowPartResult, ...]:
+        """What the presses on the text part of switch rows did to their
+        switches, in the order the results were found. Only ever added to; always
+        empty unless ``Policy.press_row_part_of_switch_rows`` is on (with
+        ``skip_toggles`` and ``skip_two_target_rows``)."""
+        return tuple(self._rowparts.results)
+
+    @property
+    def row_parts_stopped(self) -> str:
+        """Why no more row parts are pressed in this run (a switch changed, or
+        a result is unknown), or ``""`` while they may be."""
+        return self._rowparts.stop_reason
+
+    def note_action_id(self, action_id: int) -> None:
+        """Tell the engine the caller's own id of the action it is about to send
+        (the engine's results name it instead of its own count). Call it before
+        `recheck`."""
+        self._rowparts.writer_id = action_id
+
+    def release_row_part(self, action_id: int) -> None:
+        """The action ``action_id`` was closed as not sent: a row-part watch
+        opened for it is dropped, with no result."""
+        self._rowparts.release(action_id)
+
+    def finish_row_parts(self, reason: str) -> None:
+        """The run ends (``reason`` says how): a row-part watch with no proof yet
+        gets the result ``"unknown"``. Call it when the run ends, for every way
+        it can end."""
+        self._rowparts.finish(reason)
 
     def depth_of(self, screen_id: str) -> int | None:
         """The smallest known depth of a screen, None when it is unknown."""
@@ -480,6 +524,9 @@ class CrawlEngine:
         if returned is None or returned[0] is not action:
             msg = "action is not the unsent action that next() returned last"
             raise ValueError(msg)
+        # The device had to be proven again: a watch without proof cannot be
+        # answered. (The results and the stop are not part of the snapshot.)
+        self._rowparts.interrupt("the device was proven again")
         self._restore(returned[1])
         self._returned = None
 
@@ -604,6 +651,7 @@ class CrawlEngine:
             self._keyboard_back = False
         sid = None if screen is None else screen.screen_id
         on_target = screen is not None and self._is_target(screen, observation)
+        self._watch_rows(screen, observation, on_target=on_target)
         if sid is not None:
             self._note_screen(
                 sid,
@@ -651,12 +699,14 @@ class CrawlEngine:
             ValueError: `tap` is not the instance `next` returned last.
         """
         if isinstance(tap, Scroll):
+            self._read_rows(observation)
             return self._recheck_scroll(tap, observation)
         planned = self._planned
         if planned is None or planned.tap is not tap:
             msg = "tap is not the tap that next() returned last"
             raise ValueError(msg)
         self._planned = None
+        self._read_rows(observation)
         if self._past_deadline(observation.now):
             # Time is up: the reserved tap is cancelled, not refused, and the
             # next call of next() stops the crawl.
@@ -665,7 +715,9 @@ class CrawlEngine:
             # before it (a replay tap was tried earlier) stay.
             self._unmark_tried(tap.screen_id, tap.fingerprint, planned)
             return False
-        if self._press_allowed(planned, observation):
+        if self._press_allowed(planned, observation) and self._arm_row_part(
+            planned, observation
+        ):
             self._approved = tap
             self._approved_bounds = tuple(planned.element.bounds.to_list())
             return True
@@ -710,6 +762,7 @@ class CrawlEngine:
         self._approved = None
         self._returned = None  # sent: it can no longer be withdrawn
         self._sent += 1
+        self._rowparts.sent(self._sent)
         replay = tap is self._replay_tap
         if replay:
             self._replay_ids.add(self._sent)
@@ -803,6 +856,8 @@ class CrawlEngine:
         # counts toward MAX_REFUSALS, so a driver that never sends cannot keep
         # the crawl going without counted actions.
         unsent = self._approved
+        if unsent is not None:
+            self._rowparts.discard_unsent()
         if unsent is None and self._planned is not None:
             unsent = self._planned.tap
         self._planned = None
@@ -1221,7 +1276,7 @@ class CrawlEngine:
         self._pending = _Pending(self._sent, "relaunch", sid)
         return Relaunch()
 
-    def _on_target(
+    def _on_target(  # noqa: PLR0911 - one return per way a screen is left
         self,
         screen: Screen,
         sid: str,
@@ -1261,6 +1316,12 @@ class CrawlEngine:
         chosen: Tap | Scroll | None = self._next_tap(
             screen, sid, judgement, prints, refused_out=refused_out
         )
+        if chosen is None and self._rowparts.waiting():
+            # An open watch has its first agreeing read and awaits the second,
+            # at least a second later: read again (a few times) before the
+            # screen is left or the run ends.
+            self._rowparts.asked_reread()
+            return Reread()
         if chosen is None:
             chosen = self._next_scroll(
                 screen, sid, judgement, prints, refused_out=refused_out
@@ -1271,7 +1332,7 @@ class CrawlEngine:
             return self._finish(EXHAUSTED)
         return self._send_back(sid)
 
-    def _next_tap(
+    def _next_tap(  # noqa: PLR0912 - one branch per kind of row
         self,
         screen: Screen,
         sid: str,
@@ -1311,6 +1372,11 @@ class CrawlEngine:
                 shape = prints.shape(decision.element)
                 if (sid, shape) in self._volatile:
                     continue
+                row_anchor = None
+                if decision.switch_row is not None:
+                    row_anchor = self._row_part_anchor(sid, screen, prints, decision)
+                    if row_anchor is None:
+                        continue
                 if chosen is not None:
                     others.add(fingerprint)
                     continue
@@ -1322,6 +1388,7 @@ class CrawlEngine:
                     prints.labels(decision.element),
                     except_phrase=decision.except_phrase,
                     bare=key,
+                    row_anchor=row_anchor,
                 )
                 if not counting:
                     break
@@ -1677,10 +1744,13 @@ class CrawlEngine:
         ):
             self._abandon_replay()
             return None
+        # A switch row's text part is pressed once per run, never replayed.
         found = [
             d
             for d in judgement.pressable
-            if d.point is not None and prints.of(d.element) == way.fingerprint
+            if d.point is not None
+            and d.switch_row is None
+            and prints.of(d.element) == way.fingerprint
         ]
         if len(found) == 1:
             decision = found[0]
@@ -1747,6 +1817,98 @@ class CrawlEngine:
         if key not in self._skipped:
             self._skipped[key] = SkippedElement(sid, fingerprint, reasons, details)
 
+    # -- the row parts of switch rows (Policy.press_row_part_of_switch_rows) --------
+    # See `uiprobe.crawl.rowpart`. Every method is a no-op unless the rule is
+    # active, and none of this state is in `_State`.
+
+    def _watch_rows(
+        self,
+        screen: Screen | None,
+        observation: Observation,
+        *,
+        on_target: bool,
+    ) -> None:
+        """Give an observation to the row-part watches."""
+        rows = self._rowparts
+        if not rows.active:
+            return
+        pending = self._pending
+        kind = None if pending is None else pending.kind
+        if screen is None:
+            if kind in ("launch", "relaunch"):
+                rows.interrupt("the app was started again")
+            return
+        stayed = pending is not None and pending.from_screen_id == screen.screen_id
+        rows.observe(
+            screen,
+            _Prints(screen),
+            observation.now,
+            kind=kind,
+            stayed=stayed,
+            sent=self._sent,
+            on_target=on_target,
+        )
+
+    def _read_rows(self, observation: Observation) -> None:
+        """Give the read made right before a send to the row-part watches."""
+        screen = observation.screen
+        if self._rowparts.active and screen is not None and _ids_unique(screen):
+            self._rowparts.gate_read(screen, _Prints(screen))
+
+    def _row_part_anchor(
+        self, sid: str, screen: Screen, prints: _Prints, decision: Decision
+    ) -> Anchor | None:
+        """The anchor of a switch row that may be planned now, or None. A row
+        that cannot be pressed for good (row parts are stopped, the row is not
+        unique or was pressed) is recorded as skipped for the reasons it has
+        without the rule; while a watch is open it is only left for later."""
+        rows = self._rowparts
+        view = rows.view_of(screen, prints)
+        element = decision.element
+        anchor = view.anchor(element)
+        usable = (
+            not rows.stopped
+            and view.state_of(element) is not None
+            and len(view.matches(anchor)) == 1
+            and not rows.pressed(anchor, view.weak(element))
+        )
+        if not usable:
+            reasons = ("toggle",)
+            if any(
+                d.resource_id.endswith(_TWO_TARGET_DIVIDER)
+                for d in prints.descendants(element)
+            ):
+                reasons = ("toggle", "two_target_row")
+            self._add_skip(sid, prints.of(element), reasons)
+            return None
+        if rows.open_watch() is not None:
+            return None
+        return anchor
+
+    def _arm_row_part(self, plan: _Plan, observation: Observation) -> bool:
+        """For a plan on a switch row: open its watch from the fresh read (the
+        anchor must be the planned one and unique, with one switch, and no watch
+        open, row parts not stopped and the row not pressed). True for every
+        other plan."""
+        if plan.row_anchor is None:
+            return True
+        screen = observation.screen
+        if screen is None:
+            return False
+        rows = self._rowparts
+        view = rows.view_of(screen, _Prints(screen))
+        element = next(
+            (e for e in screen.elements if e.id == plan.tap.element_id), None
+        )
+        if element is None:
+            return False
+        found = rows.chance(view, element, plan.row_anchor)
+        if found is None:
+            return False
+        anchor, state = found
+        rows.arm(view, anchor, element, screen.screen_id, state=state, sent=self._sent)
+        return True
+
     def _only_labels_changed(self, plan: _Plan, observation: Observation) -> bool:
         """Whether the fresh screen has the planned element's structure and
         bounds with other labels, and nothing with the planned labels there."""
@@ -1794,7 +1956,8 @@ class CrawlEngine:
                 continue
             prints = _Prints(screen)
             return (
-                decision.point == tap.point
+                (decision.switch_row is None) == (plan.row_anchor is None)
+                and decision.point == tap.point
                 and decision.except_phrase == plan.except_phrase
                 and fresh == plan.element
                 and prints.descendants(fresh) == plan.below

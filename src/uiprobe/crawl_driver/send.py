@@ -89,6 +89,8 @@ class _SendMixin(_RunState):
         action_id = self._next_id
         screen = None if observation is None else observation.screen
         self.write_start(action_id, action, observation)
+        if isinstance(action, Tap):
+            self.engine.note_action_id(action_id)
         self.unsent = action_id
         reason, seen = self.gate(action, observation)
         self.unsent = None

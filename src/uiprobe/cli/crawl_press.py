@@ -28,7 +28,7 @@ from uiprobe.cli.parser import (
     _UsageError,
 )
 from uiprobe.crawl import Limits
-from uiprobe.crawl_driver import CrawlResult, _check_device
+from uiprobe.crawl_driver import CrawlResult, _check_device, row_part_notes
 from uiprobe.crawl_driver import crawl as crawl_run
 from uiprobe.crawl_preview import preview as make_preview
 from uiprobe.device import PIN_WAIT_STOPPED, Device
@@ -349,6 +349,7 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
             if policy.except_phrases
             else {}
         ),
+        **_row_part_plan(policy),
         "scroll_lists": False,  # set by `show_plan` from the run's own read
         "scroll_lists_source": scroll_source,
         "scroll_input": None,
@@ -541,6 +542,7 @@ def _press_plan_text(plan: dict[str, object], *, settings: str) -> str:
             *_also_target_plan(plan),
             *_except_phrases_plan(plan),
             *_press_scroll_text(plan),
+            *_row_part_text(plan),
             *(
                 []
                 if plan.get("record_text", True)
@@ -551,6 +553,35 @@ def _press_plan_text(plan: dict[str, object], *, settings: str) -> str:
             ),
         ]
     )
+
+
+def _row_part_plan(policy: Policy) -> dict[str, object]:
+    """The plan key about the text part of switch rows: only with the setting on
+    (``"active"``, or ``"ignored"`` while ``skip_toggles`` or
+    ``skip_two_target_rows`` is off), so a plan without the setting is unchanged."""
+    if not policy.press_row_part_of_switch_rows:
+        return {}
+    active = policy.skip_toggles and policy.skip_two_target_rows
+    return {"press_row_part_of_switch_rows": "active" if active else "ignored"}
+
+
+def _row_part_text(plan: dict[str, object]) -> list[str]:
+    """The plan line about pressing the text part of switch rows; none unless
+    the setting is on."""
+    state = plan.get("press_row_part_of_switch_rows")
+    if state == "active":
+        return [
+            "switch rows: the text part of rows with a separate switch is pressed,"
+            " never the switch; it stops on a detected or unknown change (see"
+            " docs/safety.md)"
+        ]
+    if state == "ignored":
+        return [
+            "switch rows: press_row_part_of_switch_rows is on in the settings file"
+            " but not used, because skip_toggles and skip_two_target_rows must both"
+            " be on"
+        ]
+    return []
 
 
 def _also_target_plan(plan: dict[str, object]) -> list[str]:
@@ -673,6 +704,7 @@ def _press_hints(
     ``--no-back-on-other-screens``) is not told to set what is already set.
     """
     hints: list[str] = []
+    hints.extend(row_part_notes(result.row_parts))
     refused = dict(result.not_sent)
     if refused.get("cover_unknown"):
         unknown = result.cover_unknown or "unknown"
@@ -755,9 +787,27 @@ def _press_result_text(result: CrawlResult, hints: list[str], moves: int) -> str
 def _press_json(
     plan: dict[str, object], result: CrawlResult, hints: list[str], moves: int
 ) -> dict[str, object]:
+    row_parts: dict[str, object] = {}
+    if plan.get("press_row_part_of_switch_rows") == "active":
+        row_parts["switch_row_parts"] = {
+            "results": [
+                {
+                    "action_id": found.action_id,
+                    "toggled": found.toggled,
+                    "screen_id": found.screen_id,
+                    "before": found.before,
+                    "after": found.after,
+                    "reason": found.reason,
+                    "late": found.late,
+                }
+                for found in result.row_parts
+            ],
+            "stopped": result.row_parts_stopped,
+        }
     return {
         "schema": CRAWL_RUN_SCHEMA,
         **plan,
+        **row_parts,
         "out": str(result.out),
         "stop_reason": result.stop_reason,
         "actions": result.actions,

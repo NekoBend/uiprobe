@@ -61,6 +61,7 @@ __all__ = [
     "RUN_SCHEMA",
     "RUN_START_SCHEMA",
     "SKIP_SCHEMA",
+    "SWITCH_ROW_SCHEMA",
     "TRANSITION_END_SCHEMA",
     "TRANSITION_START_SCHEMA",
     "RunFolderError",
@@ -71,6 +72,7 @@ RUN_START_SCHEMA: Final = "uiprobe.run_start/1"
 TRANSITION_START_SCHEMA: Final = "uiprobe.transition_start/1"
 TRANSITION_END_SCHEMA: Final = "uiprobe.transition_end/1"
 SKIP_SCHEMA: Final = "uiprobe.skip/1"
+SWITCH_ROW_SCHEMA: Final = "uiprobe.switch_row/1"
 RUN_SCHEMA: Final = "uiprobe.run/1"
 
 _SCREEN_ID: Final = re.compile(r"s-[0-9a-f]{12}")
@@ -461,6 +463,10 @@ class RunWriter:
         self._made_screens_folder = False
         self._starts_written = 0
         self._record_text = True
+        # Taps whose start line was written, and the actions closed as not
+        # sent: a switch row line may name only a tap that was not closed so.
+        self._tap_starts: set[int] = set()
+        self._unsent: set[int] = set()
 
     @classmethod
     def create(  # noqa: PLR0912, PLR0915 - one check and one key per setting
@@ -777,6 +783,8 @@ class RunWriter:
             line["except_phrase"] = _check_text("except_phrase", except_phrase)
         line.update(_after_scroll_field(action["kind"], after_scroll))
         self._append("transitions.jsonl", _json_text(line) + "\n", start=True)
+        if action["kind"] == "tap":
+            self._tap_starts.add(action_id)
 
     def write_transition_end(  # noqa: PLR0912 - one branch per kind of end line
         self,
@@ -840,6 +848,7 @@ class RunWriter:
                 "not_sent": True,
                 "reason": not_sent,
             }
+            self._unsent.add(action_id)
             if details:
                 shown = _check_details(details)
                 if not self._record_text and shown.get("window"):
@@ -868,6 +877,74 @@ class RunWriter:
         if dump_failed and scroll_effect is not None:
             msg = "scroll_effect needs a screen"
             raise ValueError(msg)
+        self._append("transitions.jsonl", _json_text(line) + "\n")
+
+    def can_write_switch_row(self, action_id: int) -> bool:
+        """Whether `write_switch_row` accepts the action: a tap whose start line
+        was written and that was not closed as not sent."""
+        return action_id in self._tap_starts and action_id not in self._unsent
+
+    def write_switch_row(
+        self,
+        action_id: int,
+        *,
+        toggled: bool | str,
+        title: str,
+        screen_id: str,
+        to_screen_id: str | None,
+        before: bool,
+        after: bool | None = None,
+        reason: str = "",
+        late: bool = False,
+    ) -> None:
+        """Write what a press on the text part of a switch row did to the row's
+        switch (a line of its own, schema ``uiprobe.switch_row/1``).
+
+        ``toggled`` is True when the switch's checked state changed, False when
+        it was seen unchanged twice a second apart, and ``"unknown"`` when that
+        could not be told (``reason`` says why). ``before`` is the state in the
+        read before the tap and ``after`` the state in the read that decided.
+        ``late`` marks a change found after an earlier line said False for
+        the same tap. The line comes after the start line of the tap, possibly
+        after later lines, and is not a start or end line: the alternation of
+        those is not changed by it. With ``record_text`` off the title is
+        written as ``""`` and named in ``hidden``.
+
+        Raises:
+            ValueError: The action is not a tap whose start line was written
+                and that was not closed as not sent (`can_write_switch_row`),
+                or `toggled` or a screen id is not valid.
+        """
+        if toggled != "unknown" and not isinstance(toggled, bool):
+            msg = 'toggled must be a bool or "unknown"'
+            raise ValueError(msg)
+        if not isinstance(before, bool) or not (
+            after is None or isinstance(after, bool)
+        ):
+            msg = "before and after must be bools"
+            raise ValueError(msg)
+        if not self.can_write_switch_row(action_id):
+            msg = "a switch row line needs the start line of a tap that was sent"
+            raise ValueError(msg)
+        line: dict[str, object] = {
+            "schema": SWITCH_ROW_SCHEMA,
+            "recorded_at": _stamp(_now()),
+            "action_id": _check_action_id(action_id),
+            "toggled": toggled,
+            "title": _check_text("title", title) if self._record_text else "",
+            "screen_id": _check_screen_id(screen_id),
+        }
+        if not self._record_text:
+            line["hidden"] = ["title"]
+        if to_screen_id is not None:
+            line["to_screen_id"] = _check_screen_id(to_screen_id)
+        line["before"] = before
+        if after is not None:
+            line["after"] = after
+        if reason:
+            line["reason"] = _check_text("reason", reason)
+        if late:
+            line["late"] = True
         self._append("transitions.jsonl", _json_text(line) + "\n")
 
     def write_skip(

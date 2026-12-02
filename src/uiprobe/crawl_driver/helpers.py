@@ -13,7 +13,7 @@ from uiprobe.guards import Policy, judge
 from uiprobe.model import Bounds, Element
 
 if TYPE_CHECKING:
-    from uiprobe.crawl import Action, SkippedElement
+    from uiprobe.crawl import Action, RowPartResult, SkippedElement
     from uiprobe.device import FocusedWindow
     from uiprobe.inputwindows import InputWindow
     from uiprobe.model import Screen
@@ -140,7 +140,35 @@ def _plain_policy(policy: Policy) -> Policy:
         dialog_exact_labels=_words("dialog_exact_labels", policy.dialog_exact_labels),
         scroll_lists=_flag("scroll_lists", policy.scroll_lists),
         except_phrases=_words("except_phrases", policy.except_phrases),
+        press_row_part_of_switch_rows=_flag(
+            "press_row_part_of_switch_rows", policy.press_row_part_of_switch_rows
+        ),
     )
+
+
+def row_part_notes(results: tuple[RowPartResult, ...]) -> list[str]:
+    """The summary notes for the row-part results that stopped the feature: a
+    switch that changed, and a result that is unknown (nothing else is noted;
+    no row title is named, so ``record_text`` off stays true)."""
+    notes: list[str] = []
+    for found in results:
+        where = (
+            f"the row pressed in action {found.action_id} on screen {found.screen_id}"
+        )
+        if found.toggled is True:
+            late = " (found by a later read)" if found.late else ""
+            notes.append(
+                f"the switch of {where} changed{late}; it stays changed until"
+                " someone sets it back (the crawl never presses a switch); no more"
+                " row parts were pressed"
+            )
+        elif found.toggled == "unknown":
+            notes.append(
+                f"whether the switch of {where} changed is unknown ({found.reason});"
+                " if it did, it stays changed until someone sets it back; no more"
+                " row parts were pressed"
+            )
+    return notes
 
 
 @dataclass(frozen=True, slots=True)

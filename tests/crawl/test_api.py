@@ -120,11 +120,13 @@ def test_only_the_listed_action_types_exist() -> None:
         "Transition",
         "SkippedElement",
         "Records",
+        "RowPartResult",
         "_Pending",
         "_Plan",
         "_Replay",
         "_ScrollPlan",
         "_State",
+        "_Watch",
         "_Way",
     }
     # `Scroll` is the one swipe the engine knows (upward, see its tests); the
@@ -165,6 +167,7 @@ APPROVED = {
     "uiprobe.crawl.actions",
     "uiprobe.crawl.engine",
     "uiprobe.crawl.prints",
+    "uiprobe.crawl.rowpart",
     "uiprobe.guards",
     "uiprobe.model",
 }
@@ -177,6 +180,7 @@ def test_crawl_py_imports_only_approved_modules_and_never_calls_replace() -> Non
         "actions.py",
         "engine.py",
         "prints.py",
+        "rowpart.py",
     ]
     for path in CRAWL_FILES:
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -291,7 +295,16 @@ def test_the_snapshot_holds_every_field_a_decision_can_change() -> None:
     # engine and not to _State would survive a withdraw.
     eng = engine()
     drive(eng, Phone(small_graph()))
-    fixed = {"_package", "_also", "_policy", "_limits", "_started_at", "_returned"}
+    # `_rowparts` is the row-part watches, results and stop: never taken back.
+    fixed = {
+        "_package",
+        "_also",
+        "_policy",
+        "_limits",
+        "_started_at",
+        "_returned",
+        "_rowparts",
+    }
     held = {f"_{f.name}" for f in fields(crawl._State)}
     assert set(vars(eng)) - fixed == held
     # and the values a snapshot keeps are copies, not the engine's own

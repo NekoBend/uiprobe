@@ -159,6 +159,28 @@ class _ObserveMixin(_RunState):
             screen.package == self.package or screen.package in self.also
         )
 
+    def write_row_parts(self) -> None:
+        """Write the engine's new row-part results (what a press on the text
+        part of a switch row did to its switch) as lines of transitions.jsonl. A
+        result whose tap cannot take a line (its start line was never written,
+        or it was closed as not sent) is left out; the summary still names it."""
+        results = self.engine.row_part_results
+        new = results[self._row_parts_written :]
+        self._row_parts_written = len(results)
+        for found in new:
+            if self.writer.can_write_switch_row(found.action_id):
+                self.writer.write_switch_row(
+                    found.action_id,
+                    toggled=found.toggled,
+                    title=found.title,
+                    screen_id=found.screen_id,
+                    to_screen_id=found.to_screen_id,
+                    before=found.before,
+                    after=found.after,
+                    reason=found.reason,
+                    late=found.late,
+                )
+
     def write_skips(self, *screens: Screen | None, tap: Tap | None = None) -> None:
         """Write the engine's new skipped elements; `screens` hold the elements.
 

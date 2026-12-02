@@ -61,6 +61,7 @@ class _LoopMixin(_RunState):
             if self.stopped():
                 return INTERRUPTED
             action = engine.next(observation)
+            self.write_row_parts()
             # A tap refused on reads an event crossed is released here: its
             # rows name elements of the screen it was chosen on.
             held, self.held = self.held, None
@@ -76,6 +77,7 @@ class _LoopMixin(_RunState):
                 observation = self.observe()
                 continue
             refused, fresh = self.send(action, observation)
+            self.write_row_parts()
             if refused != NOT_SENT_RECONNECTED and isinstance(action, Back | Relaunch):
                 self.note_landing(observation)  # a taken-back action is read again
             ending = self.ending(action, refused)
@@ -196,6 +198,8 @@ class _LoopMixin(_RunState):
     ) -> None:
         """Write a not_sent end line and count it for the result."""
         self.writer.write_transition_end(action_id, not_sent=reason, details=details)
+        # Nothing reached the device: a row-part watch opened for it goes.
+        self.engine.release_row_part(action_id)
         self.not_sent[reason] = self.not_sent.get(reason, 0) + 1
         if reason == NOT_SENT_COVER_UNKNOWN and details and self.cover_unknown is None:
             self.cover_unknown = str(details.get("unreadable", ""))
