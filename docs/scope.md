@@ -84,7 +84,8 @@ Limits and restart:
 
 Records:
 
-- Password fields are never written to the run folder with their text (no switch). `--no-record-text` keeps all screen texts out of it. Screenshots (`--screenshots`) are pixels and can show a password's characters; `--no-record-text` refuses them.
+- By default the run folder keeps the screens' texts (row names, labels and other visible text), so it can hold what the app showed. `--no-record-text` (or `record_text = false` in the settings file) keeps all screen texts out of it.
+- Password fields are never written to the run folder with their text (no switch). Screenshots (`--screenshots`) are pixels and can show a password's characters; `--no-record-text` refuses them.
 
 ## Known limits
 
@@ -94,7 +95,7 @@ The guards are word lists and structure checks on what `uiautomator` reports. Th
 
 - Python 3.12 or newer. CI runs Linux and Windows with Python 3.12, 3.13 and 3.14. macOS is not tested in CI. On Windows no test runs `adb start-server` as a real program (see [README](../README.md#requirements) and [Development](development.md)).
 - Needs `adb` and a device or emulator that adb sees.
-- The guards have been checked mostly on Android emulators, and in a few supervised runs on Samsung Galaxy phones (Android 16 and 17, including a foldable); other devices and Android versions may behave differently. The docs name no supported range of Android versions. What they record: API levels 24 to 37 in various notes (API 24 to 28 and 29 to 30 for the window list forms) (for example typing at API 24, 30 and 36, wheel input at API 36 and 37), a Samsung API 36 phone, and one capture on a foldable phone with Android 17.
+- The guards have been checked mostly on Android emulators, and in a few supervised runs on Samsung Galaxy phones (Android 16 and 17, including a foldable); other devices and Android versions may behave differently. The docs name no supported range of Android versions. They mention API levels 24 to 37. The window list is read in two older forms, API 24 to 28 and API 29 to 30, besides the current one. Typing was checked at API 24, 30 and 36, and wheel input at API 36 and 37. Samsung phones were checked at API 36 and, on a foldable, Android 17.
 
 ## Not supported
 
