@@ -204,3 +204,45 @@ def test_the_run_folder_never_holds_the_reason(
     assert files
     for path in files:
         assert b"idle state" not in path.read_bytes(), path
+
+
+@pytest.mark.parametrize(
+    ("raw", "cleaned"),
+    [
+        ("outer ERROR: inner", "outer ERROR: inner"),
+        ("  \n ERROR:  first", "first"),
+        ("ERROR: \x1b(B", ""),
+        ("ERROR: a\x1b(Bb\x1b)0c\x1b#8d", "a b c d"),
+    ],
+)
+def test_the_prefix_is_anchored_and_escapes_with_intermediates_go(raw, cleaned):
+    assert dump_failure_reason(raw) == cleaned
+
+
+def test_a_huge_reply_costs_a_bounded_prefix(phone, monkeypatch):
+    seen = []
+    real = dump_failure_reason
+
+    def spy(text):
+        seen.append(len(text))
+        return real(text)
+
+    monkeypatch.setattr("uiprobe.device.reads.dump_failure_reason", spy)
+    assert real("x" * 16_000_000) == "x" * 200
+    assert real("\x1b]" + "y" * 16_000_000) == ""
+    failing(phone, b"ERROR: " + b"z" * 3_000_000)
+    error = dump_error(phone)
+    assert error.code == "dump_failed"
+    assert error.details["device_reason"] == "z" * 200
+
+
+def test_a_failing_cleaner_keeps_the_plain_dump_error(phone, monkeypatch):
+    def broken(_text):
+        raise MemoryError
+
+    monkeypatch.setattr("uiprobe.device.reads.dump_failure_reason", broken)
+    failing(phone, IDLE)
+    error = dump_error(phone)
+    assert error.message == "uiautomator dump failed"
+    assert "device_reason" not in error.details
+    assert error.details["output"] == "ERROR: could not get idle state."

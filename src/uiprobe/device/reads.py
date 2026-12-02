@@ -25,14 +25,17 @@ DUMP_MESSAGE_LIMIT: Final = 500
 DUMP_REASON_LIMIT: Final = 200
 
 # Terminal control sequences a device could print: CSI and OSC (7-bit and the
-# 8-bit CSI), and any other two-character escape.
+# 8-bit CSI), escapes with intermediate bytes (``ESC ( B``), and any other
+# two-character escape.
 _CONTROL_SEQUENCE: Final = re.compile(
     r"\x1b\[[0-?]*[ -/]*[@-~]"
     r"|\x9b[0-?]*[ -/]*[@-~]"
     r"|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?"
+    r"|\x1b[ -/]+[0-~]"
     r"|\x1b[@-_]"
 )
-_ERROR_PREFIX: Final = re.compile(r"error:\s*", re.IGNORECASE)
+_ERROR_PREFIX: Final = re.compile(r"^error:\s*", re.IGNORECASE)
+DUMP_REASON_INPUT_LIMIT: Final = 4096
 
 
 def dump_failure_reason(output: str) -> str:
@@ -41,14 +44,16 @@ def dump_failure_reason(output: str) -> str:
     The text comes from the device, so it is cleaned strictly: terminal
     control sequences go, whitespace of any kind becomes one space, every
     character that is not printable (control, format, unassigned, surrogate) is
-    dropped, a leading ``ERROR:`` is removed, and the result is cut to
-    `DUMP_REASON_LIMIT` characters. Empty when nothing is left.
+    dropped, an ``ERROR:`` at the very start is removed, and the result is cut
+    to `DUMP_REASON_LIMIT` characters. Only the first `DUMP_REASON_INPUT_LIMIT`
+    characters of `output` are looked at, so a huge reply costs nothing. Empty
+    when nothing is left.
     """
-    text = _CONTROL_SEQUENCE.sub(" ", output)
+    text = _CONTROL_SEQUENCE.sub(" ", output[:DUMP_REASON_INPUT_LIMIT])
     text = "".join(
         " " if c.isspace() else c for c in text if c.isspace() or c.isprintable()
     )
-    text = _ERROR_PREFIX.sub("", " ".join(text.split()), count=1)
+    text = _ERROR_PREFIX.sub("", " ".join(text.split()))
     return text[:DUMP_REASON_LIMIT].strip()
 
 
@@ -196,7 +201,9 @@ class _ReadsMixin(_DeviceState):
                     "output": output.strip()[:DUMP_MESSAGE_LIMIT]
                 }
                 message = "uiautomator dump failed"
-                reason = dump_failure_reason(output)
+                reason = ""
+                with contextlib.suppress(Exception):
+                    reason = dump_failure_reason(output)
                 if reason:
                     details["device_reason"] = reason
                     message += f" (the device said: {reason})"
