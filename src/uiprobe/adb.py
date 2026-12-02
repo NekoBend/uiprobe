@@ -455,6 +455,12 @@ def _connect_sliced(
                 while True:
                     piece = min(WAIT_SLICE, deadline - time.perf_counter())
                     if piece <= 0:
+                        # The deadline can pass while this process is paused
+                        # (a host waking from sleep, a loaded machine), even
+                        # before the first wait. A connect that completed in
+                        # the meantime is not a timeout, so look once more.
+                        if selector.select(0):
+                            break
                         msg = "timed out"
                         raise TimeoutError(msg)
                     # Not select.select: it raises ValueError for a descriptor
