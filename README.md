@@ -4,6 +4,18 @@
 
 uiprobe saves the screen structure of an Android app and sends taps, swipes and keys to it. It runs `uiautomator dump` on a device or emulator through `adb`, parses the XML, and gives you the result as a Python object, as JSON, or as an indented text tree. It uses only the Python standard library, and by default it talks only to the local adb server (`--adb-server` or `ADB_SERVER_SOCKET` can name another address; see [Options](docs/commands.md#options)).
 
+## Safe by default
+
+These defaults keep a crawl from pressing the wrong thing. Each can be changed, and none is a guarantee (see [What uiprobe 0.1 does and does not do](docs/scope.md) and [Safety](docs/safety.md)).
+
+- `crawl` previews and presses nothing until you give `--press` (or set `press = true` in the settings file).
+- A pressing crawl runs on an emulator only. A real device needs `--allow-real-device` on every run.
+- It never presses a button with a deny word (buy, pay, send, delete, sign in, turn off, ...), a confirm button next to one, or any element of a screen that says it cannot be undone.
+- It never presses switches, checkboxes, sliders, text fields or password fields, and it never types.
+- It presses only in the app you name, and only where a window of that app takes the tap.
+- On a screen of another app it starts your app again; it presses BACK there only with `--back-on-other-screens`.
+- It does not scroll unless you ask (`--scroll`), and it stops after 300 actions or 30 minutes.
+
 ## Status
 
 uiprobe is alpha software: the command line, the JSON formats and the Python API may change in any later version. This is a development snapshot, version 0.1.0a1.dev0; no alpha is tagged yet.
