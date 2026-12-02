@@ -141,6 +141,36 @@ class _View:
             and self.anchor(e) == anchor
         ]
 
+    def _key_of(self, e: Element) -> tuple[object, ...]:
+        """What tells a checkable element apart: the anchor of the row it is in
+        (the nearest clickable above it, else itself), its class, resource id and
+        its place in that row."""
+        row = next(
+            (a for a in reversed(self.prints.ancestors(e)) if "clickable" in a.flags),
+            e,
+        )
+        below = [row, *self.prints.descendants(row)]
+        place = next((n for n, x in enumerate(below) if x.id == e.id), -1)
+        return (self.anchor(row), e.class_name, e.resource_id, place)
+
+    def snapshot(self) -> tuple[dict[tuple[object, ...], bool], bool]:
+        """Every checkable element of the screen: its key and checked state, and
+        whether two of them have the same key (they cannot be told apart)."""
+        found: dict[tuple[object, ...], bool] = {}
+        dup = False
+        for e in self.screen.elements:
+            if "checkable" not in e.flags:
+                continue
+            key = self._key_of(e)
+            dup = dup or key in found
+            found[key] = "checked" in e.flags
+        return found, dup
+
+    def switch_key(self, row: Element) -> tuple[object, ...] | None:
+        """The key of the row's one checkable element."""
+        found = [e for e in self.prints.descendants(row) if "checkable" in e.flags]
+        return self._key_of(found[0]) if len(found) == 1 else None
+
     def state_of(self, row: Element) -> bool | None:
         """The checked state of the row's one checkable element, None when it
         does not hold exactly one."""
@@ -158,6 +188,9 @@ class _Watch:
     weak: tuple[object, ...]
     title: str
     screen_id: str
+    package: str
+    snap: dict[tuple[object, ...], bool]
+    focus: tuple[object, ...] | None
     before: bool
     sent_at: int
     action_id: int | None
@@ -214,9 +247,9 @@ class _RowParts:
         self, view: _View, row: Element, anchor: Anchor | None = None
     ) -> tuple[Anchor, bool] | None:
         """``(anchor, state)`` of ``row`` when a press may be planned on it:
-        the anchor is unique on the screen and the row holds one switch; None
-        otherwise (also when row parts are stopped, a watch is open or the row
-        was pressed already)."""
+        the anchor is unique on the screen, the row holds one switch and no two
+        checkable elements of the screen look alike; None otherwise (also when
+        row parts are stopped, a watch is open or the row was pressed already)."""
         if self.stopped or self.open_watch() is not None:
             return None
         found = view.anchor(row)
@@ -227,6 +260,7 @@ class _RowParts:
             state is None
             or len(view.matches(found)) != 1
             or self.pressed(found, view.weak(row))
+            or view.snapshot()[1]
         ):
             return None
         return found, state
@@ -241,11 +275,22 @@ class _RowParts:
         state: bool,
         sent: int,
     ) -> None:
-        """Open the watch of an approved press (before it is sent)."""
+        """Open the watch of an approved press (before it is sent): every
+        checkable element of the screen is recorded with its state."""
         title = _title_of(view.prints, row)[:_NAME_LIMIT]
+        snap, _dup = view.snapshot()
         self._watches.append(
             _Watch(
-                anchor, view.weak(row), title, screen_id, state, sent, self.writer_id
+                anchor,
+                view.weak(row),
+                title,
+                screen_id,
+                view.screen.package,
+                snap,
+                view.switch_key(row),
+                state,
+                sent,
+                self.writer_id,
             )
         )
         self.writer_id = None
@@ -306,36 +351,73 @@ class _RowParts:
         else:
             w.phase = "clear"
 
-    def _compare(self, w: _Watch, view: _View) -> bool:
-        """Look for a difference of ``w`` in ``view`` (every read does). True
-        when the watch got its final result."""
-        found = view.matches(w.anchor)
-        states = [view.state_of(e) for e in found]
-        if len(found) >= 2:
-            if w.phase == "open" or any(
-                s is not None and s != w.before for s in states
-            ):
-                self._record(w, toggled="unknown", reason="the row has a look-alike")
-                return True
-            return False
-        if len(found) == 1 and states[0] is not None and states[0] != w.before:
-            self._record(w, toggled=True, after=states[0], late=w.phase == "clear")
-            return True
-        return False
+    def _verdict(  # noqa: PLR0911 - one return per kind of answer
+        self, w: _Watch, view: _View, *, lenient: bool = False
+    ) -> tuple[str, str, bool | None]:
+        """What ``view`` shows of the watch: ``("other", ...)`` when it is not
+        the pressed screen (nothing is proved by it), ``("same", ...)`` when
+        every checkable element matches one to one with the same state,
+        ``("changed", ...)`` when the same elements have another state and
+        ``("unknown", reason, ...)`` when they cannot be matched one to one.
+        The third value is the pressed row's switch state in this read."""
+        if view.screen.package != w.package:
+            return "other", "", None
+        now, dup = view.snapshot()
+        same_keys = set(now) == set(w.snap)
+        common = set(now) & set(w.snap)
+        after = None if w.focus is None else now.get(w.focus)
+        # The pressed screen is the one with the same id, or one that still
+        # holds some of its checkable elements (a screen that gained or lost
+        # one has another id); a read with none of them proves nothing.
+        if view.screen.screen_id != w.screen_id and not common:
+            return "other", "", after
+        if any(now[k] != w.snap[k] for k in common):
+            return "changed", "", after
+        if dup:
+            return "unknown", "the row has a look-alike", after
+        if not same_keys:
+            if lenient:
+                return "other", "", after
+            reason = (
+                "the row is missing on its screen"
+                if w.focus not in now
+                else "the checkable elements of the screen are not the same ones"
+            )
+            return "unknown", reason, after
+        return "same", "", after
+
+    def _apply(
+        self, w: _Watch, view: _View, *, lenient: bool = False
+    ) -> tuple[str, bool | None]:
+        """Record a change or an unknown result of ``w`` that ``view`` shows;
+        return the verdict and the pressed switch's state."""
+        kind, reason, after = self._verdict(w, view, lenient=lenient)
+        if kind == "changed":
+            neighbour = "" if after != w.before else "another switch changed"
+            self._record(
+                w,
+                toggled=True,
+                after=after,
+                reason=neighbour,
+                late=w.phase == "clear",
+            )
+        elif kind == "unknown":
+            self._record(w, toggled="unknown", after=after, reason=reason)
+        return kind, after
 
     # -- reads -------------------------------------------------------------------
 
     def gate_read(self, screen: Screen, prints: _Prints) -> None:
-        """The read made right before something is sent: only differences are
-        looked for."""
+        """The read made right before something is sent, or the last one before
+        the run ends: only differences are looked for."""
         if not self.active:
             return
         view = self.view_of(screen, prints)
         for w in self._watches:
             if w.phase != "final":
-                self._compare(w, view)
+                self._apply(w, view)
 
-    def observe(  # noqa: PLR0912 - one branch per fact of a read
+    def observe(
         self,
         screen: Screen,
         prints: _Prints,
@@ -361,33 +443,21 @@ class _RowParts:
                 continue
             if w.phase == "open" and w.to_screen_id is None and w.sent:
                 w.to_screen_id = screen.screen_id
-            if self._compare(w, view) or w.phase != "open":
+            verdict, after = self._apply(w, view, lenient=kind == "scroll")
+            if verdict in ("changed", "unknown") or w.phase != "open":
                 continue
             if sent - w.sent_at >= WATCH_ACTIONS:
                 self._record(w, toggled="unknown", reason="no proof after 20 actions")
                 continue
-            found = view.matches(w.anchor)
-            if not found:
-                if screen.screen_id == w.screen_id:
-                    self._record(
-                        w, toggled="unknown", reason="the row is missing on its screen"
-                    )
-                continue
-            state = view.state_of(found[0])
-            if state is None:
-                self._record(
-                    w, toggled="unknown", reason="the switch is not in the row"
-                )
-                continue
             comparable = kind in (None, "back") or (
                 kind in ("tap", "scroll") and stayed
             )
-            if not comparable:
+            if verdict != "same" or not comparable:
                 continue
             if w.first_equal is None:
                 w.first_equal = now
             elif now - w.first_equal >= AGREE_SECONDS:
-                self._record(w, toggled=False, after=state)
+                self._record(w, toggled=False, after=after)
 
     # -- ends --------------------------------------------------------------------
 

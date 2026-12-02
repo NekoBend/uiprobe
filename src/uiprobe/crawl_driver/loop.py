@@ -59,6 +59,10 @@ class _LoopMixin(_RunState):
             self.report_progress(observation)  # the first launch is closed
         while observation is not None:
             if self.stopped():
+                # The read was made and will not be decided on: a change in it
+                # still counts for a watch that is open.
+                engine.read_before_end(observation)
+                self.write_row_parts()
                 return INTERRUPTED
             action = engine.next(observation)
             self.write_row_parts()

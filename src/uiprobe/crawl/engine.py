@@ -371,6 +371,7 @@ class CrawlEngine:
             active=policy.press_row_part_of_switch_rows
             and policy.skip_toggles
             and policy.skip_two_target_rows
+            and policy.check_tap_window
         )
         # The action `next` returned last, with the state from before that
         # call, while it can still be withdrawn.
@@ -456,6 +457,28 @@ class CrawlEngine:
         """The action ``action_id`` was closed as not sent: a row-part watch
         opened for it is dropped, with no result."""
         self._rowparts.release(action_id)
+
+    def interrupt_row_parts(self, reason: str) -> None:
+        """Something happened to the device or the run that leaves a row-part
+        watch without proof unanswerable (the device was proven again): its
+        result is ``"unknown"``. Call it as soon as it is known, before the
+        next read is given to the engine."""
+        self._rowparts.interrupt(reason)
+
+    def read_before_end(self, observation: Observation) -> None:
+        """Give a read that was made but will not be decided on (the run ends
+        right after it) to the row-part watches: a change in it is recorded."""
+        self._read_rows(observation)
+
+    def is_row_part(self, tap: Tap) -> bool:
+        """Whether ``tap`` (the one `next` returned last, before `recheck`) is a
+        press on the text part of a switch row."""
+        planned = self._planned
+        return (
+            planned is not None
+            and planned.tap is tap
+            and planned.row_anchor is not None
+        )
 
     def finish_row_parts(self, reason: str) -> None:
         """The run ends (``reason`` says how): a row-part watch with no proof yet
@@ -1869,6 +1892,7 @@ class CrawlEngine:
         usable = (
             not rows.stopped
             and view.state_of(element) is not None
+            and not view.snapshot()[1]
             and len(view.matches(anchor)) == 1
             and not rows.pressed(anchor, view.weak(element))
         )

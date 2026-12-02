@@ -230,12 +230,14 @@ MAX_SETTINGS_BYTES: Final = 1024 * 1024
 # only as the whole label of a button on a dialog; they are not confirm words.
 # Version 13 added the rule press_row_part_of_switch_rows (no list items; a
 # missing one reads PRESS_ROW_PART_OF_SWITCH_ROWS, False).
+# The defaults version that added the state-changing deny words (forget, ...).
+_STATE_WORDS_VERSION: Final = 7
 _LATER_DENY: Final[dict[str, int]] = {
     "やり直": 2,
     "元に戻": 2,
     "restart": 2,
     "undo": 2,
-    **dict.fromkeys(_STATE_DENY_WORDS, 7),
+    **dict.fromkeys(_STATE_DENY_WORDS, _STATE_WORDS_VERSION),
 }
 # The [deny] except list has no built-in words. One added later starts at the
 # next defaults version (raise DEFAULTS_VERSION with it); before that, the
@@ -1135,9 +1137,10 @@ def _exceptions(
                 " an exception cannot let its own deny word through: to let it"
                 " through, remove the deny word instead. If this file was written"
                 " by an older uiprobe, the deny word may be a default that a later"
-                f" defaults version added (current: {DEFAULTS_VERSION}, which added"
-                " forget, disconnect and others): drop the word from [deny] except"
-                " (it is now a default deny word), or add it to [deny] remove",
+                f" defaults version added (version {_STATE_WORDS_VERSION} added"
+                f" forget, disconnect and others; current: {DEFAULTS_VERSION}):"
+                " drop the word from [deny] except (it is now a default deny"
+                " word), or add it to [deny] remove",
             )
         else:
             warnings.append(

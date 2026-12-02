@@ -172,6 +172,8 @@ class _Judge:
             policy.press_row_part_of_switch_rows
             and policy.skip_toggles
             and policy.skip_two_target_rows
+            and policy.check_tap_window
+            and self.screen.rotation == 0
         ):
             return None
         if i not in self._switch_rows:
@@ -1501,6 +1503,8 @@ def judge(
         # A row an exception phrase lets through is still unsafe for the wheel:
         # the phrase lets a tap through, nothing else.
         unsafe |= frozenset(d.element.id for d in decisions if d.except_phrase)
+    # The wheel never goes to a switch row, whatever the setting says.
+    unsafe |= frozenset(d.element.id for d in decisions if d.switch_row is not None)
     return Judgement(
         decisions,
         dialog=state.dialog,

@@ -19,7 +19,8 @@ Both shapes (the ids and classes are fixed in code, not settings):
   ``android.widget.Switch`` that is clickable and the only clickable element
   apart from R; exactly one divider (an id ending ``:id/switch_divider_normal``
   or ``:id/two_target_divider``); nothing disabled or scrollable; and exactly
-  one ``:id/title`` element with a text, to the left of the divider.
+  one ``:id/title`` element with a text, inside the row and to the left of the
+  divider. The row is judged only while the screen's rotation is 0.
 * Samsung (the divider is ``:id/switch_divider_normal`` D): F has one child G,
   which is not clickable, and G holds exactly D and then ``:id/switch_widget``
   S, both without children (4 levels below R).
@@ -67,7 +68,11 @@ from uiprobe.guards.constants import (
 )
 from uiprobe.guards.scroll import _is_decoration
 from uiprobe.guards.tree import _Tree  # noqa: TC001 (annotations are resolved)
-from uiprobe.model import Bounds, Element  # noqa: TC001 (annotations are resolved)
+from uiprobe.model import (  # noqa: TC001 (annotations are resolved)
+    Bounds,
+    Element,
+    Screen,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -149,8 +154,22 @@ def _shape_ok(tree: _Tree, i: int, s: int, d: int) -> bool:
     )
 
 
-def _title_ok(tree: _Tree, members: Sequence[int], divider: Bounds) -> bool:
-    """Exactly one ``:id/title`` element, with a text, left of the divider."""
+def _own_decoration(screen: Screen, element: Element) -> bool:
+    """Samsung's empty ``round_corner`` view in the screen's own package: no
+    text, description or hint, no flag at all (so not clickable, focusable or
+    checkable), no child, and exactly that resource id."""
+    return (
+        _is_decoration(screen, element)
+        and element.package == screen.package
+        and element.resource_id == f"{screen.package}:id/round_corner"
+    )
+
+
+def _title_ok(
+    tree: _Tree, members: Sequence[int], row: Bounds, divider: Bounds
+) -> bool:
+    """Exactly one ``:id/title`` element, with a text, inside the row and left
+    of the divider (so inside the text part)."""
     titles = [
         tree.elements[j]
         for j in members
@@ -159,7 +178,13 @@ def _title_ok(tree: _Tree, members: Sequence[int], divider: Bounds) -> bool:
     if len(titles) != 1:
         return False
     title = titles[0]
-    return bool(title.text.strip()) and title.bounds.right <= divider.left
+    return (
+        bool(title.text.strip())
+        and title.bounds.width > 0
+        and title.bounds.height > 0
+        and _inside(title.bounds, row)
+        and title.bounds.right <= divider.left
+    )
 
 
 def _edge_ok(tree: _Tree, i: int) -> bool:
@@ -240,7 +265,7 @@ def _point_ok(
     holding = [
         j
         for j, e in enumerate(elements)
-        if _holds(e.bounds, point) and not _is_decoration(tree.screen, e)
+        if _holds(e.bounds, point) and not _own_decoration(tree.screen, e)
     ]
     if not holding:
         return False
@@ -287,7 +312,7 @@ def find_switch_row(
         )
         or any(_CLICKABLE in elements[j].flags for j in members if j not in (i, s))
         or not _shape_ok(tree, i, s, d)
-        or not _title_ok(tree, members, divider.bounds)
+        or not _title_ok(tree, members, row.bounds, divider.bounds)
         or not _geometry_ok(tree, i, display, divider.bounds, switch.bounds)
     ):
         return None

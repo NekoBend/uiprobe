@@ -29,7 +29,8 @@ ACTIVE_LINE = (
 )
 IGNORED_LINE = (
     "switch rows: press_row_part_of_switch_rows is on in the settings file but not"
-    " used, because skip_toggles and skip_two_target_rows must both be on"
+    " used, because skip_toggles, skip_two_target_rows and the tap window check"
+    " (no --no-tap-window-check) must all be on"
 )
 
 
@@ -202,3 +203,13 @@ def test_the_json_plan_carries_the_state_only_with_the_setting_on(
     data = json.loads(out)
     assert "press_row_part_of_switch_rows" not in data
     assert "switch_row_parts" not in data
+
+
+def test_the_plan_says_why_the_feature_is_off_without_the_window_check():
+    off = crawl_press._row_part_plan(
+        Policy(press_row_part_of_switch_rows=True, check_tap_window=False)
+    )
+    assert off == {"press_row_part_of_switch_rows": "ignored"}
+    (line,) = crawl_press._row_part_text(off)
+    assert "tap window check" in line
+    assert "--no-tap-window-check" in line

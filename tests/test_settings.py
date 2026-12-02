@@ -3556,3 +3556,25 @@ def test_the_row_part_key_reaches_the_policy_and_the_copy_keeps_it(tmp_path):
     )
     with pytest.raises(TypeError, match="press_row_part_of_switch_rows must be a bool"):
         guards.Policy(press_row_part_of_switch_rows=1)  # ty: ignore[invalid-argument-type]
+
+
+def test_the_generated_file_differs_from_the_version_12_file_only_by_the_new_key():
+    # The generator writes every key, so version 13 adds the key (false) with its
+    # comment and moves defaults_version to 13; nothing else changes.
+    new = render_default_settings()
+    assert ROW_PART_COMMENT in new
+    restored = new.replace(ROW_PART_COMMENT, "").replace(
+        "defaults_version = 13", "defaults_version = 12"
+    )
+    assert restored == V12_FILE.read_text(encoding="utf-8")
+
+
+def test_a_version_6_disconnect_exception_credits_the_version_that_added_the_word(
+    tmp_path,
+):
+    text = version_text(6).replace("except = []", 'except = ["disconnect"]', 1)
+    refused(
+        write(tmp_path, text),
+        "[deny] except",
+        "version 7 added forget, disconnect and others; current: 13",
+    )

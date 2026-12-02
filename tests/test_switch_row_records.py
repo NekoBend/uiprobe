@@ -237,13 +237,25 @@ class Stub:
         self.not_sent = {}
         self.cover_unknown = None
         self.cover_rule = None
-        self.device = SimpleNamespace(repins=[], serial="emulator-5554")
+        self.device = SimpleNamespace(repins=[], serial="emulator-5554", pin_epoch=0)
+        self._row_part_epoch = 0
+        self.check_row_part_epoch = MethodType(_ObserveMixin.check_row_part_epoch, self)
         self.repins_before = 0
         self.write_row_parts = MethodType(_ObserveMixin.write_row_parts, self)
         self.end_not_sent = MethodType(_LoopMixin.end_not_sent, self)
 
     def count(self):
         return 1, self.writer.starts_written
+
+
+_OPEN: list[RunWriter] = []
+
+
+@pytest.fixture(autouse=True)
+def _close_writers():
+    yield
+    while _OPEN:
+        _OPEN.pop().close()
 
 
 def make(tmp_path, *, text=True):
@@ -262,6 +274,7 @@ def make(tmp_path, *, text=True):
         record_text=text,
     )
     engine.start()
+    _OPEN.append(writer)
     return Stub(engine, writer), engine, writer
 
 
@@ -358,3 +371,50 @@ def test_nothing_is_written_when_a_result_has_no_tap_line_to_hang_on(tmp_path):
     stub.write_row_parts()
     assert len(engine.row_part_results) == 1  # still a result, for the notes
     assert not (tmp_path / "run" / "transitions.jsonl").exists()
+
+
+def _pressed_and_flipped(tmp_path):
+    screen = page(("samsung", "Wi-Fi", False), ("plain", "Other", False))
+    stub, engine, writer = make(tmp_path)
+    writer.write_transition_start(1, "launch")
+    writer.write_transition_end(1, screen.screen_id)
+    tap = approved_tap(stub, engine, screen, 2)
+    engine.tap_sent(tap)
+    return screen, stub, engine, writer
+
+
+def rows_written(tmp_path):
+    return [
+        x
+        for x in lines_of(tmp_path / "run" / "transitions.jsonl")
+        if x["schema"] == "uiprobe.switch_row/1"
+    ]
+
+
+def test_an_interrupt_before_the_append_does_not_lose_the_record(tmp_path, monkeypatch):
+    screen, stub, engine, writer = _pressed_and_flipped(tmp_path)
+    engine.next(seen(flag_flipped(screen, "r0s", checked=True), 1.0))
+    assert len(engine.row_part_results) == 1
+
+    def interrupted(*_args, **_kwargs):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(writer, "write_switch_row", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            stub.write_row_parts()
+    assert stub._row_parts_written == 0  # not counted: nothing is on disk
+    stub.write_row_parts()  # what the run's end does
+    assert [x["toggled"] for x in rows_written(tmp_path)] == [True]
+    assert stub._row_parts_written == 1
+
+
+def test_a_move_of_the_transport_between_the_agreeing_reads_is_unknown(tmp_path):
+    screen, stub, engine, _writer = _pressed_and_flipped(tmp_path)
+    engine.next(seen(screen, 1.0))  # the first agreeing read
+    stub.device.pin_epoch = 1  # the device was proven again
+    stub.write_row_parts()
+    engine.next(seen(screen, 2.5))  # the second would have proved "no change"
+    stub.write_row_parts()
+    assert [x["toggled"] for x in rows_written(tmp_path)] == ["unknown"]
+    assert engine.row_parts_stopped

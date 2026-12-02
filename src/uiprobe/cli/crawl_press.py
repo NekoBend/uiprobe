@@ -561,7 +561,9 @@ def _row_part_plan(policy: Policy) -> dict[str, object]:
     ``skip_two_target_rows`` is off), so a plan without the setting is unchanged."""
     if not policy.press_row_part_of_switch_rows:
         return {}
-    active = policy.skip_toggles and policy.skip_two_target_rows
+    active = (
+        policy.skip_toggles and policy.skip_two_target_rows and policy.check_tap_window
+    )
     return {"press_row_part_of_switch_rows": "active" if active else "ignored"}
 
 
@@ -578,8 +580,8 @@ def _row_part_text(plan: dict[str, object]) -> list[str]:
     if state == "ignored":
         return [
             "switch rows: press_row_part_of_switch_rows is on in the settings file"
-            " but not used, because skip_toggles and skip_two_target_rows must both"
-            " be on"
+            " but not used, because skip_toggles, skip_two_target_rows and the"
+            " tap window check (no --no-tap-window-check) must all be on"
         ]
     return []
 
