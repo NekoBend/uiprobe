@@ -301,15 +301,52 @@ class _NextRunNames:
         self._number += 1
         if self._number > _MAX_RUN_NAME:
             parent = self._parent
-            msg = (
-                f"cannot make a run folder in {_shown(parent)} (runs_dir in"
-                f" {self._shown_file}): {self._base} and {self._base}-2 to"
-                f" {self._base}-{_MAX_RUN_NAME} all exist; remove some, or add"
-                " --out DIR"
-            )
+            base = self._base
+            taken = [
+                os.path.lexists(
+                    os.path.join(parent, base if n == 1 else f"{base}-{n}")  # noqa: PTH118
+                )
+                for n in range(1, _MAX_RUN_NAME + 1)
+            ]
+            if all(taken):
+                msg = (
+                    f"cannot make a run folder in {_shown(parent)} (runs_dir in"
+                    f" {self._shown_file}): {base} and {base}-2 to"
+                    f" {base}-{_MAX_RUN_NAME} all exist; remove some, or add"
+                    " --out DIR"
+                )
+            else:
+                msg = (
+                    f"cannot make a run folder in {_shown(parent)} (runs_dir in"
+                    f" {self._shown_file}): the last name to try,"
+                    f" {base}-{_MAX_RUN_NAME}, was taken by another run while the"
+                    " folder was being made; run again, or add --out DIR"
+                )
             raise RunFolderError(msg, details={"path": parent})
         self.last = os.path.join(self._parent, f"{self._base}-{self._number}")  # noqa: PTH118 - kept as given
         return self.last
+
+
+def _checked_run_out(out: str, out_source: _OutSource, settings: Settings) -> str:
+    """Run the early checks on the run folder `out`; return the folder to use.
+
+    A runs_dir name that another crawl took since it was picked moves on to
+    the next number, with the same checks on each; an --out folder that
+    exists is refused.
+    """
+    names = _next_names_for(out, out_source, settings)
+    while True:
+        try:
+            folder = _new_folder(out)
+        except RunFolderError as error:
+            if names is None or not isinstance(error.__cause__, FileExistsError):
+                raise
+            out = next(names)
+            continue
+        break
+    _check_run_folder_leaf(folder)
+    _check_run_folder_parent(folder)
+    return out
 
 
 def _next_names_for(
@@ -506,9 +543,7 @@ def _crawl_policy(args: argparse.Namespace) -> _CrawlSetup:
         # run makes before it creates the folder, and that its parent is an
         # existing folder (nothing is created here; the run's own checks and
         # its create-only mkdir still follow).
-        folder = _new_folder(out)
-        _check_run_folder_leaf(folder)
-        _check_run_folder_parent(folder)
+        out = _checked_run_out(out, out_source, settings)
     policy = policy_from_settings(
         settings,
         extra_deny=args.deny,
