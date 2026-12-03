@@ -162,7 +162,9 @@ def crawl(
     again. When `stop` or the time limit ends the run between the two, the
     start is not sent (``start_not_sent``) and the summary says the app was
     stopped but not started. ``restart=False`` sends only the start, so the
-    crawl begins on the screen the app shows now. Earlier versions behaved
+    crawl begins wherever the app comes to when its launcher activity is
+    started: many apps show the screen that was open, some show their
+    first screen. Earlier versions behaved
     as ``restart=False``. Every launch and relaunch reads the app's launcher
     activity with ``cmd package resolve-activity`` right before its start
     and starts it with ``am start -W`` (`Device.launch`); when it cannot be

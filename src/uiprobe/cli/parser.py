@@ -658,9 +658,10 @@ def _add_press_options(crawl: argparse.ArgumentParser) -> None:
         "--no-restart",
         action="store_true",
         help=(
-            "when pressing: start from the screen the app shows now (by default"
-            " the app is stopped first with am force-stop, then its launcher"
-            " activity is started; what it had not saved is lost)"
+            "when pressing: do not force-stop the app first; its launcher"
+            " activity is still started, and some apps then go back to their"
+            " first screen (by default the app is stopped first with am"
+            " force-stop; what it had not saved is lost)"
         ),
     )
     crawl.add_argument(
