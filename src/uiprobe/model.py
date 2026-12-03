@@ -492,8 +492,14 @@ class Screen:
         """Return the visible elements matching every given criterion.
 
         ``text`` is compared exactly after leading and trailing whitespace is
-        removed from both sides. ``resource_id`` matches the full id or the
-        part after ``:id/``. ``desc`` is compared exactly. An element with no
+        removed from both sides. When nothing matches that way, the same
+        compare is made again with the invisible characters of
+        `_SELECTOR_IGNORED` (zero-width space, joiners, word joiner, byte order
+        mark, soft hyphen, bidi marks and controls) removed from both sides
+        first; so a literal match is never joined by one that needs the
+        second reading, and a ``text`` that is empty without those
+        characters is only compared literally. ``resource_id`` matches the full id
+        or the part after ``:id/``. ``desc`` is compared exactly. An element with no
         visible part (see `visible_bounds`, which includes the `MIN_VISIBLE_PX`
         rule) never matches. A covered element still matches and is listed
         (see `tap_point`): ``find`` counts visible elements, and only a press
@@ -515,12 +521,31 @@ class Screen:
         """Return the elements matching every given criterion that have a
         non-empty part on the display, whatever its size (no 8-pixel minimum).
         """
-        wanted = None if text is None else text.strip()
+        found = self._matching_with(text, resource_id, desc, hide=False)
+        if found or text is None or not _unhide(text).strip():
+            return found
+        # Nothing matched literally: read again with the invisible characters
+        # of `_SELECTOR_IGNORED` ignored on both sides. A pattern that is empty
+        # without them gets no second reading (the literal result stands).
+        return self._matching_with(text, resource_id, desc, hide=True)
+
+    def _matching_with(
+        self,
+        text: str | None,
+        resource_id: str | None,
+        desc: str | None,
+        *,
+        hide: bool,
+    ) -> list[Element]:
+        def clean(value: str) -> str:
+            return (_unhide(value) if hide else value).strip()
+
+        wanted = None if text is None else clean(text)
         return [
             element
             for element in self.elements
             if self._clip(element) is not None
-            and (wanted is None or element.text.strip() == wanted)
+            and (wanted is None or clean(element.text) == wanted)
             and (resource_id is None or element.matches_resource_id(resource_id))
             and (desc is None or element.content_desc == desc)
         ]
@@ -594,7 +619,7 @@ class Screen:
         needles = [
             (field, _fold(value))
             for field, value in (
-                ("text", text),
+                ("text", None if text is None else _hide_text(text)),
                 ("resource_id", resource_id),
                 ("content_desc", desc),
             )
@@ -605,7 +630,13 @@ class Screen:
             element
             for element in visible
             if any(
-                needle in _fold(getattr(element, field)) for field, needle in needles
+                needle
+                in _fold(
+                    _hide_text(element.text, like=text)
+                    if field == "text"
+                    else getattr(element, field)
+                )
+                for field, needle in needles
             )
         ]
         if partial:
@@ -672,6 +703,31 @@ class Screen:
                 ],
             },
         )
+
+
+# Characters a `text` selector ignores, in the label and in the pattern: they
+# draw nothing, so a label "Wi<ZWSP>-Fi" reads as "Wi-Fi". Deliberately narrow:
+# U+200B ZWSP, U+200C ZWNJ, U+200D ZWJ, U+2060 WJ, U+FEFF BOM, U+00AD soft
+# hyphen, and the bidi marks and controls U+200E, U+200F, U+202A-U+202E and
+# U+2066-U+2069. No other format character and no space is dropped. The crawl
+# guards keep their own, wider handling (uiprobe.guards.words).
+_SELECTOR_IGNORED: Final = frozenset(
+    "\u200b\u200c\u200d\u2060\ufeff\u00ad\u200e\u200f"
+    "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+)
+
+
+def _unhide(value: str) -> str:
+    """Remove the characters in `_SELECTOR_IGNORED` (the only change to text)."""
+    return "".join(char for char in value if char not in _SELECTOR_IGNORED)
+
+
+def _hide_text(value: str, *, like: str | None = None) -> str:
+    """`_unhide` for the suggestions, but not for a pattern (`like`, or the
+    value itself) that is empty without the characters: that one stays literal.
+    """
+    pattern = value if like is None else like
+    return _unhide(value) if _unhide(pattern) else value
 
 
 def _fold(value: str) -> str:
