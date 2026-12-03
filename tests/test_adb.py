@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import _thread
+import contextlib
 import errno
 import importlib
 import os
@@ -21,7 +22,7 @@ from typing import Any, cast
 import pytest
 
 from tests.fake_adb_server import Fail, FakeAdbServer, Stall, Trickle
-from tests.helpers import recording_adb, unused_port
+from tests.helpers import allow_port, recording_adb, unused_port
 from uiprobe import adb
 from uiprobe.adb import (
     DEFAULT_SERVER,
@@ -1577,6 +1578,69 @@ def test_a_pending_connect_times_out_after_the_logical_timeout(monkeypatch) -> N
         adb._connect_sliced(cast("socket.socket", sock), ("127.0.0.1", 1), 0.1)
     assert 0.05 <= time.perf_counter() - started < 5
     assert sock.timeout == 0.1
+    assert made[0].closed
+    assert made[0].registered == [(sock, selectors.EVENT_WRITE)]
+
+
+def _jump_past_deadline(monkeypatch) -> None:
+    """Make the clock read 0 when the deadline is set and 100 s on every later read.
+
+    This is a pause of the process right after the connect started, longer
+    than any timeout used below.
+    """
+    reads = iter([0.0])
+    monkeypatch.setattr(adb.time, "perf_counter", lambda: next(reads, 100.0))
+
+
+def test_a_connect_made_during_a_pause_past_the_deadline_succeeds(monkeypatch) -> None:
+    with contextlib.ExitStack() as stack:
+        listener = stack.enter_context(socket.create_server(("127.0.0.1", 0)))
+        allow_port(listener.getsockname()[1])
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            # Let the real connect complete before the code under test waits.
+            sock.settimeout(0.0)
+            first = sock.connect_ex(listener.getsockname())
+            assert first == 0 or first in adb._CONNECT_PENDING
+            peer, _ = listener.accept()
+            stack.callback(peer.close)
+            _jump_past_deadline(monkeypatch)
+
+            class _Again:
+                """The socket again, asked to connect while already connecting."""
+
+                def __init__(self, real: socket.socket) -> None:
+                    self.real = real
+                    self.timeout: float | None = None
+
+                def settimeout(self, value: float | None) -> None:
+                    self.timeout = value
+
+                def connect_ex(self, _address: object) -> int:
+                    return next(iter(adb._CONNECT_PENDING))
+
+                def fileno(self) -> int:
+                    return self.real.fileno()
+
+                def getsockopt(self, level: int, name: int) -> int:
+                    return self.real.getsockopt(level, name)
+
+            again = _Again(sock)
+            adb._connect_sliced(
+                cast("socket.socket", again), listener.getsockname(), 10
+            )
+            assert again.timeout == 10
+        finally:
+            sock.close()
+
+
+def test_a_connect_still_pending_after_a_pause_times_out(monkeypatch) -> None:
+    made = _use_slow_selector(monkeypatch)
+    _jump_past_deadline(monkeypatch)
+    sock = _PendingSocket()
+    with pytest.raises(TimeoutError):
+        adb._connect_sliced(cast("socket.socket", sock), ("127.0.0.1", 1), 10)
+    assert sock.timeout == 10
     assert made[0].closed
     assert made[0].registered == [(sock, selectors.EVENT_WRITE)]
 
