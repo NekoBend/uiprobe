@@ -31,6 +31,8 @@ e1 FrameLayout
 
 Add `--json` to get JSON instead of text (`uiprobe dump --json`).
 
+When `uiautomator dump` fails (exit 11, `dump_failed`), the device usually prints why, for example `ERROR: could not get idle state.` (the screen never settles) or `null root node returned by UiTestAutomationBridge.`. uiprobe shows that text at the end of the error message: `uiautomator dump failed (the device said: could not get idle state.)`. The text is the device's own output of the same dump command; nothing extra is sent. It is cleaned before it is shown: control and escape characters are removed, runs of white space become one space, a leading `ERROR:` is dropped and it is cut to 200 characters. If nothing printable is left, or the dump timed out, the message stays `uiautomator dump failed`. A crawl does not write this text into its run folder (see [Crawling an app](crawl.md)). The text comes from the device and can name things on it, such as a package or a path; it is shown in the message and in `details.device_reason` of `--json`, so check it before sharing an error output.
+
 ### Short view with `--brief`
 
 A real screen is mostly containers with no text, so the full tree can run to over a hundred lines. `uiprobe dump --brief` prints a shorter text view. It is opt-in: `uiprobe dump` without it prints the full tree as before.
@@ -324,7 +326,7 @@ Limit: the `LaunchState:` values seen and accepted are `COLD`, `WARM`, `HOT` and
 
 With `--json` the result is a `uiprobe.action/1` object (see [Output formats](output.md)); `restart` is always written.
 
-`uiprobe launch` stops the app only with `--restart`. A pressing crawl has the opposite default: `uiprobe crawl PACKAGE --press --out DIR` (or `uiprobe crawl PACKAGE --out DIR` with `press = true` in the settings file) force-stops the app and then starts its launcher activity; which screen the app then shows is up to the app (as with `other_activity` above: Settings on API 36 and 37 emulators brought back another package's search screen after a force-stop). `--no-restart` turns the force-stop off, so the crawl starts from the screen the app shows now (see [Pressing crawl](crawl.md#pressing-crawl---press)). `--no-restart` is used only when the crawl presses (with `--press`, or with `press = true` in the settings file); given to a preview, it is a usage error.
+`uiprobe launch` stops the app only with `--restart`. A pressing crawl has the opposite default: `uiprobe crawl PACKAGE --press --out DIR` (or `uiprobe crawl PACKAGE --out DIR` with `press = true` in the settings file) force-stops the app and then starts its launcher activity; which screen the app then shows is up to the app (as with `other_activity` above: Settings on API 36 and 37 emulators brought back another package's search screen after a force-stop). `--no-restart` turns the force-stop off, but the launcher activity is still started, so many apps show the screen that was open and some go back to their first screen (Settings on an API 37 emulator did; see [Pressing crawl](crawl.md#pressing-crawl---press)). `--no-restart` is used only when the crawl presses (with `--press`, or with `press = true` in the settings file); given to a preview, it is a usage error.
 
 ## Diagnosing the tap window check
 

@@ -30,7 +30,7 @@ The files of a crawl run folder (`uiprobe.run_start/1`, `uiprobe.transition_star
 | 4 | `device_not_found`, `multiple_devices` | No device matches, or several are ready and none was chosen. |
 | 5 | `device_offline`, `device_unauthorized` | The device is connected but not usable. |
 | 10 | `adb_error` | The adb server refused a request or the protocol broke. |
-| 11 | `dump_failed` | `uiautomator dump` failed, timed out while running, or produced unusable XML. |
+| 11 | `dump_failed` | `uiautomator dump` failed, timed out while running, or produced unusable XML. When the dump command failed and printed something, `details.output` holds its raw text (up to 500 characters), and `details.device_reason` the same text cleaned (control and escape characters removed, white space collapsed, a leading `ERROR:` dropped, at most 200 characters); the message ends with `(the device said: ...)` and the same words. Both are left out when there is nothing to show. A timeout has neither. |
 | 12 | `element_not_found`, `element_not_visible` | `find_one`, `uiprobe tap` or `uiprobe swipe --direction` found nothing (`uiprobe find` exits with 0 instead), or the element to press has no visible part, shows under 8 x 8 pixels (also when it is the only match), is covered by another element, or has no press target (`uiprobe tap` with a selector, and the library). |
 | 13 | `multiple_elements` | `find_one`, `uiprobe tap` or `uiprobe swipe --direction` found several elements (a match under 8 x 8 pixels counts). |
 | 14 | `input_failed` | The device did not report success for a tap, long press, swipe, key or a piece of `type`. This does not prove that nothing was pressed or moved. |
