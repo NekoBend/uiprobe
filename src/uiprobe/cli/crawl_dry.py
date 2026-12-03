@@ -189,6 +189,7 @@ class _CrawlSetup:
     press_source: _PressSource | None
     out: str | None
     out_source: _OutSource | None
+    next_names: _NextRunNames | None = None
 
 
 def _refuse_press_only(args: argparse.Namespace, why: str) -> None:
@@ -214,7 +215,9 @@ def _file_press_out(
     ``-2`` to ``-99`` added when that name is taken; else a usage error that
     asks for --out. The parent must exist and be a folder, not a link; only
     the run folder is made in it, later, by `crawl_run` with a create-only
-    mkdir (a folder that appears there before that ends the run unshared).
+    mkdir. A runs_dir name taken in between (another crawl of the same app in
+    the same second) moves on to the next number there (`_NextRunNames`); an
+    --out folder that appears is refused.
 
     Raises:
         _GuidedUsageError: No --out and no runs_dir.
@@ -264,6 +267,58 @@ def _file_press_out(
         " exist; remove some, or add --out DIR"
     )
     raise RunFolderError(msg, details={"path": parent})
+
+
+_NUMBERED = re.compile(r"-(\d{1,2})$")
+
+
+class _NextRunNames:
+    """The runs_dir names to try when the picked one is taken at the mkdir.
+
+    Built from the name `_file_press_out` picked (``BASE`` or ``BASE-N``);
+    each step gives ``BASE-N+1`` and so on up to ``-99`` (`_MAX_RUN_NAME`),
+    then raises the same `RunFolderError` as the pick does when every name is
+    taken. `last` is the name given most recently (None before the first);
+    when the run made a folder, it is that one. Nothing is made here.
+    """
+
+    def __init__(self, picked: str, shown_file: str) -> None:
+        self._parent, name = os.path.split(picked)
+        found = _NUMBERED.search(name)
+        number = int(found.group(1)) if found else 1
+        if found is not None and 2 <= number <= _MAX_RUN_NAME:
+            self._base = name[: found.start()]
+        else:
+            self._base, number = name, 1
+        self._number = number
+        self._shown_file = shown_file
+        self.last: str | None = None
+
+    def __iter__(self) -> _NextRunNames:
+        return self
+
+    def __next__(self) -> str:
+        self._number += 1
+        if self._number > _MAX_RUN_NAME:
+            parent = self._parent
+            msg = (
+                f"cannot make a run folder in {_shown(parent)} (runs_dir in"
+                f" {self._shown_file}): {self._base} and {self._base}-2 to"
+                f" {self._base}-{_MAX_RUN_NAME} all exist; remove some, or add"
+                " --out DIR"
+            )
+            raise RunFolderError(msg, details={"path": parent})
+        self.last = os.path.join(self._parent, f"{self._base}-{self._number}")  # noqa: PTH118 - kept as given
+        return self.last
+
+
+def _next_names_for(
+    out: str | None, out_source: _OutSource | None, settings: Settings
+) -> _NextRunNames | None:
+    """The names to try after `out`, only for a folder named from runs_dir."""
+    if out is None or out_source != "file":
+        return None
+    return _NextRunNames(out, _shown(str(settings.source)))
 
 
 def _run_folder_parent(
@@ -459,7 +514,8 @@ def _crawl_policy(args: argparse.Namespace) -> _CrawlSetup:
         extra_deny=args.deny,
         tap_unlabeled=True if args.tap_unlabeled else None,
     )
-    return _CrawlSetup(policy, settings, press_source, out, out_source)
+    names = _next_names_for(out, out_source, settings)
+    return _CrawlSetup(policy, settings, press_source, out, out_source, names)
 
 
 def _check_also_target(package: str, settings: Settings) -> None:
