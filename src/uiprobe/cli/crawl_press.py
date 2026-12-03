@@ -442,7 +442,15 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
 _DEVICE_TEXT_HIDDEN: Final = "(device text not shown: record_text = false)"
 # Detail keys that carry text the device sent (a reply, a command's output, a
 # window title, a line of a dumpsys listing, an error text it caused).
-_DEVICE_TEXT_KEYS: Final = ("output", "message", "error", "window", "line", "title")
+_DEVICE_TEXT_KEYS: Final = (
+    "output",
+    "message",
+    "error",
+    "window",
+    "line",
+    "title",
+    "device_reason",
+)
 
 
 def _hide_device_text(error: UiprobeError) -> None:
