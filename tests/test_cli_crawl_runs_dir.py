@@ -410,21 +410,169 @@ def test_every_name_taken_is_an_error(fake_adb, android, capsys, here):
     assert len(list(runs.iterdir())) == 99
 
 
-def test_a_folder_made_in_a_race_ends_the_run_unshared(
+def take_planned_name(
+    monkeypatch: pytest.MonkeyPatch, *, make: bool = True
+) -> list[str]:
+    """Let another crawl make the planned folder after the plan, before the run's."""
+    original = cli.crawl_run
+    planned: list[str] = []
+
+    def someone_else_first(device: object, package: str, out: str, **kwargs: object):
+        planned.append(out)
+        if make:
+            Path(out).mkdir()  # another crawl takes the picked name
+            (Path(out) / "theirs.txt").write_text("theirs", encoding="utf-8")
+        return original(device, package, out, **kwargs)  # ty: ignore[invalid-argument-type]
+
+    monkeypatch.setattr(cli.crawl_press, "crawl_run", someone_else_first)
+    return planned
+
+
+@pytest.mark.usefixtures("android")
+def test_a_name_taken_between_the_pick_and_the_early_check_moves_on(
+    fake_adb, capsys, here, monkeypatch
+):
+    # The first lookup of the picked name says missing, the second says present.
+    runs = here / "runs"
+    runs.mkdir()
+    write_settings(here, with_runs_dir("runs"))
+    real = cli.crawl_dry.check_new_path
+    calls: list[str] = []
+
+    def other_crawl_after_the_first_lookup(path: str) -> None:
+        real(path)
+        calls.append(path)
+        if len(calls) == 1:
+            Path(path).mkdir()
+
+    monkeypatch.setattr(
+        cli.crawl_dry, "check_new_path", other_crawl_after_the_first_lookup
+    )
+    code, text, _err = crawl(capsys, fake_adb, *FAST, "--json")
+    assert code == 0
+    assert Path(json.loads(text)["out"]) == runs / f"{NAME}-2"
+    assert (runs / f"{NAME}-2" / "run.json").exists()
+    assert list((runs / NAME).iterdir()) == []
+
+
+def test_an_explicit_out_made_between_two_lookups_is_still_refused(
+    fake_adb, android, capsys, here, monkeypatch
+):
+    write_settings(here, settings_text(press=False))
+    real = runlog.check_new_path
+    calls: list[str] = []
+
+    def other_crawl_after_the_first_lookup(path: str) -> None:
+        real(path)
+        calls.append(path)
+        if len(calls) == 1:
+            Path(path).mkdir()
+
+    monkeypatch.setattr(runlog, "check_new_path", other_crawl_after_the_first_lookup)
+    code, text, _err = crawl(capsys, fake_adb, "--press", "--out", "mine", "--json")
+    assert code == 1
+    assert "already exists" in str(error_of(text)["message"])
+    assert android.inputs == []
+    assert list((here / "mine").iterdir()) == []
+
+
+def test_a_last_name_taken_in_a_race_with_free_names_gives_a_true_message(
     fake_adb, android, capsys, here, monkeypatch
 ):
     runs = here / "runs"
     runs.mkdir()
+    for number in range(1, 99):
+        (runs / (NAME if number == 1 else f"{NAME}-{number}")).mkdir()
     write_settings(here, with_runs_dir("runs"))
     original = cli.crawl_run
 
-    def someone_else_first(device: object, package: str, out: str, **kwargs: object):
-        Path(out).mkdir()  # another program takes the chosen name
-        (Path(out) / "theirs.txt").write_text("theirs", encoding="utf-8")
+    def swap(device: object, package: str, out: str, **kwargs: object):
+        assert out.endswith(f"{NAME}-99")
+        Path(out).mkdir()  # the other crawl takes the last name ...
+        (runs / NAME).rmdir()  # ... and an earlier one is free again
         return original(device, package, out, **kwargs)  # ty: ignore[invalid-argument-type]
 
-    monkeypatch.setattr(cli.crawl_press, "crawl_run", someone_else_first)
+    monkeypatch.setattr(cli.crawl_press, "crawl_run", swap)
     code, text, _err = crawl(capsys, fake_adb, *FAST, "--json")
+    assert code == 1
+    message = str(error_of(text)["message"])
+    assert "all exist" not in message
+    assert f"{NAME}-99, was taken by another run" in message
+    assert device_writes(fake_adb) == []
+    assert android.inputs == []
+
+
+@pytest.mark.usefixtures("android")
+def test_a_name_taken_in_a_race_moves_to_the_next_number(
+    fake_adb, capsys, here, monkeypatch
+):
+    runs = here / "runs"
+    runs.mkdir()
+    write_settings(here, with_runs_dir("runs"))
+    planned = take_planned_name(monkeypatch)
+    code, text, err = crawl(capsys, fake_adb, *FAST)
+    assert code == 0
+    real = runs / f"{NAME}-2"
+    assert planned == [f"runs{os.sep}{NAME}"]
+    assert f"run folder: runs{os.sep}{NAME} (runs_dir in" in text  # the plan
+    assert f"run folder: {_shown(str(real))} (the planned name" in text
+    assert "was taken)" in text
+    assert text.count("run folder:") == 2
+    assert (real / "run.json").exists()
+    assert sorted(p.name for p in (runs / NAME).iterdir()) == ["theirs.txt"]
+    assert "run folder" not in err
+
+
+@pytest.mark.usefixtures("android")
+def test_a_name_taken_in_a_race_shows_the_real_folder_in_json(
+    fake_adb, capsys, here, monkeypatch
+):
+    runs = here / "runs"
+    runs.mkdir()
+    write_settings(here, with_runs_dir("runs"))
+    take_planned_name(monkeypatch)
+    code, text, err = crawl(capsys, fake_adb, *FAST, "--json")
+    assert code == 0
+    assert Path(json.loads(text)["out"]) == runs / f"{NAME}-2"
+    assert f"run folder: runs{os.sep}{NAME} (runs_dir in" in err  # the plan, stderr
+
+
+@pytest.mark.usefixtures("android")
+def test_without_a_race_the_summary_has_no_taken_note(
+    fake_adb, capsys, here, monkeypatch
+):
+    (here / "runs").mkdir()
+    write_settings(here, with_runs_dir("runs"))
+    take_planned_name(monkeypatch, make=False)
+    code, text, _err = crawl(capsys, fake_adb, *FAST)
+    assert code == 0
+    assert "was taken" not in text
+    assert (here / "runs" / NAME / "run.json").exists()
+
+
+@pytest.mark.usefixtures("android")
+def test_two_runs_with_the_same_stamp_both_succeed(fake_adb, capsys, here):
+    runs = here / "runs"
+    runs.mkdir()
+    write_settings(here, with_runs_dir("runs"))
+    outs = []
+    for _ in range(2):
+        code, text, _err = crawl(capsys, fake_adb, *FAST, "--json")
+        assert code == 0
+        outs.append(Path(json.loads(text)["out"]))
+    assert outs == [runs / NAME, runs / f"{NAME}-2"]
+    assert all((out / "run.json").exists() for out in outs)
+
+
+def test_a_race_for_an_explicit_out_is_still_refused(
+    fake_adb, android, capsys, here, monkeypatch
+):
+    write_settings(here, settings_text(press=False))
+    target = here / "mine"
+    take_planned_name(monkeypatch)
+    code, text, _err = crawl(
+        capsys, fake_adb, *FAST, "--press", "--out", "mine", "--json"
+    )
     assert code == 1
     error = error_of(text)
     assert error["code"] == "run_folder_error"
@@ -432,7 +580,68 @@ def test_a_folder_made_in_a_race_ends_the_run_unshared(
     assert "out" not in error["details"]  # the folder is not this run's
     assert device_writes(fake_adb) == []
     assert android.inputs == []
-    assert sorted(p.name for p in (runs / NAME).iterdir()) == ["theirs.txt"]
+    assert sorted(p.name for p in target.iterdir()) == ["theirs.txt"]
+    assert [p.name for p in here.iterdir() if p.name != "uiprobe.toml"] == ["mine"]
+
+
+@pytest.mark.usefixtures("android")
+def test_the_last_number_is_still_used_in_a_race(fake_adb, capsys, here, monkeypatch):
+    runs = here / "runs"
+    runs.mkdir()
+    for number in range(2, 99):
+        (runs / f"{NAME}-{number}").mkdir()
+    write_settings(here, with_runs_dir("runs"))
+    # The pick is NAME (free); the race takes it, and -2 to -98 exist: -99 is
+    # the last name to try and the race took nothing there, so it is made.
+    take_planned_name(monkeypatch)
+    code, _text, _err = crawl(capsys, fake_adb, *FAST, "--json")
+    assert code == 0
+    assert (runs / f"{NAME}-99" / "run.json").exists()
+
+
+def test_exhausting_every_number_in_a_race_gives_the_main_error(
+    fake_adb, android, capsys, here, monkeypatch
+):
+    runs = here / "runs"
+    runs.mkdir()
+    for number in range(2, 100):
+        (runs / f"{NAME}-{number}").mkdir()
+    write_settings(here, with_runs_dir("runs"))
+    take_planned_name(monkeypatch)
+    code, text, _err = crawl(capsys, fake_adb, *FAST, "--json")
+    assert code == 1
+    error = error_of(text)
+    assert error["code"] == "run_folder_error"
+    assert f"{NAME} and {NAME}-2 to {NAME}-99 all exist" in str(error["message"])
+    assert "out" not in error["details"]
+    assert device_writes(fake_adb) == []
+    assert android.inputs == []
+    assert len(list(runs.iterdir())) == 99  # nothing added, nothing removed
+
+
+def test_a_run_that_stops_early_leaves_no_folder(fake_adb, capsys, here):
+    # No device: the name is picked, and no folder is ever made.
+    runs = here / "runs"
+    runs.mkdir()
+    write_settings(here, with_runs_dir("runs"))
+    code, _text, _err = crawl(capsys, fake_adb, *FAST)
+    assert code != 0
+    assert list(runs.iterdir()) == []
+
+
+@pytest.mark.usefixtures("android")
+@pytest.mark.parametrize(
+    ("from_file", "flag"), [(False, []), (False, ["--dry-run"]), (True, ["--dry-run"])]
+)
+def test_a_run_that_presses_nothing_leaves_no_folder(
+    fake_adb, capsys, here, from_file, flag
+):
+    runs = here / "runs"
+    runs.mkdir()
+    write_settings(here, with_runs_dir("runs", press=from_file))
+    code, _text, _err = crawl(capsys, fake_adb, *flag)
+    assert code == 0
+    assert list(runs.iterdir()) == []
 
 
 def test_the_name_uses_local_time_without_a_zone():

@@ -31,7 +31,7 @@ from uiprobe.guards import PERMISSION_PACKAGES, Policy
 from uiprobe.runlog import RunFolderError, RunWriter
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from uiprobe.device import Device
@@ -136,6 +136,7 @@ def crawl(
     record_text: bool = True,
     on_progress: Callable[[Progress], None] | None = None,
     _on_checked: Callable[[bool | None], None] | None = None,
+    _next_names: Iterator[str] | None = None,
 ) -> CrawlResult:
     """Crawl `package` on `device`, pressing what the guards allow, into `out`.
 
@@ -334,6 +335,7 @@ def crawl(
             record_text=record_text,
             on_progress=on_progress,
             on_checked=_on_checked,
+            next_names=_next_names,
         )
     finally:
         device.set_pin_watch(caller_watch)
@@ -357,6 +359,7 @@ def _crawl_on(
     record_text: bool,
     on_progress: Callable[[Progress], None] | None,
     on_checked: Callable[[bool | None], None] | None,
+    next_names: Iterator[str] | None,
 ) -> CrawlResult:
     """`crawl` after its arguments were checked: pin, check, run."""
     forget_displays(device)  # several displays seen count within one run
@@ -412,6 +415,7 @@ def _crawl_on(
         scroll_amount=limits.scroll_amount,
         scroll_incidents=limits.scroll_incidents,
         scroll_input=wheel,
+        next_names=next_names,
     )
     try:
         run = _Run(

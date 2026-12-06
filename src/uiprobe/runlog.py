@@ -42,7 +42,7 @@ from __future__ import annotations
 import contextlib
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, Final
@@ -407,6 +407,32 @@ def _new_folder(out: object) -> str:
     return folder
 
 
+def _first_free_folder(out: object, names: Iterator[str] | None) -> str:
+    """`_new_folder(out)`, but a taken `out` moves on to `names` when given."""
+    try:
+        return _new_folder(out)
+    except RunFolderError as error:
+        if names is None or not isinstance(error.__cause__, FileExistsError):
+            raise
+    return _next_free_folder(names)
+
+
+def _next_free_folder(names: Iterator[str]) -> str:
+    """Return the first of `names` that passes the checks of `_new_folder`.
+
+    A name that exists is skipped; any other refusal (a link, a missing or
+    unreadable parent) ends the run. The iterator's own error is not caught.
+    """
+    for name in names:
+        try:
+            return _new_folder(name)
+        except RunFolderError as error:
+            if not isinstance(error.__cause__, FileExistsError):
+                raise
+    msg = "cannot make a run folder: every name to try is taken"
+    raise RunFolderError(msg)
+
+
 def _make_dir(path: str | Path) -> None:
     """Make one new folder that only its owner can open.
 
@@ -484,8 +510,15 @@ class RunWriter:
         scroll_incidents: int | None = None,
         scroll_input: bool | None = None,
         deny_except_phrases: Iterable[str] = (),
+        next_names: Iterator[str] | None = None,
     ) -> RunWriter:
         """Make the run folder `out` and write ``run-start.json`` into it.
+
+        `next_names`, when given, yields the other folders to try, in order,
+        when `out` is taken by the time it is checked or made (the check
+        or the create-only mkdir finds it); each gets the checks of `out` first and
+        one that exists is skipped. When it runs out, its own error (a
+        `RunFolderError`) ends the call. None: a taken `out` is an error.
 
         `limits` is a `crawl.Limits` or a dict with ``depth``, ``actions``
         and ``minutes``. `deny_words` are the words in use, written in the
@@ -567,7 +600,7 @@ class RunWriter:
         phrases = _check_texts("deny_except_phrases", deny_except_phrases)
         limit_values = _limits_dict(limits)
         when = _check_moment("started_at", _now() if started_at is None else started_at)
-        folder = _new_folder(out)
+        folder = _first_free_folder(out, next_names)
         record: dict[str, object] = {
             "schema": RUN_START_SCHEMA,
             "started_at": _stamp(when),
@@ -604,11 +637,17 @@ class RunWriter:
                 raise TypeError(msg)
             record["scroll_input"] = scroll_input
         text = _json_text(record, indent=2) + "\n"
-        try:
-            _make_dir(folder)  # the very str that was checked
-        except OSError as error:
-            msg = f"cannot make the run folder {folder}: {error.strerror or error}"
-            raise RunFolderError(msg, details={"path": folder}) from error
+        while True:
+            try:
+                _make_dir(folder)  # the very str that was checked
+            except OSError as error:
+                if isinstance(error, FileExistsError) and next_names is not None:
+                    # Taken between the check and the mkdir: the next name.
+                    folder = _next_free_folder(next_names)
+                    continue
+                msg = f"cannot make the run folder {folder}: {error.strerror or error}"
+                raise RunFolderError(msg, details={"path": folder}) from error
+            break
         root = Path(folder)
         writer = cls(root, _token=_CREATED)
         writer._record_text = record_text is not False
