@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import pytest
 
-from uiprobe.device.displays import parse_active_display_physical_id
+from uiprobe.device.displays import (
+    parse_active_display,
+    parse_active_display_physical_id,
+)
 
 ID_A = "1111111111111111111"
 ID_B = "2222222222222222222"
@@ -296,3 +299,31 @@ def test_a_second_mviewports_line_gives_none():
     good = make(ID_ALL, ID_ALL)
     line = good.split("\n")[1]
     assert parse_active_display_physical_id(good + line + "\n") is None
+
+
+def test_the_pair_of_the_display_that_is_on():
+    assert parse_active_display(make(ID_ALL, ID_ALL)) == (ID_A, 0)
+    assert parse_active_display(make(ID_ALL, ID_ALL, folded=True)) == (ID_B, 1)
+
+
+def test_the_pair_is_none_exactly_when_the_id_is_none():
+    for text in ("", "junk\n", make(ID_ALL, ID_ALL, on=(True, True))):
+        assert parse_active_display_physical_id(text) is None
+        assert parse_active_display(text) is None
+
+
+def test_the_pair_agrees_with_the_id_function():
+    for folded in (False, True):
+        text = make(ID_ALL, ID_ALL, folded=folded)
+        pair = parse_active_display(text)
+        assert pair is not None
+        assert pair[0] == parse_active_display_physical_id(text)
+
+
+def test_a_zero_spelled_with_leading_zeros_is_the_number_zero():
+    views = [(0, ID_A), (1, ID_B)]
+    text = make(views, views).replace("mDisplayId=0", "mDisplayId=00")
+    text = text.replace("displayId=0,", "displayId=00,").replace(
+        "Display 0:", "Display 00:"
+    )
+    assert parse_active_display(text) == (ID_A, 0)

@@ -69,9 +69,9 @@ not in ``confirm_words``: a dialog button whose whole label is one of them is
 refused, a longer label that merely starts with one is not
 (`DIALOG_ONLY_EXACT_LABELS`). An ``on`` or ``オン`` that an older file lists
 by hand stays a confirm word.
-Version 13 added the rule ``press_row_part_of_switch_rows`` (a missing one reads
-`PRESS_ROW_PART_OF_SWITCH_ROWS`, False); a file written at version 13 must have
-it, and an older uiprobe refuses a version 13 file. With true, a pressing crawl
+Version 14 added the rule ``press_row_part_of_switch_rows`` (a missing one reads
+`PRESS_ROW_PART_OF_SWITCH_ROWS`, False); a file written at version 14 must have
+it, and an older uiprobe refuses a version 14 file. With true, a pressing crawl
 may press the text part of a switch row of one of two fixed shapes, never its
 switch, and stops doing so for the run when a switch changed or a result is
 unknown (see `uiprobe.guards.switchrows`). It counts only while ``skip_toggles``
@@ -152,6 +152,9 @@ from uiprobe.crawl_preview import check_package
 from uiprobe.device import DEVICE_WIDE_KEY_PREFIXES, DEVICE_WIDE_KEYS, FIXED_DEVICE_KEYS
 from uiprobe.guards import (
     _STATE_DENY_WORDS,
+    _ZH_HANS_DENY_WORDS,
+    _ZH_HANT_DENY_WORDS,
+    _ZH_SHARED_DENY_WORDS,
     API36_BOTTOM_PX,
     API36_SIDE_PX,
     API36_TOP_PX,
@@ -197,7 +200,7 @@ __all__ = [
 
 SETTINGS_FILE: Final = "uiprobe.toml"
 FORMAT_VERSION: Final = 1
-DEFAULTS_VERSION: Final = 13
+DEFAULTS_VERSION: Final = 14
 MAX_SETTINGS_BYTES: Final = 1024 * 1024
 
 # Every default list item with the defaults version that introduced it. Each
@@ -228,21 +231,30 @@ MAX_SETTINGS_BYTES: Final = 1024 * 1024
 # scrolls_per_screen, scroll_amount and scroll_incidents (no list items).
 # Version 12 added the dialog labels on and オン (`_EXACT_LABELS`), which count
 # only as the whole label of a button on a dialog; they are not confirm words.
-# Version 13 added the rule press_row_part_of_switch_rows (no list items; a
-# missing one reads PRESS_ROW_PART_OF_SWITCH_ROWS, False).
-# The defaults version that added the state-changing deny words (forget, ...).
-_STATE_WORDS_VERSION: Final = 7
+# Version 13 added the Chinese deny words (Simplified and Traditional).
+# Version 14 added the rule press_row_part_of_switch_rows (no list items; a
+# missing one reads PRESS_ROW_PART_OF_SWITCH_ROWS, False). This constant and
+# DEFAULTS_VERSION are what to bump if another version comes first.
+_ROW_PART_VERSION: Final = 14
 _LATER_DENY: Final[dict[str, int]] = {
     "やり直": 2,
     "元に戻": 2,
     "restart": 2,
     "undo": 2,
-    **dict.fromkeys(_STATE_DENY_WORDS, _STATE_WORDS_VERSION),
+    **dict.fromkeys(_STATE_DENY_WORDS, 7),
+    **dict.fromkeys(
+        (*_ZH_SHARED_DENY_WORDS, *_ZH_HANS_DENY_WORDS, *_ZH_HANT_DENY_WORDS), 13
+    ),
 }
 # The [deny] except list has no built-in words. One added later starts at the
 # next defaults version (raise DEFAULTS_VERSION with it); before that, the
 # test that no default is tagged beyond the current version fails.
-_FIRST_EXCEPT: Final = 14
+_FIRST_EXCEPT: Final = 15
+# The defaults version that added the Chinese deny words, and the words.
+_CHINESE_VERSION: Final = 13
+_CHINESE_DENY_WORDS: Final = frozenset(
+    (*_ZH_SHARED_DENY_WORDS, *_ZH_HANS_DENY_WORDS, *_ZH_HANT_DENY_WORDS)
+)
 # The dialog exact labels (`DIALOG_ONLY_EXACT_LABELS`) came with version 12.
 # A file lists them under [confirm] words, but they are not confirm words.
 _FIRST_EXACT: Final = 12
@@ -347,7 +359,7 @@ _LATER_RULES: Final[dict[str, int]] = {
     "replay_path": 5,
     "back_on_other_screens": 10,
     "scroll_lists": 11,
-    "press_row_part_of_switch_rows": 13,
+    "press_row_part_of_switch_rows": _ROW_PART_VERSION,
 }
 # Keys of [limits] that a later version added, with that version (a missing one
 # takes its default).
@@ -425,7 +437,7 @@ class Settings:
     `DEFAULT_SCROLLS_PER_SCREEN`, `DEFAULT_SCROLL_AMOUNT` and
     `DEFAULT_SCROLL_INCIDENTS`), added with defaults version 11.
     ``press_row_part_of_switch_rows`` (default
-    `PRESS_ROW_PART_OF_SWITCH_ROWS`, False), added with defaults version 13,
+    `PRESS_ROW_PART_OF_SWITCH_ROWS`, False), added with defaults version 14,
     is the last field.
     """
 
@@ -488,7 +500,7 @@ class Settings:
     # are listed under ``[confirm] words`` in a file, but they are not confirm
     # words.
     dialog_exact_labels: tuple[str, ...] = DIALOG_ONLY_EXACT_LABELS
-    # Added with defaults version 13: press the text part of a switch row of
+    # Added with defaults version 14: press the text part of a switch row of
     # one of two fixed shapes (off by default; `Policy` has the same field).
     press_row_part_of_switch_rows: bool = PRESS_ROW_PART_OF_SWITCH_ROWS
 
@@ -1107,6 +1119,48 @@ def _merge(
     return tuple(item for key, item in items.items() if key not in gone)
 
 
+def _let_through_chinese(
+    deny_words: Sequence[str],
+    deny_listed: Sequence[str],
+    except_listed: Sequence[str],
+    file_version: int,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return the deny words without the version 13 words that the file lists
+    under ``[deny] except``, and one warning for each.
+
+    Version 13 added the Chinese deny words (`_CHINESE_DENY_WORDS`). A file
+    written at an older version may already list one of them under
+    ``[deny] except`` (``关闭``), which was no conflict then. Such a file must
+    still load, and decide for that word exactly as before: the word is not
+    added for it, as if it were under ``[deny] remove``, and the exception stays
+    as written. The other new words are added. A file of version 13 or later
+    keeps the strict conflict error (`_exceptions`).
+    """
+    if file_version >= _CHINESE_VERSION or not except_listed:
+        return tuple(deny_words), ()
+    own = {normalize(word) for word in deny_listed}
+    # The exception keys once, not once per word (`_exception_conflict` would
+    # compute each of them again for every one of the Chinese words).
+    keys = {_exception_key(exception) for exception in except_listed}
+    kept: list[str] = []
+    warnings: list[str] = []
+    for word in deny_words:
+        if (
+            word in _CHINESE_DENY_WORDS
+            and normalize(word) not in own
+            and not keys.isdisjoint(_deny_forms([word]))
+        ):
+            warnings.append(
+                f"[deny] except lists {_value_text(word)}, a deny word that defaults"
+                f" version {_CHINESE_VERSION} added after this file was written;"
+                " the word is not added for this file. To add it to the deny list,"
+                " drop it from [deny] except"
+            )
+        else:
+            kept.append(word)
+    return tuple(kept), tuple(warnings)
+
+
 def _exceptions(
     reader: _Reader,
     listed: Sequence[str],
@@ -1137,10 +1191,10 @@ def _exceptions(
                 " an exception cannot let its own deny word through: to let it"
                 " through, remove the deny word instead. If this file was written"
                 " by an older uiprobe, the deny word may be a default that a later"
-                f" defaults version added (version {_STATE_WORDS_VERSION} added"
-                f" forget, disconnect and others; current: {DEFAULTS_VERSION}):"
-                " drop the word from [deny] except (it is now a default deny"
-                " word), or add it to [deny] remove",
+                f" defaults version added (current: {DEFAULTS_VERSION}; for"
+                " example version 7 added forget and disconnect): drop the word"
+                " from [deny] except (it is now a default deny word), or add it"
+                " to [deny] remove",
             )
         else:
             warnings.append(
@@ -1381,6 +1435,9 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
     deny_words = _merge(
         deny_listed, deny_removed, _DENY_WORDS, defaults_version, normalize
     )
+    deny_words, let_through = _let_through_chinese(
+        deny_words, deny_listed, except_listed, defaults_version
+    )
     deny_exceptions, except_warnings = _exceptions(
         reader,
         except_listed,
@@ -1471,7 +1528,8 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
         prefix_listed, key_removed, _REFUSE_PREFIXES, defaults_version, _key_identity
     )
     warnings = (
-        except_warnings
+        let_through
+        + except_warnings
         + tuple(
             f"[keys] remove lists {key}, which is always refused;"
             " the entry has no effect"
