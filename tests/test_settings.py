@@ -3529,7 +3529,7 @@ def test_an_older_file_keeps_the_strict_rule_for_an_old_word(tmp_path):
 
 
 def test_a_version_13_file_keeps_the_conflict_error(tmp_path):
-    text = render_default_settings().replace("except = []", 'except = ["关闭"]', 1)
+    text = version_text(13).replace("except = []", 'except = ["关闭"]', 1)
     message = refused(write(tmp_path, text), "[deny] except", "equals the deny word")
     assert "version 7 added forget and disconnect" in message
     assert "which added forget" not in message
