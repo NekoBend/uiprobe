@@ -1142,10 +1142,10 @@ def _exceptions(
             warnings.append(
                 f"[deny] except lists {_value_text(word)}, a deny word that defaults"
                 f" version {_CHINESE_VERSION} added after this file was written;"
-                " labels where it stands as a whole word are let through (unless"
-                " --deny names it), other"
-                " labels holding it are refused. To refuse it everywhere, drop it"
-                " from [deny] except"
+                " the entry excuses only a label where the word stands as a whole"
+                " word (unless --deny names it); a longer label that holds it is"
+                " refused unless another exception covers that label. To refuse it"
+                " everywhere, drop it from [deny] except"
             )
         elif normalize(exception) in listed_keys:
             raise reader.fail(

@@ -361,14 +361,8 @@ class Policy:
             _check_word(word)
         _check_except_phrases(self.except_phrases)
         _exception_keys(self.deny_exceptions)
-        _check_overlaps(self.deny_exception_overlaps)
-        _check_no_conflict(
-            [
-                word
-                for word in self.deny_exceptions
-                if word not in self.deny_exception_overlaps
-            ],
-            self.deny_words,
+        _check_exception_conflicts(
+            self.deny_exceptions, self.deny_exception_overlaps, self.deny_words
         )
         if self.edges is not None and (
             len(self.edges) != _EDGE_SIDES
@@ -441,6 +435,26 @@ class Policy:
             deny_exception_overlaps=tuple(
                 word for word in self.deny_exception_overlaps if word in exceptions
             ),
+        )
+
+
+def _check_exception_conflicts(
+    exceptions: tuple[str, ...], overlaps: tuple[str, ...], deny_words: tuple[str, ...]
+) -> None:
+    """Raise when an exception word equals a deny word (see `Policy`).
+
+    An entry of `overlaps` is let past the equality rule only for the deny words
+    that a version after 12 added, spelled exactly as listed there; any other
+    deny word that it equals (``关-闭``) is a conflict as usual.
+    """
+    _check_overlaps(overlaps)
+    _check_no_conflict(
+        [word for word in exceptions if word not in overlaps], deny_words
+    )
+    if overlaps:
+        _check_no_conflict(
+            [word for word in exceptions if word in overlaps],
+            [w for w in deny_words if w not in DENY_WORDS_ADDED_AFTER_12],
         )
 
 

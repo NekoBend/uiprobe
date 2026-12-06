@@ -498,6 +498,10 @@ def test_the_policy_copy_keeps_the_overlap_check():
     with pytest.raises(ValueError, match="deny_exception_overlaps"):
         Policy(deny_exceptions=("delete",), deny_exception_overlaps=("delete",))
     # The copy builds a Policy, so the same check runs on its fields.
+    variant = SimpleNamespace(**{f.name: getattr(ok, f.name) for f in fields(Policy)})
+    variant.deny_words = ("关-闭",)
+    with pytest.raises(ValueError, match="equals the deny word"):
+        crawl_driver._plain_policy(variant)  # ty: ignore[invalid-argument-type]
     fake = SimpleNamespace(**{f.name: getattr(ok, f.name) for f in fields(Policy)})
     fake.deny_exceptions = ("delete",)
     fake.deny_exception_overlaps = ("delete",)

@@ -3437,9 +3437,10 @@ def test_a_current_file_without_a_chinese_word_does_not_get_it_back(tmp_path):
 
 WARNING_13 = (
     "[deny] except lists '关闭', a deny word that defaults version 13 added after"
-    " this file was written; labels where it stands as a whole word are let"
-    " through (unless --deny names it), other labels holding it are refused. To"
-    " refuse it everywhere, drop it from [deny] except"
+    " this file was written; the entry excuses only a label where the word stands"
+    " as a whole word (unless --deny names it); a longer label that holds it is"
+    " refused unless another exception covers that label. To refuse it"
+    " everywhere, drop it from [deny] except"
 )
 
 
@@ -3488,6 +3489,17 @@ def test_the_overlap_check_accepts_only_words_added_after_version_12():
     assert ok.deny_exception_overlaps == ("关闭",)
     found = run([el("e2", text="Delete")], policy=ok)
     assert "deny_word" in reasons(found, "e2")
+
+
+def test_a_spelling_variant_of_the_word_is_still_a_conflict(tmp_path):
+    ok = guards.Policy(deny_exceptions=("关闭",), deny_exception_overlaps=("关闭",))
+    with pytest.raises(ValueError, match="equals the deny word"):
+        dataclasses.replace(ok, deny_words=("关-闭",))
+    loaded = load_settings(write(tmp_path, older_file_with_except(12, "关闭")))
+    with pytest.raises(ValueError, match="equals the deny word"):
+        settings.policy_from_settings(
+            dataclasses.replace(loaded, deny_words=("关-闭",))
+        )
 
 
 def test_settings_built_by_hand_cannot_bypass_the_check(tmp_path):
