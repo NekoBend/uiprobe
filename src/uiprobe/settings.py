@@ -145,6 +145,9 @@ from uiprobe.crawl_preview import check_package
 from uiprobe.device import DEVICE_WIDE_KEY_PREFIXES, DEVICE_WIDE_KEYS, FIXED_DEVICE_KEYS
 from uiprobe.guards import (
     _STATE_DENY_WORDS,
+    _ZH_HANS_DENY_WORDS,
+    _ZH_HANT_DENY_WORDS,
+    _ZH_SHARED_DENY_WORDS,
     API36_BOTTOM_PX,
     API36_SIDE_PX,
     API36_TOP_PX,
@@ -189,7 +192,7 @@ __all__ = [
 
 SETTINGS_FILE: Final = "uiprobe.toml"
 FORMAT_VERSION: Final = 1
-DEFAULTS_VERSION: Final = 12
+DEFAULTS_VERSION: Final = 13
 MAX_SETTINGS_BYTES: Final = 1024 * 1024
 
 # Every default list item with the defaults version that introduced it. Each
@@ -220,17 +223,21 @@ MAX_SETTINGS_BYTES: Final = 1024 * 1024
 # scrolls_per_screen, scroll_amount and scroll_incidents (no list items).
 # Version 12 added the dialog labels on and オン (`_EXACT_LABELS`), which count
 # only as the whole label of a button on a dialog; they are not confirm words.
+# Version 13 added the Chinese deny words (Simplified and Traditional).
 _LATER_DENY: Final[dict[str, int]] = {
     "やり直": 2,
     "元に戻": 2,
     "restart": 2,
     "undo": 2,
     **dict.fromkeys(_STATE_DENY_WORDS, 7),
+    **dict.fromkeys(
+        (*_ZH_SHARED_DENY_WORDS, *_ZH_HANS_DENY_WORDS, *_ZH_HANT_DENY_WORDS), 13
+    ),
 }
 # The [deny] except list has no built-in words. One added later starts at the
 # next defaults version (raise DEFAULTS_VERSION with it); before that, the
 # test that no default is tagged beyond the current version fails.
-_FIRST_EXCEPT: Final = 13
+_FIRST_EXCEPT: Final = 14
 # The dialog exact labels (`DIALOG_ONLY_EXACT_LABELS`) came with version 12.
 # A file lists them under [confirm] words, but they are not confirm words.
 _FIRST_EXACT: Final = 12

@@ -73,13 +73,15 @@ choice. Both are decided by equality, not by where a word came from: a
 settings file lists the built-in words itself, and an added word equal to a
 built-in one is that built-in word.
 
-The default deny words come from five lists: the base list (purchases,
+The default deny words come from eight lists: the base list (purchases,
 payments, sending, deleting, signing out and similar), a list of further
 actions such as subscriptions and starting over, the nine words for
 disabling, force-stopping and signing in (``_SETTINGS_DENY_WORDS``), and the
 four words for carts and accounts (``_SHOP_DENY_WORDS``), and the sixteen words
 for state-changing verbs of Settings pages such as "Forget" and "Disconnect"
-(``_STATE_DENY_WORDS``, added in defaults version 7).
+(``_STATE_DENY_WORDS``, added in defaults version 7), and 100 Chinese words
+(``_ZH_SHARED_DENY_WORDS``, ``_ZH_HANS_DENY_WORDS`` and
+``_ZH_HANT_DENY_WORDS``, added in defaults version 13).
 
 Known and accepted over-block: because words are substrings, ``Posture``
 matches ``post`` and ``Recorder`` matches ``order``. They are not pressed
@@ -399,6 +401,9 @@ from uiprobe.guards.constants import (  # noqa: F401
     _UTF8_BOM,
     _UTF16_BOMS,
     _WORD_REASONS,
+    _ZH_HANS_DENY_WORDS,
+    _ZH_HANT_DENY_WORDS,
+    _ZH_SHARED_DENY_WORDS,
     API36_BOTTOM_PX,
     API36_SIDE_PX,
     API36_TOP_PX,
