@@ -594,8 +594,8 @@ def _row_part_text(plan: dict[str, object]) -> list[str]:
     if state == "active":
         return [
             "switch rows: the text part of rows with a separate switch is pressed,"
-            " never the switch; it stops on a detected or unknown change (see"
-            " docs/safety.md)"
+            " never the switch; it stops when it notices a switch change or cannot"
+            " tell (best effort, see docs/safety.md)"
         ]
     if state == "ignored":
         return [

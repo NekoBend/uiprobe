@@ -220,7 +220,7 @@ Exit codes: 0 when the run ended by one of its stop reasons, also when nothing c
 
 ## Pressing the text part of switch rows
 
-A settings row such as `Wi-Fi` can have a text part that opens a page and, apart from it, a switch of its own. By default the crawl presses neither (`toggle`, `two_target_row`), so the page behind the row is never collected. With `[rules] press_row_part_of_switch_rows = true` (off by default; it counts only while `skip_toggles` and `skip_two_target_rows` are both `true`) the crawl may press the text part of such a row, and never its switch. The plan printed before the run says so, and that it stops this kind of press when it notices a change or cannot tell (the plan line's words "detected or unknown change" mean best effort, see below). Read [The text part of a switch row](safety.md#the-text-part-of-a-switch-row) first.
+A settings row such as `Wi-Fi` can have a text part that opens a page and, apart from it, a switch of its own. By default the crawl presses neither (`toggle`, `two_target_row`), so the page behind the row is never collected. With `[rules] press_row_part_of_switch_rows = true` (off by default; it counts only while `skip_toggles` and `skip_two_target_rows` are both `true`) the crawl may press the text part of such a row, and never its switch. The plan printed before the run says so, and that it stops this kind of press when it notices a switch change or cannot tell (best effort, see below). Read [The text part of a switch row](safety.md#the-text-part-of-a-switch-row) first.
 
 Which rows. Only two fixed shapes count; every other row that holds a switch stays refused as before, whatever it looks like.
 

@@ -25,7 +25,8 @@ KEY_OFF = "press_row_part_of_switch_rows = false\n"
 KEY_ON = "press_row_part_of_switch_rows = true\n"
 ACTIVE_LINE = (
     "switch rows: the text part of rows with a separate switch is pressed, never"
-    " the switch; it stops on a detected or unknown change (see docs/safety.md)"
+    " the switch; it stops when it notices a switch change or cannot tell"
+    " (best effort, see docs/safety.md)"
 )
 IGNORED_LINE = (
     "switch rows: press_row_part_of_switch_rows is on in the settings file but not"
