@@ -18,6 +18,7 @@ from uiprobe.guards.constants import (
     DEFAULT_DENY_EXCEPTIONS,
     DEFAULT_DENY_WORDS,
     DEFAULT_SCROLL_LISTS,
+    DENY_WORDS_ADDED_AFTER_12,
     DIALOG_ONLY_EXACT_LABELS,
     IRREVERSIBLE_PHRASES,
     Reason,
@@ -32,6 +33,7 @@ from uiprobe.guards.words import (
     _exception_keys,
     _forms,
     _forms_match,
+    normalize,
 )
 from uiprobe.model import MIN_VISIBLE_PX, Bounds
 
@@ -359,6 +361,7 @@ class Policy:
             _check_word(word)
         _check_except_phrases(self.except_phrases)
         _exception_keys(self.deny_exceptions)
+        _check_overlaps(self.deny_exception_overlaps)
         _check_no_conflict(
             [
                 word
@@ -439,6 +442,20 @@ class Policy:
                 word for word in self.deny_exception_overlaps if word in exceptions
             ),
         )
+
+
+def _check_overlaps(words: tuple[str, ...]) -> None:
+    """Check ``Policy.deny_exception_overlaps``: only deny words that a defaults
+    version after 12 added may be listed."""
+    allowed = {normalize(word) for word in DENY_WORDS_ADDED_AFTER_12}
+    for word in words:
+        if normalize(word) not in allowed:
+            msg = (
+                f"deny_exception_overlaps lists {word!r}, which is not a deny"
+                " word that a defaults version after 12 added; an exception"
+                " word cannot equal any other deny word"
+            )
+            raise ValueError(msg)
 
 
 def _check_except_phrases(phrases: object) -> None:

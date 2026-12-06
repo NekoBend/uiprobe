@@ -1142,7 +1142,8 @@ def _exceptions(
             warnings.append(
                 f"[deny] except lists {_value_text(word)}, a deny word that defaults"
                 f" version {_CHINESE_VERSION} added after this file was written;"
-                " labels where it stands as a whole word are let through, other"
+                " labels where it stands as a whole word are let through (unless"
+                " --deny names it), other"
                 " labels holding it are refused. To refuse it everywhere, drop it"
                 " from [deny] except"
             )

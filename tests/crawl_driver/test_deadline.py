@@ -471,7 +471,7 @@ def test_the_policy_copy_keeps_every_field():
         "skip_irreversible": False,
         "back_on_other_screens": True,
         "check_tap_window": False,
-        "deny_exceptions": ("automatically",),
+        "deny_exceptions": ("automatically", "关闭"),
         "skip_two_target_rows": False,
         "skip_rows_with_buttons": True,
         "skip_navigate_up": False,
@@ -481,7 +481,7 @@ def test_the_policy_copy_keeps_every_field():
         "scroll_lists": True,
         "dialog_exact_labels": ("off",),
         "except_phrases": ("quick zap",),
-        "deny_exception_overlaps": ("automatically",),
+        "deny_exception_overlaps": ("关闭",),
     }
     assert set(values) == {f.name for f in fields(Policy)}
     default = Policy()
@@ -490,3 +490,16 @@ def test_the_policy_copy_keeps_every_field():
     for name, value in values.items():
         assert getattr(default, name) != value, name
         assert getattr(copy, name) == value, name
+
+
+def test_the_policy_copy_keeps_the_overlap_check():
+    ok = Policy(deny_exceptions=("关闭",), deny_exception_overlaps=("关闭",))
+    assert crawl_driver._plain_policy(ok).deny_exception_overlaps == ("关闭",)
+    with pytest.raises(ValueError, match="deny_exception_overlaps"):
+        Policy(deny_exceptions=("delete",), deny_exception_overlaps=("delete",))
+    # The copy builds a Policy, so the same check runs on its fields.
+    fake = SimpleNamespace(**{f.name: getattr(ok, f.name) for f in fields(Policy)})
+    fake.deny_exceptions = ("delete",)
+    fake.deny_exception_overlaps = ("delete",)
+    with pytest.raises(ValueError, match="deny_exception_overlaps"):
+        crawl_driver._plain_policy(fake)  # ty: ignore[invalid-argument-type]

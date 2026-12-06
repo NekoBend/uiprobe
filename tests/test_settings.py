@@ -3438,8 +3438,8 @@ def test_a_current_file_without_a_chinese_word_does_not_get_it_back(tmp_path):
 WARNING_13 = (
     "[deny] except lists '关闭', a deny word that defaults version 13 added after"
     " this file was written; labels where it stands as a whole word are let"
-    " through, other labels holding it are refused. To refuse it everywhere, drop"
-    " it from [deny] except"
+    " through (unless --deny names it), other labels holding it are refused. To"
+    " refuse it everywhere, drop it from [deny] except"
 )
 
 
@@ -3470,6 +3470,34 @@ def test_an_older_file_may_list_a_new_chinese_word_as_an_exception(tmp_path, ver
     assert "confirm_button" in reasons(found, "e2")
     # With --deny added, the policy still builds.
     assert policy.with_deny_words(["zzz"]).deny_exception_overlaps == ("关闭",)
+
+
+def test_the_overlap_words_are_the_words_added_after_version_12():
+    added = {word for word, version in settings._LATER_DENY.items() if version > 12}
+    assert added == guards.DENY_WORDS_ADDED_AFTER_12
+    assert len(added) == 100
+
+
+def test_the_overlap_check_accepts_only_words_added_after_version_12():
+    delete = ("delete",)
+    with pytest.raises(ValueError, match="deny_exception_overlaps"):
+        guards.Policy(deny_exceptions=delete, deny_exception_overlaps=delete)
+    with pytest.raises(ValueError, match="deny_exception_overlaps"):
+        guards.Policy(deny_exception_overlaps=("recorder",))
+    ok = guards.Policy(deny_exceptions=("关闭",), deny_exception_overlaps=("关闭",))
+    assert ok.deny_exception_overlaps == ("关闭",)
+    found = run([el("e2", text="Delete")], policy=ok)
+    assert "deny_word" in reasons(found, "e2")
+
+
+def test_settings_built_by_hand_cannot_bypass_the_check(tmp_path):
+    bad = dataclasses.replace(
+        load_settings(default_file(tmp_path)),
+        deny_exceptions=("delete",),
+        deny_exception_overlaps=("delete",),
+    )
+    with pytest.raises(ValueError, match="deny_exception_overlaps"):
+        settings.policy_from_settings(bad)
 
 
 def test_a_removed_chinese_word_is_never_in_conflict(tmp_path):
