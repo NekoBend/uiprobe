@@ -614,7 +614,8 @@ class _AppsMixin(_DeviceState):
             msg = (
                 "this device has more than one display and uiprobe could not tell "
                 "which display is on (the one the screen read, dump, uses), so no "
-                "screenshot was taken"
+                "screenshot was taken; this happens, for example, when no display "
+                "is on (the screen is off): turn the screen on and try again"
             )
             raise ScreenshotFailedError(
                 msg,

@@ -355,6 +355,7 @@ def test_an_unresolved_display_raises_and_sends_nothing_more(
         "bytes": len(WARNING),
     }
     assert "more than one display" in error.message
+    assert "turn the screen on and try again" in error.message
     assert "DISPLAY MANAGER" not in error.message + repr(error.details)
     assert commands(fake_adb) == ["exec:screencap -p", "shell:dumpsys display"]
 
