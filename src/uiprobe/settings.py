@@ -238,6 +238,11 @@ _LATER_DENY: Final[dict[str, int]] = {
 # next defaults version (raise DEFAULTS_VERSION with it); before that, the
 # test that no default is tagged beyond the current version fails.
 _FIRST_EXCEPT: Final = 14
+# The defaults version that added the Chinese deny words, and the words.
+_CHINESE_VERSION: Final = 13
+_CHINESE_DENY_WORDS: Final = frozenset(
+    (*_ZH_SHARED_DENY_WORDS, *_ZH_HANS_DENY_WORDS, *_ZH_HANT_DENY_WORDS)
+)
 # The dialog exact labels (`DIALOG_ONLY_EXACT_LABELS`) came with version 12.
 # A file lists them under [confirm] words, but they are not confirm words.
 _FIRST_EXACT: Final = 12
@@ -477,6 +482,9 @@ class Settings:
     # are listed under ``[confirm] words`` in a file, but they are not confirm
     # words.
     dialog_exact_labels: tuple[str, ...] = DIALOG_ONLY_EXACT_LABELS
+    # Exception words that equal a Chinese deny word added after the file was
+    # written (see `_exceptions`); `Policy.deny_exception_overlaps`.
+    deny_exception_overlaps: tuple[str, ...] = ()
 
 
 def _separators() -> str:
@@ -559,6 +567,7 @@ def policy_from_settings(
     policy = Policy(
         deny_words=settings.deny_words,
         deny_exceptions=settings.deny_exceptions,
+        deny_exception_overlaps=settings.deny_exception_overlaps,
         confirm_words=settings.confirm_words,
         dialog_exact_labels=settings.dialog_exact_labels,
         irreversible_phrases=settings.irreversible_phrases,
@@ -1090,24 +1099,53 @@ def _exceptions(
     listed: Sequence[str],
     merged: Sequence[str],
     deny_words: Sequence[str],
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Return the exception words in use and the warnings about dropped ones.
+    deny_listed: Sequence[str],
+    file_version: int,
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """Return the exception words in use, the ones that equal a deny word
+    (allowed for an older file) and the warnings.
 
     An exception that equals a deny word in use is refused when the file lists
     it under ``except``; one that only came in as a later default is dropped,
-    with a warning, so the deny word keeps blocking.
+    with a warning, so the deny word keeps blocking. The deny words are the
+    ones left after ``[deny] remove``, so a removed word is never in conflict.
+
+    One exception: a file written at defaults version 12 or older may list a
+    Chinese deny word that version 13 added (``关闭``), which was no conflict
+    then. Such a file keeps loading: the deny word stays, the exception is kept
+    and works like any exception word (it excuses only the labels where the
+    word stands whole), and one warning says so. A word that the file itself
+    lists under ``[deny] words`` is still a conflict. A file of version 13 or
+    later keeps the error.
 
     Raises:
         SettingsError: A listed exception word equals a deny word.
     """
     listed_keys = {normalize(word) for word in listed}
     deny_forms = _deny_forms(deny_words)
+    own = {normalize(word) for word in deny_listed}
     kept: list[str] = []
+    overlaps: list[str] = []
     warnings: list[str] = []
     for exception in merged:
         word = _exception_conflict(exception, deny_forms)
         if word is None:
             kept.append(exception)
+        elif (
+            file_version < _CHINESE_VERSION
+            and word in _CHINESE_DENY_WORDS
+            and normalize(word) not in own
+            and normalize(exception) in listed_keys
+        ):
+            kept.append(exception)
+            overlaps.append(exception)
+            warnings.append(
+                f"[deny] except lists {_value_text(word)}, a deny word that defaults"
+                f" version {_CHINESE_VERSION} added after this file was written;"
+                " labels where it stands as a whole word are let through, other"
+                " labels holding it are refused. To refuse it everywhere, drop it"
+                " from [deny] except"
+            )
         elif normalize(exception) in listed_keys:
             raise reader.fail(
                 "[deny] except",
@@ -1115,16 +1153,17 @@ def _exceptions(
                 " an exception cannot let its own deny word through: to let it"
                 " through, remove the deny word instead. If this file was written"
                 " by an older uiprobe, the deny word may be a default that a later"
-                f" defaults version added (current: {DEFAULTS_VERSION}, which added"
-                " forget, disconnect and others): drop the word from [deny] except"
-                " (it is now a default deny word), or add it to [deny] remove",
+                f" defaults version added (current: {DEFAULTS_VERSION}; for"
+                " example version 7 added forget and disconnect): drop the word"
+                " from [deny] except (it is now a default deny word), or add it"
+                " to [deny] remove",
             )
         else:
             warnings.append(
                 f"[deny] the default exception {_value_text(exception)} is not"
                 f" applied because it equals the deny word {_value_text(word)}"
             )
-    return tuple(kept), tuple(warnings)
+    return tuple(kept), tuple(overlaps), tuple(warnings)
 
 
 # The flags of the one read-only open in `_read_bytes`. Only read-only names
@@ -1358,13 +1397,15 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
     deny_words = _merge(
         deny_listed, deny_removed, _DENY_WORDS, defaults_version, normalize
     )
-    deny_exceptions, except_warnings = _exceptions(
+    deny_exceptions, overlaps, except_warnings = _exceptions(
         reader,
         except_listed,
         _merge(
             except_listed, deny_removed, _DENY_EXCEPTIONS, defaults_version, normalize
         ),
         deny_words,
+        deny_listed,
+        defaults_version,
     )
     confirm = reader.table(parsed, "confirm", _TABLE_KEYS["confirm"])
     confirm_listed = reader.strings(confirm, "confirm", "words", _confirm_identity)
@@ -1472,6 +1513,7 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
         record_text=record_text,
         deny_words=deny_words,
         deny_exceptions=deny_exceptions,
+        deny_exception_overlaps=overlaps,
         deny_except_phrases=except_phrases,
         confirm_words=_merge(
             confirm_plain,

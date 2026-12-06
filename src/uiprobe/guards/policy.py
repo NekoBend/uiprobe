@@ -326,6 +326,11 @@ class Policy:
     scroll_lists: bool = DEFAULT_SCROLL_LISTS
     dialog_exact_labels: tuple[str, ...] = DIALOG_ONLY_EXACT_LABELS
     except_phrases: tuple[str, ...] = ()
+    # Exception words that may equal a deny word. Only a settings file written
+    # before defaults version 13 sets it, for an exception word that equals a
+    # Chinese deny word that version added; it excuses the labels where the
+    # word stands whole, like any exception word.
+    deny_exception_overlaps: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if type(self.back_on_other_screens) is not bool:
@@ -354,7 +359,14 @@ class Policy:
             _check_word(word)
         _check_except_phrases(self.except_phrases)
         _exception_keys(self.deny_exceptions)
-        _check_no_conflict(self.deny_exceptions, self.deny_words)
+        _check_no_conflict(
+            [
+                word
+                for word in self.deny_exceptions
+                if word not in self.deny_exception_overlaps
+            ],
+            self.deny_words,
+        )
         if self.edges is not None and (
             len(self.edges) != _EDGE_SIDES
             or any(type(size) is not int or size < 0 for size in self.edges)
@@ -423,6 +435,9 @@ class Policy:
             dialog_exact_labels=self.dialog_exact_labels,
             scroll_lists=self.scroll_lists,
             except_phrases=phrases,
+            deny_exception_overlaps=tuple(
+                word for word in self.deny_exception_overlaps if word in exceptions
+            ),
         )
 
 
