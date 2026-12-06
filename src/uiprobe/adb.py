@@ -55,6 +55,9 @@ START_RETRY_INTERVAL: Final = 0.1
 MAX_INT_DIGITS: Final = 9
 # The most data the sync service takes in one DATA message.
 SYNC_CHUNK: Final = 64 * 1024
+# The longest remote path `AdbClient.push` takes, in UTF-8 bytes: the sync
+# service reads ``path,mode`` into a buffer of 1024 bytes.
+MAX_REMOTE_PATH: Final = 1000
 # The most an ``exec:`` stream may print in one line before it is cut off.
 MAX_STREAM_LINE: Final = 4096
 
@@ -830,8 +833,16 @@ class AdbClient:
                 device's), or the protocol broke.
         """
         request = "sync:"
-        if not remote_path.startswith("/") or "," in remote_path or "\n" in remote_path:
-            msg = f"not a device file path: {remote_path!r}"
+        if (
+            not remote_path.startswith("/")
+            or any(char in remote_path for char in ",\n\0")
+            or len(remote_path.encode("utf-8")) > MAX_REMOTE_PATH
+        ):
+            shown = ascii(remote_path[:80])
+            msg = (
+                f"not a device file path: {shown} (it must start with /, have no"
+                f" comma, line feed or NUL, and be at most {MAX_REMOTE_PATH} bytes)"
+            )
             raise ValueError(msg)
         spec = f"{remote_path},{mode:d}".encode()
         with self._open_service(serial, request, transport_id, _before_send) as sock:

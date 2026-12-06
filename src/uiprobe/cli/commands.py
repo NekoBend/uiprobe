@@ -30,8 +30,10 @@ from uiprobe.device import (
     _text_pieces,
     device_details,
     devices,
+    fixed_failure,
 )
 from uiprobe.device.apps import _stock_screenshot  # uiprobe's own
+from uiprobe.errors import UiprobeError
 from uiprobe.model import MAX_CANDIDATES, _describe
 from uiprobe.pngfile import PngFileError, check_new_path, check_png, save_png
 from uiprobe.settings import (
@@ -470,12 +472,7 @@ def _cmd_type(args: argparse.Namespace) -> int:
     else:
         _clipboard_text(text)  # a bad text or package is a usage error, as above
         check_package(package)
-    device = Device(
-        _single_serial(args),
-        adb_server=args.adb_server,
-        adb=args.adb,
-        start_server=args.start_server,
-    )
+    device = _type_device(args)
     warnings: list[str] = []
     if via is None:
         device.type_text(text)
@@ -483,6 +480,25 @@ def _cmd_type(args: argparse.Namespace) -> int:
         warnings.append(JAR_MAY_REMAIN)
     _report_type(args, device, len(text), warnings)
     return 0
+
+
+def _type_device(args: argparse.Namespace) -> Device:
+    """Choose the device for ``type``. For ``--via clipboard`` a failure of the
+    adb listing is reported in fixed words, as everything else of the route."""
+    serial = _single_serial(args)
+    failure: UiprobeError | None = None
+    try:
+        return Device(
+            serial,
+            adb_server=args.adb_server,
+            adb=args.adb,
+            start_server=args.start_server,
+        )
+    except UiprobeError as error:
+        if args.via is None:
+            raise
+        failure = fixed_failure(error)
+    raise failure
 
 
 def _report_type(

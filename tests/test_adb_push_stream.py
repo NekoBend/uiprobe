@@ -80,7 +80,18 @@ def test_a_refused_file_is_an_adb_error_with_the_devices_message(server):
     assert caught.value.details["request"] == "sync:"
 
 
-@pytest.mark.parametrize("path", ["", "relative/x.jar", "/a,b", "/a\nb"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "",
+        "relative/x.jar",
+        "/a,b",
+        "/a\nb",
+        "/a\0b",
+        "/" + "x" * 1000,
+        "/" + "\u3042" * 400,
+    ],
+)
 def test_a_bad_path_is_refused_before_any_connection(server, path):
     with pytest.raises(ValueError, match="not a device file path"):
         client_for(server).push(SERIAL, path, b"x")

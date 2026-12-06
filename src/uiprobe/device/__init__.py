@@ -58,6 +58,7 @@ from uiprobe.device.clipboard import (  # noqa: F401
     PasteResult,
     _ClipboardMixin,
     _judge_paste,
+    fixed_failure,
 )
 from uiprobe.device.failure import (  # noqa: F401
     _EXIT_SUFFIX,

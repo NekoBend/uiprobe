@@ -6,7 +6,7 @@ import contextlib
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, NamedTuple
+from typing import TYPE_CHECKING, Final, NamedTuple, NoReturn
 
 from uiprobe.adb import ExecStream, quote_args
 from uiprobe.clipjar import DEVICE_JAR, pinned_jar, require_pinned
@@ -14,7 +14,7 @@ from uiprobe.crawl_preview import check_package
 from uiprobe.device.failure import _EXIT_SUFFIX, EXIT_MARKER, _input_failure
 from uiprobe.device.keys import _key_code
 from uiprobe.device.pin import SEND_STOPPED, _monotonic
-from uiprobe.device.select import _Dispatch
+from uiprobe.device.select import PIN_NOT_PROVEN, _Dispatch
 from uiprobe.device.state import _DeviceState
 from uiprobe.device.text import _clipboard_text
 from uiprobe.errors import (
@@ -26,6 +26,7 @@ from uiprobe.errors import (
     DumpError,
     ElementNotFoundError,
     InputFailedError,
+    MultipleDevicesError,
     UiprobeError,
 )
 from uiprobe.model import Element, parse_uiautomator_dump
@@ -168,6 +169,7 @@ class _PasteState:
     jar_removed: bool = False  # the jar is confirmed gone
     deadline: float = 0.0  # when the whole route must be over
     window_end: float = 0.0  # when the paste key must be done
+    epoch: int = 0  # the pin epoch when the text was sent to the helper
     baseline_changed: bool = False  # the field's text changed before the key
 
 
@@ -198,18 +200,36 @@ def _inserted(base: str, piece: str, after: str) -> bool:
 
 
 def _replaced(base: str, piece: str, after: str) -> bool:
-    """Whether `after` is `base` with `piece` in place of a selected part."""
-    for at in range(len(base) + 1):
-        if after[:at] != base[:at]:
-            break
-        end = len(base) - (len(after) - at - len(piece))
-        if (
-            at < end <= len(base)
-            and after[at : at + len(piece)] == piece
-            and after[at + len(piece) :] == base[end:]
-        ):
-            return True
+    """Whether `after` can be `base` with the first part of `piece` (all of it,
+    or a cut of it) in place of a selected, non-empty part of `base`.
+
+    When there are too many places to try, the answer is True: a selection
+    cannot be ruled out.
+    """
+    prefix = 0
+    while prefix < min(len(base), len(after)) and base[prefix] == after[prefix]:
+        prefix += 1
+    suffix = 0
+    while (
+        suffix < min(len(base), len(after)) and base[-1 - suffix] == after[-1 - suffix]
+    ):
+        suffix += 1
+    if (prefix + 1) * (suffix + 1) > _SELECTION_TRIES:
+        return True
+    for at in range(prefix + 1):
+        for end in range(max(len(base) - suffix, at + 1), len(base) + 1):
+            kept = len(after) - at - (len(base) - end)
+            if (
+                0 < kept <= len(piece)
+                and after[at : at + kept] == piece[:kept]
+                and after[at + kept :] == base[end:]
+            ):
+                return True
     return False
+
+
+_SELECTION_TRIES: Final = 200_000
+_NORMAL_LIMIT: Final = 4000
 
 
 def _normal(text: str) -> str:
@@ -222,8 +242,6 @@ def _normal_inserted(base: str, piece: str, after: str) -> bool:
     The text is joined before it is normalised, so a mark that composes with
     the character before it across the border counts.
     """
-    if len(base) > 4000:
-        return False
     target = _normal(after)
     return any(
         _normal(base[:at] + piece + base[at:]) == target for at in range(len(base) + 1)
@@ -239,6 +257,9 @@ def _outcome_for(sent: str, base: str, after: str) -> _Outcome:
     shown = len(after) - len(base)
     if 0 < shown < len(sent) and _inserted(base, sent[:shown], after):
         return _Outcome("cut", shown)
+    if len(base) > _NORMAL_LIMIT:
+        # too long to try the Unicode forms: not a certain difference
+        return _Outcome("unverified", why="normalisation")
     if _normal_inserted(base, sent, after):
         return _Outcome("unverified", why="normalisation")
     return _Outcome("differs")
@@ -262,6 +283,7 @@ def _judge_paste(sent: str, field_texts: Sequence[str], after: str) -> _Outcome:
 # `ElementNotFoundError` are built here from fixed words and are kept.
 _FIXED_MESSAGES: Final = (
     (AdbServerUnavailableError, "the adb server cannot be reached"),
+    (MultipleDevicesError, "more than one device is connected; choose one with -s"),
     (DeviceUnauthorizedError, "the device has not authorized this computer"),
     (DeviceOfflineError, "the device is offline"),
     (DeviceNotFoundError, "the device is gone, or is not the one that was chosen"),
@@ -397,7 +419,7 @@ class _ClipboardMixin(_DeviceState):
                 raise
             failure = self._interrupted_report(interrupt, state)
         if failure is not None:
-            raise failure
+            _raise_detached(failure)
         return PasteResult(state.jar_removed)
 
     def _route(self, text: str, package: str, jar: bytes, state: _PasteState) -> None:
@@ -426,11 +448,14 @@ class _ClipboardMixin(_DeviceState):
                 msg, details=_details(step=state.step, reason="deadline")
             )
 
-    def _dispatch(self, state: _PasteState, until: float) -> _Dispatch:
+    def _dispatch(
+        self, state: _PasteState, until: float, epoch: int | None = None
+    ) -> _Dispatch:
         """The last check of a request that changes the device: it must be
-        written before `until` (a value of the device's clock)."""
+        written before `until` (a value of the device's clock), and, with
+        `epoch`, while the pin epoch is still that value."""
         send_by = _monotonic() + (min(until, state.deadline) - self._clock())
-        return _Dispatch(send_by, None)
+        return _Dispatch(send_by, epoch)
 
     # --- before anything is sent ---
 
@@ -467,6 +492,7 @@ class _ClipboardMixin(_DeviceState):
         if not _owns(first, package):
             raise _refusal("other_app_in_front", package, late=late)
         elements, hints_listed = self._read_elements()
+        self._time(state)
         second = self.focused_window()
         if not _owns(second, package):
             raise _refusal("other_app_in_front", package, late=late)
@@ -549,10 +575,14 @@ class _ClipboardMixin(_DeviceState):
             dispatch=self._dispatch(state, state.deadline),
         )
         state.sent = True  # from here the text may be on the clipboard
+        # The helper's own timer runs from the moment it has the text, so the
+        # key's time and the pin epoch it is bound to start here, not at ``ok``.
+        state.window_end = self._clock() + PASTE_WINDOW
+        state.epoch = self._epoch
         self._send_stream(stream, text.encode("utf-8") + b"\n")
         self._helper_said(stream, "ok", "set_clip", HELPER_START_TIMEOUT, state)
-        state.window_end = self._clock() + PASTE_WINDOW
         state.step = "paste"
+        self._epoch_unmoved(state)
         fresh = self._recheck(package, before, state)
         state.baseline_changed = fresh.element.text != before.element.text
         self._press_paste(state)
@@ -591,6 +621,7 @@ class _ClipboardMixin(_DeviceState):
         The time is checked again on the connection, right before the request
         is written, so a handshake that was slow cannot let it go late.
         """
+        self._epoch_unmoved(state)
         left = min(state.window_end, state.deadline) - self._clock()
         if left < 1.0:
             raise self._late_key()
@@ -599,11 +630,14 @@ class _ClipboardMixin(_DeviceState):
             output = self._shell_text(
                 quote_args("input", "keyevent", code) + _EXIT_SUFFIX,
                 timeout=left,
-                dispatch=self._dispatch(state, state.window_end),
+                dispatch=self._dispatch(state, state.window_end, state.epoch),
             )
         except DeviceNotFoundError as error:
-            if error.details.get("reason") == SEND_STOPPED:
+            reason = error.details.get("reason")
+            if reason == SEND_STOPPED:
                 raise self._late_key() from None
+            if reason == PIN_NOT_PROVEN:
+                raise self._epoch_moved() from None
             raise
         failure = _input_failure("key", {"key": code}, output)
         if failure is not None:
@@ -612,6 +646,24 @@ class _ClipboardMixin(_DeviceState):
             raise self._doubt(
                 InputFailedError(msg, details=_details(step="paste", reason=reason))
             )
+
+    def _epoch_unmoved(self, state: _PasteState) -> None:
+        """Raise unless the pin epoch is still what it was when the helper got
+        the text: after a reconnect or a renumbering the helper's own timer may
+        have run out, so the key is not sent."""
+        if self._epoch != state.epoch:
+            raise self._epoch_moved()
+
+    @staticmethod
+    def _epoch_moved() -> InputFailedError:
+        msg = (
+            "the connection to the device changed after the helper got the"
+            " text, so the helper may already have cleared the clipboard; the"
+            " paste key was not sent"
+        )
+        return InputFailedError(
+            msg, details=_details(step="paste", reason="connection_changed")
+        )
 
     @staticmethod
     def _late_key() -> InputFailedError:
@@ -786,6 +838,7 @@ class _ClipboardMixin(_DeviceState):
         """
         path = DEVICE_JAR
         try:
+            self._prove_device()
             removed = self._cleanup_shell(quote_args("rm", "-f", path) + _EXIT_SUFFIX)
             if _exit_status(removed) != 0:
                 return False
@@ -794,6 +847,18 @@ class _ClipboardMixin(_DeviceState):
             )
         except UiprobeError:
             return False
+
+    def _prove_device(self) -> None:
+        """Read the device's identity through the pin and compare it with the
+        one pinned (serial, build and boot id): a device that silently took
+        both the serial and the transport number does not pass.
+
+        Raises:
+            DeviceNotFoundError: It is not the pinned device (the pin fails).
+        """
+        pinned = self.pinned_identity
+        if pinned is not None:
+            self.check_pin(emulator=pinned.emulator)
 
     def _cleanup_shell(self, command: str) -> str:
         """Run a clean-up command like a request that changes the device:
@@ -821,6 +886,7 @@ class _ClipboardMixin(_DeviceState):
             now = self._read_field(package, late=True, state=state)
         except ElementNotFoundError:
             raise self._not_verified("field_changed", numbers, None) from None
+        self._time(state)  # a check that ended after the limit is no success
         if now.where != fresh.where or now.identity != fresh.identity:
             raise self._not_verified("field_changed", numbers, None)
         outcome = _judge_paste(sent, fresh.texts, now.element.text)
@@ -868,6 +934,28 @@ class _ClipboardMixin(_DeviceState):
         if after is not None:
             details["length_after"] = after
         return InputFailedError(msg, details=details)
+
+
+def _raise_detached(failure: BaseException) -> NoReturn:
+    """Raise `failure` with no context, even when the caller is handling
+    another exception (it would be kept as ``__context__`` otherwise)."""
+    try:
+        raise failure
+    except BaseException as raised:
+        raised.__context__ = None
+        raised.__suppress_context__ = True
+        raise
+
+
+def fixed_failure(error: UiprobeError) -> UiprobeError:
+    """`error` as the paste route reports it: fixed words, no cause or context.
+
+    For what happens before `Device.paste_text` runs (choosing the device).
+    """
+    fixed = _fixed_error(error)
+    fixed.details.setdefault("command", "type")
+    fixed.details.setdefault("via", "clipboard")
+    return fixed
 
 
 def _chain(elements: Sequence[Element], field: Element) -> tuple[tuple[str, str], ...]:
