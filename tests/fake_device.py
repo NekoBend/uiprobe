@@ -433,7 +433,10 @@ class FakeAndroid:
     )
     # Admitted only by a device made with ``clipboard=True``: the removal of
     # the helper's jar, and the helper itself (an ``exec:`` command that talks).
-    CLIPBOARD_SHELL_ALLOWED = (re.compile(rf"^rm -f {re.escape(DEVICE_JAR)}\Z"),)
+    CLIPBOARD_SHELL_ALLOWED = (
+        re.compile(rf"^rm -f {re.escape(DEVICE_JAR)}; echo uiprobe-exit:\$\?\Z"),
+        re.compile(rf"^\[ -e {re.escape(DEVICE_JAR)} \]; echo uiprobe-exit:\$\?\Z"),
+    )
     CLIPBOARD_EXEC_ALLOWED = (
         re.compile(
             rf"^CLASSPATH={re.escape(DEVICE_JAR)} app_process / uiprobe\.ClipHelper\Z"
@@ -650,6 +653,12 @@ class FakeAndroid:
         self.paste_transform: Callable[[str, str], str] | None = None
         # Move the focus to no element when the paste key is pressed.
         self.paste_drops_focus = False
+        # Bring this screen to the front when the paste key is pressed.
+        self.paste_then_show: str | None = None
+        # ``rm -f`` of the jar fails (permission denied), and the helper does
+        # not delete its own file: the jar stays.
+        self.jar_rm_denied = False
+        self.helper_keeps_jar = False
         # An empty field with a hint shows the hint as its text, and the dump
         # has no ``hint`` attribute (captured shape of older Android).
         self.hint_as_text = False
@@ -850,7 +859,12 @@ class FakeAndroid:
         """The helper as the device runs it: text in, ok, wait, clear, cleared."""
         with self._lock:
             self.helper_starts += 1
-            present = self._files.pop(DEVICE_JAR, None) is not None  # deletes itself
+            keeps = self.helper_keeps_jar
+            present = (
+                self._files.get(DEVICE_JAR)
+                if keeps
+                else self._files.pop(DEVICE_JAR, None)  # the helper deletes itself
+            ) is not None
             fault = self.helper_fault
             timeout = self.helper_timeout
         if not present or fault == "no_file":
@@ -863,6 +877,9 @@ class FakeAndroid:
         line = stream.read_line()
         if fault == "error_at_start":
             stream.send(b"error: java.lang.NoSuchMethodException\n")
+            return
+        if fault == "error_unknown_class":
+            stream.send(b"error: com.example.WeirdException\n")
             return
         with self._lock:
             self.clipboard = (line or b"").decode("utf-8")
@@ -904,6 +921,8 @@ class FakeAndroid:
             changed = replace(element, text=new, focused=element.focused and kept)
             elements = (*base.elements[:index], changed, *base.elements[index + 1 :])
             self._screens[base.name] = replace(base, elements=elements)
+            if self.paste_then_show is not None:
+                self.stack.append(self.paste_then_show)
 
     # --- commands ---
 
@@ -927,6 +946,9 @@ class FakeAndroid:
         if not command.endswith(INPUT_MARKER_SUFFIX):
             return self._run(command)
         inner = command.removesuffix(INPUT_MARKER_SUFFIX)
+        jar = self._jar_command(inner)
+        if jar is not None:
+            return jar
         result = self._run(inner)
         if isinstance(result, Reset):
             with self._lock:
@@ -942,6 +964,22 @@ class FakeAndroid:
             if self._input_marker:
                 out += b"uiprobe-exit:%d\n" % self._input_status
         return out
+
+    def _jar_command(self, inner: str) -> bytes | None:
+        """``rm -f`` of the jar and the test for it, with their exit statuses."""
+        with self._lock:
+            if inner == f"rm -f {DEVICE_JAR}":
+                if self.jar_rm_denied:
+                    return (
+                        b"rm: "
+                        + DEVICE_JAR.encode()
+                        + b": Permission denied\nuiprobe-exit:1\n"
+                    )
+                self._files.pop(DEVICE_JAR, None)
+                return b"uiprobe-exit:0\n"
+            if inner == f"[ -e {DEVICE_JAR} ]":
+                return b"uiprobe-exit:%d\n" % (0 if DEVICE_JAR in self._files else 1)
+        return None
 
     def _identity(self) -> bytes:
         """The answer to `IDENTITY_COMMAND`: three properties, the boot id."""

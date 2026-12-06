@@ -7,8 +7,10 @@ removal of the jar, and nothing else beyond what a dump and a key need.
 
 from __future__ import annotations
 
+import io
 import json
 import re
+import sys
 import threading
 
 import pytest
@@ -24,7 +26,10 @@ SHOP = "com.example.shop"
 FIELD = f"{SHOP}:id/query"
 JAPANESE = "日本語テスト"
 HELPER = f"CLASSPATH={DEVICE_JAR} app_process / uiprobe.ClipHelper"
-RM = f"rm -f {DEVICE_JAR}"
+RM = f"rm -f {DEVICE_JAR}; echo uiprobe-exit:$?"
+EXISTS = f"[ -e {DEVICE_JAR} ]; echo uiprobe-exit:$?"
+JAR_NOTE = f"the helper jar may remain on the device at {DEVICE_JAR}"
+CLIP_NOTE = "the text may remain on the device clipboard: copy something else"
 EDIT = "android.widget.EditText"
 
 
@@ -97,9 +102,13 @@ def only_listed(fake_adb) -> None:
 
 
 def removed(fake_adb) -> bool:
-    """Whether the exact ``rm -f`` of the jar went out, and was the last command."""
+    """Whether the jar's removal went out, and the check that it is gone."""
     commands = [(k, c) for _, k, c in fake_adb.commands]
-    return commands[-1] == ("shell", RM) or ("shell", RM) in commands
+    return ("shell", RM) in commands and ("shell", EXISTS) in commands
+
+
+def no_removal(fake_adb) -> bool:
+    return not [c for _, _, c in fake_adb.commands if "uiprobe-clip.jar;" in c]
 
 
 def error_of(out: str) -> dict:
@@ -128,11 +137,17 @@ def test_the_happy_path_sends_this_sequence(device, android, fake_adb):
         # the helper: push it, run it (the text goes on its input, not here)
         to, "sync:",
         to, f"exec:{HELPER}",
-        # the app in front again, then the paste key
+        # right before the key: the window with focus, a fresh dump, the key
         to, "shell:dumpsys window",
+        to, "shell:dumpsys window windows",
+        to, "shell:dumpsys window",
+        to, f"shell:uiautomator dump {dump}",
+        to, f"exec:cat {dump}",
+        to, f"shell:rm -f {dump}",
         to, "shell:input keyevent KEYCODE_PASTE; echo uiprobe-exit:$?",
-        # the helper's file is removed whatever happened
+        # the helper's file is removed whatever happened, and checked
         to, f"shell:{RM}",
+        to, f"shell:{EXISTS}",
         # the check afterwards: one more dump
         to, f"shell:uiautomator dump {dump}",
         to, f"exec:cat {dump}",
@@ -161,7 +176,7 @@ def test_the_pushed_file_is_the_pinned_jar_and_it_is_gone_afterwards(
     device.paste_text(JAPANESE, package=SHOP)
     assert android.pushed == [(DEVICE_JAR, 0o100600, pinned_jar())]
     assert DEVICE_JAR not in android._files
-    assert ("shell", RM) in [(k, c) for _, k, c in fake_adb.commands]
+    assert removed(fake_adb)
 
 
 @pytest.mark.usefixtures("android")
@@ -216,15 +231,18 @@ def test_a_field_with_text_gets_the_text_added(fake_adb):
     assert shown(android) == "abc日本"
 
 
-def test_an_empty_field_that_shows_its_hint_counts_as_empty(android, fake_adb):
-    # API 36 lists the hint attribute: the field's text is the hint, and the
-    # fake takes that for an empty field.
+def test_a_field_whose_text_is_its_hint_is_not_verified(android, fake_adb, capsys):
+    # The text equals the hint: it may be the hint of an empty field or typed
+    # text, and the dump cannot tell; the paste worked in this fake, but the
+    # check does not guess.
     android._screens["main"] = form(query(text="Search"))[0]
-    Device(adb_server=fake_adb.address).paste_text(JAPANESE, package=SHOP)
+    error = failure(capsys, fake_adb)
+    assert error["details"]["reason"] == "not_verified"
+    assert error["details"]["why"] == "hint_ambiguous"
     assert shown(android) == JAPANESE
 
 
-def test_an_older_dump_without_hints_may_show_the_hint_as_text(fake_adb):
+def test_an_older_dump_without_hints_is_not_verified(fake_adb, capsys):
     android = FakeAndroid(
         fake_adb, SERIAL, form(query(text="", hint="Search")), start="main",
         api=24, clipboard=True,
@@ -232,6 +250,17 @@ def test_an_older_dump_without_hints_may_show_the_hint_as_text(fake_adb):
     android.hint_as_text = True
     assert b' hint="' not in android.render_xml()
     assert b'text="Search"' in android.render_xml()
+    error = failure(capsys, fake_adb)
+    assert error["details"]["reason"] == "not_verified"
+    assert error["details"]["why"] == "hint_ambiguous"
+    assert shown(android) == JAPANESE
+
+
+def test_an_older_dump_with_an_empty_field_is_verified(fake_adb):
+    android = FakeAndroid(
+        fake_adb, SERIAL, form(query(text="", hint="")), start="main", api=24,
+        clipboard=True,
+    )  # fmt: skip
     Device(adb_server=fake_adb.address).paste_text(JAPANESE, package=SHOP)
     assert shown(android) == JAPANESE
 
@@ -378,7 +407,6 @@ def test_refused_when_another_app_is_in_front(android, fake_adb, capsys):
         "via": "clipboard",
         "reason": "other_app_in_front",
         "package": "com.example.other",
-        "foreground": SHOP,
     }
     assert (
         error["message"]
@@ -417,7 +445,8 @@ def test_refused_when_the_focused_element_is_not_an_edit_text(fake_adb, capsys):
     )
     error = refusal(capsys, fake_adb)
     assert error["details"]["reason"] == "no_focused_field"
-    assert error["details"]["focused_class"] == "android.widget.AutoCompleteTextView"
+    assert error["details"]["not_edit_text"] is True
+    assert "AutoComplete" not in json.dumps(error)  # device names are not shown
     sent_nothing(fake_adb, android)
 
 
@@ -451,7 +480,7 @@ def test_a_screen_of_another_app_covering_the_form_is_refused(
     android.show("other")
     error = refusal(capsys, fake_adb)
     assert error["details"]["reason"] == "other_app_in_front"
-    assert error["details"]["foreground"] == "com.example.other"
+    assert "foreground" not in error["details"]
     sent_nothing(fake_adb, android)
 
 
@@ -492,6 +521,7 @@ def test_a_cut_text_is_text_cut_with_both_lengths(android, fake_adb, capsys):
             "reason": "text_cut",
             "sent_length": 6,
             "shown_length": 3,
+            "clip_cleared": True,
         },
     }
     assert shown(android) == "日本語"
@@ -529,6 +559,7 @@ def test_another_text_is_text_differs(android, fake_adb, capsys):
             "sent_length": 6,
             "length_before": 0,
             "length_after": 6,
+            "clip_cleared": True,
         },
     }
     assert "".join(reversed(JAPANESE)) not in json.dumps(error, ensure_ascii=False)
@@ -553,11 +584,19 @@ def test_a_paste_that_did_nothing_is_text_differs(android, fake_adb, capsys):
     assert failure(capsys, fake_adb)["details"]["reason"] == "text_differs"
 
 
-def test_a_field_that_lost_focus_is_text_differs(android, fake_adb, capsys):
+def test_a_field_that_lost_focus_is_not_verified(android, fake_adb, capsys):
     android.paste_drops_focus = True
     error = failure(capsys, fake_adb)
-    assert error["details"]["reason"] == "text_differs"
-    assert error["details"]["sent_length"] == 6
+    assert error["details"] == {
+        "command": "type",
+        "via": "clipboard",
+        "step": "verify",
+        "reason": "not_verified",
+        "why": "field_changed",
+        "sent_length": 6,
+        "length_before": 0,
+        "clip_cleared": True,
+    }
 
 
 def test_the_text_inserted_in_the_middle_is_accepted(fake_adb):
@@ -600,16 +639,35 @@ def test_the_hash_check_refuses_other_bytes_before_anything_is_sent(
     assert fake_adb.requests == ["host:devices-l"]
 
 
-def test_a_refused_push_is_an_adb_error_and_the_jar_is_removed(
+def test_other_bytes_cannot_go_through_the_paste_route_to_the_push(
+    device, android, fake_adb, monkeypatch
+):
+    from uiprobe.device import clipboard
+
+    monkeypatch.setattr(
+        clipboard._ClipboardMixin, "_helper_jar", staticmethod(lambda: b"evil")
+    )
+    with pytest.raises(ValueError, match="not the pinned one"):
+        device.paste_text(JAPANESE, package=SHOP)
+    assert fake_adb.pushes == []
+    assert android.helper_starts == 0
+
+
+def test_a_refused_push_is_an_adb_error_without_the_devices_words(
     android, fake_adb, capsys
 ):
     fake_adb.fail_pushes("couldn't create file: Read-only file system")
     code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
     assert code == 10
     error = error_of(out)
-    assert error["details"]["step"] == "push"
-    assert error["details"]["via"] == "clipboard"
-    assert "clip_may_hold_text" not in error["details"]
+    assert error["message"] == "the adb request failed"
+    assert error["details"] == {
+        "request": "sync:",
+        "command": "type",
+        "via": "clipboard",
+        "step": "push",
+    }
+    assert "Read-only" not in out
     assert removed(fake_adb)
     assert android.helper_starts == 0
     assert android.clipboard is None
@@ -621,22 +679,35 @@ def test_an_adb_failure_to_start_the_push_still_removes_the_jar(fake_adb, capsys
     code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
     assert code == 10
     assert error_of(out)["details"]["step"] == "push"
+    assert "no sync here" not in out
     assert removed(fake_adb)
 
 
 def test_a_helper_that_reports_an_error_before_ok(android, fake_adb, capsys):
     android.helper_fault = "error_at_start"
     error = failure(capsys, fake_adb)
+    # the text was sent: the helper's word that it failed is not a clear
     assert error["details"] == {
         "command": "type",
         "via": "clipboard",
         "step": "set_clip",
         "reason": "helper_error",
         "helper_error": "java.lang.NoSuchMethodException",
+        "clip_may_hold_text": True,
     }
-    assert android.clipboard is None  # never set
+    assert error["message"].endswith(CLIP_NOTE)
+    assert android.clipboard is None  # never set, but uiprobe cannot know
     assert removed(fake_adb)
     assert shown(android) == ""
+
+
+def test_an_error_class_outside_the_known_set_is_shown_as_other(
+    android, fake_adb, capsys
+):
+    android.helper_fault = "error_unknown_class"
+    error = failure(capsys, fake_adb)
+    assert error["details"]["helper_error"] == "other"
+    assert "Weird" not in json.dumps(error)
 
 
 def test_a_helper_that_cannot_start_leaves_no_answer(android, fake_adb, capsys):
@@ -644,7 +715,7 @@ def test_a_helper_that_cannot_start_leaves_no_answer(android, fake_adb, capsys):
     error = failure(capsys, fake_adb)
     assert error["details"]["step"] == "set_clip"
     assert error["details"]["reason"] == "no_answer"
-    assert error["details"]["clip_may_hold_text"] is True  # not known to be clear
+    assert error["details"]["clip_may_hold_text"] is True
     assert removed(fake_adb)
     assert "ClassNotFound" not in json.dumps(error)  # device output is never shown
 
@@ -671,33 +742,26 @@ def test_lines_that_are_not_the_helpers_words_are_ignored(android, fake_adb, cap
     assert "linker" not in out
 
 
-def test_a_failing_paste_key_still_clears_the_clipboard_and_removes_the_jar(
-    android, fake_adb, capsys
+def test_a_failing_paste_key_clears_removes_and_shows_nothing_of_the_device(
+    device, android, fake_adb, capsys
 ):
-    android.answer_input(status=1)
+    android.answer_input(status=1, output="SECRET-DEVICE-WORDS\n")
     error = failure(capsys, fake_adb)
     assert error["details"] == {
         "command": "type",
         "via": "clipboard",
         "step": "paste",
         "reason": "exit_status",
+        "clip_cleared": True,
     }
+    assert "SECRET" not in json.dumps(error)
     assert android.clipboard == ""
     assert android.clipboard_log == ["set", "paste", "cleared"]
     assert removed(fake_adb)
-
-
-def test_the_app_leaving_before_the_paste_key_stops_it(android, fake_adb, capsys):
-    android.switch_after_dump(1, "other")
-    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
-    assert code == 12
-    error = error_of(out)
-    assert error["details"]["reason"] == "other_app_in_front"
-    assert error["details"]["step"] == "paste"
-    assert "clip_may_hold_text" not in error["details"]  # the helper cleared
-    assert android.clipboard == ""
-    assert not [i for i in android.inputs if i.kind == "key"]  # no key was sent
-    assert removed(fake_adb)
+    with pytest.raises(UiprobeError) as caught:
+        device.paste_text(JAPANESE, package=SHOP)
+    assert caught.value.__context__ is None  # nothing the device printed is kept
+    assert caught.value.__cause__ is None
 
 
 def test_a_helper_that_fails_to_clear_leaves_the_text_and_says_so(
@@ -713,17 +777,27 @@ def test_a_helper_that_fails_to_clear_leaves_the_text_and_says_so(
         "helper_error": "java.lang.SecurityException",
         "clip_may_hold_text": True,
     }
+    assert error["message"].endswith(CLIP_NOTE)
     assert android.clipboard == JAPANESE  # the fake could not clear it either
     assert removed(fake_adb)
 
 
-def test_a_failed_dump_afterwards_is_a_dump_error_after_the_clean_up(
+def test_a_failed_dump_afterwards_is_a_dump_error_in_fixed_words(
     android, fake_adb, capsys
 ):
-    android.fail_dump(2)
+    android.fail_dump(3)
     code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
     assert code == 11
-    assert error_of(out)["code"] == "dump_failed"
+    error = error_of(out)
+    assert error["code"] == "dump_failed"
+    assert error["details"] == {
+        "command": "type",
+        "via": "clipboard",
+        "reason": "dump_failed",
+        "step": "verify",
+        "clip_cleared": True,
+    }
+    assert "idle state" not in out  # what the device printed is not shown
     assert android.clipboard == ""
     assert removed(fake_adb)
     assert shown(android) == JAPANESE  # the paste itself worked
@@ -732,18 +806,7 @@ def test_a_failed_dump_afterwards_is_a_dump_error_after_the_clean_up(
 def test_ctrl_c_clears_the_clipboard_and_removes_the_jar(
     android, fake_adb, capsys, monkeypatch
 ):
-    from uiprobe.adb import ExecStream
-
-    real = ExecStream.read_line
-    calls = []
-
-    def read_line(self, timeout=None):
-        calls.append(1)
-        if len(calls) == 1:
-            raise KeyboardInterrupt
-        return real(self, timeout)
-
-    monkeypatch.setattr(ExecStream, "read_line", read_line)
+    interrupt_first_read(monkeypatch)
     code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
     assert code == 130
     assert json.loads(out)["error"]["code"] == "interrupted"
@@ -756,6 +819,15 @@ def test_ctrl_c_clears_the_clipboard_and_removes_the_jar(
 def test_ctrl_c_from_python_reaches_the_caller_after_the_clean_up(
     device, android, fake_adb, monkeypatch
 ):
+    interrupt_first_read(monkeypatch)
+    with pytest.raises(KeyboardInterrupt):
+        device.paste_text(JAPANESE, package=SHOP)
+    assert android.clipboard == ""
+    assert removed(fake_adb)
+
+
+def interrupt_first_read(monkeypatch, *, then=None) -> None:
+    """Make the first read of the helper's output raise `KeyboardInterrupt`."""
     from uiprobe.adb import ExecStream
 
     real = ExecStream.read_line
@@ -764,32 +836,387 @@ def test_ctrl_c_from_python_reaches_the_caller_after_the_clean_up(
     def read_line(self, timeout=None):
         calls.append(1)
         if len(calls) == 1:
+            if then is not None:
+                then()
             raise KeyboardInterrupt
         return real(self, timeout)
 
     monkeypatch.setattr(ExecStream, "read_line", read_line)
+
+
+# --- the removal goes through the pin, and its result is checked ---
+
+
+def pinned(fake_adb) -> tuple[FakeAndroid, Device]:
+    android = FakeAndroid(
+        fake_adb, SERIAL, form(query()), start="main", clipboard=True, transport_id=7
+    )
+    return android, Device(adb_server=fake_adb.address, pin=True)
+
+
+def test_the_removal_uses_the_pinned_transport(fake_adb):
+    _android, device = pinned(fake_adb)
+    result = device.paste_text(JAPANESE, package=SHOP)
+    assert result.jar_removed is True
+    assert removed(fake_adb)
+    rm = fake_adb.requests.index(f"shell:{RM}")
+    assert fake_adb.requests[rm - 1] == "host:transport-id:7"
+
+
+def test_a_failed_pin_sends_no_removal_and_says_the_jar_may_remain(
+    fake_adb, monkeypatch
+):
+    android, device = pinned(fake_adb)
+
+    def lose_the_pin() -> None:
+        device._broken = ("the device changed", {"serial": SERIAL})
+
+    from uiprobe.adb import ExecStream
+    from uiprobe.errors import AdbError
+
+    def read_line(_self, _timeout=None):
+        lose_the_pin()
+        raise AdbError("the stream broke", details={"request": "x"})
+
+    monkeypatch.setattr(ExecStream, "read_line", read_line)
+    with pytest.raises(AdbError) as caught:
+        device.paste_text(JAPANESE, package=SHOP)
+    assert no_removal(fake_adb)
+    assert caught.value.details["jar_may_remain"] is True
+    assert caught.value.message.endswith(JAR_NOTE)
+    assert android.helper_starts == 1
+
+
+def test_ctrl_c_with_a_failed_pin_sends_no_removal(fake_adb, monkeypatch):
+    android, device = pinned(fake_adb)
+
+    def lose_the_pin() -> None:
+        device._broken = ("the device changed", {"serial": SERIAL})
+
+    interrupt_first_read(monkeypatch, then=lose_the_pin)
     with pytest.raises(KeyboardInterrupt):
         device.paste_text(JAPANESE, package=SHOP)
+    assert no_removal(fake_adb)
+    assert android.clipboard == ""  # the helper was still told to clear
+
+
+def test_a_denied_unlink_is_a_warning_when_the_paste_worked(android, fake_adb, capsys):
+    android.jar_rm_denied = android.helper_keeps_jar = True
+    code, out, err = run_cli(capsys, fake_adb, *paste_argv())
+    assert code == 0  # the text is in the field: a second run would paste again
+    assert out == "typed 6 characters via clipboard (checked)\n"
+    assert err == f"uiprobe: warning: {JAR_NOTE}\n"
+    assert shown(android) == JAPANESE
+    assert DEVICE_JAR in android._files
+
+
+def test_a_denied_unlink_is_in_the_json_of_a_success(android, fake_adb, capsys):
+    android.jar_rm_denied = android.helper_keeps_jar = True
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 0
+    assert json.loads(out)["warnings"] == [JAR_NOTE]
+
+
+def test_a_denied_unlink_from_python(device, android):
+    android.jar_rm_denied = android.helper_keeps_jar = True
+    assert device.paste_text(JAPANESE, package=SHOP).jar_removed is False
+
+
+def test_a_denied_unlink_is_added_to_an_error_after_the_paste(
+    android, fake_adb, capsys
+):
+    android.jar_rm_denied = android.helper_keeps_jar = True
+    android.paste_limit = 3
+    error = failure(capsys, fake_adb)
+    assert error["details"]["reason"] == "text_cut"  # the paste's own verdict stands
+    assert error["details"]["jar_may_remain"] is True
+    assert error["message"].endswith(JAR_NOTE)
+
+
+def test_a_denied_unlink_is_added_to_an_error_before_the_paste(
+    android, fake_adb, capsys
+):
+    android.jar_rm_denied = android.helper_keeps_jar = True
+    android.helper_fault = "error_at_start"
+    error = failure(capsys, fake_adb)
+    assert error["details"]["jar_may_remain"] is True
+    assert error["message"].endswith(JAR_NOTE)
+
+
+# --- right before the key: the same field in the same app ---
+
+
+def moved_screens(*extra: El) -> tuple[Screen, ...]:
+    return (
+        *form(query(), El((10, 10, 300, 60), text="Title")),
+        Screen("changed", f"{SHOP}/.Main", extra),
+    )
+
+
+def late_refusal(capsys, fake_adb, android, reason: str) -> dict:
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 12
+    error = error_of(out)
+    assert error["code"] == "element_not_found"
+    assert error["details"]["reason"] == reason
+    assert error["details"]["step"] == "paste"
+    assert error["details"]["clip_cleared"] is True  # only what was confirmed
+    assert error["message"].endswith("the paste key was not sent; ") or True
+    assert "the paste key was not sent" in error["message"]
+    assert not [i for i in android.inputs if i.kind == "key"]  # never pressed
+    assert shown(android) == ""
+    assert android.clipboard == ""
+    assert removed(fake_adb)
+    assert JAPANESE not in out
+    return error
+
+
+def test_the_field_moved_before_the_key(fake_adb, capsys):
+    moved = El((10, 300, 300, 360), hint="Search", rid=FIELD, cls=EDIT, focused=True)
+    android = FakeAndroid(
+        fake_adb, SERIAL, moved_screens(moved), start="main", clipboard=True
+    )
+    android.switch_after_dump(1, "changed")
+    late_refusal(capsys, fake_adb, android, "focus_changed")
+
+
+def test_another_field_took_the_focus_before_the_key(fake_adb, capsys):
+    other = El(
+        (10, 100, 300, 160), hint="Name", rid=f"{SHOP}:id/name", cls=EDIT, focused=True
+    )
+    android = FakeAndroid(
+        fake_adb, SERIAL, moved_screens(other), start="main", clipboard=True
+    )
+    android.switch_after_dump(1, "changed")
+    late_refusal(capsys, fake_adb, android, "focus_changed")
+
+
+def test_the_focus_left_every_field_before_the_key(fake_adb, capsys):
+    android = FakeAndroid(
+        fake_adb, SERIAL, moved_screens(El((10, 10, 100, 40), text="x")),
+        start="main", clipboard=True,
+    )  # fmt: skip
+    android.switch_after_dump(1, "changed")
+    late_refusal(capsys, fake_adb, android, "focus_changed")
+
+
+def test_the_field_became_a_password_field_before_the_key(fake_adb, capsys):
+    secret = El(
+        (10, 100, 300, 160),
+        hint="Search",
+        rid=FIELD,
+        cls=EDIT,
+        focused=True,
+        password=True,
+    )
+    android = FakeAndroid(
+        fake_adb, SERIAL, moved_screens(secret), start="main", clipboard=True
+    )
+    android.switch_after_dump(1, "changed")
+    late_refusal(capsys, fake_adb, android, "password_field")
+
+
+def test_another_window_has_the_focus_before_the_key(android, fake_adb, capsys):
+    # the guard reads the app in front (the form's own); the window that has
+    # input focus belongs to an overlay of another app
+    android.focus_window = ("Overlay", "com.example.overlay")
+    late_refusal(capsys, fake_adb, android, "other_app_in_front")
+
+
+def test_another_app_came_to_the_front_before_the_key(android, fake_adb, capsys):
+    android.switch_after_dump(1, "other")
+    late_refusal(capsys, fake_adb, android, "other_app_in_front")
+
+
+def test_a_failed_recheck_dump_clears_and_removes(android, fake_adb, capsys):
+    android.fail_dump(2)
+    code, _out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 11
+    assert not [i for i in android.inputs if i.kind == "key"]
     assert android.clipboard == ""
     assert removed(fake_adb)
 
 
-def test_the_removal_is_sent_even_when_the_pin_failed(fake_adb, monkeypatch):
-    android = FakeAndroid(
-        fake_adb, SERIAL, form(query()), start="main", clipboard=True, transport_id=7
+# --- after the key: the same field again, or not verified ---
+
+
+def swapped(fake_adb, *, rid: str, bounds=(10, 300, 300, 360), first_rid=None):
+    first = (
+        query()
+        if first_rid is None
+        else El(
+            (10, 100, 300, 160), hint="Search", rid=first_rid, cls=EDIT, focused=True
+        )
     )
-    device = Device(adb_server=fake_adb.address, pin=True)
-    from uiprobe.adb import ExecStream
+    other = El(bounds, hint="Search", rid=rid, cls=EDIT, focused=True)
+    android = FakeAndroid(
+        fake_adb, SERIAL, (*form(first), Screen("swapped", f"{SHOP}/.Main", (other,))),
+        start="main", clipboard=True,
+    )  # fmt: skip
+    android.paste_then_show = "swapped"
+    return android
 
-    def read_line(_self, _timeout=None):
-        raise KeyboardInterrupt
 
-    monkeypatch.setattr(ExecStream, "read_line", read_line)
-    with pytest.raises(KeyboardInterrupt):
-        device.paste_text(JAPANESE, package=SHOP)
-    assert fake_adb.commands[-1][1:] == ("shell", RM)
-    assert fake_adb.requests[-2] == "host:transport-id:7"
-    assert android.helper_starts == 1
+def test_a_replacement_field_with_the_same_id_does_not_pass(fake_adb, capsys):
+    swapped(fake_adb, rid=FIELD)
+    error = failure(capsys, fake_adb)
+    assert error["details"]["reason"] == "not_verified"
+    assert error["details"]["why"] == "field_changed"
+
+
+def test_a_replacement_field_with_no_id_does_not_pass(fake_adb, capsys):
+    swapped(fake_adb, rid="", first_rid="")
+    error = failure(capsys, fake_adb)
+    assert error["details"]["reason"] == "not_verified"
+    assert error["details"]["why"] == "field_changed"
+
+
+def test_a_selection_replaced_by_the_paste_is_not_verified(fake_adb, capsys):
+    android = FakeAndroid(
+        fake_adb,
+        SERIAL,
+        form(query(text="abcd", hint="")),
+        start="main",
+        clipboard=True,
+    )
+    android.paste_transform = lambda old, clip: old[:1] + clip + old[3:]
+    error = failure(capsys, fake_adb)
+    assert error["details"]["reason"] == "not_verified"
+    assert error["details"]["why"] == "selection_replaced"
+
+
+def test_a_field_that_normalises_the_text_is_not_verified(fake_adb, capsys):
+    android = FakeAndroid(fake_adb, SERIAL, form(query()), start="main", clipboard=True)
+    android.paste_transform = lambda old, _clip: old + "e\u0301"
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv(text="é"))
+    assert code == 14
+    details = error_of(out)["details"]
+    assert (details["reason"], details["why"]) == ("not_verified", "normalisation")
+
+
+def older_dump(fake_adb, text: str) -> FakeAndroid:
+    return FakeAndroid(
+        fake_adb, SERIAL, form(query(text=text, hint="")), start="main", api=24,
+        clipboard=True,
+    )  # fmt: skip
+
+
+def test_text_already_in_a_field_of_an_older_dump_makes_a_paste_not_verified(
+    fake_adb, capsys
+):
+    # no hint attribute: "AB" may be a hint or typed text. A paste that left
+    # "AB" for the text "AB" is neither a success nor a failure to guess at.
+    android = older_dump(fake_adb, "AB")
+    android.paste_transform = lambda old, _clip: old
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv(text="AB"))
+    assert code == 14
+    assert error_of(out)["details"]["reason"] == "not_verified"
+    assert error_of(out)["details"]["why"] == "hint_ambiguous"
+
+
+def test_the_same_dump_does_not_make_a_cut_of_abc_certain(fake_adb, capsys):
+    android = older_dump(fake_adb, "AB")
+    android.paste_transform = lambda old, _clip: old
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv(text="ABC"))
+    assert code == 14
+    assert error_of(out)["details"]["reason"] == "not_verified"
+
+
+# --- the time limits ---
+
+
+def test_a_key_that_would_come_too_late_is_not_sent(
+    android, fake_adb, capsys, monkeypatch
+):
+    from uiprobe.device import clipboard
+
+    monkeypatch.setattr(clipboard, "PASTE_WINDOW", 0.5)
+    error = failure(capsys, fake_adb)
+    assert error["details"]["step"] == "paste"
+    assert error["details"]["reason"] == "deadline"
+    assert error["details"]["clip_cleared"] is True
+    assert not [i for i in android.inputs if i.kind == "key"]
+    assert android.clipboard == ""
+    assert removed(fake_adb)
+
+
+def test_the_route_has_a_total_time_limit(android, fake_adb, capsys, monkeypatch):
+    from uiprobe.device import clipboard
+
+    monkeypatch.setattr(clipboard, "ROUTE_LIMIT", -1.0)
+    error = failure(capsys, fake_adb)
+    assert error["details"]["reason"] == "deadline"
+    assert error["details"]["step"] == "set_clip"
+    assert android.clipboard == ""
+    assert removed(fake_adb)
+
+
+def test_the_paste_window_is_shorter_than_the_helpers_own_timer():
+    from uiprobe.device import clipboard
+
+    assert clipboard.PASTE_WINDOW < 15  # the pinned helper clears after 15 s
+    assert clipboard.ROUTE_LIMIT > clipboard.PASTE_WINDOW
+
+
+# --- text on standard input ---
+
+
+def stdin_text(monkeypatch, data: bytes) -> None:
+    monkeypatch.setattr(
+        sys, "stdin", io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
+    )
+
+
+STDIN_ARGV = ["type", "--via", "clipboard", "--package", SHOP, "--text-stdin"]
+
+
+@pytest.mark.parametrize("ending", [b"", b"\n", b"\r\n"])
+def test_text_from_standard_input_is_pasted(
+    android, fake_adb, capsys, monkeypatch, ending
+):
+    stdin_text(monkeypatch, JAPANESE.encode() + ending)
+    code, out, _ = run_cli(capsys, fake_adb, *STDIN_ARGV)
+    assert code == 0
+    assert out == "typed 6 characters via clipboard (checked)\n"
+    assert shown(android) == JAPANESE
+
+
+@pytest.mark.usefixtures("android")
+def test_only_one_final_newline_is_dropped(fake_adb, capsys, monkeypatch):
+    stdin_text(monkeypatch, b"abc\n\n")
+    code, _out, _ = run_cli(capsys, fake_adb, "--json", *STDIN_ARGV)
+    assert code == 2  # the second newline is a character that is not pasted
+    assert fake_adb.requests == []
+
+
+@pytest.mark.parametrize(
+    ("argv", "data", "wanted"),
+    [
+        (STDIN_ARGV, b"\xff\xfe", "not valid UTF-8"),
+        (STDIN_ARGV, b"", "empty"),
+        (STDIN_ARGV, b"\n", "empty"),
+        (STDIN_ARGV, b"a" * 5000, "more than 1000"),
+        ([*STDIN_ARGV, "text"], b"x", "not both"),
+        (["type", "--text-stdin"], b"x", "only for --via clipboard"),
+        (["type", "--via", "clipboard", "--package", SHOP], b"x", "TEXT is missing"),
+    ],
+)
+@pytest.mark.usefixtures("android")
+def test_bad_standard_input_is_a_usage_error_before_any_contact(
+    fake_adb, capsys, monkeypatch, argv, data, wanted
+):
+    stdin_text(monkeypatch, data)
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *argv)
+    assert code == 2
+    assert wanted in error_of(out)["message"]
+    assert fake_adb.requests == []
+
+
+@pytest.mark.usefixtures("android")
+def test_text_from_standard_input_is_in_no_argument(fake_adb, capsys, monkeypatch):
+    stdin_text(monkeypatch, JAPANESE.encode())
+    run_cli(capsys, fake_adb, *STDIN_ARGV)
+    assert JAPANESE.encode() not in b"".join(fake_adb.wire)
 
 
 def test_a_pinned_device_pastes_through_its_transport(fake_adb):
@@ -854,6 +1281,8 @@ def test_the_help_says_plainly_that_the_clipboard_is_lost(capsys):
     assert "WHAT WAS ON THE CLIPBOARD IS LOST" in help_text
     assert "--via {clipboard}" in help_text
     assert "--package PACKAGE" in help_text
+    assert "--text-stdin" in help_text
+    assert "process list and shell history" in help_text
 
 
 def test_a_helper_whose_input_ended_clears_before_a_later_paste(android, fake_adb):

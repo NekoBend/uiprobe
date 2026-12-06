@@ -210,3 +210,37 @@ def test_an_unregistered_exec_command_is_not_a_stream(server):
     server.on_exec(SERIAL, "plain", b"hello\n")
     with client_for(server).open_exec(SERIAL, "plain") as stream:
         assert stream.read_line() == b"hello"
+
+
+def test_a_sync_ok_with_a_length_is_refused(server):
+    server.sync_ok_length = (5).to_bytes(4, "little")
+    with pytest.raises(AdbError, match="length other than 0"):
+        client_for(server).push(SERIAL, PATH, b"x")
+
+
+def test_a_line_of_exactly_the_cap_is_read_and_one_byte_more_is_refused(server):
+    from uiprobe.adb import MAX_STREAM_LINE
+
+    server.on_stream(
+        SERIAL, "cat", lambda stream: stream.send(b"x" * MAX_STREAM_LINE + b"\nrest\n")
+    )
+    with client_for(server).open_exec(SERIAL, "cat") as stream:
+        assert stream.read_line() == b"x" * MAX_STREAM_LINE
+        assert stream.read_line() == b"rest"
+    server.on_stream(
+        SERIAL, "dog", lambda stream: stream.send(b"x" * (MAX_STREAM_LINE + 1) + b"\n")
+    )
+    with (
+        client_for(server).open_exec(SERIAL, "dog") as stream,
+        pytest.raises(AdbError, match="line over"),
+    ):
+        stream.read_line()
+
+
+def test_a_long_line_that_arrives_whole_with_its_line_feed_is_refused(server):
+    server.on_stream(SERIAL, "cat", lambda stream: stream.send(b"x" * 5000 + b"\n"))
+    with (
+        client_for(server).open_exec(SERIAL, "cat") as stream,
+        pytest.raises(AdbError, match="line over"),
+    ):
+        stream.read_line()

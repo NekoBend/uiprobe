@@ -413,7 +413,7 @@ class _Handler(socketserver.BaseRequestHandler):
                 push = Push(serial, path, mode, data, size, tuple(chunks))
                 error = fake._receive_push(push)
                 if error is None:
-                    self._send(fake, b"OKAY" + bytes(4))
+                    self._send(fake, b"OKAY" + fake.sync_ok_length)
                 else:
                     message = error.encode()
                     self._send(fake, b"FAIL" + len(message).to_bytes(4, "little"))
@@ -515,6 +515,8 @@ class FakeAdbServer:
         self._push_handlers: dict[str, PushHandler] = {}
         self._push_failure: str | None = None
         self.pushes: list[Push] = []
+        # The four length bytes of the sync OKAY reply (a real device sends 0).
+        self.sync_ok_length = bytes(4)
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._connections: set[socket.socket] = set()

@@ -93,3 +93,19 @@ def test_the_device_path_is_the_one_the_plan_names():
 def test_the_checksums_equal_zlib(data):
     assert clipjar.crc32(data) == zlib.crc32(data)
     assert clipjar.adler32(data) == zlib.adler32(data)
+
+
+def test_require_pinned_accepts_only_the_exact_bytes():
+    data = clipjar.build_jar()
+    assert clipjar.require_pinned(data) is data
+    for other in (b"", data + b"x", data[:-1], bytearray(data), "text"):
+        with pytest.raises(ValueError, match="not the pinned one"):
+            clipjar.require_pinned(other)
+
+
+def test_require_pinned_refuses_a_bytes_subclass():
+    class Sneaky(bytes):
+        __slots__ = ()
+
+    with pytest.raises(ValueError, match="not the pinned one"):
+        clipjar.require_pinned(Sneaky(clipjar.build_jar()))

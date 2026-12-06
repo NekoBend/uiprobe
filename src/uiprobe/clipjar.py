@@ -833,14 +833,23 @@ def build_jar() -> bytes:
     return local + dex + central + end
 
 
+def require_pinned(data: object) -> bytes:
+    """Return `data` when it is exactly the pinned jar.
+
+    Raises:
+        ValueError: It is not a `bytes` object with the SHA-256 `JAR_SHA256`;
+            nothing may be sent.
+    """
+    if type(data) is not bytes or hashlib.sha256(data).hexdigest() != JAR_SHA256:
+        msg = "the clipboard helper built here is not the pinned one"
+        raise ValueError(msg)
+    return data
+
+
 def pinned_jar() -> bytes:
     """Return `build_jar()` when its SHA-256 is `JAR_SHA256`.
 
     Raises:
         ValueError: The bytes differ from the pinned ones; nothing may be sent.
     """
-    data = build_jar()
-    if hashlib.sha256(data).hexdigest() != JAR_SHA256:
-        msg = "the clipboard helper built here is not the pinned one"
-        raise ValueError(msg)
-    return data
+    return require_pinned(build_jar())

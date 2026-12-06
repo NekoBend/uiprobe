@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
     from uiprobe.adb import DeviceInfo
     from uiprobe.device.apps import DEFAULT_LAUNCH_TIMEOUT
+    from uiprobe.device.clipboard import PasteResult
     from uiprobe.device.focus import FocusedWindow
     from uiprobe.device.gestures import DEFAULT_PRESS_MS, DEFAULT_SWIPE_MS
     from uiprobe.device.keys import RefusedKeys
@@ -220,7 +221,7 @@ class _DeviceState:
             _epoch: int | None = None,
         ) -> str: ...
         def type_text(self, text: str) -> None: ...
-        def paste_text(self, text: str, *, package: str) -> None: ...
+        def paste_text(self, text: str, *, package: str) -> PasteResult: ...
         def _type_piece(
             self, piece: str, number: int, pieces: int
         ) -> UiprobeError | None: ...

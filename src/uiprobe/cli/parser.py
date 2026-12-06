@@ -178,7 +178,9 @@ def _add_type_parser(add_parser: Callable[..., _Parser]) -> None:
             " is sent unless PACKAGE is in front and exactly one element has"
             " focus and is an EditText that is not a password field (exit 12);"
             " after the paste the field is read again, and exit 14 means it does"
-            " not show the text (reason text_cut or text_differs). Android 12 and"
+            " not show the text (reason text_cut, text_differs or not_verified)."
+            " TEXT is in this computer's process list and shell history; with"
+            " --text-stdin it is read from standard input instead. Android 12 and"
             " later shows a notice that the app pasted from the clipboard."
         ),
     )
@@ -209,7 +211,18 @@ def _add_type_parser(add_parser: Callable[..., _Parser]) -> None:
         default=None,
         help="with --via clipboard: the app that must be in front",
     )
-    type_.add_argument("text", metavar="TEXT", help="the text to type")
+    type_.add_argument(
+        "--text-stdin",
+        action="store_true",
+        help=(
+            "with --via clipboard: read the text from standard input (UTF-8, one"
+            " final newline dropped) instead of the TEXT argument, so it is not"
+            " in this computer's process list or shell history"
+        ),
+    )
+    type_.add_argument(
+        "text", metavar="TEXT", nargs="?", default=None, help="the text to type"
+    )
 
 
 def _add_launch_parser(add_parser: Callable[..., _Parser]) -> None:

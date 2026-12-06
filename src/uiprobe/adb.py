@@ -659,10 +659,10 @@ class ExecStream:
     def _line(self) -> bytes | None:
         while True:
             end = self._pending.find(b"\n")
-            if end >= 0:
+            if end >= 0 and end <= MAX_STREAM_LINE:
                 line, self._pending = self._pending[:end], self._pending[end + 1 :]
                 return line.removesuffix(b"\r")
-            if len(self._pending) > MAX_STREAM_LINE:
+            if end >= 0 or len(self._pending) > MAX_STREAM_LINE:
                 msg = f"output from the device has a line over {MAX_STREAM_LINE} bytes"
                 raise AdbError(msg, details={"request": self._request})
             try:
@@ -840,6 +840,9 @@ class AdbClient:
                 raise AdbError(msg, details={"request": request}) from exc
             status = _read_exact(sock, 8, request)
             if status[:4] == b"OKAY":
+                if status[4:] != bytes(4):
+                    msg = "adb server sent a sync reply with a length other than 0"
+                    raise AdbError(msg, details={"request": request})
                 with contextlib.suppress(OSError):
                     sock.sendall(b"QUIT" + bytes(4))
                 return

@@ -14,9 +14,11 @@ from uiprobe.cli.output import _emit, _printable
 from uiprobe.cli.parser import _MAX_MS, _UsageError
 from uiprobe.crawl_preview import check_package
 from uiprobe.device import (
+    CLIPBOARD_TEXT_LIMIT,
     DEFAULT_LAUNCH_TIMEOUT,
     DEFAULT_PRESS_MS,
     DEFAULT_SWIPE_MS,
+    JAR_MAY_REMAIN,
     MAX_LAUNCH_TIMEOUT,
     MAX_PRESS_MS,
     Device,
@@ -413,19 +415,59 @@ def _cmd_key(args: argparse.Namespace) -> int:
     return 0
 
 
+def _stdin_text() -> str:
+    """Read the text for ``type --text-stdin``: UTF-8, one final newline dropped."""
+    limit = CLIPBOARD_TEXT_LIMIT * 4 + 8  # bytes: 1000 characters at most
+    stream = sys.stdin
+    if stream is None:
+        msg = "--text-stdin needs standard input, and there is none"
+        raise _UsageError(msg)
+    raw = stream.buffer.read(limit + 1)
+    if len(raw) > limit:
+        msg = (
+            f"the text on standard input has more than {CLIPBOARD_TEXT_LIMIT}"
+            " characters"
+        )
+        raise _UsageError(msg)
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        msg = "the text on standard input is not valid UTF-8"
+        raise _UsageError(msg) from None
+    if text.endswith("\r\n"):
+        return text[:-2]
+    return text.removesuffix("\n")
+
+
+def _type_text_argument(args: argparse.Namespace) -> str:
+    """The text of ``type``: the argument, or standard input with --text-stdin."""
+    if not args.text_stdin:
+        if args.text is None:
+            msg = "TEXT is missing (give it as an argument, or use --text-stdin)"
+            raise _UsageError(msg)
+        return str.__str__(args.text)
+    if args.via is None:
+        msg = "--text-stdin is only for --via clipboard"
+        raise _UsageError(msg)
+    if args.text is not None:
+        msg = "give TEXT as an argument or with --text-stdin, not both"
+        raise _UsageError(msg)
+    return _stdin_text()
+
+
 def _cmd_type(args: argparse.Namespace) -> int:
-    text = str.__str__(args.text)
     via: str | None = args.via
     package: str | None = args.package
+    if via is None and package is not None:
+        msg = "--package is only for --via clipboard"
+        raise _UsageError(msg)
+    if via is not None and package is None:
+        msg = f"--via {via} needs --package PACKAGE, the app that must be in front"
+        raise _UsageError(msg)
+    text = _type_text_argument(args)
     if via is None:
-        if package is not None:
-            msg = "--package is only for --via clipboard"
-            raise _UsageError(msg)
         _text_pieces(text)  # a bad text is a usage error before any server contact
     else:
-        if package is None:
-            msg = f"--via {via} needs --package PACKAGE, the app that must be in front"
-            raise _UsageError(msg)
         _clipboard_text(text)  # a bad text or package is a usage error, as above
         check_package(package)
     device = Device(
@@ -434,28 +476,40 @@ def _cmd_type(args: argparse.Namespace) -> int:
         adb=args.adb,
         start_server=args.start_server,
     )
+    warnings: list[str] = []
     if via is None:
         device.type_text(text)
-    else:
-        device.paste_text(text, package=str(package))
+    elif not device.paste_text(text, package=str(package)).jar_removed:
+        warnings.append(JAR_MAY_REMAIN)
+    _report_type(args, device, len(text), warnings)
+    return 0
+
+
+def _report_type(
+    args: argparse.Namespace, device: Device, length: int, warnings: list[str]
+) -> None:
+    """Print the result of ``type``, and the warnings on standard error."""
     if args.json:
         payload: dict[str, object] = {
             "schema": ACTION_SCHEMA,
             "action": "type",
-            "length": len(text),
+            "length": length,
         }
-        if via is not None:
-            payload["via"] = via
+        if args.via is not None:
+            payload["via"] = args.via
         payload["device"] = {"serial": device.serial}
         payload["captured_at"] = (
             datetime.now(UTC).astimezone().isoformat(timespec="seconds")
         )
+        if warnings:
+            payload["warnings"] = warnings
         _emit(dumps(payload))
-    elif via is None:
-        _emit(f"typed {len(text)} characters")
+    elif args.via is None:
+        _emit(f"typed {length} characters")
     else:
-        _emit(f"typed {len(text)} characters via {via} (checked)")
-    return 0
+        _emit(f"typed {length} characters via {args.via} (checked)")
+    for warning in warnings:
+        _emit(f"uiprobe: warning: {warning}", stream=sys.stderr)
 
 
 def _parse_timeout(value: str | None) -> float:
