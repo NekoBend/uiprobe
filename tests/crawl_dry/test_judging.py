@@ -213,7 +213,7 @@ AUTO = Screen(
     (
         El((40, 100, 280, 150), text="Calling", go="auto"),
         El((40, 160, 280, 210), text="Calling pay", go="auto"),
-        El((40, 220, 280, 270), text="Bill my card calling", go="auto"),
+        El((40, 220, 280, 270), text="Keep calling", go="auto"),
         El((40, 280, 280, 330), text="Voice Orderer", go="auto"),
         El((40, 340, 280, 390), text="Job order", go="auto"),
     ),
@@ -239,7 +239,7 @@ def test_the_default_preview_has_no_exceptions(fake_adb, capsys):
     assert _words(payload) == {
         "Calling": "call",
         "Calling pay": "pay",
-        "Bill my card calling": "call",
+        "Keep calling": "call",
         "Voice Orderer": "order",
         "Job order": "order",
     }
@@ -252,7 +252,7 @@ def test_the_preview_lets_an_exception_word_through(fake_adb, capsys, settings_d
     payload = crawl_json(capsys, fake_adb)
     assert [e["text"] for e in payload["press"]] == [
         "Calling",
-        "Bill my card calling",
+        "Keep calling",
         "Voice Orderer",
     ]
     assert _words(payload) == {"Calling pay": "pay", "Job order": "order"}

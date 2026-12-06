@@ -70,12 +70,14 @@ refused, a longer label that merely starts with one is not
 (`DIALOG_ONLY_EXACT_LABELS`). An ``on`` or ``オン`` that an older file lists
 by hand stays a confirm word.
 Version 13 added 38 prefixed English deny words (``repay``, ``reorder``,
-``autopay``, ``recall``, ...; `uiprobe.guards._PREFIXED_DENY_WORDS`), no rules
+``autopay``, ``recall``, ...; `uiprobe.guards._PREFIXED_DENY_WORDS`) and three
+payment phrases (``bill my``, ``charge my card``, ``card ending``), no rules
 or keys. An English deny word now matches only where it begins a word of a
-text, description or hint (see `uiprobe.guards.word_matches`), so ``pay`` no
-longer finds ``repay``; the new words keep such labels refused. A file written
-at an older version receives them without an edit, and ``[deny] remove`` takes
-them out like any other word.
+text, description or hint (see `uiprobe.guards.word_matches`), except the
+money words ``pay``, ``buy``, ``purchase``, ``checkout`` and ``subscribe``,
+which still match inside a word; the new words keep prefixed labels refused.
+A file written at an older version receives them without an edit, and
+``[deny] remove`` takes them out like any other word.
 
 ``[deny] except`` holds exception words (see `uiprobe.guards.word_matches`): a
 deny-word hit that lies completely inside one of them, where it stands as a
@@ -151,6 +153,7 @@ from typing import TYPE_CHECKING, Final
 from uiprobe.crawl_preview import check_package
 from uiprobe.device import DEVICE_WIDE_KEY_PREFIXES, DEVICE_WIDE_KEYS, FIXED_DEVICE_KEYS
 from uiprobe.guards import (
+    _PAYMENT_PHRASE_WORDS,
     _PREFIXED_DENY_WORDS,
     _STATE_DENY_WORDS,
     API36_BOTTOM_PX,
@@ -240,6 +243,7 @@ _LATER_DENY: Final[dict[str, int]] = {
     "undo": 2,
     **dict.fromkeys(_STATE_DENY_WORDS, 7),
     **dict.fromkeys(_PREFIXED_DENY_WORDS, 13),
+    **dict.fromkeys(_PAYMENT_PHRASE_WORDS, 13),
 }
 # The [deny] except list has no built-in words. One added later starts at the
 # next defaults version (raise DEFAULTS_VERSION with it); before that, the
@@ -666,8 +670,9 @@ def render_default_settings() -> str:
         "# Never press an element that holds one of these words. In a text,",
         "# description or hint, a word in Latin letters counts only where it",
         '# begins a word ("call" matches "Calling" and "Re call", not',
-        '# "Automatically"); words in other scripts, and every word in a',
-        "# resource id, count anywhere.",
+        '# "Automatically"); words in other scripts, the money words (pay, buy,',
+        "# purchase, checkout, subscribe) and every word in a resource id count",
+        "# anywhere.",
         *_toml_list("words", _current(_DENY_WORDS)),
         "# Exception words, none by default. A deny word found inside one of these",
         "# words does not count where the word stands whole in a text: with",
@@ -1122,7 +1127,7 @@ def _let_through_prefixed(
     for word in deny_words:
         forms = _deny_forms([word])
         if (
-            word in _PREFIXED_DENY_WORDS
+            word in (*_PREFIXED_DENY_WORDS, *_PAYMENT_PHRASE_WORDS)
             and normalize(word) not in own
             and any(_exception_conflict(e, forms) for e in except_listed)
         ):

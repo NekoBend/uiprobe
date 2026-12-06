@@ -60,7 +60,7 @@ NO_MATCHES = [
     ("log out", "log in"),
     ("order", "Recorder"),
     ("call", "Automatically"),
-    ("pay", "Repay"),
+    ("send", "Resend"),
     ("sign in", "Designing"),
 ]
 

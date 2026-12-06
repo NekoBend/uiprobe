@@ -412,6 +412,10 @@ PREFIXED_DENY = [
 ]
 
 
+# The three payment phrases of defaults version 13.
+PAYMENT_PHRASES = ["bill my", "charge my card", "card ending"]
+
+
 EXPECTED_CONFIRM = [
     *[
         "OK",

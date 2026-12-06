@@ -67,14 +67,13 @@ def test_a_latin_word_matches_where_a_word_starts(word: str, text: str) -> None:
         ("call", "Recall"),
         ("call", "Scallop"),
         ("call", "Basically"),
-        ("pay", "Repay"),
+        ("send", "Resend"),
         ("order", "Recorder"),
         ("order", "Border"),
         ("cart", "Descartes"),
         ("post", "Compost"),
         ("sign in", "Designing"),
         ("sign up", "Designup"),
-        ("send", "Resend"),
         ("call", "xcall"),
         ("call", "ecall"),  # a Latin letter directly before
         ("call", "\u00e9call"),  # an accented Latin letter before
@@ -132,11 +131,16 @@ def test_the_start_rule_applies_to_words_the_caller_adds() -> None:
 
 @pytest.mark.parametrize(
     ("value", "word"),
-    [("Pay", "pay"), ("pay", "PAY"), ("PAYMENT", "pay"), ("\uff30\uff21\uff39", "pay")],
+    [
+        ("Send", "send"),
+        ("send", "SEND"),
+        ("SENDING", "send"),
+        ("\uff33\uff25\uff2e\uff24", "send"),
+    ],
 )
 def test_case_and_width_are_still_normalised(value: str, word: str) -> None:
     assert word_matches(value, word)
-    assert not word_matches("Repay", "pay")
+    assert not word_matches("Resend", "send")
 
 
 def test_the_boundary_is_defined_in_one_place() -> None:
@@ -320,10 +324,13 @@ def test_the_prefixed_words_are_the_38_of_defaults_version_13() -> None:
     assert settings.DEFAULTS_VERSION == 13
     assert len(guards._PREFIXED_DENY_WORDS) == 38
     assert len(set(guards._PREFIXED_DENY_WORDS)) == 38
-    assert guards.DEFAULT_DENY_WORDS[-38:] == guards._PREFIXED_DENY_WORDS
+    assert guards.DEFAULT_DENY_WORDS[-41:-3] == guards._PREFIXED_DENY_WORDS
+    assert guards.DEFAULT_DENY_WORDS[-3:] == guards._PAYMENT_PHRASE_WORDS
     assert "recall" in guards._PREFIXED_DENY_WORDS
     tagged = {word for version, word in settings._DENY_WORDS if version == 13}
-    assert tagged == set(guards._PREFIXED_DENY_WORDS)
+    assert tagged == set(guards._PREFIXED_DENY_WORDS) | set(
+        guards._PAYMENT_PHRASE_WORDS
+    )
     assert not tagged & {w for v, w in settings._DENY_WORDS if v < 13}
 
 
@@ -344,3 +351,96 @@ def test_the_documented_gaps_of_the_camel_case_boundary() -> None:
 
 def test_uncertain_normalisation_counts_every_position_as_a_start() -> None:
     assert word_matches("e​́ Automatically", "call")
+
+
+# -- the money words keep substring matching ---------------------------------------
+
+
+@pytest.mark.parametrize("word", ["pay", "buy", "purchase", "checkout", "subscribe"])
+def test_a_money_word_matches_inside_a_word(word: str) -> None:
+    assert word in guards.SUBSTRING_DENY_WORDS
+    assert word_matches(f"Quick{word}", word)
+    assert word_matches(f"Re{word.capitalize()}ing", word)
+    assert not _pressable(f"Quick{word}")
+
+
+def test_the_money_word_set_is_one_named_constant() -> None:
+    assert {
+        "pay",
+        "buy",
+        "purchase",
+        "checkout",
+        "check out",
+        "subscribe",
+    } == guards.SUBSTRING_DENY_WORDS
+    for word in guards.SUBSTRING_DENY_WORDS:
+        assert word in DEFAULT_DENY_WORDS
+    # Everything else that starts with a Latin letter follows the start rule.
+    for word in DEFAULT_DENY_WORDS:
+        if word.isascii() and word not in guards.SUBSTRING_DENY_WORDS:
+            assert guards._word(word).at_start, word
+
+
+def test_a_user_word_follows_the_start_rule_unless_it_is_a_money_word() -> None:
+    assert not word_matches("Reship", "ship")
+    assert word_matches("Ship it", "ship")
+    assert word_matches("Quickpay", "PAY")
+    assert word_matches("Quick pay", "pay")
+    policy = Policy().with_deny_words(["ship"])
+    assert _pressable("Reship", policy=policy)
+    assert not _pressable("Ship now", policy=policy)
+    assert not _pressable("Quickpay", policy=policy)
+
+
+def test_resource_ids_and_spaces_still_work_for_money_words() -> None:
+    assert word_matches("Check out", "check out")
+    assert word_matches("Quickcheckout", "check out")
+    assert word_matches("Si gn up", "sign up")
+
+
+# -- the three payment phrases -----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Bill my card automatically",
+        "bill-my-card",
+        "BillMyCard",
+        "Bill  my\nCard",
+        "Charge my card",
+        "Charge my card now",
+        "Card ending in 1234",
+        "Visa card ending 4242",
+        "Bill myself",
+    ],
+)
+def test_a_payment_phrase_refuses_the_label(label: str) -> None:
+    assert not _pressable(label)
+
+
+@pytest.mark.parametrize(
+    "label", ["Billing cycle", "Bills", "Bill", "Discharge my cards", "Card"]
+)
+def test_the_phrases_do_not_refuse_the_plain_words(label: str) -> None:
+    assert _pressable(label)
+
+
+def test_a_payment_phrase_matches_in_the_joined_texts_of_a_row() -> None:
+    parent = el("e2", cls="android.widget.LinearLayout", bounds=(0, 100, 320, 200))
+    kids = [
+        el("e3", parent="e2", text="Bill my", flags=(), bounds=(0, 100, 100, 200)),
+        el("e4", parent="e2", text="card", flags=(), bounds=(100, 100, 200, 200)),
+    ]
+    assert "deny_word" in reasons(run([parent, *kids]), "e2")
+    kids = [
+        el("e3", parent="e2", text="Bill", flags=(), bounds=(0, 100, 100, 200)),
+        el("e4", parent="e2", text="my card", flags=(), bounds=(100, 100, 200, 200)),
+    ]
+    assert "deny_word" in reasons(run([parent, *kids]), "e2")
+
+
+def test_the_confirm_button_next_to_a_bill_row_keeps_its_refusal() -> None:
+    assert "confirm_button" in reasons(
+        run(_confirm_screen("Bill my card automatically?")), "e3"
+    )

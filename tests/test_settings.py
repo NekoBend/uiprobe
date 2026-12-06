@@ -354,6 +354,9 @@ V13_DENY = (
     "reupload",
     "disagree",
     "relogin",
+    "bill my",
+    "charge my card",
+    "card ending",
 )
 # The version 7 items, pinned like version 1 and 2: the state-changing words.
 V7_DENY = (
@@ -3492,7 +3495,7 @@ def v12_text() -> str:
 def test_the_version_13_defaults_are_pinned():
     version_13 = tuple(item for version, item in settings._DENY_WORDS if version == 13)
     assert version_13 == V13_DENY
-    assert len(V13_DENY) == 38 == len(set(V13_DENY))
+    assert len(V13_DENY) == 38 + 3 == len(set(V13_DENY))
     assert settings.DEFAULTS_VERSION == 13
     for table in (
         "_DENY_EXCEPTIONS",
@@ -3505,7 +3508,7 @@ def test_the_version_13_defaults_are_pinned():
         assert [
             item for version, item in getattr(settings, table) if version == 13
         ] == []
-    # Earlier words keep their versions; only the 38 are new in 13.
+    # Earlier words keep their versions; only the 38 words and 3 phrases are new in 13.
     assert {word for version, word in settings._DENY_WORDS if version == 7} == set(
         V7_DENY
     )
@@ -3542,13 +3545,13 @@ def test_an_older_file_gets_the_version_13_words(tmp_path, version):
     assert "recall" in policy.deny_words
 
 
-def test_a_version_12_file_keeps_its_own_list_and_gains_the_38_words(tmp_path):
+def test_a_version_12_file_keeps_its_own_list_and_gains_the_41_words(tmp_path):
     text = v12_text()
     own = tomllib.loads(text)["deny"]["words"]
     loaded = load_settings(write(tmp_path, text))
     assert loaded.deny_words[: len(own)] == tuple(own)
     assert loaded.deny_words[len(own) :] == V13_DENY
-    assert len(loaded.deny_words) == len(own) + 38
+    assert len(loaded.deny_words) == len(own) + 41
 
 
 def test_a_version_12_file_keeps_a_removed_version_13_word_out(tmp_path):
@@ -3556,7 +3559,7 @@ def test_a_version_12_file_keeps_a_removed_version_13_word_out(tmp_path):
     loaded = load_settings(write(tmp_path, text))
     assert "recall" not in loaded.deny_words
     assert "repay" not in loaded.deny_words
-    assert sum(word in loaded.deny_words for word in V13_DENY) == 36
+    assert sum(word in loaded.deny_words for word in V13_DENY) == 39
 
 
 def test_a_version_13_file_without_a_version_13_word_does_not_get_it_back(tmp_path):
@@ -3581,7 +3584,7 @@ def test_a_version_12_file_may_except_a_version_13_word(tmp_path):
     loaded = load_settings(write(tmp_path, text))
     assert loaded.deny_exceptions == ("Recall",)
     assert "recall" not in loaded.deny_words
-    assert sum(word in loaded.deny_words for word in V13_DENY) == 37
+    assert sum(word in loaded.deny_words for word in V13_DENY) == 40
     assert loaded.warnings == (
         "[deny] except lists 'recall', a deny word that defaults version 13 added"
         " after this file was written; the word is not added for this file, so it"

@@ -242,6 +242,28 @@ _PREFIXED_DENY_WORDS: Final[tuple[str, ...]] = (
     "relogin",
 )
 
+# Three phrases that say a press spends money on a card or bills it ("Bill my
+# card automatically", "Charge my card", "card ending in 1234"), added in
+# defaults version 13. They are deny words like "sign up": they match in the
+# joined forms too ("Bill-my", "BillMy"), and, being English, at a word start.
+_PAYMENT_PHRASE_WORDS: Final[tuple[str, ...]] = (
+    "bill my",
+    "charge my card",
+    "card ending",
+)
+
+# The money words: the English deny words that keep SUBSTRING matching, so they
+# are found inside a longer word too ("Quickpay", "Autopay", "Prepaid"). Every
+# other English deny word matches only where a word starts (`_visible_starts`).
+# A miss on one of these is the costliest one (a press that spends money), so
+# they keep the widest reading; "pay" and "buy" are the certain members. The
+# set holds deny words as written in `DEFAULT_DENY_WORDS`; a word of a user (a
+# settings file, ``--deny``) is judged by the same list after `normalize`, so
+# a user's "pay" is a money word and a user's "ship" is not.
+SUBSTRING_DENY_WORDS: Final[frozenset[str]] = frozenset(
+    {"pay", "buy", "purchase", "checkout", "check out", "subscribe"}
+)
+
 DEFAULT_DENY_WORDS: Final[tuple[str, ...]] = (
     _BASE_DENY_WORDS
     + _EXTRA_DENY_WORDS
@@ -249,6 +271,7 @@ DEFAULT_DENY_WORDS: Final[tuple[str, ...]] = (
     + _SHOP_DENY_WORDS
     + _STATE_DENY_WORDS
     + _PREFIXED_DENY_WORDS
+    + _PAYMENT_PHRASE_WORDS
 )
 
 # Built-in exception words (see `word_matches`): none, so the defaults decide

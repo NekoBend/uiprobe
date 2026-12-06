@@ -11,6 +11,7 @@ from tests.guards.helpers import (
     DIALOG_ROOT,
     EXPECTED_CONFIRM,
     EXTRA_DENY,
+    PAYMENT_PHRASES,
     PREFIXED_DENY,
     SETTINGS_DENY,
     SHOP_DENY,
@@ -42,19 +43,33 @@ def test_default_word_lists_match_the_expected_lists() -> None:
     assert len(SHOP_DENY) == 4
     assert len(STATE_DENY) == 16
     assert len(PREFIXED_DENY) == 38
-    assert DEFAULT_DENY_WORDS[-67:-58] == tuple(SETTINGS_DENY)
-    assert DEFAULT_DENY_WORDS[-58:-54] == tuple(SHOP_DENY)
-    assert DEFAULT_DENY_WORDS[-54:-38] == tuple(STATE_DENY)
-    assert DEFAULT_DENY_WORDS[-38:] == tuple(PREFIXED_DENY)
+    assert len(PAYMENT_PHRASES) == 3
+    assert DEFAULT_DENY_WORDS[-70:-61] == tuple(SETTINGS_DENY)
+    assert DEFAULT_DENY_WORDS[-61:-57] == tuple(SHOP_DENY)
+    assert DEFAULT_DENY_WORDS[-57:-41] == tuple(STATE_DENY)
+    assert DEFAULT_DENY_WORDS[-41:-3] == tuple(PREFIXED_DENY)
+    assert DEFAULT_DENY_WORDS[-3:] == tuple(PAYMENT_PHRASES)
     assert Counter(DEFAULT_DENY_WORDS) == Counter(
-        BASE_DENY + EXTRA_DENY + SETTINGS_DENY + SHOP_DENY + STATE_DENY + PREFIXED_DENY
+        BASE_DENY
+        + EXTRA_DENY
+        + SETTINGS_DENY
+        + SHOP_DENY
+        + STATE_DENY
+        + PREFIXED_DENY
+        + PAYMENT_PHRASES
     )
     assert Counter(CONFIRM_WORDS) == Counter(EXPECTED_CONFIRM)
 
 
 @pytest.mark.parametrize(
     "word",
-    BASE_DENY + EXTRA_DENY + SETTINGS_DENY + SHOP_DENY + STATE_DENY + PREFIXED_DENY,
+    BASE_DENY
+    + EXTRA_DENY
+    + SETTINGS_DENY
+    + SHOP_DENY
+    + STATE_DENY
+    + PREFIXED_DENY
+    + PAYMENT_PHRASES,
 )
 def test_every_deny_word_refuses_a_button(word) -> None:
     found = run([el("e2", text=word)])

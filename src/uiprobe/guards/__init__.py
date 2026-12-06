@@ -19,7 +19,11 @@ spaces, and also with all spaces removed. So ``signUp``, ``sign-up`` and
 A deny word that starts with a Latin letter (English) matches in the text,
 content description and hint, and in the joined texts built from them, only
 where it begins a word, not inside one: ``call`` matches ``Call us`` and
-``Calling``, not ``Automatically`` or ``Recall``. The rule, with its exact
+``Calling``, not ``Automatically`` or ``Recall``. The money words
+(`SUBSTRING_DENY_WORDS`: ``pay``, ``buy``, ``purchase``, ``checkout``,
+``subscribe``) are the exception: they match inside a word too
+(``Quickpay``). A word of a user (settings file, ``--deny``) follows the
+word-start rule unless it is one of them. The rule, with its exact
 boundary, is defined once, above `_visible_starts` in
 ``uiprobe.guards.words``: a word begins at the start of the field, after any
 character that is not inside a Latin word (a space, a separator, punctuation,
@@ -29,7 +33,9 @@ other deny word (Japanese or any other script, or a word that starts with a
 digit) and every resource id match as plain substrings, and so do the
 irreversibility phrases. The built-in list holds the prefixed English forms
 that the rule would otherwise let through (``repay``, ``recall``,
-``autopay``; `_PREFIXED_DENY_WORDS`).
+``autopay``; `_PREFIXED_DENY_WORDS`) and three payment phrases
+(``bill my``, ``charge my card``, ``card ending``; `_PAYMENT_PHRASE_WORDS`),
+both added in defaults version 13.
 
 Exception words (``Policy.deny_exceptions``; the settings file's ``[deny]
 except``) are empty by default (`DEFAULT_DENY_EXCEPTIONS` is ``()``), so the
@@ -400,6 +406,7 @@ from uiprobe.guards.constants import (  # noqa: F401
     _NAVIGATE_UP,
     _NUMBER_CATEGORIES,
     _PASSWORD,
+    _PAYMENT_PHRASE_WORDS,
     _PREFIXED_DENY_WORDS,
     _SEARCH_AUTOCOMPLETE,
     _SEPARATOR_CHARS,
@@ -433,6 +440,7 @@ from uiprobe.guards.constants import (  # noqa: F401
     REASONS,
     SCROLL_CONTAINER_CLASSES,
     SCROLL_POINT_CLASSES,
+    SUBSTRING_DENY_WORDS,
     Reason,
 )
 from uiprobe.guards.judge import (  # noqa: F401

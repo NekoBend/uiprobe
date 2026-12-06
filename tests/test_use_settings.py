@@ -1284,14 +1284,14 @@ AUTO_SCREEN = Screen(
         El((40, 100, 280, 150), text="Calling", go="auto"),
         El((40, 160, 280, 210), text="Orderly", go="auto"),
         El((40, 220, 280, 270), text="Calling pay", go="auto"),
-        El((40, 280, 280, 330), text="Bill my card calling", go="auto"),
+        El((40, 280, 280, 330), text="Keep calling", go="auto"),
     ),
 )
 ALL_REFUSED = {
     "Calling": ["deny_word"],
     "Orderly": ["deny_word"],
     "Calling pay": ["deny_word"],
-    "Bill my card calling": ["deny_word"],
+    "Keep calling": ["deny_word"],
 }
 
 
@@ -1317,7 +1317,7 @@ def test_an_exception_in_the_file_lets_its_word_through(
     payload = crawl_json(capsys, fake_adb)
     # The risk the person who adds the word takes on: "Bill my card
     # calling" has no deny word of its own and is pressed too.
-    assert pressed(payload) == ["Calling", "Orderly", "Bill my card calling"]
+    assert pressed(payload) == ["Calling", "Orderly", "Keep calling"]
     assert skipped(payload) == {"Calling pay": ["deny_word"]}
 
 

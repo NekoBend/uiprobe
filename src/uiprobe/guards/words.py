@@ -14,6 +14,7 @@ from uiprobe.guards.constants import (
     _SEPARATOR_CHARS,
     _SPACES_RE,
     DEFAULT_DENY_WORDS,
+    SUBSTRING_DENY_WORDS,
 )
 
 if TYPE_CHECKING:
@@ -257,8 +258,10 @@ def _forms_match(word_forms: tuple[str, ...], field_forms: tuple[str, ...]) -> b
 # A deny word whose joined form (`_form_triple`, third form: spaces and
 # separators removed) starts with a Latin letter matches in a text,
 # description or hint only where its first character begins a word of the
-# field. Every other deny word (Japanese, any other script, a word that
-# starts with a digit) and every resource id match anywhere, as substrings.
+# field, except the money words (`SUBSTRING_DENY_WORDS`: pay, buy, purchase,
+# checkout, subscribe), which match anywhere. Every other deny word (Japanese,
+# any other script, a word that starts with a digit) and every resource id
+# match anywhere, as substrings.
 # There is no word-end requirement: ``call`` matches ``Calling``, ``pay``
 # matches ``Payment``.
 #
@@ -358,6 +361,11 @@ class _Word:
     at_start: bool
 
 
+# `SUBSTRING_DENY_WORDS` after `normalize`: the money words, which keep the
+# plain substring reading (see the word-start rule above).
+_SUBSTRING_KEYS: Final = frozenset(normalize(word) for word in SUBSTRING_DENY_WORDS)
+
+
 def _word(word: str) -> _Word:
     """Return the matching forms of a deny word."""
     triple = _form_triple(word)
@@ -365,7 +373,9 @@ def _word(word: str) -> _Word:
     return _Word(
         tuple(dict.fromkeys(triple)),
         joined,
-        bool(joined) and _is_latin_letter(joined[0]),
+        bool(joined)
+        and _is_latin_letter(joined[0])
+        and normalize(word) not in _SUBSTRING_KEYS,
     )
 
 
