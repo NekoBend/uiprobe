@@ -26,8 +26,8 @@ KEY_OFF = "press_row_part_of_switch_rows = false\n"
 KEY_ON = "press_row_part_of_switch_rows = true\n"
 ACTIVE_LINE = (
     "switch rows: the text part of rows with a separate switch is pressed, never"
-    " the switch; it stops when it notices a switch change or cannot tell"
-    " (best effort, see docs/safety.md)"
+    " the switch, only on screens whose rotation is 0; it stops when it notices a"
+    " switch change or cannot tell (best effort, see docs/safety.md)"
 )
 IGNORED_LINE = (
     "switch rows: press_row_part_of_switch_rows is on in the settings file but not"
@@ -232,17 +232,41 @@ def test_a_change_of_another_switch_is_noted_as_another_switch():
     done = result(other, late, stopped="a switch changed")
     joined = "\n".join(crawl_press._press_hints(done, package=SHOP, back=False))
     assert (
-        "a switch or check box other than the one of the row pressed in action"
-        " 4 on screen"
-        " s-0123456789ab changed after that press; it stays changed until someone"
-        " sets it back (the crawl never presses a switch); no more row parts were"
-        " pressed"
+        "a switch, check box or radio button other than the one of the row"
+        " pressed in action 4 on screen s-0123456789ab changed after that press;"
+        " if it is a setting, it stays changed until someone sets it back (the"
+        " crawl never presses a switch); no more row parts were pressed"
     ) in joined
     assert (
-        "a switch or check box other than the one of the row pressed in action"
-        " 6 on screen"
-        " s-0123456789ab changed after that press (found by a later read); it"
-        " stays changed"
+        "a switch, check box or radio button other than the one of the row"
+        " pressed in action 6 on screen s-0123456789ab changed after that press"
+        " (found by a later read); if it is a setting, it stays changed"
     ) in joined
     assert "the switch of the row pressed" not in joined
     assert "Wi-Fi" not in joined
+
+
+def test_a_change_that_cannot_be_attributed_is_noted_as_such():
+    unclear = RowPartResult(
+        action_id=4,
+        toggled=True,
+        title="Wi-Fi",
+        screen_id="s-0123456789ab",
+        to_screen_id=None,
+        before=False,
+        reason="which switch changed cannot be told",
+    )
+    late = dataclasses.replace(unclear, action_id=6, late=True)
+    done = result(unclear, late, stopped="a switch changed")
+    joined = "\n".join(crawl_press._press_hints(done, package=SHOP, back=False))
+    assert (
+        "a switch, check box or radio button on screen s-0123456789ab changed"
+        " after the row press in action 4; which one cannot be told; if it is a"
+        " setting, it stays changed until someone sets it back (the crawl never"
+        " presses a switch); no more row parts were pressed"
+    ) in joined
+    assert (
+        "changed after the row press in action 6 (found by a later read); which"
+        " one cannot be told"
+    ) in joined
+    assert "the switch of the row pressed" not in joined

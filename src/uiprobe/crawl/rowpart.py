@@ -1,6 +1,8 @@
 """Watching the switches of rows whose text part the crawl pressed.
 
-With ``Policy.press_row_part_of_switch_rows`` the crawl may press the text
+With ``Policy.press_row_part_of_switch_rows`` (and ``skip_toggles``,
+``skip_two_target_rows`` and the tap window check on; a row on a screen whose
+rotation is not 0 stays refused, judged per screen) the crawl may press the text
 part of a switch row (see `uiprobe.guards.switchrows`). A press there should
 leave the row's switch alone; this module is how the engine finds out, and how
 it stops when it cannot be sure. It holds no clock, device or file.
@@ -34,7 +36,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from uiprobe.crawl.actions import RowPartResult
+from uiprobe.crawl.actions import (
+    ANOTHER_SWITCH_CHANGED,
+    SWITCH_CHANGE_CANNOT_BE_TOLD,
+    RowPartResult,
+)
 
 if TYPE_CHECKING:
     from uiprobe.crawl.prints import _Prints
@@ -165,6 +171,21 @@ class _View:
             dup = dup or key in found
             found[key] = "checked" in e.flags
         return found, dup
+
+    def duplicated(self) -> set[tuple[object, ...]]:
+        """The keys that two or more checkable elements of the screen share
+        (their states cannot be told apart, and one overwrites the other in
+        `snapshot`)."""
+        seen: set[tuple[object, ...]] = set()
+        twice: set[tuple[object, ...]] = set()
+        for e in self.screen.elements:
+            if "checkable" not in e.flags:
+                continue
+            key = self._key_of(e)
+            if key in seen:
+                twice.add(key)
+            seen.add(key)
+        return twice
 
     def switch_key(self, row: Element) -> tuple[object, ...] | None:
         """The key of the row's one checkable element."""
@@ -365,7 +386,11 @@ class _RowParts:
         now, dup = view.snapshot()
         same_keys = set(now) == set(w.snap)
         common = set(now) & set(w.snap)
-        after = None if w.focus is None else now.get(w.focus)
+        after = (
+            None
+            if w.focus is None or w.focus in view.duplicated()
+            else now.get(w.focus)
+        )
         # The pressed screen is the one with the same id, or one that still
         # holds some of its checkable elements (a screen that gained or lost
         # one has another id); a read with none of them proves nothing.
@@ -393,11 +418,16 @@ class _RowParts:
         return the verdict and the pressed switch's state."""
         kind, reason, after = self._verdict(w, view, lenient=lenient)
         if kind == "changed":
-            # "" only when the pressed row's own switch was seen changed; when
-            # only another element changed (or the pressed switch cannot be read
-            # in this view), the change is not the row's.
-            own = after is not None and after != w.before
-            neighbour = "" if own else "another switch changed"
+            # "" only when the pressed row's key is unique in this read and its
+            # own state was seen changed. When it is missing, the change is
+            # another element's; when it is shared with a look-alike (or not
+            # known), which element changed cannot be told.
+            if w.focus is None or w.focus in view.duplicated():
+                neighbour = SWITCH_CHANGE_CANNOT_BE_TOLD
+            elif after is None or after == w.before:
+                neighbour = ANOTHER_SWITCH_CHANGED
+            else:
+                neighbour = ""
             self._record(
                 w,
                 toggled=True,

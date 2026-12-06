@@ -501,9 +501,9 @@ def test_a_change_of_another_switch_is_recorded_and_noted_as_such(tmp_path):
     ]
     summary = (tmp_path / "run" / "summary.txt").read_text(encoding="utf-8")
     assert (
-        "a switch or check box other than the one of the row pressed in "
-        f"action 2 on screen {screen.screen_id} changed after that press; it "
-        "stays changed until someone sets it back (the crawl never presses a "
-        "switch); no more row parts were pressed"
+        "a switch, check box or radio button other than the one of the row pressed "
+        f"in action 2 on screen {screen.screen_id} changed after that press; if it "
+        "is a setting, it stays changed until someone sets it back (the crawl "
+        "never presses a switch); no more row parts were pressed"
     ) in summary
     assert "the switch of the row pressed" not in summary

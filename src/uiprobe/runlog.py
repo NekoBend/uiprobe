@@ -943,9 +943,13 @@ class RunWriter:
         ``toggled`` is True when the pressed row's switch, or another checkable
         element on that screen, changed its checked state, False when the row's
         switch was seen unchanged twice a second apart, and ``"unknown"`` when
-        that could not be told. ``reason`` says why for ``"unknown"``, is
-        ``"another switch changed"`` for a True where it was another element
-        and not the row's switch, and is left out otherwise. ``before`` is the
+        that could not be told. ``reason`` says why for ``"unknown"``. For a
+        True it is left out when the pressed row's switch was uniquely seen
+        changed, ``"another switch changed"`` when another checkable element
+        changed (the pressed switch missing or unchanged), and ``"which switch
+        changed cannot be told"`` when the pressed row's key is shared with a
+        look-alike. ``after`` is absent when the pressed switch could not be
+        read in the deciding read. ``before`` is the
         state in the read before the tap and ``after`` the state in the read that
         decided.
         ``late`` marks a change found after an earlier line said False for

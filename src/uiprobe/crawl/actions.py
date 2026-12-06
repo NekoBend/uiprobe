@@ -313,6 +313,13 @@ class SkippedElement:
     details: tuple[Detail, ...] = ()
 
 
+# The ``reason`` of a `RowPartResult` whose ``toggled`` is True when the
+# pressed row's own switch was not seen changed: another checkable element of
+# the screen changed, or one changed and which one cannot be told.
+ANOTHER_SWITCH_CHANGED: Final = "another switch changed"
+SWITCH_CHANGE_CANNOT_BE_TOLD: Final = "which switch changed cannot be told"
+
+
 @dataclass(frozen=True, slots=True)
 class RowPartResult:
     """What a press on the text part of a switch row did to the row's switch or to
@@ -323,11 +330,15 @@ class RowPartResult:
     switch, or another checkable element on that screen, changed its checked
     state, False when the row's switch was seen unchanged twice, a second
     apart, and the word ``"unknown"`` when that could not be told. ``reason``
-    says why for ``"unknown"``, is ``"another switch changed"`` for a True
-    where it was another element and not the row's switch, and ``""``
-    otherwise. ``before`` is the state
-    in the read just before the tap, ``after`` the state in the read that
-    decided (None when none could be compared). ``title`` is the row's title,
+    says why for ``"unknown"``. For a True it is ``""`` when the pressed row's
+    key was unique in the read and its own switch was seen changed;
+    ``"another switch changed"`` when the pressed switch was not in the read
+    (or was seen unchanged) and another checkable element changed; and
+    ``"which switch changed cannot be told"`` when the pressed row's key is
+    shared with a look-alike in the read. ``before`` is the state in the read
+    just before the tap, ``after`` the state in the read that decided (None
+    when the pressed switch could not be read there: it is missing or its key
+    is shared). ``title`` is the row's title,
     ``screen_id`` the screen it was pressed on and ``to_screen_id`` the first
     screen read afterwards (None when none was). ``late`` is True for a change
     found after an earlier read had shown none (the earlier result stays).

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from uiprobe.crawl import Back, Launch, Observation, Relaunch, Scroll, Tap, _Prints
+from uiprobe.crawl.actions import ANOTHER_SWITCH_CHANGED, SWITCH_CHANGE_CANNOT_BE_TOLD
 from uiprobe.crawl_driver.constants import _FIRST_APP_UID, _MAX_SECONDS, INTERRUPTED
 from uiprobe.errors import DeviceNotFoundError, LaunchFailedError, UiprobeError
 from uiprobe.guards import Policy, judge
@@ -159,11 +160,21 @@ def row_part_notes(results: tuple[RowPartResult, ...]) -> list[str]:
         )
         if found.toggled is True:
             late = " (found by a later read)" if found.late else ""
-            if found.reason == "another switch changed":
+            if found.reason == ANOTHER_SWITCH_CHANGED:
                 notes.append(
-                    f"a switch or check box other than the one of {where} changed"
-                    f" after that press{late}; it stays changed until someone"
-                    " sets it back"
+                    "a switch, check box or radio button other than the one of"
+                    f" {where} changed after that press{late}; if it is a"
+                    " setting, it stays changed until someone sets it back (the"
+                    " crawl never presses a switch); no more row parts were"
+                    " pressed"
+                )
+                continue
+            if found.reason == SWITCH_CHANGE_CANNOT_BE_TOLD:
+                notes.append(
+                    "a switch, check box or radio button on screen"
+                    f" {found.screen_id} changed after the row press in action"
+                    f" {found.action_id}{late}; which one cannot be told; if it"
+                    " is a setting, it stays changed until someone sets it back"
                     " (the crawl never presses a switch); no more row parts were"
                     " pressed"
                 )

@@ -198,7 +198,9 @@ def test_an_unreadable_pressed_switch_with_another_change_is_not_the_rows_own():
     assert found.reason == "another switch changed"
     assert eng.row_parts_stopped
     (note,) = row_part_notes(results(eng))
-    assert note.startswith("a switch or check box other than the one of the row")
+    assert note.startswith(
+        "a switch, check box or radio button other than the one of the row"
+    )
     assert "the switch of the row pressed" not in note
 
 
@@ -233,3 +235,62 @@ def test_the_rows_own_switch_seen_changed_keeps_an_empty_reason():
     eng.next(seen(flag_flipped(screen, "r0s", checked=True), 1.0))
     (found,) = results(eng)
     assert (found.toggled, found.after, found.reason) == (True, True, "")
+
+
+def _with_a_checked_look_alike(*, twin_checked=True):
+    """The same page with a second Alpha row, whose neighbours are the same, so
+    that its switch has the pressed switch's key (the rows around are refused
+    by a deny word, so only Alpha can be pressed)."""
+    return page(
+        ("plain", "Delete", False),
+        ("samsung", "Alpha", False),
+        ("plain", "Delete", False),
+        ("samsung", "Alpha", twin_checked),
+        ("plain", "Delete", False),
+    )
+
+
+def _alpha_between_refused_rows():
+    return page(
+        ("plain", "Delete", False),
+        ("samsung", "Alpha", False),
+        ("plain", "Delete", False),
+    )
+
+
+def test_a_checked_look_alike_beside_the_pressed_switch_is_not_attributed():
+    from uiprobe.crawl_driver.helpers import row_part_notes
+
+    eng = engine()
+    press(eng, _alpha_between_refused_rows(), action_id=3)
+    eng.next(seen(_with_a_checked_look_alike(), 1.0))
+    (found,) = results(eng)
+    assert (found.toggled, found.after, found.late) == (True, None, False)
+    assert found.reason == "which switch changed cannot be told"
+    assert eng.row_parts_stopped
+    (note,) = row_part_notes(results(eng))
+    assert note == (
+        f"a switch, check box or radio button on screen {found.screen_id} changed"
+        " after the row press in action 3; which one cannot be told; if it is a"
+        " setting, it stays changed until someone sets it back (the crawl never"
+        " presses a switch); no more row parts were pressed"
+    )
+
+
+def test_the_same_found_late_is_not_attributed_either():
+    from uiprobe.crawl_driver.helpers import row_part_notes
+
+    screen = _alpha_between_refused_rows()
+    eng = engine()
+    press(eng, screen, action_id=3)
+    proof(eng, screen, 1.0)
+    assert [r.toggled for r in results(eng)] == [False]
+    eng.read_before_end(seen(_with_a_checked_look_alike(), 6.0))
+    late = results(eng)[-1]
+    assert (late.toggled, late.late, late.after) == (True, True, None)
+    assert late.reason == "which switch changed cannot be told"
+    assert row_part_notes((late,))[0].endswith(
+        "after the row press in action 3 (found by a later read); which one cannot"
+        " be told; if it is a setting, it stays changed until someone sets it back"
+        " (the crawl never presses a switch); no more row parts were pressed"
+    )
