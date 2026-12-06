@@ -242,7 +242,7 @@ $ uiprobe type "hello world"
 typed 11 characters
 ```
 
-Only printable ASCII is typed: the characters from space (0x20) to `~` (0x7E). Before anything is sent, these are refused with a usage error (exit 2) and no request goes to the adb server:
+Only printable ASCII is typed: the characters from space (0x20) to `~` (0x7E). (For other text there is `--via clipboard`, described under [Non-ASCII text](#non-ascii-text-such-as-japanese).) Before anything is sent, these are refused with a usage error (exit 2) and no request goes to the adb server:
 
 - a character outside ASCII, such as `é` (non-ASCII text failed on every Android version tried: emulators at API 24, 30 and 36). The message names the first one: `character U+00E9 ('\xe9') at position 3 is not ASCII; this version types ASCII text only`. With `--json` the error `details` hold `character` (`U+00E9`), `escaped` (`'\xe9'`) and `position` (0-based, `3`).
 - a newline or tab, which can act as Enter or move the focus. To press Enter use `uiprobe key enter`.
@@ -272,9 +272,72 @@ With `--json` the result is `{"schema": "uiprobe.action/1", "action": "type", "l
 
 ### Non-ASCII text, such as Japanese
 
-`type` refuses non-ASCII text because Android's `input text` did not type it on any emulator tried (API 24, 30 and 36). uiprobe refuses before anything is sent, so you get the usage error above (exit 2) and not garbled text in the field.
+`type` refuses non-ASCII text because Android's `input text` did not type it on any emulator tried (API 24, 30 and 36). uiprobe refuses before anything is sent, so you get the usage error above (exit 2) and not garbled text in the field. There are two ways to enter such text: `--via clipboard`, which uiprobe does for you, and a paste you do yourself.
 
-You can enter such text by pasting it. You do the copying; uiprobe presses the paste key:
+#### `type --via clipboard`
+
+```console
+$ uiprobe type --via clipboard --package com.android.settings 日本語テスト
+typed 6 characters via clipboard (checked)
+```
+
+`--via clipboard` puts the text on the device's clipboard with a small helper program, presses `KEYCODE_PASTE`, clears the clipboard, and then reads the screen again to check that the text is in the field. Without `--via`, `type` works as described above and is unchanged. `--package PACKAGE` is required with `--via clipboard`, and is a usage error without it. From Python this is `Device.paste_text(text, *, package)`.
+
+**The clipboard is overwritten and then cleared. Whatever was on it before is lost**, and it is not put back: uiprobe never reads the clipboard, and a restored copy would lose pictures, links and the app they came from.
+
+TEXT is any text of 1 to 1000 characters. These are refused with a usage error (exit 2) before anything is sent, with the first one named by code point and position as above: control characters (a newline and a tab included, as for plain `type`), the line and paragraph separators U+2028 and U+2029, text direction controls (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069) and a broken surrogate; empty text; and text over 1000 characters (`details` then hold `length` and `limit`). Emoji and joiners are taken. Lengths are counted in characters (code points); Android counts UTF-16 units, so a field's own limit can differ for emoji.
+
+Before anything is sent uiprobe reads the app in front and takes one dump. It refuses, with exit 12 (`element_not_found`) and `details.reason`, unless all of these hold:
+
+- `other_app_in_front`: PACKAGE is not the app in front (the same read `launch` uses), or the focused element belongs to another app, or the app in front cannot be told. `details.foreground` holds the package in front when it is known.
+- `no_focused_field`: no element has input focus in the dump, or the one that has it is not an `android.widget.EditText`. The class must be exactly that, so a text field of another class is refused too (`details.focused_class` names it).
+- `several_focused_fields`: more than one element has input focus (`details.count` says how many).
+- `password_field`: the focused field is a password field.
+
+The message of each says that nothing was sent, for example `no element has input focus in the dump; nothing was sent`. The app in front is read once more right before the paste key; if it changed by then, the key is not sent (the same exit 12, `details.step` is `paste`, and the clipboard is cleared).
+
+Then uiprobe does this, in order:
+
+1. Builds the helper in memory (see below) and checks its SHA-256 against the one it was tried with. It sends nothing else: other bytes are exit 14, `step` `build`, `reason` `helper_not_pinned`, before the device is contacted.
+2. Pushes it to `/data/local/tmp/uiprobe-clip.jar` (mode 0600) through the adb sync service.
+3. Starts it with `CLASSPATH=/data/local/tmp/uiprobe-clip.jar app_process / uiprobe.ClipHelper` through the adb `exec:` service, and sends the text, UTF-8 and one line feed, on the helper's input. The text is in no command line and in no file. The helper deletes its own jar as it starts, puts the text on the clipboard and prints `ok`.
+4. Sends `input keyevent KEYCODE_PASTE`.
+5. Sends one more byte on the helper's input, which makes it clear the clipboard and print `cleared`. The input stays open until then: a helper whose input ends clears at once on some versions (API 36 did in the trial), before the paste. A helper that gets no byte clears after 15 seconds.
+6. Sends `rm -f /data/local/tmp/uiprobe-clip.jar`, in every case: after success, after an error and after Ctrl+C (the clipboard is cleared first when the helper still holds the text).
+7. Dumps again and compares (see below).
+
+On the device this places the jar for a moment (2,990 bytes, no file for the text, nothing installed) and nothing stays on purpose. One trace is known: the folder `/data/local/tmp/dalvik-cache`. A dump already makes it (the first `uiprobe dump` on a device does), and it was the only thing left in `/data/local/tmp` after the helper ran on an API 24 emulator; whether the helper itself adds files to it is not known. uiprobe leaves that folder alone and never removes it. If the connection is lost before the helper starts, the jar can stay; remove it with `adb -s SERIAL shell 'rm -f /data/local/tmp/uiprobe-clip.jar'`. If a run is killed (not interrupted) while the helper holds the text, the text stays on the clipboard until the helper's 15 seconds are over, or until you copy something else.
+
+The helper is built when it is needed, from Python source that ships with uiprobe (`uiprobe/clipjar.py`): there is no checked-in binary, no download and no JDK. uiprobe only sends bytes whose SHA-256 is the constant `JAR_SHA256` in that file, `3da7d77e720e15348efb71b529a09938a98a8c9da2a6d2099e166c4edf1ce7a6`, the hash of the jar tried on API 24, 36 and 37 emulators; a test rebuilds the jar on every run and compares it. The helper reaches the system clipboard service through reflection, using the shell user's identity and package name (`com.android.shell`), so a vendor build that changes the service's method fails closed with a reported error instead of guessing.
+
+After the paste, uiprobe dumps the screen once more. The field must still be the only focused field, the same one, and show its earlier text with all of the pasted text inserted at one place (an empty field may show its hint as its text; that counts as empty). Otherwise the command ends with exit 14 (`input_failed`), and `details` hold `command` (`type`), `via` (`clipboard`) and these:
+
+- `reason` `text_cut`: the field kept only the first part of the text, as a field with a length limit does. Only a part of 1 to length minus 1 characters counts. `sent_length` and `shown_length` are the numbers of characters, and the message says: `pasted text was cut by the field: 3 of 6 characters shown; the field may have a length limit; do not simply run it again`. The part that arrived stays in the field.
+- `reason` `text_differs`: any other difference, including nothing arriving or the field having lost its focus. `sent_length`, `length_before` and `length_after` are numbers of characters, and the message says: `the field does not show the pasted text`. The field can have changed or reformatted the text (a phone number field does), or the paste key was ignored.
+- `step` `verify` for both. Another `step` (`build`, `push`, `set_clip`, `paste`, `clear`) names what stopped: `reason` is `helper_error` (with `helper_error`, the name of the Java exception class the helper reported), `no_answer`, `helper_timeout` (the helper said nothing for 20 seconds while starting, 10 while clearing), `unexpected_output`, or, for `paste`, the reason of the key failure (`exit_status`, `no_exit_status`, `unexpected_output`). An adb failure on the way keeps its own exit code (10 and the others in the table of exit codes) and gets `step` in its `details`. `clip_may_hold_text` is `true` when the text may still be on the clipboard: copy something else.
+
+A refusal, a cut text and a different text look like this with `--json` (the `message` of `text_differs` and a refusal are as above):
+
+```json
+{"schema": "uiprobe.error/1", "error": {"code": "element_not_found", "message": "the focused field is a password field; nothing was sent", "details": {"command": "type", "via": "clipboard", "reason": "password_field", "package": "com.example.shop"}}}
+{"schema": "uiprobe.error/1", "error": {"code": "input_failed", "message": "pasted text was cut by the field: 3 of 6 characters shown; the field may have a length limit; do not simply run it again", "details": {"command": "type", "via": "clipboard", "step": "verify", "reason": "text_cut", "sent_length": 6, "shown_length": 3}}}
+{"schema": "uiprobe.error/1", "error": {"code": "input_failed", "message": "the field does not show the pasted text", "details": {"command": "type", "via": "clipboard", "step": "verify", "reason": "text_differs", "sent_length": 6, "length_before": 0, "length_after": 6}}}
+```
+
+With `--json` the success is `{"schema": "uiprobe.action/1", "action": "type", "length": 6, "via": "clipboard", "device": {"serial": ...}, "captured_at": ...}`: `via` is there only for this route. Success means the check above passed. The text is never written to the output, to an error message or to `details`, and the helper's own output is never shown (only the exception class name it reports).
+
+What to know on the device:
+
+- Android 12 and later shows a notice such as "pasted from your clipboard" when an app reads a clipboard that another app set. Android 13 and later can also show a preview of the copied text when the clipboard is set, possibly twice (the clear sets an empty clip). These come from reading the Android source and have not been seen by uiprobe's tests.
+- The text is on the clipboard from step 3 to step 5, for as long as the app and the keyboard take to paste it. An app that may read the clipboard can read it then, and a keyboard's clipboard history (Gboard, Samsung) can keep it after the clear; delete it there if it matters. Do not paste a secret.
+- The key `KEYCODE_PASTE` goes to the focused view; an app can handle it in its own way. The settings file's `[keys] refuse` is not read by `type`.
+- The crawl never uses this route: it sends only taps, BACK, the app's start and stop and, if you ask, wheel scrolls.
+
+Tried so far: the helper itself, started with `adb shell` and a paste key, on API 24, 36 and 37 emulators (Settings search took the Japanese text; a second paste after the clear inserted nothing). Not tried yet: the whole route through uiprobe's own adb connection on a device, Android 25 to 35 and real phones.
+
+#### Pasting by hand
+
+You can also copy the text on the device yourself, and let uiprobe press the paste key:
 
 1. Copy the text on the device (or set the clipboard with your usual tool).
 2. Focus the field, for example `uiprobe tap --text "Search"` (an empty field may have no text; use `--id` or `--desc` then).
@@ -290,7 +353,7 @@ On this path uiprobe does not check:
 - that the field is not a password field;
 - that the paste landed. `key` reports success (`pressed key KEYCODE_PASTE`, or the JSON result with `--json`) when the device reported exit status 0 for the key event; the app can still ignore the key or paste something else.
 
-uiprobe does not set the clipboard itself. On the emulators tried (API 24, 36 and 37) the clipboard service is listed by `cmd -l`, but `cmd clipboard` has no shell command, so the plain shell command for it is not available there. A way for uiprobe to do this may come later; nothing is promised.
+On the emulators tried (API 24, 36 and 37) the clipboard service is listed by `cmd -l`, but `cmd clipboard` has no shell command, so the plain shell command for it is not available there. That is why `--via clipboard` uses a helper program.
 
 ## Launching an app
 
