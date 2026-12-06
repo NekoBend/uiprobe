@@ -266,6 +266,28 @@ Each piece is sent once and must report exit status 0 and print nothing else; ot
 
 With `--json` the result is `{"schema": "uiprobe.action/1", "action": "type", "length": 11, "device": {"serial": ...}, "captured_at": ...}`. `length` is the number of characters of the text that was given, all of which were sent with exit status 0. The text itself is never written to the output, because it can be a password. It is still visible elsewhere: on this computer, `TEXT` is an argument of the `uiprobe` process, so tools that list processes and the shell history can show it; on the device, each piece is an argument of the `input text` command while it runs, so a tool that lists the device's processes at that moment may show it (not measured). Do not type a secret you would not show there.
 
+### Non-ASCII text, such as Japanese
+
+`type` refuses non-ASCII text because Android's `input text` did not type it on any emulator tried (API 24, 30 and 36). uiprobe refuses before anything is sent, so you get the usage error above (exit 2) and not garbled text in the field.
+
+You can enter such text by pasting it. You do the copying; uiprobe presses the paste key:
+
+1. Copy the text on the device (or set the clipboard with your usual tool).
+2. Focus the field, for example `uiprobe tap --text "Search"` (an empty field may have no text; use `--id` or `--desc` then).
+3. Press paste: `uiprobe key KEYCODE_PASTE`.
+4. Check the result with `uiprobe dump` or `uiprobe find --text "..."`.
+
+`KEYCODE_PASTE` is not in the built-in refused-key lists, so `key` sends it. A settings file can add it to `[keys] refuse`; then `key` refuses it like any other listed key.
+
+On this path uiprobe does not check:
+
+- what is on the clipboard;
+- that a field has focus, or which app is in front;
+- that the field is not a password field;
+- that the paste landed. `key` reports success (`pressed key KEYCODE_PASTE`, or the JSON result with `--json`) when the device reported exit status 0 for the key event; the app can still ignore the key or paste something else.
+
+uiprobe does not set the clipboard itself. On the emulators tried (API 24, 36 and 37) the clipboard service is listed by `cmd -l`, but `cmd clipboard` has no shell command, so the plain shell command for it is not available there. A way for uiprobe to do this may come later; nothing is promised.
+
 ## Launching an app
 
 `uiprobe launch PACKAGE` starts an app through its launcher activity and waits until it is the app in front. `PACKAGE` follows the Android package rule: two or more dot-separated segments, each an ASCII letter followed by ASCII letters, digits or underscores, at most 255 characters. Anything else is a usage error (exit 2) before the adb server is contacted, so a name can never carry shell syntax to the device.

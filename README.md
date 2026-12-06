@@ -89,7 +89,7 @@ Add `--json` to get JSON instead of text (`uiprobe dump --json`), or `--brief` f
 | `tap` | Taps or long-presses an element or a point. | [Tapping](docs/commands.md#tapping) |
 | `swipe` | Drags one finger, or scrolls in a direction. | [Swiping and scrolling](docs/commands.md#swiping-and-scrolling) |
 | `key` | Presses one key. | [Pressing keys](docs/commands.md#pressing-keys) |
-| `type` | Types ASCII text into the focused field. | [Typing text](docs/commands.md#typing-text) |
+| `type` | Types ASCII text into the focused field. For other text, see [pasting](docs/commands.md#non-ascii-text-such-as-japanese). | [Typing text](docs/commands.md#typing-text) |
 | `launch` | Starts an app and waits until it is in front. | [Launching an app](docs/commands.md#launching-an-app) |
 | `crawl` | Previews what a crawl would press, using the settings file; with `--press` (or `press = true` in the file), crawls for real into a run folder. | [Crawling an app](docs/crawl.md) |
 | `diagnose tap-window` | Tells why the crawl's tap window check cannot read a device, in a report with no device values; presses nothing. | [Diagnosing the tap window check](docs/commands.md#diagnosing-the-tap-window-check) |
