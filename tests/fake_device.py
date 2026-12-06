@@ -46,12 +46,13 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from tests.fake_adb_server import Reset
+from uiprobe.clipjar import DEVICE_JAR
 from uiprobe.device import IDENTITY_COMMAND
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
 
-    from tests.fake_adb_server import FakeAdbServer, Matcher, Response
+    from tests.fake_adb_server import FakeAdbServer, Matcher, Response, Stream
 
 KEYBOARD_PACKAGE = "com.google.android.inputmethod.latin"
 PERMISSION_PACKAGE = "com.google.android.permissioncontroller"
@@ -430,6 +431,14 @@ class FakeAndroid:
         re.compile(r"^screencap -p\Z"),
         re.compile(r"^screencap -p -d [0-9]+\Z"),
     )
+    # Admitted only by a device made with ``clipboard=True``: the removal of
+    # the helper's jar, and the helper itself (an ``exec:`` command that talks).
+    CLIPBOARD_SHELL_ALLOWED = (re.compile(rf"^rm -f {re.escape(DEVICE_JAR)}\Z"),)
+    CLIPBOARD_EXEC_ALLOWED = (
+        re.compile(
+            rf"^CLASSPATH={re.escape(DEVICE_JAR)} app_process / uiprobe\.ClipHelper\Z"
+        ),
+    )
 
     @property
     def screens(self) -> Mapping[str, Screen]:
@@ -531,9 +540,13 @@ class FakeAndroid:
                 *self.SHELL_ALLOWED,
                 *(self.SWIPE_ALLOWED if self.general_swipes else ()),
                 *(self.WHEEL_ALLOWED if self.wheel else ()),
+                *(self.CLIPBOARD_SHELL_ALLOWED if self.clipboard_enabled else ()),
                 *patterns,
             ),
-            "exec": self.EXEC_ALLOWED,
+            "exec": (
+                *self.EXEC_ALLOWED,
+                *(self.CLIPBOARD_EXEC_ALLOWED if self.clipboard_enabled else ()),
+            ),
         }
 
     def __init__(  # noqa: PLR0915 - one setting per line
@@ -554,6 +567,7 @@ class FakeAndroid:
         extra_packages: Collection[str] = (),
         general_swipes: bool = False,
         wheel: bool = False,
+        clipboard: bool = False,
     ) -> None:
         """Create the device and register it with `server`.
 
@@ -583,6 +597,12 @@ class FakeAndroid:
             wheel: The device lists the wheel scroll in the usage of `input`
                 and admits the crawl's wheel input (`WHEEL_ALLOWED`); a wheel
                 turn at a point inside a screen's list moves the list.
+            clipboard: The device takes the clipboard helper (`uiprobe.clipjar`):
+                a file pushed through ``sync:``, the helper run with
+                ``exec:``, ``rm -f`` of its jar, and a paste key that puts the
+                clipboard into the focused EditText of the screen showing. See
+                `helper_fault`, `helper_timeout`, `paste_limit` and
+                `paste_transform` for what a test can change.
 
         Raises:
             ValueError: A component is malformed, a screen name is declared
@@ -609,6 +629,30 @@ class FakeAndroid:
                         self._require(target, f"screen {screen.name!r} leads to")
         # What `input` prints with no arguments is a test's to change.
         self.general_swipes, self.wheel = general_swipes, wheel
+        self.clipboard_enabled = clipboard
+        # The clipboard text (None: never set), and what happened to it.
+        self.clipboard: str | None = None
+        self.clipboard_log: list[str] = []
+        # Files pushed through sync: (path, mode, data), in order.
+        self.pushed: list[tuple[str, int, bytes]] = []
+        self.helper_starts = 0
+        # None, or how the helper misbehaves: "error_at_start" (prints an error
+        # instead of ok), "error_at_clear" (ok, then an error instead of
+        # clearing), "silent" (reads the text, then says nothing), "no_file"
+        # (the jar is not there: a Java error trace), "noisy" (prints lines
+        # that are not its words before them).
+        self.helper_fault: str | None = None
+        # Seconds the helper waits for the clearing byte (15 on a device).
+        self.helper_timeout = 5.0
+        # The paste key inserts at most this many characters in total.
+        self.paste_limit: int | None = None
+        # Replaces the new text of the field: ``f(old_text, clipboard)``.
+        self.paste_transform: Callable[[str, str], str] | None = None
+        # Move the focus to no element when the paste key is pressed.
+        self.paste_drops_focus = False
+        # An empty field with a hint shows the hint as its text, and the dump
+        # has no ``hint`` attribute (captured shape of older Android).
+        self.hint_as_text = False
         self.input_usage = self.USAGE_WHEEL if wheel else self.USAGE_OLD
         self.stack, self.offsets = [start], {}
         self.inputs: list[Input] = []
@@ -666,6 +710,13 @@ class FakeAndroid:
             server.add_device(serial, transport_id=transport_id)
         server.on_shell(serial, re.compile(""), self._shell)
         server.on_exec(serial, re.compile(""), self._shell)
+        if clipboard:
+            server.allow_sync(serial, self._receive_file)
+            server.on_stream(
+                serial,
+                re.compile(r"^CLASSPATH=" + re.escape(DEVICE_JAR) + r" app_process"),
+                self._clip_helper,
+            )
         if strict:
             server.allow_only(rules, serial=serial)
         else:
@@ -786,6 +837,73 @@ class FakeAndroid:
         """Script an answer that wins over the device's own (shell and exec)."""
         self._server.on_shell(self.serial, matcher, response, first=True)
         self._server.on_exec(self.serial, matcher, response, first=True)
+
+    # --- the clipboard helper ---
+
+    def _receive_file(self, path: str, mode: int, data: bytes) -> None:
+        """Keep a file sent through ``sync:``."""
+        with self._lock:
+            self._files[path] = data
+            self.pushed.append((path, mode, data))
+
+    def _clip_helper(self, stream: Stream) -> None:
+        """The helper as the device runs it: text in, ok, wait, clear, cleared."""
+        with self._lock:
+            self.helper_starts += 1
+            present = self._files.pop(DEVICE_JAR, None) is not None  # deletes itself
+            fault = self.helper_fault
+            timeout = self.helper_timeout
+        if not present or fault == "no_file":
+            stream.send(
+                b"Error: java.lang.ClassNotFoundException: uiprobe.ClipHelper\n"
+            )
+            return
+        if fault == "noisy":
+            stream.send(b"WARNING: linker: something\r\nsecond line\n")
+        line = stream.read_line()
+        if fault == "error_at_start":
+            stream.send(b"error: java.lang.NoSuchMethodException\n")
+            return
+        with self._lock:
+            self.clipboard = (line or b"").decode("utf-8")
+            self.clipboard_log.append("set")
+        if fault == "silent":
+            stream.wait_byte(timeout)
+            return
+        stream.send(b"ok\n")
+        stream.wait_byte(timeout)
+        if fault == "error_at_clear":
+            stream.send(b"error: java.lang.SecurityException\n")
+            return
+        with self._lock:
+            self.clipboard = ""
+            self.clipboard_log.append("cleared")
+        stream.send(b"cleared\n")
+
+    def _paste(self) -> None:
+        """The paste key: put the clipboard at the end of the focused EditText."""
+        with self._lock:
+            self.clipboard_log.append("paste")
+            clip = self.clipboard
+            base = self.screens[self.stack[-1]]
+            focused = [
+                (i, e)
+                for i, e in enumerate(base.elements)
+                if e.focused and e.cls == "android.widget.EditText"
+            ]
+            if not clip or len(focused) != 1:
+                return
+            index, element = focused[0]
+            old = "" if element.text == element.hint else element.text
+            new = old + clip
+            if self.paste_limit is not None:
+                new = new[: self.paste_limit]
+            if self.paste_transform is not None:
+                new = self.paste_transform(old, clip)
+            kept = not self.paste_drops_focus
+            changed = replace(element, text=new, focused=element.focused and kept)
+            elements = (*base.elements[:index], changed, *base.elements[index + 1 :])
+            self._screens[base.name] = replace(base, elements=elements)
 
     # --- commands ---
 
@@ -993,6 +1111,8 @@ class FakeAndroid:
                 self.inputs.append(Input("key", tuple(keys), screen))
                 if keys in (["KEYCODE_BACK"], ["4"]):
                     self._back()
+                elif keys == ["KEYCODE_PASTE"]:
+                    self._paste()
             case ["text", _]:
                 self.inputs.append(Input("text", tuple(args), screen))
             case _:
@@ -1082,13 +1202,19 @@ class FakeAndroid:
 
     # --- rendering ---
 
+    def _shown_text(self, el: El) -> str:
+        """The text the dump prints: an empty field may show its hint."""
+        if self.hint_as_text and el.hint and not el.text:
+            return el.hint
+        return el.text
+
     def _node(
         self, index: int, order: int, el: El, package: str, children: str = ""
     ) -> str:
         left, top, right, bottom = el.bounds
         pairs = [
             ("index", str(index)),
-            ("text", el.text),
+            ("text", self._shown_text(el)),
             ("resource-id", el.rid),
             ("class", el.cls),
             ("package", package),

@@ -161,14 +161,25 @@ def _add_type_parser(add_parser: Callable[..., _Parser]) -> None:
         help="type text into the focused field",
         description=(
             "Type TEXT into the field that has focus, in whatever app is in"
-            " front. Only printable ASCII (space to ~) is typed. A character"
-            " outside ASCII, a newline, a tab or another control character,"
-            " and empty text are usage errors and nothing is sent; to press"
-            " Enter use the key command. The text is not written to the"
-            " output and typing is not checked afterwards. Give -s, --adb and"
+            " front. Without --via, only printable ASCII (space to ~) is"
+            " typed. A character outside ASCII, a newline, a tab or another"
+            " control character, and empty text are usage errors and nothing"
+            " is sent; to press Enter use the key command. The text is not"
+            " written to the output and typing is not checked afterwards. Give"
+            " -s, --adb and"
             " --adb-server before the command (uiprobe -s SERIAL type TEXT):"
             " after it they are refused, so that no word of the text is ever"
-            " read as one of them."
+            " read as one of them. With --via clipboard TEXT can be any text of"
+            " 1 to 1000 characters, such as Japanese, and --package is"
+            " required: the text is put on the device clipboard by a small"
+            " helper (pushed to /data/local/tmp/uiprobe-clip.jar, run with"
+            " app_process, removed afterwards), pasted with KEYCODE_PASTE, and"
+            " the clipboard is cleared. WHAT WAS ON THE CLIPBOARD IS LOST. Nothing"
+            " is sent unless PACKAGE is in front and exactly one element has"
+            " focus and is an EditText that is not a password field (exit 12);"
+            " after the paste the field is read again, and exit 14 means it does"
+            " not show the text (reason text_cut or text_differs). Android 12 and"
+            " later shows a notice that the app pasted from the clipboard."
         ),
     )
     type_.add_argument("--help", action="help", help="show this help message and exit")
@@ -182,6 +193,21 @@ def _add_type_parser(add_parser: Callable[..., _Parser]) -> None:
     )
     type_.add_argument(
         "--json", action="store_true", default=argparse.SUPPRESS, help="print JSON"
+    )
+    type_.add_argument(
+        "--via",
+        choices=["clipboard"],
+        default=None,
+        help=(
+            "paste the text through the device clipboard instead of typing it"
+            " (non-ASCII text; the clipboard is overwritten and then cleared)"
+        ),
+    )
+    type_.add_argument(
+        "--package",
+        metavar="PACKAGE",
+        default=None,
+        help="with --via clipboard: the app that must be in front",
     )
     type_.add_argument("text", metavar="TEXT", help="the text to type")
 

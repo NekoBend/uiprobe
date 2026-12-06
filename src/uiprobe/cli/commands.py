@@ -23,6 +23,7 @@ from uiprobe.device import (
     DeviceDetails,
     DisplaySizeUnknownError,
     RefusedKeys,
+    _clipboard_text,
     _key_code,
     _text_pieces,
     device_details,
@@ -414,25 +415,46 @@ def _cmd_key(args: argparse.Namespace) -> int:
 
 def _cmd_type(args: argparse.Namespace) -> int:
     text = str.__str__(args.text)
-    _text_pieces(text)  # a bad text is a usage error before any server contact
+    via: str | None = args.via
+    package: str | None = args.package
+    if via is None:
+        if package is not None:
+            msg = "--package is only for --via clipboard"
+            raise _UsageError(msg)
+        _text_pieces(text)  # a bad text is a usage error before any server contact
+    else:
+        if package is None:
+            msg = f"--via {via} needs --package PACKAGE, the app that must be in front"
+            raise _UsageError(msg)
+        _clipboard_text(text)  # a bad text or package is a usage error, as above
+        check_package(package)
     device = Device(
         _single_serial(args),
         adb_server=args.adb_server,
         adb=args.adb,
         start_server=args.start_server,
     )
-    device.type_text(text)
+    if via is None:
+        device.type_text(text)
+    else:
+        device.paste_text(text, package=str(package))
     if args.json:
         payload: dict[str, object] = {
             "schema": ACTION_SCHEMA,
             "action": "type",
             "length": len(text),
-            "device": {"serial": device.serial},
-            "captured_at": datetime.now(UTC).astimezone().isoformat(timespec="seconds"),
         }
+        if via is not None:
+            payload["via"] = via
+        payload["device"] = {"serial": device.serial}
+        payload["captured_at"] = (
+            datetime.now(UTC).astimezone().isoformat(timespec="seconds")
+        )
         _emit(dumps(payload))
-    else:
+    elif via is None:
         _emit(f"typed {len(text)} characters")
+    else:
+        _emit(f"typed {len(text)} characters via {via} (checked)")
     return 0
 
 

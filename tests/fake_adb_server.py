@@ -118,18 +118,18 @@ class Stream:
         return line
 
     def wait_byte(self, timeout: float) -> bool:
-        """Wait up to `timeout` s for one more input byte.
+        """Wait up to `timeout` s for one more input byte, or the input's end.
 
-        True when one came (and is consumed); False on silence, and also when
-        the input has ended: a command that polls ``available()`` sees no
-        byte at the end of input either, so it only stops at its own timer.
+        True when a byte came (it is consumed) or the input ended: on an API
+        36 emulator the helper's wait ended at once when its input had been
+        closed, so it cleared the clipboard before the paste (trial-36.log).
+        False on silence.
         """
         if self._pending:
             self._pending = self._pending[1:]
             return True
         if self.eof:
-            self._stop.wait(timeout)
-            return False
+            return True
         self._sock.settimeout(timeout)
         try:
             chunk = self._sock.recv(1)
@@ -139,7 +139,6 @@ class Stream:
             self._sock.settimeout(None)
         if not chunk:
             self.eof = True
-            return False
         return True
 
 

@@ -42,6 +42,17 @@ from uiprobe.device.apps import (  # noqa: F401
     START_MIN_WAIT,
     _AppsMixin,
 )
+from uiprobe.device.clipboard import (  # noqa: F401
+    CLEANUP_CLEAR_TIMEOUT,
+    EDIT_TEXT,
+    HELPER_CLEAR_TIMEOUT,
+    HELPER_COMMAND,
+    HELPER_START_TIMEOUT,
+    MAX_HELPER_NOISE,
+    PASTE_KEY,
+    _ClipboardMixin,
+    _judge_paste,
+)
 from uiprobe.device.failure import (  # noqa: F401
     _EXIT_SUFFIX,
     _EXIT_VALUE,
@@ -211,9 +222,12 @@ from uiprobe.device.select import (  # noqa: F401
 )
 from uiprobe.device.text import (  # noqa: F401
     _TYPING_STOPPED_BECAUSE,
+    CLIPBOARD_TEXT_LIMIT,
     TYPE_PIECE_SIZE,
     TextNotTypedError,
+    _check_clipboard_text,
     _check_text,
+    _clipboard_text,
     _piece_failure,
     _plain_text,
     _single_quoted,
@@ -255,6 +269,7 @@ from uiprobe.windowdiag import (  # noqa: F401
 )
 
 __all__ = [
+    "CLIPBOARD_TEXT_LIMIT",
     "DEVICE_WIDE_KEYS",
     "DEVICE_WIDE_KEY_PREFIXES",
     "FIXED_DEVICE_KEYS",
@@ -270,7 +285,9 @@ __all__ = [
 ]
 
 
-class Device(_PinMixin, _ReadsMixin, _ForegroundMixin, _InputMixin, _AppsMixin):
+class Device(
+    _PinMixin, _ReadsMixin, _ForegroundMixin, _InputMixin, _ClipboardMixin, _AppsMixin
+):
     """One connected Android device.
 
     The device is chosen when the object is created (see `select_device`), so
