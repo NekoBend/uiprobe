@@ -28,6 +28,7 @@ from uiprobe.device import (
     device_details,
     devices,
 )
+from uiprobe.device.apps import _stock_screenshot  # uiprobe's own
 from uiprobe.model import MAX_CANDIDATES, _describe
 from uiprobe.pngfile import PngFileError, check_new_path, check_png, save_png
 from uiprobe.settings import (
@@ -55,6 +56,8 @@ INIT_SCHEMA = "uiprobe.init/1"
 
 
 SCREENSHOT_SCHEMA = "uiprobe.screenshot/1"
+# Draft name of the field that gives the size of the display that is on.
+DISPLAY_ON_FIELD = "display_on"
 
 
 _MAX_COORDINATE = 32767
@@ -548,12 +551,20 @@ def _cmd_screenshot(args: argparse.Namespace) -> int:
         adb=args.adb,
         start_server=args.start_server,
     )
-    png = device.screenshot()
+    # The internal variant also tells which display was taken; a Device whose
+    # screenshot() was replaced (a subclass or a test) keeps that method.
+    if _stock_screenshot(device):
+        png, lit_number = Device._screenshot_and_display(device)  # noqa: SLF001 - uiprobe's own
+    else:
+        png, lit_number = device.screenshot(), None
     captured_at = datetime.now(UTC).astimezone()
     width, height = check_png(png)
     # Asked before the file is made, so that nothing slow or failing comes
     # between saving and reporting the saved file.
     display = device.display_for_image(width, height) if args.json else None
+    # Only when several displays were reported and the one that is on is not
+    # display 0 (a closed foldable): the image's own size.
+    display_on = (width, height) if args.json and lit_number not in {None, 0} else None
     try:
         save_png(path, png)
     except FileExistsError:
@@ -571,6 +582,11 @@ def _cmd_screenshot(args: argparse.Namespace) -> int:
         }
         if display is not None:
             payload["display"] = {"width": display[0], "height": display[1]}
+        if display_on is not None:
+            payload[DISPLAY_ON_FIELD] = {
+                "width": display_on[0],
+                "height": display_on[1],
+            }
         _emit(dumps(payload, indent=2))
     else:
         _emit(f"saved {_printable(path)} ({width}x{height}, {len(png)} bytes)")
