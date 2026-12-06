@@ -4,8 +4,9 @@ A switch row is a row with a text part that opens a page and, apart from it, a
 switch of its own (Samsung One UI Settings: "Wi-Fi" with a switch at the right;
 AOSP: a two-target preference). The ``toggle`` and ``two_target_row`` rules
 refuse such a row because a press on the switch changes a setting. With
-`Policy.press_row_part_of_switch_rows` on (and ``skip_toggles`` and
-``skip_two_target_rows`` both on), `find_switch_row` recognises the rows of
+`Policy.press_row_part_of_switch_rows` on (and ``skip_toggles``,
+``skip_two_target_rows`` and the tap window check on too; a row on a screen
+whose rotation is not 0 stays refused), `find_switch_row` recognises the rows of
 two fixed shapes and gives the press point in the text part, away from the
 switch; the rules then let the row through at that point only. Every other
 shape is not a switch row: it stays refused.

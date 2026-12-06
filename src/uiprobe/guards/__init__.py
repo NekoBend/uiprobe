@@ -200,8 +200,9 @@ Six crawl rules, each a separate check that a
 
 A switch row of one of two fixed shapes may be pressed at its text part when
 ``Policy.press_row_part_of_switch_rows`` is on (default
-`PRESS_ROW_PART_OF_SWITCH_ROWS`, False) and ``skip_toggles`` and
-``skip_two_target_rows`` are on too: Samsung's row with ``:id/widget_frame``,
+`PRESS_ROW_PART_OF_SWITCH_ROWS`, False) and ``skip_toggles``,
+``skip_two_target_rows`` and the tap window check are on too (a row on a screen
+whose rotation is not 0 stays refused): Samsung's row with ``:id/widget_frame``,
 ``:id/switch_divider_normal`` and ``:id/switch_widget``, and AOSP's row with
 ``:id/two_target_divider`` and ``:id/switchWidget``, exact structure and
 geometry in `uiprobe.guards.switchrows`. The row is then not refused for

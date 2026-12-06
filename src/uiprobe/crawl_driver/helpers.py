@@ -149,7 +149,8 @@ def _plain_policy(policy: Policy) -> Policy:
 
 def row_part_notes(results: tuple[RowPartResult, ...]) -> list[str]:
     """The summary notes for the row-part results that stopped the feature: a
-    switch that changed, and a result that is unknown (nothing else is noted;
+    switch that changed (the row's own, or another one of its screen), and a
+    result that is unknown (nothing else is noted;
     no row title is named, so ``record_text`` off stays true)."""
     notes: list[str] = []
     for found in results:
@@ -158,6 +159,14 @@ def row_part_notes(results: tuple[RowPartResult, ...]) -> list[str]:
         )
         if found.toggled is True:
             late = " (found by a later read)" if found.late else ""
+            if found.reason == "another switch changed":
+                notes.append(
+                    f"a switch other than the one of {where} changed after that"
+                    f" press{late}; it stays changed until someone sets it back"
+                    " (the crawl never presses a switch); no more row parts were"
+                    " pressed"
+                )
+                continue
             notes.append(
                 f"the switch of {where} changed{late}; it stays changed until"
                 " someone sets it back (the crawl never presses a switch); no more"

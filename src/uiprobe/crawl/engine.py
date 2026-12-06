@@ -438,7 +438,7 @@ class CrawlEngine:
         """What the presses on the text part of switch rows did to their
         switches, in the order the results were found. Only ever added to; always
         empty unless ``Policy.press_row_part_of_switch_rows`` is on (with
-        ``skip_toggles`` and ``skip_two_target_rows``)."""
+        ``skip_toggles``, ``skip_two_target_rows`` and the tap window check)."""
         return tuple(self._rowparts.results)
 
     @property

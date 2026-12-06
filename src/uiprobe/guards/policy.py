@@ -295,8 +295,9 @@ class Policy:
     `uiprobe.guards.switchrows`) for ``toggle`` and ``two_target_row`` at a
     press point in the row's text part, away from its switch; the crawl also
     watches whether such a press changed the switch and stops pressing row
-    parts when it did or cannot tell. It counts only while ``skip_toggles`` and
-    ``skip_two_target_rows`` are both True. Every other reason still applies at
+    parts when it did or cannot tell. It counts only while ``skip_toggles``,
+    ``skip_two_target_rows`` and ``check_tap_window`` are all True; a row on a
+    screen whose rotation is not 0 stays refused. Every other reason still applies at
     that point, and a row of any other shape stays refused.
 
     ``edges`` holds the sizes in pixels ``(top, bottom, left, right)`` that

@@ -577,8 +577,10 @@ def _press_plan_text(plan: dict[str, object], *, settings: str) -> str:
 
 def _row_part_plan(policy: Policy) -> dict[str, object]:
     """The plan key about the text part of switch rows: only with the setting on
-    (``"active"``, or ``"ignored"`` while ``skip_toggles`` or
-    ``skip_two_target_rows`` is off), so a plan without the setting is unchanged."""
+    (``"active"``, or ``"ignored"`` while ``skip_toggles``,
+    ``skip_two_target_rows`` or the tap window check is off), so a plan without
+    the setting is unchanged. A row on a screen whose rotation is not 0 stays
+    refused even when it is active."""
     if not policy.press_row_part_of_switch_rows:
         return {}
     active = (

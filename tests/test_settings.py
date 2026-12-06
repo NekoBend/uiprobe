@@ -3973,7 +3973,8 @@ ROW_PART_COMMENT = (
     "# shapes), never the switch, and stops pressing such rows for the run when\n"
     "# a switch changed or cannot be told. A switch that still moves under the\n"
     "# press stays changed until someone sets it back. It counts only while\n"
-    "# skip_toggles and skip_two_target_rows are true (see docs/safety.md).\n"
+    "# skip_toggles, skip_two_target_rows and the tap window check are on; a row\n"
+    "# on a screen whose rotation is not 0 stays refused (see docs/safety.md).\n"
     "press_row_part_of_switch_rows = false\n"
 )
 

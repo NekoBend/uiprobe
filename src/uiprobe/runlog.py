@@ -939,10 +939,14 @@ class RunWriter:
         """Write what a press on the text part of a switch row did to the row's
         switch (a line of its own, schema ``uiprobe.switch_row/1``).
 
-        ``toggled`` is True when the switch's checked state changed, False when
-        it was seen unchanged twice a second apart, and ``"unknown"`` when that
-        could not be told (``reason`` says why). ``before`` is the state in the
-        read before the tap and ``after`` the state in the read that decided.
+        ``toggled`` is True when the pressed row's switch, or another checkable
+        element on that screen, changed its checked state, False when the row's
+        switch was seen unchanged twice a second apart, and ``"unknown"`` when
+        that could not be told. ``reason`` says why for ``"unknown"``, is
+        ``"another switch changed"`` for a True where it was another element
+        and not the row's switch, and is left out otherwise. ``before`` is the
+        state in the read before the tap and ``after`` the state in the read that
+        decided.
         ``late`` marks a change found after an earlier line said False for
         the same tap. The line comes after the start line of the tap, possibly
         after later lines, and is not a start or end line: the alternation of

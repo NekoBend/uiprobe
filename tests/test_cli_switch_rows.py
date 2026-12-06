@@ -3,6 +3,7 @@ pressing the text part of switch rows (``press_row_part_of_switch_rows``)."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -214,3 +215,32 @@ def test_the_plan_says_why_the_feature_is_off_without_the_window_check():
     (line,) = crawl_press._row_part_text(off)
     assert "tap window check" in line
     assert "--no-tap-window-check" in line
+
+
+def test_a_change_of_another_switch_is_noted_as_another_switch():
+    other = RowPartResult(
+        action_id=4,
+        toggled=True,
+        title="Wi-Fi",
+        screen_id="s-0123456789ab",
+        to_screen_id=None,
+        before=False,
+        after=False,
+        reason="another switch changed",
+    )
+    late = dataclasses.replace(other, action_id=6, late=True)
+    done = result(other, late, stopped="a switch changed")
+    joined = "\n".join(crawl_press._press_hints(done, package=SHOP, back=False))
+    assert (
+        "a switch other than the one of the row pressed in action 4 on screen"
+        " s-0123456789ab changed after that press; it stays changed until someone"
+        " sets it back (the crawl never presses a switch); no more row parts were"
+        " pressed"
+    ) in joined
+    assert (
+        "a switch other than the one of the row pressed in action 6 on screen"
+        " s-0123456789ab changed after that press (found by a later read); it"
+        " stays changed"
+    ) in joined
+    assert "the switch of the row pressed" not in joined
+    assert "Wi-Fi" not in joined

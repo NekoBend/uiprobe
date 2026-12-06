@@ -167,8 +167,9 @@ class _Judge:
 
     def switch_row(self, i: int) -> SwitchRow | None:
         """Return the switch row that candidate ``i`` is, or None. Always None
-        unless the rule is on and both ``skip_toggles`` and
-        ``skip_two_target_rows`` are on (see `uiprobe.guards.switchrows`)."""
+        unless the rule is on and ``skip_toggles``, ``skip_two_target_rows`` and
+        the tap window check are on and the screen's rotation is 0 (a row on a
+        rotated screen stays refused; see `uiprobe.guards.switchrows`)."""
         policy = self.policy
         if not (
             policy.press_row_part_of_switch_rows
@@ -1415,8 +1416,10 @@ def judge(
       switch row of the fixed AOSP shape is not refused for it either (see
       below).
     * A switch row (``Policy.press_row_part_of_switch_rows``, with
-      ``skip_toggles`` and ``skip_two_target_rows`` on): when the element has
-      one of the two shapes of `uiprobe.guards.switchrows`, its press point is
+      ``skip_toggles``, ``skip_two_target_rows`` and the tap window check on, on
+      a screen whose rotation is 0; on a rotated screen the row stays
+      refused): when the element has one of the two shapes of
+      `uiprobe.guards.switchrows`, its press point is
       the point in the text part, ``toggle`` and ``two_target_row`` are not
       given and ``Decision.switch_row`` is set; all the other reasons are
       judged at that point. With the rule off nothing differs.

@@ -89,8 +89,9 @@ Version 15 added the rule ``press_row_part_of_switch_rows`` (a missing one reads
 it, and an older uiprobe refuses a version 15 file. With true, a pressing crawl
 may press the text part of a switch row of one of two fixed shapes, never its
 switch, and stops doing so for the run when a switch changed or a result is
-unknown (see `uiprobe.guards.switchrows`). It counts only while ``skip_toggles``
-and ``skip_two_target_rows`` are both true.
+unknown (see `uiprobe.guards.switchrows`). It counts only while ``skip_toggles``,
+``skip_two_target_rows`` and the tap window check are all on (a row on a screen
+whose rotation is not 0 stays refused).
 
 ``[deny] except`` holds exception words (see `uiprobe.guards.word_matches`): a
 deny-word hit that lies completely inside one of them, where it stands as a
@@ -807,7 +808,8 @@ def render_default_settings() -> str:
         "# shapes), never the switch, and stops pressing such rows for the run when",
         "# a switch changed or cannot be told. A switch that still moves under the",
         "# press stays changed until someone sets it back. It counts only while",
-        "# skip_toggles and skip_two_target_rows are true (see docs/safety.md).",
+        "# skip_toggles, skip_two_target_rows and the tap window check are on; a row",
+        "# on a screen whose rotation is not 0 stays refused (see docs/safety.md).",
         f"press_row_part_of_switch_rows = {_toml_bool(PRESS_ROW_PART_OF_SWITCH_ROWS)}",
         '# also_target = ["com.example.helper"]   # apps the crawl may also press in; system UI and the home app are refused, the controls of permission screens are never tapped (they get BACK when back_on_other_screens is true)',  # noqa: E501
         f"min_visible_px = {MIN_VISIBLE_PX}",

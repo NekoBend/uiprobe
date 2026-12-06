@@ -481,3 +481,29 @@ def _pressed_and_flipped_with_back(tmp_path):
     tap = approved_tap(stub, engine, screen, 2)
     engine.tap_sent(tap)
     return screen, stub, engine, writer
+
+
+def test_a_change_of_another_switch_is_recorded_and_noted_as_such(tmp_path):
+    screen = page(("samsung", "Wi-Fi", False), ("samsung", "Bluetooth", False))
+    stub, engine, writer = make(tmp_path)
+    writer.write_transition_start(1, "launch")
+    writer.write_transition_end(1, screen.screen_id)
+    tap = approved_tap(stub, engine, screen, 2)
+    engine.tap_sent(tap)
+    flipped = flag_flipped(screen, "r1s", checked=True)  # the other row's switch
+    engine.next(seen(flipped, 1.0))
+    writer.write_transition_end(2, flipped.screen_id)
+    stub.write_row_parts()
+    _end(stub, writer, "exhausted", quiet=False)
+    row = rows_written(tmp_path)
+    assert [(x["toggled"], x["reason"]) for x in row] == [
+        (True, "another switch changed")
+    ]
+    summary = (tmp_path / "run" / "summary.txt").read_text(encoding="utf-8")
+    assert (
+        f"a switch other than the one of the row pressed in action 2 on screen "
+        f"{screen.screen_id} changed after that press; it stays changed until "
+        "someone sets it back (the crawl never presses a switch); no more row "
+        "parts were pressed"
+    ) in summary
+    assert "the switch of the row pressed" not in summary
