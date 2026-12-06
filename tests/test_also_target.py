@@ -130,7 +130,7 @@ def test_the_settings_fields_end_with_also_target():
 
     names = [f.name for f in dataclasses.fields(settings.Settings)]
     # later fields follow in the order of the defaults versions
-    assert names[-9:-2] == [
+    assert names[-8:-1] == [
         "also_target",
         "back_on_other_screens",
         "scroll_lists",
@@ -139,8 +139,8 @@ def test_the_settings_fields_end_with_also_target():
         "scroll_incidents",
         "deny_except_phrases",
     ]
-    assert names[-2:] == ["dialog_exact_labels", "deny_exception_overlaps"]
-    assert names[-10] == "record_text"
+    assert names[-1] == "dialog_exact_labels"
+    assert names[-9] == "record_text"
 
 
 def test_no_default_exception_is_tagged_with_the_new_version():

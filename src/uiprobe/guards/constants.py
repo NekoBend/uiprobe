@@ -312,15 +312,6 @@ _ZH_HANT_DENY_WORDS: Final[tuple[str, ...]] = (
     "帳號",
 )
 
-# The deny words that a defaults version after 12 added. Only these may be
-# listed in `Policy.deny_exception_overlaps` (a settings file written before
-# version 13 may list one under ``[deny] except``). A later version that adds
-# deny words extends this set; a test checks it against the version map of
-# settings.py.
-DENY_WORDS_ADDED_AFTER_12: Final[frozenset[str]] = frozenset(
-    (*_ZH_SHARED_DENY_WORDS, *_ZH_HANS_DENY_WORDS, *_ZH_HANT_DENY_WORDS)
-)
-
 DEFAULT_DENY_WORDS: Final[tuple[str, ...]] = (
     _BASE_DENY_WORDS
     + _EXTRA_DENY_WORDS

@@ -18,7 +18,6 @@ from uiprobe.guards.constants import (
     DEFAULT_DENY_EXCEPTIONS,
     DEFAULT_DENY_WORDS,
     DEFAULT_SCROLL_LISTS,
-    DENY_WORDS_ADDED_AFTER_12,
     DIALOG_ONLY_EXACT_LABELS,
     IRREVERSIBLE_PHRASES,
     Reason,
@@ -33,7 +32,6 @@ from uiprobe.guards.words import (
     _exception_keys,
     _forms,
     _forms_match,
-    normalize,
 )
 from uiprobe.model import MIN_VISIBLE_PX, Bounds
 
@@ -328,11 +326,6 @@ class Policy:
     scroll_lists: bool = DEFAULT_SCROLL_LISTS
     dialog_exact_labels: tuple[str, ...] = DIALOG_ONLY_EXACT_LABELS
     except_phrases: tuple[str, ...] = ()
-    # Exception words that may equal a deny word. Only a settings file written
-    # before defaults version 13 sets it, for an exception word that equals a
-    # Chinese deny word that version added; it excuses the labels where the
-    # word stands whole, like any exception word.
-    deny_exception_overlaps: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if type(self.back_on_other_screens) is not bool:
@@ -361,9 +354,7 @@ class Policy:
             _check_word(word)
         _check_except_phrases(self.except_phrases)
         _exception_keys(self.deny_exceptions)
-        _check_exception_conflicts(
-            self.deny_exceptions, self.deny_exception_overlaps, self.deny_words
-        )
+        _check_no_conflict(self.deny_exceptions, self.deny_words)
         if self.edges is not None and (
             len(self.edges) != _EDGE_SIDES
             or any(type(size) is not int or size < 0 for size in self.edges)
@@ -432,44 +423,7 @@ class Policy:
             dialog_exact_labels=self.dialog_exact_labels,
             scroll_lists=self.scroll_lists,
             except_phrases=phrases,
-            deny_exception_overlaps=tuple(
-                word for word in self.deny_exception_overlaps if word in exceptions
-            ),
         )
-
-
-def _check_exception_conflicts(
-    exceptions: tuple[str, ...], overlaps: tuple[str, ...], deny_words: tuple[str, ...]
-) -> None:
-    """Raise when an exception word equals a deny word (see `Policy`).
-
-    An entry of `overlaps` is let past the equality rule only for the deny words
-    that a version after 12 added, spelled exactly as listed there; any other
-    deny word that it equals (``关-闭``) is a conflict as usual.
-    """
-    _check_overlaps(overlaps)
-    _check_no_conflict(
-        [word for word in exceptions if word not in overlaps], deny_words
-    )
-    if overlaps:
-        _check_no_conflict(
-            [word for word in exceptions if word in overlaps],
-            [w for w in deny_words if w not in DENY_WORDS_ADDED_AFTER_12],
-        )
-
-
-def _check_overlaps(words: tuple[str, ...]) -> None:
-    """Check ``Policy.deny_exception_overlaps``: only deny words that a defaults
-    version after 12 added may be listed."""
-    allowed = {normalize(word) for word in DENY_WORDS_ADDED_AFTER_12}
-    for word in words:
-        if normalize(word) not in allowed:
-            msg = (
-                f"deny_exception_overlaps lists {word!r}, which is not a deny"
-                " word that a defaults version after 12 added; an exception"
-                " word cannot equal any other deny word"
-            )
-            raise ValueError(msg)
 
 
 def _check_except_phrases(phrases: object) -> None:

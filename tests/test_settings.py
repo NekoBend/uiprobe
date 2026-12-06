@@ -2353,7 +2353,6 @@ def test_settings_built_with_the_earlier_fields_still_work(tmp_path):
         "scroll_incidents",
         "deny_except_phrases",
         "dialog_exact_labels",
-        "deny_exception_overlaps",
     ]
 
 
@@ -2644,7 +2643,7 @@ def test_policy_replay_path_defaults_on_and_must_be_a_bool():
 
 def test_replay_path_comes_after_runs_dir_so_positional_settings_still_work(tmp_path):
     names = [f.name for f in dataclasses.fields(settings.Settings)]
-    assert names[-12:] == [
+    assert names[-11:] == [
         "runs_dir",
         "replay_path",
         "record_text",
@@ -2656,7 +2655,6 @@ def test_replay_path_comes_after_runs_dir_so_positional_settings_still_work(tmp_
         "scroll_incidents",
         "deny_except_phrases",
         "dialog_exact_labels",
-        "deny_exception_overlaps",
     ]
     loaded = load_settings(default_file(tmp_path))
     # Built by position with every field up to runs_dir, as before version 5:
@@ -3437,10 +3435,8 @@ def test_a_current_file_without_a_chinese_word_does_not_get_it_back(tmp_path):
 
 WARNING_13 = (
     "[deny] except lists '关闭', a deny word that defaults version 13 added after"
-    " this file was written; the entry excuses only a label where the word stands"
-    " as a whole word (unless --deny names it); a longer label that holds it is"
-    " refused unless another exception covers that label. To refuse it"
-    " everywhere, drop it from [deny] except"
+    " this file was written; the word is not added for this file. To refuse it,"
+    " drop it from [deny] except"
 )
 
 
@@ -3452,74 +3448,44 @@ def older_file_with_except(version: int, word: str) -> str:
 
 
 @pytest.mark.parametrize("version", range(1, 13))
-def test_an_older_file_may_list_a_new_chinese_word_as_an_exception(tmp_path, version):
+def test_an_older_file_listing_a_new_chinese_word_as_an_exception_loads(
+    tmp_path, version
+):
     loaded = load_settings(write(tmp_path, older_file_with_except(version, "关闭")))
     assert loaded.deny_exceptions == ("关闭",)
-    assert "关闭" in loaded.deny_words
+    assert "关闭" not in loaded.deny_words
     assert "關閉" in loaded.deny_words
+    assert "删除" in loaded.deny_words
     assert loaded.warnings == (WARNING_13,)
     policy = settings.policy_from_settings(loaded)
-    # The exception works like any exception word: only a whole word is let through.
+    # As on main: the file knows nothing of the word.
     assert reasons(run([el("e2", text="关闭")], policy=policy), "e2") == ()
-    assert "deny_word" in reasons(run([el("e2", text="关闭通知")], policy=policy), "e2")
-    assert "deny_word" in reasons(run([el("e2", text="關閉")], policy=policy), "e2")
-    # The screen-wide check behind confirm_button still sees the word.
-    found = run(
-        [el("e2", text="OK"), el("e3", text="关闭", bounds=(50, 200, 250, 250))],
-        policy=policy,
-    )
-    assert "confirm_button" in reasons(found, "e2")
-    # With --deny added, the policy still builds.
-    assert policy.with_deny_words(["zzz"]).deny_exception_overlaps == ("关闭",)
+    assert reasons(run([el("e2", text="关闭通知")], policy=policy), "e2") == ()
+    for label in ("關閉", "删除", "刪除", "购买"):
+        assert "deny_word" in reasons(run([el("e2", text=label)], policy=policy), "e2")
 
 
-def test_the_overlap_words_are_the_words_added_after_version_12():
-    added = {word for word, version in settings._LATER_DENY.items() if version > 12}
-    assert added == guards.DENY_WORDS_ADDED_AFTER_12
-    assert len(added) == 100
+def test_the_warning_text_is_the_one_the_cli_prints(tmp_path):
+    path = write(tmp_path, older_file_with_except(12, "关闭"))
+    loaded = load_settings(path)
+    assert [f"uiprobe: warning: {w}" for w in loaded.warnings] == [
+        "uiprobe: warning: " + WARNING_13
+    ]
 
 
-def test_the_overlap_check_accepts_only_words_added_after_version_12():
-    delete = ("delete",)
-    with pytest.raises(ValueError, match="deny_exception_overlaps"):
-        guards.Policy(deny_exceptions=delete, deny_exception_overlaps=delete)
-    with pytest.raises(ValueError, match="deny_exception_overlaps"):
-        guards.Policy(deny_exception_overlaps=("recorder",))
-    ok = guards.Policy(deny_exceptions=("关闭",), deny_exception_overlaps=("关闭",))
-    assert ok.deny_exception_overlaps == ("关闭",)
-    found = run([el("e2", text="Delete")], policy=ok)
-    assert "deny_word" in reasons(found, "e2")
-
-
-def test_a_spelling_variant_of_the_word_is_still_a_conflict(tmp_path):
-    ok = guards.Policy(deny_exceptions=("关闭",), deny_exception_overlaps=("关闭",))
-    with pytest.raises(ValueError, match="equals the deny word"):
-        dataclasses.replace(ok, deny_words=("关-闭",))
-    loaded = load_settings(write(tmp_path, older_file_with_except(12, "关闭")))
-    with pytest.raises(ValueError, match="equals the deny word"):
-        settings.policy_from_settings(
-            dataclasses.replace(loaded, deny_words=("关-闭",))
-        )
-
-
-def test_settings_built_by_hand_cannot_bypass_the_check(tmp_path):
-    bad = dataclasses.replace(
-        load_settings(default_file(tmp_path)),
-        deny_exceptions=("delete",),
-        deny_exception_overlaps=("delete",),
-    )
-    with pytest.raises(ValueError, match="deny_exception_overlaps"):
-        settings.policy_from_settings(bad)
+def test_each_new_word_listed_as_an_exception_gets_one_warning(tmp_path):
+    text = version_text(12).replace("except = []", 'except = ["关闭", "關閉"]', 1)
+    loaded = load_settings(write(tmp_path, text))
+    assert len(loaded.warnings) == 2
+    assert "关闭" not in loaded.deny_words
+    assert "關閉" not in loaded.deny_words
 
 
 def test_a_removed_chinese_word_is_never_in_conflict(tmp_path):
     text = older_file_with_except(12, "关闭").replace(
         "remove = []", 'remove = ["关闭"]', 1
     )
-    loaded = load_settings(write(tmp_path, text))
-    assert loaded.warnings == ()
-    assert "关闭" not in loaded.deny_words
-    assert loaded.deny_exception_overlaps == ()
+    assert load_settings(write(tmp_path, text)).warnings == ()
     text = render_default_settings().replace("except = []", 'except = ["关闭"]', 1)
     text = text.replace("remove = []", 'remove = ["关闭"]', 1)
     assert load_settings(write(tmp_path, text)).warnings == ()
@@ -3544,6 +3510,30 @@ def test_a_version_13_file_keeps_the_conflict_error(tmp_path):
     message = refused(write(tmp_path, text), "[deny] except", "equals the deny word")
     assert "version 7 added forget and disconnect" in message
     assert "which added forget" not in message
+
+
+def test_policy_keeps_the_equality_rule_of_main():
+    with pytest.raises(ValueError, match="equals the deny word"):
+        guards.Policy(deny_words=("关闭",), deny_exceptions=("关闭",))
+    with pytest.raises(ValueError, match="equals the deny word"):
+        guards.Policy(deny_words=("关-闭",), deny_exceptions=("关闭",))
+    assert not hasattr(guards.Policy(), "deny_exception_overlaps")
+
+
+def test_caller_edits_of_a_loaded_older_file_still_raise(tmp_path):
+    loaded = load_settings(write(tmp_path, older_file_with_except(12, "关闭")))
+    policy = settings.policy_from_settings(loaded)
+    for word in ("关闭", "关-闭"):
+        with pytest.raises(ValueError, match="equals the deny word"):
+            dataclasses.replace(policy, deny_words=(*policy.deny_words, word))
+        with pytest.raises(ValueError, match="equals the deny word"):
+            settings.policy_from_settings(
+                dataclasses.replace(loaded, deny_words=(*loaded.deny_words, word))
+            )
+        # --deny of the word drops the exception, as on main.
+        added = policy.with_deny_words([word])
+        assert added.deny_exceptions == ()
+        assert "deny_word" in reasons(run([el("e2", text="关闭")], policy=added), "e2")
 
 
 def test_an_except_word_holding_a_chinese_word_is_accepted(tmp_path):
