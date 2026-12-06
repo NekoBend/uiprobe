@@ -1110,19 +1110,22 @@ def _let_through_chinese(
     if file_version >= _CHINESE_VERSION or not except_listed:
         return tuple(deny_words), ()
     own = {normalize(word) for word in deny_listed}
+    # The exception keys once, not once per word (`_exception_conflict` would
+    # compute each of them again for every one of the Chinese words).
+    keys = {_exception_key(exception) for exception in except_listed}
     kept: list[str] = []
     warnings: list[str] = []
     for word in deny_words:
         if (
             word in _CHINESE_DENY_WORDS
             and normalize(word) not in own
-            and any(_exception_conflict(e, _deny_forms([word])) for e in except_listed)
+            and not keys.isdisjoint(_deny_forms([word]))
         ):
             warnings.append(
                 f"[deny] except lists {_value_text(word)}, a deny word that defaults"
                 f" version {_CHINESE_VERSION} added after this file was written;"
-                " the word is not added for this file. To refuse it, drop it from"
-                " [deny] except"
+                " the word is not added for this file. To add it to the deny list,"
+                " drop it from [deny] except"
             )
         else:
             kept.append(word)

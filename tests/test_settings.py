@@ -3435,8 +3435,8 @@ def test_a_current_file_without_a_chinese_word_does_not_get_it_back(tmp_path):
 
 WARNING_13 = (
     "[deny] except lists '关闭', a deny word that defaults version 13 added after"
-    " this file was written; the word is not added for this file. To refuse it,"
-    " drop it from [deny] except"
+    " this file was written; the word is not added for this file. To add it to"
+    " the deny list, drop it from [deny] except"
 )
 
 
@@ -3479,6 +3479,23 @@ def test_each_new_word_listed_as_an_exception_gets_one_warning(tmp_path):
     assert len(loaded.warnings) == 2
     assert "关闭" not in loaded.deny_words
     assert "關閉" not in loaded.deny_words
+
+
+def test_many_exceptions_do_not_slow_the_loader_much(tmp_path, monkeypatch):
+    # The exception keys are computed once, not once per added word. A timing
+    # bound would be flaky, so count the calls instead.
+    calls: list[str] = []
+    real = settings._exception_key
+
+    def counted(word: str) -> str:
+        calls.append(word)
+        return real(word)
+
+    monkeypatch.setattr(settings, "_exception_key", counted)
+    words = ", ".join(f'"w{i}x"' for i in range(1000))
+    text = version_text(12).replace("except = []", f"except = [{words}]", 1)
+    load_settings(write(tmp_path, text))
+    assert len(calls) < 5000
 
 
 def test_a_removed_chinese_word_is_never_in_conflict(tmp_path):
