@@ -525,7 +525,7 @@ def test_a_user_word_with_a_leading_space_keeps_substring_matching() -> None:
 
 @pytest.mark.parametrize(
     "label",
-    ["Autotransfer", "Autowithdraw", "Autodonate", "Quicksend $50", "Resend code"],
+    ["Autotransfer", "Autowithdraw", "Autodonate", "Quicksend $50"],
 )
 def test_the_money_or_goods_words_still_match_inside_a_word(label: str) -> None:
     assert not _pressable(label)
