@@ -87,10 +87,7 @@ def test_sign_in_and_disable_labels_are_refused(label) -> None:
     ("label", "word"),
     [
         ("Signing out", "sign in"),
-        ("Catalog in stock", "log in"),
         ("Log info", "log in"),
-        ("Dialog input", "log in"),
-        ("Design info", "sign in"),
         ("Sign inbox", "sign in"),
         ("ブログインポート", "ログイン"),
         ("Disabled", "disable"),
@@ -101,6 +98,25 @@ def test_dry_run_words_over_block_as_documented(label, word) -> None:
     assert word_matches(label, word)
     found = run([el("e2", text=label)])
     assert "deny_word" in reasons(found, "e2")
+
+
+@pytest.mark.parametrize(
+    ("label", "word"),
+    [
+        ("Catalog in stock", "log in"),
+        ("Dialog input", "log in"),
+        ("Design info", "sign in"),
+        ("Designing", "sign in"),
+        ("Music artists", "cart"),
+        ("Comic art", "cart"),
+        ("Electric Artwork", "cart"),
+    ],
+)
+def test_words_that_only_join_inside_a_word_are_no_longer_refused(label, word) -> None:
+    # The hit starts inside a word of the label (spaces removed), where the
+    # word-start rule does not look.
+    assert not word_matches(label, word)
+    assert reasons(run([el("e2", text=label)]), "e2") == ()
 
 
 def test_disabled_status_text_does_not_match_the_japanese_word() -> None:
@@ -129,9 +145,6 @@ def test_cart_and_account_buttons_are_refused_and_products_is_not() -> None:
         ("Accounting", "account"),
         ("Cartoon", "cart"),
         ("Cartridge", "cart"),
-        ("Music artists", "cart"),
-        ("Comic art", "cart"),
-        ("Electric Artwork", "cart"),
         ("Ac count", "account"),
         ("カートゥーン", "カート"),
         ("アカウント情報", "アカウント"),

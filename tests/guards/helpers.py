@@ -461,7 +461,7 @@ def _restart_screen(yes: str, no: str = "Wait, cancel!", warning: str = ""):
     ]
 
 
-WIFI_SUMMARY = "Wi\u2011Fi doesn't turn back on automatically"
+WIFI_SUMMARY = "Wi\u2011Fi calling stays on"
 
 
 def deny_of(judgement: Judgement, ident: str) -> Detail | None:

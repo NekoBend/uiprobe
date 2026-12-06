@@ -35,7 +35,7 @@ from uiprobe.errors import (
     DeviceOfflineError,
     UiprobeError,
 )
-from uiprobe.guards import matching, words
+from uiprobe.guards import words
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -108,7 +108,6 @@ def _cheap_pure_work(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     cached = functools.lru_cache(maxsize=None)(words._is_invisible)
     monkeypatch.setattr(words, "_is_invisible", cached)
-    monkeypatch.setattr(matching, "_is_invisible", cached)
     monkeypatch.setattr(os, "fsync", lambda _fd: None)
 
 

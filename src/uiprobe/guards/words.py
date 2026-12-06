@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unicodedata
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from uiprobe.guards.constants import (
@@ -51,10 +52,20 @@ def _strip_invisible(value: str) -> str:
     return "".join(char for char in value if not _is_invisible(char))
 
 
+def _is_separator(char: str) -> bool:
+    """True for a character the spaced form reads as a space (``_ - . / :``,
+    Unicode dashes, middle dots)."""
+    return char in _SEPARATOR_CHARS or unicodedata.category(char) == "Pd"
+
+
 def _separators_to_spaces(value: str) -> str:
-    return "".join(
-        " " if char in _SEPARATOR_CHARS or unicodedata.category(char) == "Pd" else char
-        for char in value
+    return "".join(" " if _is_separator(char) else char for char in value)
+
+
+def _camel_boundary(prev: str, char: str, following: str) -> bool:
+    """True when a camelCase word starts at `char` (``signUp``, ``HTMLParser``)."""
+    return char.isupper() and (
+        prev.islower() or (prev.isupper() and following.islower())
     )
 
 
@@ -62,11 +73,10 @@ def _split_camel(value: str) -> str:
     """Insert a space at camelCase boundaries (``signUp``, ``HTMLParser``)."""
     out: list[str] = []
     for index, char in enumerate(value):
-        if index and char.isupper():
-            prev = value[index - 1]
-            following = value[index + 1 : index + 2]
-            if prev.islower() or (prev.isupper() and following.islower()):
-                out.append(" ")
+        if index and _camel_boundary(
+            value[index - 1], char, value[index + 1 : index + 2]
+        ):
+            out.append(" ")
         out.append(char)
     return "".join(out)
 
@@ -238,6 +248,140 @@ def _except_phrase_key(phrase: str) -> str:
 
 def _forms_match(word_forms: tuple[str, ...], field_forms: tuple[str, ...]) -> bool:
     return any(w in f for w in word_forms if w for f in field_forms)
+
+
+# -- where a deny word may start ---------------------------------------------------
+
+# THE WORD-START RULE (the only place that defines it).
+#
+# A deny word whose joined form (`_form_triple`, third form: spaces and
+# separators removed) starts with a Latin letter matches in a text,
+# description or hint only where its first character begins a word of the
+# field. Every other deny word (Japanese, any other script, a word that
+# starts with a digit) and every resource id match anywhere, as substrings.
+# There is no word-end requirement: ``call`` matches ``Calling``, ``pay``
+# matches ``Payment``.
+#
+# A character of the field (NFKC, invisible characters not counted) begins a
+# word unless the character before it is inside a Latin word. The character
+# before is inside a Latin word when it is a Latin letter, or a combining mark
+# that follows one. Everything else is a boundary:
+#
+# * the start of the field;
+# * a space, ``_ - . / :``, a Unicode dash and the middle dots (they are read
+#   as spaces by the forms), any other punctuation or symbol, and an
+#   apostrophe (``l'order`` matches ``order``);
+# * a digit, so ``2call`` and ``Tap2Pay`` match ``call`` and ``pay``;
+# * a letter of another script (a Japanese letter before ``call``);
+# * a removed invisible character (``auto`` + U+200B + ``call`` matches
+#   ``call``; ``Ca`` + U+00AD + ``ll`` still matches, the start is the ``C``);
+# * a camelCase boundary (`_camel_boundary`): ``signUp`` has a start at
+#   ``Up``, ``autoCall`` at ``Call``, ``HTMLCall`` at ``Call``.
+#
+# The check runs on the joined form, with a flag per character telling
+# whether that character began a word in the spaced reading, so a word with a
+# space in it still matches across spaces and separators (``sign up`` in
+# ``signUp`` and in ``Sign-up``), and ``Re call`` (two words) matches ``call``
+# while ``Recall`` does not.
+
+
+def _is_latin_letter(char: str) -> bool:
+    """True for a letter of the Latin script (``a``, ``é``, ``ß``)."""
+    if char.isascii():
+        return char.isalpha()
+    return unicodedata.category(char)[0] == "L" and unicodedata.name(
+        char, ""
+    ).startswith("LATIN")
+
+
+def _visible_starts(text: str) -> list[tuple[int, str, bool, bool]]:
+    """Return ``(index, char, camel, start)`` for each visible character of an
+    NFKC `text`: its index in `text`, whether a camelCase word starts at it and
+    whether it begins a word (see the word-start rule above)."""
+    visible = [(i, c) for i, c in enumerate(text) if not _is_invisible(c)]
+    out: list[tuple[int, str, bool, bool]] = []
+    inside = False
+    previous = -1
+    for position, (index, char) in enumerate(visible):
+        if index != previous + 1:  # an invisible character stood in between
+            inside = False
+        following = visible[position + 1][1] if position + 1 < len(visible) else ""
+        camel = bool(position) and _camel_boundary(
+            visible[position - 1][1], char, following
+        )
+        out.append((index, char, camel, not inside or camel))
+        if _is_latin_letter(char):
+            inside = True
+        elif unicodedata.category(char)[0] != "M":
+            inside = False
+        previous = index
+    return out
+
+
+@dataclass(frozen=True, slots=True)
+class _Field:
+    """The forms of a field value and, for the joined form, which characters
+    begin a word."""
+
+    forms: tuple[str, ...]
+    joined: str
+    starts: tuple[bool, ...]
+
+
+def _field(value: str) -> _Field:
+    """Return the forms of `value` with the word starts of its joined form."""
+    triple = _form_triple(value)
+    joined = triple[2]
+    flags: list[bool] = []
+    for _, char, _, start in _visible_starts(unicodedata.normalize("NFKC", value)):
+        if char.isspace() or _is_separator(char):
+            continue
+        folded = char.casefold()
+        flags.extend([start, *([False] * (len(folded) - 1))])
+    if len(flags) != len(joined):
+        # Removing an invisible character let NFKC compose two characters (or
+        # similar): the flags are not certain, so every position starts a word.
+        flags = [True] * len(joined)
+    return _Field(tuple(dict.fromkeys(triple)), joined, tuple(flags))
+
+
+@dataclass(frozen=True, slots=True)
+class _Word:
+    """A deny word: its forms, its joined form and whether the word-start rule
+    applies to it (its joined form starts with a Latin letter)."""
+
+    forms: tuple[str, ...]
+    joined: str
+    at_start: bool
+
+
+def _word(word: str) -> _Word:
+    """Return the matching forms of a deny word."""
+    triple = _form_triple(word)
+    joined = triple[2]
+    return _Word(
+        tuple(dict.fromkeys(triple)),
+        joined,
+        bool(joined) and _is_latin_letter(joined[0]),
+    )
+
+
+def _word_hit(word: _Word, field: _Field, *, at_start: bool = True) -> bool:
+    """True when the deny word occurs in the field.
+
+    With `at_start` (the default) a Latin word must begin at a word start; a
+    resource id or an irreversibility phrase is matched with `at_start` False,
+    as a plain substring.
+    """
+    if not (at_start and word.at_start):
+        return _forms_match(word.forms, field.forms)
+    needle = word.joined
+    start = field.joined.find(needle)
+    while start != -1:
+        if field.starts[start]:
+            return True
+        start = field.joined.find(needle, start + 1)
+    return False
 
 
 # -- exception words ---------------------------------------------------------------

@@ -1897,9 +1897,9 @@ def test_a_deny_word_in_a_non_clickable_label_refuses_the_point(field) -> None:
 
 
 def test_the_deny_words_are_the_judges_with_its_exceptions() -> None:
-    # "automatically" excuses the deny word "call" in the judge, and here
-    excused = label_at_point(text="Call me automatically")
-    policy = Policy(scroll_lists=True, deny_exceptions=("automatically",))
+    # "calling" excuses the deny word "call" in the judge, and here
+    excused = label_at_point(text="Call me calling")
+    policy = Policy(scroll_lists=True, deny_exceptions=("calling",))
     assert target_of_policy(list_screen([], extras=(excused,)), policy) is not None
     bare = label_at_point(text="Call me")
     assert point_of(list_screen([], extras=(bare,))) == NEXT

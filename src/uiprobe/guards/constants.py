@@ -87,10 +87,10 @@ _BASE_DENY_WORDS: Final[tuple[str, ...]] = (
     "call",
 )
 # Not deny words: "redial", "charge", "top up" and "renew" were considered as
-# defaults that would keep labels such as "Redial automatically" or "Charge
-# automatically" refused next to an exception word. They over-block
-# ("Charger", "Stop updates", "Renewal") and are left for a later, more
-# careful change; add them in a settings file to use them now.
+# defaults that would keep labels such as "Redial calling" or "Charge calling"
+# refused next to an exception word. They over-block ("Charger", "Stop
+# updates", "Renewal") and are left for a later, more careful change; add them
+# in a settings file to use them now.
 
 # Further deny words: subscriptions, sign-off and similar (Japanese, then English).
 _EXTRA_DENY_WORDS: Final[tuple[str, ...]] = (
@@ -195,10 +195,12 @@ _SHOP_DENY_WORDS: Final[tuple[str, ...]] = (
 )
 
 # English words that join a deny word to a prefix ("repay", "unregister") or
-# to another word in lower case ("autopay", "factoryreset"), added in defaults
-# version 13. They are deny words of their own so that a deny word matching
-# only where a word starts does not let them through. "recall" also refuses a
-# "Recall" that is not an action: a miss is worse than an over-block.
+# to another word in lower case ("autopay", "factoryreset"). English deny
+# words match only at the start of a word (`_visible_starts`), so "pay" no
+# longer finds "repay" and "call" no longer finds "recall" or "videocall";
+# these words stand for what the rule would otherwise let through. "recall"
+# also refuses a "Recall" that is not an action: a miss is worse than an
+# over-block.
 _PREFIXED_DENY_WORDS: Final[tuple[str, ...]] = (
     "rebuy",
     "oneclickbuy",
@@ -250,11 +252,11 @@ DEFAULT_DENY_WORDS: Final[tuple[str, ...]] = (
 )
 
 # Built-in exception words (see `word_matches`): none, so the defaults decide
-# exactly as substring matching alone. A built-in exception would excuse only
+# exactly as the word matching alone. A built-in exception would excuse only
 # the built-in deny words; exception words come from the settings file's
 # ``[deny] except`` or ``Policy.deny_exceptions``. A word such as
-# ``automatically`` (holds ``call``) is a candidate, but it also lets through
-# labels such as "Bill my card automatically", so the choice is left to the
+# ``calling`` (starts with ``call``) is a candidate, but it also lets through
+# labels such as "Start calling", so the choice is left to the
 # person who writes the settings file.
 DEFAULT_DENY_EXCEPTIONS: Final[tuple[str, ...]] = ()
 

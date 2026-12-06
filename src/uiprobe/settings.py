@@ -71,8 +71,11 @@ refused, a longer label that merely starts with one is not
 by hand stays a confirm word.
 Version 13 added 38 prefixed English deny words (``repay``, ``reorder``,
 ``autopay``, ``recall``, ...; `uiprobe.guards._PREFIXED_DENY_WORDS`), no rules
-or keys. A file written at an older version receives them without an edit, and
-``[deny] remove`` takes them out like any other word.
+or keys. An English deny word now matches only where it begins a word of a
+text, description or hint (see `uiprobe.guards.word_matches`), so ``pay`` no
+longer finds ``repay``; the new words keep such labels refused. A file written
+at an older version receives them without an edit, and ``[deny] remove`` takes
+them out like any other word.
 
 ``[deny] except`` holds exception words (see `uiprobe.guards.word_matches`): a
 deny-word hit that lies completely inside one of them, where it stands as a
@@ -226,9 +229,10 @@ MAX_SETTINGS_BYTES: Final = 1024 * 1024
 # Version 12 added the dialog labels on and オン (`_EXACT_LABELS`), which count
 # only as the whole label of a button on a dialog; they are not confirm words.
 # Version 13 added the prefixed English deny words (repay, recall, autopay, ...;
-# `_PREFIXED_DENY_WORDS`). A file written at an older version keeps its own list
-# and receives them through the _LATER_DENY map, like the state words of
-# version 7.
+# `_PREFIXED_DENY_WORDS`), which stand for what the word-start rule of the deny
+# matching no longer finds through their base word. A file written at an older
+# version keeps its own list and receives them through the _LATER_DENY map, like
+# the state words of version 7.
 _LATER_DENY: Final[dict[str, int]] = {
     "やり直": 2,
     "元に戻": 2,
@@ -657,13 +661,17 @@ def render_default_settings() -> str:
         '# runs_dir = "uiprobe-runs"',
         "",
         "[deny]",
-        "# Never press an element that contains one of these words.",
+        "# Never press an element that holds one of these words. In a text,",
+        "# description or hint, a word in Latin letters counts only where it",
+        '# begins a word ("call" matches "Calling" and "Re call", not',
+        '# "Automatically"); words in other scripts, and every word in a',
+        "# resource id, count anywhere.",
         *_toml_list("words", _current(_DENY_WORDS)),
         "# Exception words, none by default. A deny word found inside one of these",
         "# words does not count where the word stands whole in a text: with",
-        '# "automatically" here, "call" no longer refuses "Automatically". An',
+        '# "calling" here, "call" no longer refuses "Calling". An',
         "# element holding the word is then pressed unless another deny word",
-        '# matches, also "Bill my card automatically"; that is your',
+        '# matches, also "Start calling"; that is your',
         "# responsibility. A word here excuses every deny word, also the ones you",
         '# add. Any other word that holds a deny word is still refused. "remove"',
         "# also takes words out of this list.",

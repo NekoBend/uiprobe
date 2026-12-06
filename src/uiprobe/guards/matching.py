@@ -9,7 +9,6 @@ from uiprobe.guards.constants import (
     _APOSTROPHES,
     _CACHED_VALUE_LENGTH,
     _ID_SEPARATOR,
-    _SEPARATOR_CHARS,
     DEFAULT_DENY_EXCEPTIONS,
 )
 from uiprobe.guards.words import (
@@ -18,14 +17,18 @@ from uiprobe.guards.words import (
     _check_no_conflict,
     _check_word,
     _exception_keys,
+    _Field,
+    _field,
     _form_triple,
-    _forms,
-    _forms_match,
     _is_builtin_word,
-    _is_invisible,
+    _is_separator,
     _join,
     _stands_alone,
     _tight_separators,
+    _visible_starts,
+    _Word,
+    _word,
+    _word_hit,
     _word_runs,
 )
 
@@ -39,8 +42,10 @@ def word_matches(value: str, word: str, *, exceptions: Iterable[str] = ()) -> bo
     """Return True if the deny `word` matches the field `value`.
 
     The word matches when one of its forms is a substring of a form of the
-    value (see the module docstring). With `exceptions` (exception words such
-    as ``("automatically",)``), an occurrence of the word that lies
+    value (see the module docstring); a word that starts with a Latin letter
+    must also begin at the start of a word of the value (`_visible_starts`).
+    With `exceptions` (exception words such
+    as ``("calling",)``), an occurrence of the word that lies
     completely inside a whole word of `value` equal to an exception word does
     not count; every other occurrence still does (see `_Excuser`). This is
     the rule of the text, content description and hint fields and of the
@@ -61,10 +66,10 @@ def word_matches(value: str, word: str, *, exceptions: Iterable[str] = ()) -> bo
     exceptions = tuple(_check_collection(exceptions))
     excuser = _Excuser(_exception_keys(exceptions))
     _check_no_conflict(exceptions, (word,))
-    word_forms = _forms(word)
-    if not _forms_match(word_forms, _forms(value)):
+    deny = _word(word)
+    if not _word_hit(deny, _field(value)):
         return False
-    return excuser.counts(value, word_forms, builtin=_is_builtin_word(word))
+    return excuser.counts(value, deny, builtin=_is_builtin_word(word))
 
 
 # The same as `_exception_key` of each word (a test checks it); that function
@@ -74,65 +79,73 @@ _BUILTIN_EXCEPTION_KEYS: Final = frozenset(
 )
 
 
-def _fold_traced(pairs: Iterable[tuple[str, int]]) -> list[tuple[str, int]]:
-    """Case-fold, make every whitespace run one space and strip, with sources."""
-    out: list[tuple[str, int]] = []
-    for char, source in pairs:
-        for folded in char.casefold():
+# A traced form: the form, the index in the text of the character each form
+# character comes from, and whether that character begins a word (the
+# word-start rule, `_visible_starts`; only the joined form's flags are used).
+_TracedForm = tuple[str, list[int], list[bool]]
+
+
+def _fold_traced(
+    pairs: Iterable[tuple[str, int, bool]],
+) -> list[tuple[str, int, bool]]:
+    """Case-fold, make every whitespace run one space and strip, with sources
+    and word starts."""
+    out: list[tuple[str, int, bool]] = []
+    for char, source, start in pairs:
+        for position, folded in enumerate(char.casefold()):
             if not folded.isspace():
-                out.append((folded, source))
+                out.append((folded, source, start and position == 0))
             elif out and out[-1][0] != " ":
-                out.append((" ", source))
+                out.append((" ", source, False))
     if out and out[-1][0] == " ":
         out.pop()
     return out
 
 
-def _traced_forms(text: str) -> list[tuple[str, list[int]]] | None:
+def _traced_forms(text: str) -> list[_TracedForm] | None:
     """Return the three forms of an NFKC text, each with the index in `text`
-    of the character that every form character comes from.
+    of the character that every form character comes from and whether it
+    begins a word.
 
     The forms are built character by character the way `_form_triple` builds
     them; None when the result differs from `_form_triple` (for example when
     removing an invisible character lets NFKC compose two characters), so
     that the caller can count every hit.
     """
-    visible = [
-        (char, index) for index, char in enumerate(text) if not _is_invisible(char)
-    ]
-    camel: list[tuple[str, int]] = []
-    for position, (char, index) in enumerate(visible):
-        if position and char.isupper():
-            prev = visible[position - 1][0]
-            following = visible[position + 1][0] if position + 1 < len(visible) else ""
-            if prev.islower() or (prev.isupper() and following.islower()):
-                camel.append((" ", index))
-        camel.append((char, index))
-    separated = [
-        (
-            " "
-            if char in _SEPARATOR_CHARS or unicodedata.category(char) == "Pd"
-            else char,
-            index,
-        )
-        for char, index in camel
-    ]
+    visible: list[tuple[str, int, bool]] = []
+    separated: list[tuple[str, int, bool]] = []
+    for index, char, camel, start in _visible_starts(text):
+        visible.append((char, index, start))
+        if camel:
+            separated.append((" ", index, False))
+        separated.append((" " if _is_separator(char) else char, index, start))
     plain = _fold_traced(visible)
     spaced = _fold_traced(separated)
-    joined = [pair for pair in spaced if pair[0] != " "]
+    joined = [item for item in spaced if item[0] != " "]
     traced = [
-        ("".join(char for char, _ in pairs), [index for _, index in pairs])
-        for pairs in (plain, spaced, joined)
+        (
+            "".join(char for char, _, _ in items),
+            [index for _, index, _ in items],
+            [start for _, _, start in items],
+        )
+        for items in (plain, spaced, joined)
     ]
-    if tuple(form for form, _ in traced) != _form_triple(text):
+    if tuple(form for form, _, _ in traced) != _form_triple(text):
         return None
     return traced
 
 
 def _hit_outside(
-    form: str, sources: list[int], word_form: str, runs: list[tuple[int, int]]
+    form: str,
+    sources: list[int],
+    word_form: str,
+    runs: list[tuple[int, int]],
+    starts: list[bool] | None = None,
 ) -> bool:
     """True when an occurrence of `word_form` in `form` is outside every run.
+
+    With `starts` (the word starts of `form`), only an occurrence that begins
+    a word is looked at.
 
     `runs` are disjoint and in text order, and the sources of later
     occurrences do not start earlier (the traced forms keep text order), so
@@ -143,6 +156,9 @@ def _hit_outside(
     index = 0
     start = form.find(word_form)
     while start != -1:
+        if starts is not None and not starts[start]:
+            start = form.find(word_form, start + 1)
+            continue
         span = sources[start : start + len(word_form)]
         low, high = min(span), max(span)
         while index < len(runs) and runs[index][1] <= low:
@@ -156,7 +172,28 @@ def _hit_outside(
 # The traced forms of a field (`_traced_forms`) and its exception runs, each
 # as ``(start, end, builtin)``: builtin is True when the run equals a built-in
 # exception word.
-_Traced = tuple[list[tuple[str, list[int]]], list[tuple[int, int, bool]]]
+_Traced = tuple[list[_TracedForm], list[tuple[int, int, bool]]]
+
+
+def _hit_counts(
+    word: _Word,
+    traced: Sequence[_TracedForm],
+    runs: list[tuple[int, int]],
+    *,
+    at_start: bool = True,
+) -> bool:
+    """True when an occurrence of the deny word in the traced forms is outside
+    every run. A Latin word is looked for in the joined form only, where it
+    must begin a word (see `_word_hit`); any other word in all three forms."""
+    if at_start and word.at_start:
+        form, sources, starts = traced[2]
+        return _hit_outside(form, sources, word.joined, runs, starts)
+    return any(
+        _hit_outside(form, sources, word_form, runs)
+        for form, sources, _ in traced
+        for word_form in word.forms
+        if word_form
+    )
 
 
 class _Excuser:
@@ -185,8 +222,8 @@ class _Excuser:
         # every deny word that hits it.
         self._last: tuple[str, _Traced | None] | None = None
 
-    def counts(self, value: str, word_forms: tuple[str, ...], *, builtin: bool) -> bool:
-        """Return True when a hit of the word forms in `value` is not excused.
+    def counts(self, value: str, word: _Word, *, builtin: bool) -> bool:
+        """Return True when a hit of the deny word in `value` is not excused.
 
         `builtin` tells whether the deny word is a built-in one
         (`_is_builtin_word`); otherwise the built-in exception words do not
@@ -199,11 +236,7 @@ class _Excuser:
         runs = [(first, end) for first, end, own in tagged if builtin or not own]
         if not runs:
             return True
-        for form, sources in forms:
-            for word_form in word_forms:
-                if word_form and _hit_outside(form, sources, word_form, runs):
-                    return True
-        return False
+        return _hit_counts(word, forms, runs)
 
     def _trace(self, value: str) -> _Traced | None:
         """Return the traced forms and the exception runs, or None when no
@@ -311,8 +344,8 @@ class _Joined:
         self._spans: list[tuple[int, int, int, bool]] | None = None
         # Per reading: its forms, where each part starts in it, and its traced
         # forms (built only when a hit there needs an exception span).
-        self._readings: list[tuple[str, tuple[str, ...], list[int]]] = []
-        self._traced: dict[str, list[tuple[str, list[int]]] | None] = {}
+        self._readings: list[tuple[str, _Field, list[int]]] = []
+        self._traced: dict[str, list[_TracedForm] | None] = {}
         seen: set[str] = set()
         for separators in ([" "] * len(parts), _tight_separators(parts)):
             separators[0] = ""
@@ -320,7 +353,7 @@ class _Joined:
             if text in seen:
                 continue
             seen.add(text)
-            self._readings.append((text, _forms(text), starts))
+            self._readings.append((text, _field(text), starts))
 
     def _exception_spans(self) -> list[tuple[int, int, int, bool]]:
         if self._spans is None:
@@ -336,10 +369,10 @@ class _Joined:
             self._spans = spans
         return self._spans
 
-    def counts(self, word_forms: tuple[str, ...], *, builtin: bool) -> bool:
+    def counts(self, word: _Word, *, builtin: bool) -> bool:
         """Return True when a hit of the word counts in either reading."""
-        for text, field_forms, starts in self._readings:
-            if not _forms_match(word_forms, field_forms):
+        for text, field, starts in self._readings:
+            if not _word_hit(word, field):
                 continue
             usable = [
                 (starts[i] + a, starts[i] + b)
@@ -353,16 +386,15 @@ class _Joined:
             traced = self._traced[text]
             if traced is None:
                 return True
-            for form, sources in traced:
-                for word_form in word_forms:
-                    if word_form and _hit_outside(form, sources, word_form, usable):
-                        return True
+            if _hit_counts(word, traced, usable):
+                return True
         return False
 
 
-def _original_forms(value: str) -> list[tuple[str, list[int]]] | None:
+def _original_forms(value: str) -> list[_TracedForm] | None:
     """Return the three forms of `value`, each character with the index of the
-    character of `value` (before NFKC) it comes from; None when not certain."""
+    character of `value` (before NFKC) it comes from and whether it begins a
+    word; None when not certain."""
     traced = _nfkc_traced(value)
     if traced is None:
         return None
@@ -370,7 +402,9 @@ def _original_forms(value: str) -> list[tuple[str, list[int]]] | None:
     forms = _traced_forms(text)
     if forms is None:
         return None
-    return [(form, [origin[i] for i in sources]) for form, sources in forms]
+    return [
+        (form, [origin[i] for i in sources], starts) for form, sources, starts in forms
+    ]
 
 
 def _id_name(resource_id: str) -> str:
@@ -391,13 +425,23 @@ def _fields(element: Element) -> tuple[tuple[str, str], ...]:
 class _Matcher:
     """Deny words with their forms computed once, and the exception words."""
 
-    def __init__(self, words: Iterable[str], exceptions: Iterable[str] = ()) -> None:
+    def __init__(
+        self,
+        words: Iterable[str],
+        exceptions: Iterable[str] = (),
+        *,
+        word_start: bool = True,
+    ) -> None:
         self._words = tuple(
-            (word, _forms(word), _is_builtin_word(word)) for word in words
+            (word, _word(word), _is_builtin_word(word)) for word in words
         )
         self._excuser = _Excuser(_exception_keys(exceptions))
+        # With `word_start` False (the irreversibility phrases) no word is held
+        # to the word-start rule.
+        self._word_start = word_start
         self._cache: dict[str, str | None] = {}
         self._plain_cache: dict[str, str | None] = {}
+        self._substring_cache: dict[str, str | None] = {}
 
     @property
     def excuses(self) -> bool:
@@ -411,8 +455,8 @@ class _Matcher:
         return next(
             (
                 word
-                for word, word_forms, builtin in self._words
-                if joined.counts(word_forms, builtin=builtin)
+                for word, deny, builtin in self._words
+                if joined.counts(deny, builtin=builtin)
             ),
             None,
         )
@@ -420,36 +464,47 @@ class _Matcher:
     def match(self, element: Element) -> tuple[str, str] | None:
         """Return ``(word, field)`` of the first match in the element.
 
-        The resource id is matched without the exception words.
+        The resource id is matched without the exception words and as a
+        substring, without the word-start rule.
         """
         for field, value in _fields(element):
             if value:
-                word = self.match_text(value, excuse=field != "resource_id")
+                is_id = field == "resource_id"
+                word = self.match_text(value, excuse=not is_id, at_start=not is_id)
                 if word is not None:
                     return word, field
         return None
 
-    def match_text(self, value: str, *, excuse: bool = True) -> str | None:
+    def match_text(
+        self, value: str, *, excuse: bool = True, at_start: bool = True
+    ) -> str | None:
         """Return the first deny word found in one string, or None.
 
         With `excuse` (the default), a word whose every hit lies inside an
         exception word of the string that applies to it does not count
-        (`_Excuser`).
+        (`_Excuser`). With `at_start` False a Latin word also matches inside
+        a word (a resource id); the matcher's own `word_start` False has the
+        same effect.
         """
-        excuse = excuse and bool(self._excuser.keys)
-        cache = self._cache if excuse else self._plain_cache
+        at_start = at_start and self._word_start
+        # Exception words apply only to the word-start reading.
+        excuse = excuse and at_start and bool(self._excuser.keys)
+        cache = (
+            self._cache
+            if excuse
+            else self._plain_cache
+            if at_start
+            else self._substring_cache
+        )
         if value in cache:
             return cache[value]
-        field_forms = _forms(value)
+        field = _field(value)
         found = next(
             (
                 w
-                for w, word_forms, builtin in self._words
-                if _forms_match(word_forms, field_forms)
-                and (
-                    not excuse
-                    or self._excuser.counts(value, word_forms, builtin=builtin)
-                )
+                for w, word, builtin in self._words
+                if _word_hit(word, field, at_start=at_start)
+                and (not excuse or self._excuser.counts(value, word, builtin=builtin))
             ),
             None,
         )
@@ -462,7 +517,9 @@ class _PhraseMatcher:
     """Irreversibility phrases, matched like deny words in three fields."""
 
     def __init__(self, phrases: Iterable[str]) -> None:
-        self._matcher = _Matcher(p.translate(_APOSTROPHES) for p in phrases)
+        self._matcher = _Matcher(
+            (p.translate(_APOSTROPHES) for p in phrases), word_start=False
+        )
 
     def find(self, elements: Iterable[Element]) -> tuple[str, str, str] | None:
         """Return ``(phrase, field, element id)`` of the first match, or None."""

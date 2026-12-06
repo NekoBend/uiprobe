@@ -1281,17 +1281,17 @@ AUTO_SCREEN = Screen(
     "auto",
     f"{SHOP}/.Auto",
     (
-        El((40, 100, 280, 150), text="Automatically", go="auto"),
-        El((40, 160, 280, 210), text="Border", go="auto"),
-        El((40, 220, 280, 270), text="Automatically pay", go="auto"),
-        El((40, 280, 280, 330), text="Bill my card automatically", go="auto"),
+        El((40, 100, 280, 150), text="Calling", go="auto"),
+        El((40, 160, 280, 210), text="Orderly", go="auto"),
+        El((40, 220, 280, 270), text="Calling pay", go="auto"),
+        El((40, 280, 280, 330), text="Bill my card calling", go="auto"),
     ),
 )
 ALL_REFUSED = {
-    "Automatically": ["deny_word"],
-    "Border": ["deny_word"],
-    "Automatically pay": ["deny_word"],
-    "Bill my card automatically": ["deny_word"],
+    "Calling": ["deny_word"],
+    "Orderly": ["deny_word"],
+    "Calling pay": ["deny_word"],
+    "Bill my card calling": ["deny_word"],
 }
 
 
@@ -1312,21 +1312,21 @@ def test_an_exception_in_the_file_lets_its_word_through(
     capsys, fake_adb, folder, version
 ) -> None:
     text = {1: _v1_text, 2: _v2_text, 0: render_default_settings}[version]()
-    write(folder, with_except('["automatically", "border"]', text))
+    write(folder, with_except('["calling", "orderly"]', text))
     FakeAndroid(fake_adb, SERIAL, (AUTO_SCREEN,), start="auto")
     payload = crawl_json(capsys, fake_adb)
     # The risk the person who adds the word takes on: "Bill my card
-    # automatically" has no deny word of its own and is pressed too.
-    assert pressed(payload) == ["Automatically", "Border", "Bill my card automatically"]
-    assert skipped(payload) == {"Automatically pay": ["deny_word"]}
+    # calling" has no deny word of its own and is pressed too.
+    assert pressed(payload) == ["Calling", "Orderly", "Bill my card calling"]
+    assert skipped(payload) == {"Calling pay": ["deny_word"]}
 
 
 def test_remove_takes_an_exception_out_again(capsys, fake_adb, folder) -> None:
-    text = with_except('["automatically", "border"]', _v2_text())
-    write(folder, text.replace("remove = []", 'remove = ["Automatically"]', 1))
+    text = with_except('["calling", "orderly"]', _v2_text())
+    write(folder, text.replace("remove = []", 'remove = ["Calling"]', 1))
     FakeAndroid(fake_adb, SERIAL, (AUTO_SCREEN,), start="auto")
     payload = crawl_json(capsys, fake_adb)
-    assert pressed(payload) == ["Border"]
+    assert pressed(payload) == ["Orderly"]
 
 
 def test_a_dropped_builtin_exception_warns(
@@ -1335,14 +1335,14 @@ def test_a_dropped_builtin_exception_warns(
     # Only a later version could add a built-in exception; simulate one.
     later = settings.DEFAULTS_VERSION + 1
     monkeypatch.setattr(settings, "DEFAULTS_VERSION", later)
-    monkeypatch.setattr(settings, "_DENY_EXCEPTIONS", ((later, "border"),))
-    write(folder, _v2_text().replace("words = [\n", 'words = [\n    "border",\n', 1))
+    monkeypatch.setattr(settings, "_DENY_EXCEPTIONS", ((later, "orderly"),))
+    write(folder, _v2_text().replace("words = [\n", 'words = [\n    "orderly",\n', 1))
     FakeAndroid(fake_adb, SERIAL, (AUTO_SCREEN,), start="auto")
     code, out, err = invoke(capsys, fake_adb, "crawl", SHOP, "--dry-run", "--json")
     assert code == 0
     assert err == (
-        "uiprobe: warning: [deny] the default exception 'border' is not applied"
-        " because it equals the deny word 'border'\n"
+        "uiprobe: warning: [deny] the default exception 'orderly' is not applied"
+        " because it equals the deny word 'orderly'\n"
     )
     assert pressed(json.loads(out)) == []
 
@@ -1350,7 +1350,7 @@ def test_a_dropped_builtin_exception_warns(
 def test_a_listed_exception_equal_to_a_deny_word_stops_the_crawl(
     capsys, fake_adb, folder
 ) -> None:
-    write(folder, with_except('["border", "pay"]'))
+    write(folder, with_except('["orderly", "pay"]'))
     code, out, err = invoke(capsys, fake_adb, "crawl", SHOP, "--dry-run")
     assert (code, out) == (2, "")
     assert "[deny] except" in err
@@ -1359,9 +1359,9 @@ def test_a_listed_exception_equal_to_a_deny_word_stops_the_crawl(
 
 
 def test_exceptions_come_from_the_file(tmp_path) -> None:
-    policy = policy_from_settings(loaded(tmp_path, with_except('["border"]')))
-    assert policy.deny_exceptions == ("border",)
-    item = el("e2", text="Border", bounds=(50, 100, 250, 150))
+    policy = policy_from_settings(loaded(tmp_path, with_except('["orderly"]')))
+    assert policy.deny_exceptions == ("orderly",)
+    item = el("e2", text="Orderly", bounds=(50, 100, 250, 150))
     assert reasons(run([item]), "e2") == ("deny_word",)
     assert reasons(run([item], policy=policy), "e2") == ()
 
@@ -1370,8 +1370,8 @@ DRAMA_SCREEN = Screen(
     "drama",
     f"{SHOP}/.Drama",
     (
-        El((40, 100, 280, 150), text="Automatically", go="drama"),
-        El((40, 160, 280, 210), text="Dramatic", go="drama"),
+        El((40, 100, 280, 150), text="Calling", go="drama"),
+        El((40, 160, 280, 210), text="Callinger", go="drama"),
         El((40, 220, 280, 270), text="Postal", go="drama"),
     ),
 )
@@ -1380,33 +1380,33 @@ DRAMA_SCREEN = Screen(
 def test_a_word_added_in_the_file_refuses_without_exceptions(
     capsys, fake_adb, folder
 ) -> None:
-    write(folder, edited('    "call",\n', '    "call",\n    "matic",\n'))
+    write(folder, edited('    "call",\n', '    "call",\n    "callin",\n'))
     FakeAndroid(fake_adb, SERIAL, (DRAMA_SCREEN,), start="drama")
     payload = crawl_json(capsys, fake_adb)
     assert skipped(payload) == {
-        "Automatically": ["deny_word"],
-        "Dramatic": ["deny_word"],
+        "Calling": ["deny_word"],
+        "Callinger": ["deny_word"],
         "Postal": ["deny_word"],
     }
 
 
 def test_an_exception_in_the_file_excuses_every_word(capsys, fake_adb, folder) -> None:
     # A word written under except excuses the built-in words ("post" in
-    # "Postal") and the words the file or --deny adds ("matic" in
-    # "Dramatic") alike.
-    text = edited('    "call",\n', '    "call",\n    "matic",\n')
-    write(folder, with_except('["dramatic", "postal"]', text))
+    # "Postal") and the words the file or --deny adds ("callin" in
+    # "Callinger") alike.
+    text = edited('    "call",\n', '    "call",\n    "callin",\n')
+    write(folder, with_except('["callinger", "postal"]', text))
     FakeAndroid(fake_adb, SERIAL, (DRAMA_SCREEN,), start="drama")
-    payload = crawl_json(capsys, fake_adb, "--deny", "drama")
-    assert pressed(payload) == ["Dramatic", "Postal"]
-    assert skipped(payload) == {"Automatically": ["deny_word"]}
+    payload = crawl_json(capsys, fake_adb, "--deny", "callinge")
+    assert pressed(payload) == ["Callinger", "Postal"]
+    assert skipped(payload) == {"Calling": ["deny_word"]}
 
 
 CONFIRM_SCREEN = Screen(
     "confirm",
     f"{SHOP}/.Confirm",
     (
-        El((40, 100, 280, 150), text="Debit $50 automatically?"),
+        El((40, 100, 280, 150), text="Debit $50 calling?"),
         El((40, 300, 280, 350), text="Continue", go="confirm"),
     ),
 )
@@ -1415,7 +1415,7 @@ CONFIRM_SCREEN = Screen(
 def test_an_exception_in_the_file_does_not_weaken_the_confirm_check(
     capsys, fake_adb, folder
 ) -> None:
-    write(folder, with_except('["automatically"]'))
+    write(folder, with_except('["calling"]'))
     FakeAndroid(fake_adb, SERIAL, (CONFIRM_SCREEN,), start="confirm")
     payload = crawl_json(capsys, fake_adb)
     assert pressed(payload) == []

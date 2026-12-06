@@ -2250,25 +2250,23 @@ def test_the_except_list_may_be_left_out_of_a_current_file(tmp_path):
 @pytest.mark.parametrize("version", [1, 2])
 def test_an_older_file_may_add_the_except_list(tmp_path, version):
     text = v1_text() if version == 1 else v2_text()
-    text = text.replace("remove = []", 'except = ["Automatically"]\nremove = []', 1)
+    text = text.replace("remove = []", 'except = ["Calling"]\nremove = []', 1)
     loaded = load_settings(write(tmp_path, text))
-    assert loaded.deny_exceptions == ("Automatically",)
+    assert loaded.deny_exceptions == ("Calling",)
     policy = settings.policy_from_settings(loaded)
-    assert not guards.word_matches(
-        "Automatically", "call", exceptions=policy.deny_exceptions
-    )
+    assert not guards.word_matches("Calling", "call", exceptions=policy.deny_exceptions)
 
 
 def test_remove_takes_an_exception_out(tmp_path):
-    text = render_default_settings().replace("remove = []", 'remove = ["BORDER"]', 1)
-    loaded = load_settings(with_except(tmp_path, '["border", "posture"]', text))
+    text = render_default_settings().replace("remove = []", 'remove = ["ORDERLY"]', 1)
+    loaded = load_settings(with_except(tmp_path, '["orderly", "posture"]', text))
     assert loaded.deny_exceptions == ("posture",)
     assert loaded.deny_words == DEFAULT_DENY_WORDS
 
 
 def test_a_listed_exception_equal_to_a_deny_word_is_refused(tmp_path):
     message = refused(
-        with_except(tmp_path, '["border", "Call"]'),
+        with_except(tmp_path, '["orderly", "Call"]'),
         "[deny] except",
         "equals the deny word 'call'",
         "remove the deny word instead",
@@ -2290,15 +2288,15 @@ def test_a_later_builtin_exception_equal_to_a_deny_word_is_dropped(
     # dropped with a warning (the deny word wins).
     monkeypatch.setattr(settings, "DEFAULTS_VERSION", NEXT)
     monkeypatch.setattr(
-        settings, "_DENY_EXCEPTIONS", ((NEXT, "automatically"), (NEXT, "border"))
+        settings, "_DENY_EXCEPTIONS", ((NEXT, "calling"), (NEXT, "orderly"))
     )
-    text = v2_text().replace("words = [\n", 'words = [\n    "Automatically",\n', 1)
+    text = v2_text().replace("words = [\n", 'words = [\n    "Calling",\n', 1)
     loaded = load_settings(write(tmp_path, text))
-    assert "Automatically" in loaded.deny_words
-    assert loaded.deny_exceptions == ("border",)
+    assert "Calling" in loaded.deny_words
+    assert loaded.deny_exceptions == ("orderly",)
     assert loaded.warnings == (
-        "[deny] the default exception 'automatically' is not applied because it"
-        " equals the deny word 'Automatically'",
+        "[deny] the default exception 'calling' is not applied because it"
+        " equals the deny word 'Calling'",
     )
 
 
@@ -2308,8 +2306,8 @@ def test_a_later_builtin_exception_equal_to_a_deny_word_is_dropped(
         ('["auto matically"]', "one word of letters and digits"),
         ('["border!"]', "one word of letters and digits"),
         ('["  "]', "empty"),
-        ('["Border", "border"]', "duplicate entry"),
-        ('"border"', "list of strings"),
+        ('["Orderly", "orderly"]', "duplicate entry"),
+        ('"orderly"', "list of strings"),
         ("[1]", "strings"),
     ],
 )
@@ -2318,12 +2316,10 @@ def test_bad_exception_entries_are_refused(tmp_path, items, needle):
 
 
 def test_an_added_deny_word_keeps_blocking_over_an_exception(tmp_path):
-    loaded = load_settings(with_except(tmp_path, '["automatically", "border"]'))
-    policy = settings.policy_from_settings(loaded, extra_deny=["automatically"])
-    assert policy.deny_exceptions == ("border",)
-    assert guards.word_matches(
-        "Automatically", "automatically", exceptions=policy.deny_exceptions
-    )
+    loaded = load_settings(with_except(tmp_path, '["calling", "orderly"]'))
+    policy = settings.policy_from_settings(loaded, extra_deny=["calling"])
+    assert policy.deny_exceptions == ("orderly",)
+    assert guards.word_matches("Calling", "calling", exceptions=policy.deny_exceptions)
 
 
 @pytest.mark.parametrize("word", ["Pay\\ufe0f", "border\\u200b"])
@@ -3521,6 +3517,13 @@ def test_the_generated_file_lists_the_version_13_words_last(tmp_path):
     assert loaded.defaults_version == CURRENT == 13
     assert loaded.deny_words[-len(V13_DENY) :] == V13_DENY
     assert loaded.deny_words == DEFAULT_DENY_WORDS
+
+
+def test_the_generated_file_explains_the_word_start_rule():
+    text = render_default_settings()
+    table = text.split("[deny]")[1].split("words = [")[0]
+    assert "begins a word" in table
+    assert "resource id" in table
 
 
 @pytest.mark.parametrize("version", range(1, 13))
