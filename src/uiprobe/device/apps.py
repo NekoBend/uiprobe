@@ -591,7 +591,7 @@ class _AppsMixin(_DeviceState):
                 PNG image, or the display could not be told on a device with
                 several (``details["reason"]`` is ``multiple_displays_unresolved``).
         """
-        return self._screenshot_and_display()[0]
+        return _AppsMixin._screenshot_and_display(self)[0]
 
     def _screenshot_and_display(self) -> tuple[bytes, int | None]:
         """Do what `screenshot` does; also return the logical display it took.
@@ -668,3 +668,13 @@ class _AppsMixin(_DeviceState):
         if width != height and (width > height) != (size[0] > size[1]):
             return (size[1], size[0])
         return size
+
+
+def _stock_screenshot(device: object) -> bool:
+    """Return True when ``device``'s ``screenshot`` is this module's own method.
+
+    The command line then uses the internal variant that also tells which
+    display was taken; a replaced ``screenshot`` (a subclass, or a test that
+    patched it) is called instead, as before.
+    """
+    return getattr(type(device), "screenshot", None) is _AppsMixin.screenshot

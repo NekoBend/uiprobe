@@ -28,6 +28,7 @@ from uiprobe.device import (
     device_details,
     devices,
 )
+from uiprobe.device.apps import _stock_screenshot  # uiprobe's own
 from uiprobe.model import MAX_CANDIDATES, _describe
 from uiprobe.pngfile import PngFileError, check_new_path, check_png, save_png
 from uiprobe.settings import (
@@ -550,7 +551,12 @@ def _cmd_screenshot(args: argparse.Namespace) -> int:
         adb=args.adb,
         start_server=args.start_server,
     )
-    png, lit_number = device._screenshot_and_display()  # noqa: SLF001 - uiprobe's own
+    # The internal variant also tells which display was taken; a Device whose
+    # screenshot() was replaced (a subclass or a test) keeps that method.
+    if _stock_screenshot(device):
+        png, lit_number = Device._screenshot_and_display(device)  # noqa: SLF001 - uiprobe's own
+    else:
+        png, lit_number = device.screenshot(), None
     captured_at = datetime.now(UTC).astimezone()
     width, height = check_png(png)
     # Asked before the file is made, so that nothing slow or failing comes

@@ -79,7 +79,7 @@ On a device with more than one display (a foldable), `screencap` prints a warnin
 
 With `--json` uiprobe also asks for `wm size`, after the screenshot and before the file is made, for the optional `display` field; when that cannot be read the field is left out and the command still succeeds.
 
-When `screencap` showed the several-displays warning above and the display that is on is not display 0 (a closed foldable), the `--json` result also has `display_on`: the image's own width and height, in pixels. `display` stays what it is everywhere else, the size from `wm size`, which on a closed foldable is the inner screen's and not the lit display's. In every other case `display_on` is absent.
+When `screencap` showed the several-displays warning above and the display that is on is not display 0 (a closed foldable), the `--json` result also has `display_on`: the image's own width and height, in pixels. `display` stays what it is everywhere else, the size from `wm size` (an override set with `wm size`, if any, comes first), which on a closed foldable is the inner screen's size and not the lit display's. In every other case `display_on` is absent.
 
 On a closed foldable, `uiprobe dump --json` likewise reports as `display` the size from `wm size` (the inner screen's), or the extent of the dumped windows when `wm size` cannot be read, while its elements are the outer screen's; `dumpsys display` shows the outer size.
 

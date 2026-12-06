@@ -1249,3 +1249,41 @@ def test_plain_output_is_the_same_when_another_display_is_on(
     target = tmp_path / "fold.png"
     code, out, _ = shoot(capsys, fake_adb, target)
     assert (code, out) == (0, f"saved {target} (3x2, {len(SECOND_PNG)} bytes)\n")
+
+
+@pytest.mark.usefixtures("android")
+def test_a_replaced_screenshot_method_is_still_used_by_the_command(
+    tmp_path, monkeypatch, fake_adb
+) -> None:
+    from uiprobe import cli
+    from uiprobe.device import Device
+    from uiprobe.errors import ScreenshotFailedError
+
+    def refuse(_self: Device) -> bytes:
+        raise ScreenshotFailedError("replaced", details={"reason": "replaced"})
+
+    monkeypatch.setattr(Device, "screenshot", refuse)
+    code = cli.run(
+        [
+            "--adb-server",
+            f"tcp:127.0.0.1:{fake_adb.port}",
+            "--no-start-server",
+            "screenshot",
+            "-o",
+            str(tmp_path / "shot.png"),
+            "--json",
+        ]
+    )
+    assert code == 16
+    assert not (tmp_path / "shot.png").exists()
+
+
+@pytest.mark.usefixtures("android")
+def test_a_subclass_attribute_does_not_shadow_the_internal_capture(fake_adb) -> None:
+    from uiprobe.device import Device
+
+    class Odd(Device):
+        _screenshot_and_display = None  # type: ignore[assignment]
+
+    device = Odd(adb_server=f"tcp:127.0.0.1:{fake_adb.port}", start_server=False)
+    assert device.screenshot().startswith(b"\x89PNG")
