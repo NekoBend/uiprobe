@@ -513,6 +513,7 @@ from uiprobe.guards.tree import (  # noqa: F401
 )
 from uiprobe.guards.words import (  # noqa: F401
     _BUILTIN_WORD_KEYS,
+    _VERSION_13_KEYS,
     _alone_in_join,
     _camel_boundary,
     _check_collection,

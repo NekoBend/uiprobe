@@ -23,6 +23,7 @@ from uiprobe.guards.constants import (
     Reason,
 )
 from uiprobe.guards.words import (
+    _VERSION_13_KEYS,
     _check_no_conflict,
     _check_word,
     _confirm_form,
@@ -32,6 +33,7 @@ from uiprobe.guards.words import (
     _exception_keys,
     _forms,
     _forms_match,
+    normalize,
 )
 from uiprobe.model import MIN_VISIBLE_PX, Bounds
 
@@ -354,7 +356,12 @@ class Policy:
             _check_word(word)
         _check_except_phrases(self.except_phrases)
         _exception_keys(self.deny_exceptions)
-        _check_no_conflict(self.deny_exceptions, self.deny_words)
+        # The words of defaults version 13 may equal an exception: a settings
+        # file written before them can list one, and the loader decides there.
+        _check_no_conflict(
+            self.deny_exceptions,
+            tuple(w for w in self.deny_words if normalize(w) not in _VERSION_13_KEYS),
+        )
         if self.edges is not None and (
             len(self.edges) != _EDGE_SIDES
             or any(type(size) is not int or size < 0 for size in self.edges)

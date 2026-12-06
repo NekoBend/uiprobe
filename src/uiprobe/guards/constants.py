@@ -253,7 +253,7 @@ _PAYMENT_PHRASE_WORDS: Final[tuple[str, ...]] = (
 )
 
 # The money words: the English deny words that keep SUBSTRING matching, so they
-# are found inside a longer word too ("Quickpay", "Autopay", "Prepaid"). Every
+# are found inside a longer word too ("Quickpay", "Autopay"). Every
 # other English deny word matches only where a word starts (`_visible_starts`).
 # A miss on one of these is the costliest one (a press that spends money), so
 # they keep the widest reading; "pay" and "buy" are the certain members. The

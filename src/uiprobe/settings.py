@@ -156,6 +156,7 @@ from uiprobe.guards import (
     _PAYMENT_PHRASE_WORDS,
     _PREFIXED_DENY_WORDS,
     _STATE_DENY_WORDS,
+    _VERSION_13_KEYS,
     API36_BOTTOM_PX,
     API36_SIDE_PX,
     API36_TOP_PX,
@@ -1103,56 +1104,29 @@ def _merge(
     return tuple(item for key, item in items.items() if key not in gone)
 
 
-def _let_through_prefixed(
-    deny_words: Sequence[str],
-    deny_listed: Sequence[str],
-    except_listed: Sequence[str],
-    file_version: int,
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Return the deny words without the version 13 words that the file lets
-    through, and one warning for each.
-
-    Version 13 added 38 deny words (`_PREFIXED_DENY_WORDS`). A file written at
-    an older version may already list one of them under ``[deny] except``
-    (``recall``), which was no conflict then. Such a file must still load: the
-    exception wins, and the word the file never listed is not added for it, as
-    if it were under ``[deny] remove``. A file of version 13 or later keeps the
-    strict conflict error (`_exceptions`).
-    """
-    if file_version >= _PREFIXED_VERSION or not except_listed:
-        return tuple(deny_words), ()
-    own = {normalize(word) for word in deny_listed}
-    kept: list[str] = []
-    warnings: list[str] = []
-    for word in deny_words:
-        forms = _deny_forms([word])
-        if (
-            word in (*_PREFIXED_DENY_WORDS, *_PAYMENT_PHRASE_WORDS)
-            and normalize(word) not in own
-            and any(_exception_conflict(e, forms) for e in except_listed)
-        ):
-            warnings.append(
-                f"[deny] except lists {_value_text(word)}, a deny word that defaults"
-                f" version {_PREFIXED_VERSION} added after this file was written;"
-                f" the word is not added for this file, so it is let through. To"
-                f" refuse it again, drop it from [deny] except"
-            )
-        else:
-            kept.append(word)
-    return tuple(kept), tuple(warnings)
-
-
 def _exceptions(
     reader: _Reader,
     listed: Sequence[str],
     merged: Sequence[str],
     deny_words: Sequence[str],
+    file_version: int,
+    own_words: set[str],
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Return the exception words in use and the warnings about dropped ones.
 
-    An exception that equals a deny word in use is refused when the file lists
-    it under ``except``; one that only came in as a later default is dropped,
-    with a warning, so the deny word keeps blocking.
+    `deny_words` are the words in use, after ``[deny] remove``. An exception
+    that equals a deny word in use is refused when the file lists it under
+    ``except``; one that only came in as a later default is dropped, with a
+    warning, so the deny word keeps blocking.
+
+    One case loads instead of failing: a file written before defaults version
+    13 whose ``except`` lists one of the words that version added
+    (`_VERSION_13_KEYS`) and does not list the word itself. That was no
+    conflict when the file was written. The exception is kept and the deny word
+    stays in use, so the exception works like any other one (it lets through
+    only a label where the word stands whole) and the word still refuses
+    everything else, also in the screen-wide search behind ``confirm_button``.
+    One warning says so. A file of version 13 keeps the error.
 
     Raises:
         SettingsError: A listed exception word equals a deny word.
@@ -1165,6 +1139,20 @@ def _exceptions(
         word = _exception_conflict(exception, deny_forms)
         if word is None:
             kept.append(exception)
+        elif (
+            normalize(exception) in listed_keys
+            and file_version < _PREFIXED_VERSION
+            and normalize(word) in _VERSION_13_KEYS
+            and normalize(word) not in own_words
+        ):
+            kept.append(exception)
+            warnings.append(
+                f"[deny] except lists {_value_text(word)}, a deny word that defaults"
+                f" version {_PREFIXED_VERSION} added after this file was written;"
+                " labels where it stands as a whole word are let through, other"
+                " labels holding it are refused. To refuse it everywhere, drop it"
+                " from [deny] except"
+            )
         elif normalize(exception) in listed_keys:
             raise reader.fail(
                 "[deny] except",
@@ -1416,9 +1404,6 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
     deny_words = _merge(
         deny_listed, deny_removed, _DENY_WORDS, defaults_version, normalize
     )
-    deny_words, let_through = _let_through_prefixed(
-        deny_words, deny_listed, except_listed, defaults_version
-    )
     deny_exceptions, except_warnings = _exceptions(
         reader,
         except_listed,
@@ -1426,6 +1411,8 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
             except_listed, deny_removed, _DENY_EXCEPTIONS, defaults_version, normalize
         ),
         deny_words,
+        defaults_version,
+        {normalize(word) for word in deny_listed},
     )
     confirm = reader.table(parsed, "confirm", _TABLE_KEYS["confirm"])
     confirm_listed = reader.strings(confirm, "confirm", "words", _confirm_identity)
@@ -1509,8 +1496,7 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
         prefix_listed, key_removed, _REFUSE_PREFIXES, defaults_version, _key_identity
     )
     warnings = (
-        let_through
-        + except_warnings
+        except_warnings
         + tuple(
             f"[keys] remove lists {key}, which is always refused;"
             " the entry has no effect"

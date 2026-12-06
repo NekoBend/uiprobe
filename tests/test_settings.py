@@ -3579,17 +3579,70 @@ def test_a_version_12_file_loads_to_a_policy_that_refuses_the_prefixed_labels(tm
         assert reasons(found, "e2") == ("deny_word",), label
 
 
+WARNING_V13 = (
+    "[deny] except lists 'recall', a deny word that defaults version 13 added"
+    " after this file was written; labels where it stands as a whole word are"
+    " let through, other labels holding it are refused. To refuse it everywhere,"
+    " drop it from [deny] except"
+)
+
+
 def test_a_version_12_file_may_except_a_version_13_word(tmp_path):
     text = v12_text().replace("except = []", 'except = ["Recall"]', 1)
     loaded = load_settings(write(tmp_path, text))
     assert loaded.deny_exceptions == ("Recall",)
-    assert "recall" not in loaded.deny_words
-    assert sum(word in loaded.deny_words for word in V13_DENY) == 40
-    assert loaded.warnings == (
-        "[deny] except lists 'recall', a deny word that defaults version 13 added"
-        " after this file was written; the word is not added for this file, so it"
-        " is let through. To refuse it again, drop it from [deny] except",
+    # The deny word stays in the list: the exception works like any other one.
+    assert "recall" in loaded.deny_words
+    assert sum(word in loaded.deny_words for word in V13_DENY) == 41
+    assert loaded.warnings == (WARNING_V13,)
+    policy = settings.policy_from_settings(loaded)
+    assert policy.deny_exceptions == ("Recall",)
+
+
+def test_the_exception_of_an_older_file_excuses_only_the_whole_word(tmp_path):
+    from tests.guards.helpers import el, reasons, run
+
+    text = v12_text().replace("except = []", 'except = ["recall"]', 1)
+    policy = settings.policy_from_settings(load_settings(write(tmp_path, text)))
+    assert reasons(run([el("e2", text="Recall")], policy=policy), "e2") == ()
+    assert reasons(run([el("e2", text="Recalling")], policy=policy), "e2") == (
+        "deny_word",
     )
+    assert reasons(run([el("e2", text="Recall it")], policy=policy), "e2") == ()
+
+
+def test_the_confirm_check_still_sees_the_word_of_an_older_exception(tmp_path):
+    from tests.guards.helpers import el, reasons, run
+
+    text = v12_text().replace("except = []", 'except = ["recall"]', 1)
+    policy = settings.policy_from_settings(load_settings(write(tmp_path, text)))
+    prompt = el("e3", text="Recall?", flags=(), cls="android.widget.TextView")
+    found = run([prompt, el("e2", text="Continue")], policy=policy)
+    assert "confirm_button" in reasons(found, "e2")
+
+
+def test_an_older_file_with_a_removed_new_word_and_its_exception_has_no_warning(
+    tmp_path,
+):
+    text = v12_text().replace("except = []", 'except = ["recall"]', 1)
+    text = text.replace("remove = []", 'remove = ["recall"]', 1)
+    loaded = load_settings(write(tmp_path, text))
+    assert loaded.warnings == ()
+    assert "recall" not in loaded.deny_words
+
+
+def test_an_older_exception_naming_the_joined_phrase_keeps_the_phrase(tmp_path):
+    from tests.guards.helpers import el, reasons, run
+
+    # "billmy" equals "bill my" once spaces are removed. remove = ["billmy"] is
+    # not the word "bill my", so the phrase stays and still refuses the row.
+    text = v12_text().replace("except = []", 'except = ["billmy"]', 1)
+    text = text.replace("remove = []", 'remove = ["billmy"]', 1)
+    loaded = load_settings(write(tmp_path, text))
+    assert "bill my" in loaded.deny_words
+    policy = settings.policy_from_settings(loaded)
+    found = run([el("e2", text="Bill my card automatically")], policy=policy)
+    assert reasons(found, "e2") == ("deny_word",)
 
 
 def test_a_version_12_file_that_lists_the_word_itself_keeps_the_conflict(tmp_path):

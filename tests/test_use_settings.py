@@ -1352,15 +1352,16 @@ RECALL_SCREEN = Screen(
     f"{SHOP}/.Recall",
     (
         El((40, 100, 280, 150), text="Recall", go="recall"),
-        El((40, 160, 280, 210), text="Repay", go="recall"),
+        El((40, 160, 280, 210), text="Recalling", go="recall"),
+        El((40, 220, 280, 270), text="Repay", go="recall"),
     ),
 )
 
 RECALL_WARNING = (
     "uiprobe: warning: [deny] except lists 'recall', a deny word that defaults"
-    " version 13 added after this file was written; the word is not added for"
-    " this file, so it is let through. To refuse it again, drop it from [deny]"
-    " except\n"
+    " version 13 added after this file was written; labels where it stands as a"
+    " whole word are let through, other labels holding it are refused. To refuse"
+    " it everywhere, drop it from [deny] except\n"
 )
 
 
@@ -1373,9 +1374,12 @@ def test_an_older_file_that_excepts_a_version_13_word_loads_and_warns(
     assert code == 0
     assert err == RECALL_WARNING
     payload = json.loads(out)
-    # The word the file lets through is pressed; the other new words still hold.
+    # Only the whole word is let through, as on main; the rest is refused.
     assert pressed(payload) == ["Recall"]
-    assert skipped(payload) == {"Repay": ["deny_word"]}
+    assert skipped(payload) == {
+        "Recalling": ["deny_word"],
+        "Repay": ["deny_word"],
+    }
 
 
 def test_a_version_13_file_that_excepts_a_version_13_word_is_still_refused(

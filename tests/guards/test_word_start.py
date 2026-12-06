@@ -444,3 +444,13 @@ def test_the_confirm_button_next_to_a_bill_row_keeps_its_refusal() -> None:
     assert "confirm_button" in reasons(
         run(_confirm_screen("Bill my card automatically?")), "e3"
     )
+
+
+def test_uncertain_normalisation_is_decided_by_the_characters() -> None:
+    # Removing U+200B composes a + U+0323 + acute without changing the length;
+    # main refused this label, so every position counts as a word start.
+    label = "á​̣ Automatically"
+    field = guards._field(label)
+    assert all(field.starts)
+    assert word_matches(label, "call")
+    assert not _pressable(label)
