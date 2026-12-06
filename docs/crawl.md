@@ -251,6 +251,8 @@ Known gaps, where a change can go unnoticed: a switch moving under the point at 
 
 The crawl never presses a switch and never switches one back. A switch that changed stays changed until someone sets it back.
 
+Checked on a real device. The press points were tried by hand on a Galaxy Z Flip8 with Android 17, on three rows: "Eye comfort shield", "Edge panels" and the "Sleeping" schedule of Do not disturb. For each, the preview with the setting on listed the row with its press point in the text part (left of the switch), the tap at that point opened the row's page (for "Edge panels", a page of another app), and the switches read the same afterwards (for "Eye comfort shield", after BACK, at 2 and at 4 seconds). The preview listed these rows only with the setting on. The crawl itself (the re-check before the send, the tap window check and the switch watch) has not yet been run on a real device.
+
 ## Crawling several devices at once
 
 Run one `uiprobe crawl` per device, each with `--serial` for its own device; each run pins that device and sends nothing to another. Give every run its own `--out DIR`, or let `runs_dir` name the folders: a name taken in the same second moves to the next number when the folder is made (`-2`, `-3`, and so on), and each run's summary shows the folder it used. Start the adb server first (for example with `adb start-server`), or pass `--no-start-server`: two runs that both start the server at the same moment are untested. Keep one app in front on each device; a run presses what is in front of it on its own device only.

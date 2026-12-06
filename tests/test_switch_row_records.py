@@ -5,6 +5,7 @@ driver writes the engine's results (also when the run ends with an error).
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from types import MethodType, SimpleNamespace
 
@@ -17,7 +18,7 @@ from tests.test_tree import (
     full_run,
     run_tree,
 )
-from uiprobe.crawl import CrawlEngine, Limits, Observation, Tap
+from uiprobe.crawl import Back, CrawlEngine, Limits, Observation, Relaunch, Tap
 from uiprobe.crawl_driver import _end
 from uiprobe.crawl_driver.loop import _LoopMixin
 from uiprobe.crawl_driver.observe import _ObserveMixin
@@ -258,10 +259,13 @@ def _close_writers():
         _OPEN.pop().close()
 
 
-def make(tmp_path, *, text=True):
+def make(tmp_path, *, text=True, back_on_other_screens=False):
     engine = CrawlEngine(
         PKG,
-        Policy(press_row_part_of_switch_rows=True),
+        Policy(
+            press_row_part_of_switch_rows=True,
+            back_on_other_screens=back_on_other_screens,
+        ),
         Limits(),
         started_at=0.0,
     )
@@ -418,3 +422,62 @@ def test_a_move_of_the_transport_between_the_agreeing_reads_is_unknown(tmp_path)
     stub.write_row_parts()
     assert [x["toggled"] for x in rows_written(tmp_path)] == ["unknown"]
     assert engine.row_parts_stopped
+
+
+OTHER_PKG = "com.sec.android.app.launcher"
+
+
+def another_apps_page():
+    """A page of another package (as Edge panels opens), with rows that a
+    press could hit."""
+    return dataclasses.replace(
+        page(("plain", "Panels", False), ("plain", "Handle", False)),
+        package=OTHER_PKG,
+        activity=".EdgeSettingMainActivity",
+    )
+
+
+def test_a_row_part_press_that_opens_another_app_is_answered_by_a_relaunch(tmp_path):
+    screen, stub, engine, _writer = _pressed_and_flipped(tmp_path)
+    foreign = Observation(another_apps_page(), OTHER_PKG, keyboard_shown=False, now=1.0)
+    # off the target: only a relaunch (no BACK by default), never a tap there
+    assert isinstance(engine.next(foreign), Relaunch)
+    # the watch waits: no result and no stop yet, the other page proves nothing
+    stub.write_row_parts()
+    assert rows_written(tmp_path) == []
+    assert not engine.row_parts_stopped
+    # the app was started again before "no change" was proved: unknown, and the
+    # feature stops for the run
+    after = engine.next(seen(screen, 2.0))
+    assert not isinstance(after, Tap) or after.element_id != "r0"  # not the row again
+    stub.write_row_parts()
+    rows = rows_written(tmp_path)
+    assert [x["toggled"] for x in rows] == ["unknown"]
+    assert rows[0]["reason"] == "the app was started again"
+    assert engine.row_parts_stopped
+
+
+def test_with_back_on_other_screens_the_watch_waits_for_the_page_it_came_from(
+    tmp_path,
+):
+    screen, stub, engine, _writer = _pressed_and_flipped_with_back(tmp_path)
+    foreign = Observation(another_apps_page(), OTHER_PKG, keyboard_shown=False, now=1.0)
+    assert isinstance(engine.next(foreign), Back)  # BACK, never a tap there
+    stub.write_row_parts()
+    assert rows_written(tmp_path) == []
+    assert not engine.row_parts_stopped
+    engine.next(seen(screen, 2.0))  # back on the pressed page: the first read
+    engine.next(seen(screen, 3.5))  # the agreeing read a second later
+    stub.write_row_parts()
+    assert [x["toggled"] for x in rows_written(tmp_path)] == [False]
+    assert not engine.row_parts_stopped
+
+
+def _pressed_and_flipped_with_back(tmp_path):
+    screen = page(("samsung", "Wi-Fi", False), ("plain", "Other", False))
+    stub, engine, writer = make(tmp_path, back_on_other_screens=True)
+    writer.write_transition_start(1, "launch")
+    writer.write_transition_end(1, screen.screen_id)
+    tap = approved_tap(stub, engine, screen, 2)
+    engine.tap_sent(tap)
+    return screen, stub, engine, writer
