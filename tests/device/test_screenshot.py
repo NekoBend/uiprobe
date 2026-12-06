@@ -1142,3 +1142,73 @@ def test_a_trailing_separator_makes_no_file_and_the_error_shows_it(
     code, _, err = shoot(capsys, fake_adb, path)
     assert (code, "cannot create" in err) == (1, True)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_the_lit_display_is_none_on_a_single_display_device(device):
+    device.screenshot()
+    assert device.screenshot_lit_display() is None
+
+
+def test_the_lit_display_is_remembered_after_a_recapture_and_then_cleared(
+    device, android
+):
+    two_displays(android, dumpsys=two_display_text(folded=True))
+    device.screenshot()
+    assert device.screenshot_lit_display() == "1"
+    script(android, PNG)
+    device.screenshot()
+    assert device.screenshot_lit_display() is None
+
+
+def test_the_lit_display_is_none_when_the_recapture_fails(device, android):
+    two_displays(android, dumpsys=two_display_text(folded=True))
+    device.screenshot()
+    two_displays(android, dumpsys="no displays here\n")
+    with pytest.raises(ScreenshotFailedError):
+        device.screenshot()
+    assert device.screenshot_lit_display() is None
+
+
+def test_json_display_is_the_image_size_when_another_display_is_on(
+    capsys, android, fake_adb, tmp_path
+):
+    two_displays(android, dumpsys=two_display_text(folded=True))
+    code, out, err = shoot(capsys, fake_adb, tmp_path / "fold.png", "--json")
+    assert (code, err) == (0, "")
+    payload = json.loads(out)
+    assert (payload["width"], payload["height"]) == (3, 2)
+    assert payload["display"] == {"width": 3, "height": 2}
+    assert "shell:wm size" not in fake_adb.requests
+
+
+def test_json_display_is_unchanged_when_display_zero_is_on(
+    capsys, android, fake_adb, tmp_path
+):
+    two_displays(android)
+    code, out, err = shoot(capsys, fake_adb, tmp_path / "open.png", "--json")
+    assert (code, err) == (0, "")
+    payload = json.loads(out)
+    assert (payload["width"], payload["height"]) == (3, 2)
+    # wm size is 320x640, turned to the landscape image.
+    assert payload["display"] == {"width": 640, "height": 320}
+
+
+def test_json_display_is_unchanged_when_the_warning_is_odd(
+    capsys, android, fake_adb, tmp_path
+):
+    script(android, b"[Warning] something else\n")
+    target = tmp_path / "odd.png"
+    code, _, _ = shoot(capsys, fake_adb, target, "--json")
+    assert code != 0
+    assert not target.exists()
+    assert "shell:wm size" not in fake_adb.requests
+    assert "shell:dumpsys display" not in fake_adb.requests
+
+
+def test_plain_output_is_the_same_when_another_display_is_on(
+    capsys, android, fake_adb, tmp_path
+):
+    two_displays(android, dumpsys=two_display_text(folded=True))
+    target = tmp_path / "fold.png"
+    code, out, _ = shoot(capsys, fake_adb, target)
+    assert (code, out) == (0, f"saved {target} (3x2, {len(SECOND_PNG)} bytes)\n")

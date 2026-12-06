@@ -56,6 +56,9 @@ class _DeviceState:
         self._several_seen = False  # see _displays_seen
         # The latest dump with several displays named another focused display.
         self._other_display = False
+        # The logical display that the latest screenshot found on, set only
+        # when `screencap` warned of several displays; else None.
+        self._screenshot_lit_display: str | None = None
         self._latest_screen: Screen | None = None
         # True when the latest screen's display came from `wm size`, False when
         # it is the extent of the dumped windows; always set with the screen.
@@ -283,6 +286,7 @@ class _DeviceState:
             self, package: str, dispatch: _Dispatch | None = None
         ) -> None: ...
         def screenshot(self) -> bytes: ...
+        def screenshot_lit_display(self) -> str | None: ...
         def display_for_image(
             self, width: int, height: int
         ) -> tuple[int, int] | None: ...

@@ -7,7 +7,10 @@ from typing import Final
 from uiprobe.adb import quote_args
 from uiprobe.also_target import HOME_COMMAND
 from uiprobe.crawl_preview import check_package
-from uiprobe.device.displays import parse_active_display_physical_id
+from uiprobe.device.displays import (
+    parse_active_display_number,
+    parse_active_display_physical_id,
+)
 from uiprobe.device.failure import _EXIT_SUFFIX, _escaped, _escaped_line, _input_failure
 from uiprobe.device.launch import (
     _FOREGROUND_LIMIT,
@@ -591,6 +594,7 @@ class _AppsMixin(_DeviceState):
                 PNG image, or the display could not be told on a device with
                 several (``details["reason"]`` is ``multiple_displays_unresolved``).
         """
+        self._screenshot_lit_display = None
         data = self._screencap()
         error = _png_error(data)
         if error is None:
@@ -600,7 +604,8 @@ class _AppsMixin(_DeviceState):
         # A device with several displays warns in text and then shows the
         # first display it finds. Take the one that is on, which `dump` reads, by
         # its physical id instead.
-        physical = parse_active_display_physical_id(self._shell("dumpsys display"))
+        text = self._shell("dumpsys display")
+        physical = parse_active_display_physical_id(text)
         if physical is None:
             msg = (
                 "this device has more than one display and uiprobe could not tell "
@@ -618,7 +623,17 @@ class _AppsMixin(_DeviceState):
         second = _png_error(shot)
         if second is not None:
             raise self._screenshot_failure(shot, second) from second
+        self._screenshot_lit_display = parse_active_display_number(text)
         return shot
+
+    def screenshot_lit_display(self) -> str | None:
+        """Return the logical display the latest `screenshot` found on, or None.
+
+        Only a screenshot that `screencap` answered with the warning of several
+        displays, and that then took the display that is on, has one; every
+        other screenshot, and a failed one, gives None. Nothing is read.
+        """
+        return self._screenshot_lit_display
 
     def _screencap(self, display: str | None = None) -> bytes:
         command = ["screencap", "-p"]

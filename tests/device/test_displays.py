@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import pytest
 
-from uiprobe.device.displays import parse_active_display_physical_id
+from uiprobe.device.displays import (
+    parse_active_display_number,
+    parse_active_display_physical_id,
+)
 
 ID_A = "1111111111111111111"
 ID_B = "2222222222222222222"
@@ -296,3 +299,14 @@ def test_a_second_mviewports_line_gives_none():
     good = make(ID_ALL, ID_ALL)
     line = good.split("\n")[1]
     assert parse_active_display_physical_id(good + line + "\n") is None
+
+
+def test_the_number_of_the_display_that_is_on():
+    assert parse_active_display_number(make(ID_ALL, ID_ALL)) == "0"
+    assert parse_active_display_number(make(ID_ALL, ID_ALL, folded=True)) == "1"
+
+
+def test_the_number_is_none_exactly_when_the_id_is_none():
+    for text in ("", "junk\n", make(ID_ALL, ID_ALL, on=(True, True))):
+        assert parse_active_display_physical_id(text) is None
+        assert parse_active_display_number(text) is None

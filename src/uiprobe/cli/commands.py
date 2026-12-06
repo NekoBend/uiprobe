@@ -553,7 +553,14 @@ def _cmd_screenshot(args: argparse.Namespace) -> int:
     width, height = check_png(png)
     # Asked before the file is made, so that nothing slow or failing comes
     # between saving and reporting the saved file.
-    display = device.display_for_image(width, height) if args.json else None
+    display = None
+    if args.json:
+        if device.screenshot_lit_display() not in {None, "0"}:
+            # Several displays, and the one that is on is not display 0: the
+            # picture is that display's, so its own size is the one to report.
+            display = (width, height)
+        else:
+            display = device.display_for_image(width, height)
     try:
         save_png(path, png)
     except FileExistsError:
