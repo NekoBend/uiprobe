@@ -121,6 +121,99 @@ def test_an_existing_folder_is_never_used(tmp_path):
     assert (target / "keep.txt").read_bytes() == b"mine"
 
 
+def test_next_names_are_tried_when_the_folder_is_taken(tmp_path):
+    (tmp_path / "run").mkdir()
+    (tmp_path / "run-2").write_bytes(b"a file")
+    writer = RunWriter.create(
+        tmp_path / "run",
+        package="p",
+        limits=Limits(depth=2, actions=3, minutes=1),
+        deny_words=[],
+        serial="emulator-5554",
+        next_names=iter([str(tmp_path / "run-2"), str(tmp_path / "run-3")]),
+    )
+    assert writer.path == tmp_path / "run-3"
+    assert names(tmp_path / "run") == []
+    assert (tmp_path / "run-2").read_bytes() == b"a file"
+
+
+def test_a_name_taken_at_the_mkdir_moves_on(tmp_path, monkeypatch):
+    real = runlog._make_dir
+    seen = []
+
+    def other_first(path):
+        seen.append(path)
+        if len(seen) == 1:
+            os.mkdir(path)  # noqa: PTH102 - the other crawl wins the name
+        real(path)
+
+    monkeypatch.setattr(runlog, "_make_dir", other_first)
+    writer = RunWriter.create(
+        tmp_path / "run",
+        package="p",
+        limits=Limits(depth=2, actions=3, minutes=1),
+        deny_words=[],
+        serial="emulator-5554",
+        next_names=iter([str(tmp_path / "run-2")]),
+    )
+    assert writer.path == tmp_path / "run-2"
+    assert names(tmp_path / "run") == []
+
+
+def test_a_next_name_gets_the_same_checks(tmp_path):
+    (tmp_path / "run").mkdir()
+    for bad in (str(tmp_path / "missing" / "run-2"), str(tmp_path / "a\0b")):
+        with pytest.raises(RunFolderError):
+            RunWriter.create(
+                tmp_path / "run",
+                package="p",
+                limits=Limits(depth=2, actions=3, minutes=1),
+                deny_words=[],
+                serial="emulator-5554",
+                next_names=iter([bad]),
+            )
+    assert names(tmp_path) == ["run"]
+
+
+def test_a_next_name_that_is_a_link_is_skipped_or_refused(tmp_path):
+    (tmp_path / "run").mkdir()
+    (tmp_path / "other").mkdir()
+    try:
+        (tmp_path / "run-2").symlink_to(tmp_path / "other", target_is_directory=True)
+    except OSError:
+        pytest.skip("this system cannot make a link here")
+    writer = RunWriter.create(
+        tmp_path / "run",
+        package="p",
+        limits=Limits(depth=2, actions=3, minutes=1),
+        deny_words=[],
+        serial="emulator-5554",
+        next_names=iter([str(tmp_path / "run-2"), str(tmp_path / "run-3")]),
+    )
+    assert writer.path == tmp_path / "run-3"
+    assert names(tmp_path / "other") == []  # never written through the link
+
+
+def test_an_exhausted_next_names_error_ends_the_call(tmp_path):
+    (tmp_path / "run").mkdir()
+
+    def none_left():
+        msg = "all taken"
+        raise RunFolderError(msg)
+        yield ""
+
+    with pytest.raises(RunFolderError, match="all taken"):
+        RunWriter.create(
+            tmp_path / "run",
+            package="p",
+            limits=Limits(depth=2, actions=3, minutes=1),
+            deny_words=[],
+            serial="emulator-5554",
+            next_names=none_left(),
+        )
+    assert names(tmp_path) == ["run"]
+
+
 def test_an_existing_file_of_that_name_is_refused(tmp_path):
     (tmp_path / "run").write_bytes(b"mine")
     with pytest.raises(RunFolderError):

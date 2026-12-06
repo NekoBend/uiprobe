@@ -82,7 +82,7 @@ def test_press_runs_a_short_crawl_on_an_emulator(fake_adb, android, capsys, tmp_
     assert lines[6] == (
         "start: the app is stopped first (am force-stop), then its launcher"
         " activity is started; what it had not saved is lost (--no-restart"
-        " starts from the screen it shows now)"
+        " skips the force-stop)"
     )
     assert lines[7] == "scroll lists with the mouse wheel: no"
     assert lines[8].startswith("stopped: ")
@@ -800,7 +800,7 @@ def test_the_locked_screen_hint_says_what_to_do():
     )
 
 
-# --- the first launch stops the app first (--no-restart keeps the screen) ---
+# --- the first launch stops the app first (--no-restart sends only the start) ---
 
 
 def _first_start_line(out: Path) -> dict[str, object]:
@@ -835,7 +835,7 @@ def test_by_default_the_app_is_stopped_before_the_first_start(
 
 
 @pytest.mark.usefixtures("here")
-def test_no_restart_starts_from_the_screen_the_app_shows(
+def test_no_restart_starts_the_app_without_a_force_stop(
     fake_adb, android, capsys, tmp_path
 ):
     android.show("browse")
@@ -844,8 +844,8 @@ def test_no_restart_starts_from_the_screen_the_app_shows(
     code, text, _err = press(capsys, fake_adb, *argv)
     assert code == 0
     assert text.splitlines()[6] == (
-        "start: the app is not stopped first; the crawl starts from the screen"
-        " the app shows now"
+        "start: the app is not stopped first; its launcher activity is started"
+        " (the app may show its first screen)"
     )
     assert not [w for w in device_writes(fake_adb) if "force-stop" in w]
     assert android.stopped == []
@@ -898,11 +898,11 @@ def test_the_plan_text_names_the_start_choice():
     assert restart[-1] == (
         "start: the app is stopped first (am force-stop), then its launcher"
         " activity is started; what it had not saved is lost (--no-restart"
-        " starts from the screen it shows now)"
+        " skips the force-stop)"
     )
     assert kept[-1] == (
-        "start: the app is not stopped first; the crawl starts from the screen"
-        " the app shows now"
+        "start: the app is not stopped first; its launcher activity is started"
+        " (the app may show its first screen)"
     )
     assert restart[:-1] == kept[:-1]
 

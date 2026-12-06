@@ -297,7 +297,13 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
     )
     assert setup.out is not None  # noqa: S101 - _crawl_policy sets it to press
     out: str = setup.out
-    shown_out = _shown(out)
+
+    def made_out() -> str:
+        """The folder this run made: the planned one, or the next free name
+        when another run took the planned name first."""
+        names = setup.next_names
+        return out if names is None or names.last is None else names.last
+
     device = Device(
         _single_serial(args),
         adb_server=args.adb_server,
@@ -393,13 +399,15 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
             record_text=record_text,
             on_progress=None if args.quiet else _ProgressPrinter(sys.stderr),
             _on_checked=show_plan,
+            _next_names=setup.next_names,
         )
     except KeyboardInterrupt as exc:
         # crawl_run wrote run.json with "interrupted" when it still could.
         if not _made_by_this_run(exc):
             return _fail(INTERRUPTED, "interrupted", as_json=args.json)
-        msg = f"interrupted; the run so far is in {shown_out}"
-        return _fail(INTERRUPTED, msg, as_json=args.json, details={"out": out})
+        made = made_out()
+        msg = f"interrupted; the run so far is in {_shown(made)}"
+        return _fail(INTERRUPTED, msg, as_json=args.json, details={"out": made})
     except NotEmulatorError as exc:
         # The check inside crawl_run answered differently from the first one:
         # nothing was written or sent; say it in the command's words.
@@ -409,7 +417,7 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
         raise refusal from None
     except UiprobeError as exc:
         if _made_by_this_run(exc):
-            exc.details.setdefault("out", out)
+            exc.details.setdefault("out", made_out())
         if not record_text:
             _hide_device_text(exc)
         raise
@@ -424,7 +432,7 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
             f"unexpected {name} {_DEVICE_TEXT_HIDDEN}", details={"type": name}
         )
         if _made_by_this_run(exc):
-            hidden.details["out"] = out
+            hidden.details["out"] = made_out()
         raise hidden from None
     moves = result.repins  # as run.json counts them
     hints = _press_hints(
@@ -436,14 +444,26 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
     if args.json:
         _emit(dumps(_press_json(plan, result, hints, moves), indent=2))
     else:
-        _emit(_press_result_text(result, hints, moves))
+        _emit(
+            _press_result_text(
+                result, hints, moves, planned=out if made_out() != out else None
+            )
+        )
     return 0
 
 
 _DEVICE_TEXT_HIDDEN: Final = "(device text not shown: record_text = false)"
 # Detail keys that carry text the device sent (a reply, a command's output, a
 # window title, a line of a dumpsys listing, an error text it caused).
-_DEVICE_TEXT_KEYS: Final = ("output", "message", "error", "window", "line", "title")
+_DEVICE_TEXT_KEYS: Final = (
+    "output",
+    "message",
+    "error",
+    "window",
+    "line",
+    "title",
+    "device_reason",
+)
 
 
 def _hide_device_text(error: UiprobeError) -> None:
@@ -674,11 +694,11 @@ _RESTART_PLAN: Final = {
     True: (
         "start: the app is stopped first (am force-stop), then its launcher"
         " activity is started; what it had not saved is lost (--no-restart"
-        " starts from the screen it shows now)"
+        " skips the force-stop)"
     ),
     False: (
-        "start: the app is not stopped first; the crawl starts from the screen"
-        " the app shows now"
+        "start: the app is not stopped first; its launcher activity is started"
+        " (the app may show its first screen)"
     ),
 }
 
@@ -772,15 +792,21 @@ def _press_hints(
     return hints
 
 
-def _press_result_text(result: CrawlResult, hints: list[str], moves: int) -> str:
+def _press_result_text(
+    result: CrawlResult, hints: list[str], moves: int, *, planned: str | None = None
+) -> str:
+    """The summary; `planned` is the plan's folder when the run used another."""
     refused = ", ".join(f"{reason} {count}" for reason, count in result.not_sent)
+    folder = f"run folder: {_shown(str(result.out))}"
+    if planned is not None:  # only when another crawl took the planned name
+        folder += f" (the planned name {_shown(planned)} was taken)"
     lines = [
         f"stopped: {result.stop_reason}",
         f"actions: {result.actions} (started; those not sent included)",
         f"screens: {result.screens}",
         f"not sent: {refused or 'none'}",
         f"transport moves: {moves}",
-        f"run folder: {_shown(str(result.out))}",
+        folder,
     ]
     lines.extend(f"note: {hint}" for hint in hints)
     return "\n".join(lines)

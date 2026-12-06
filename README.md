@@ -4,11 +4,23 @@
 
 uiprobe saves the screen structure of an Android app and sends taps, swipes and keys to it. It runs `uiautomator dump` on a device or emulator through `adb`, parses the XML, and gives you the result as a Python object, as JSON, or as an indented text tree. It uses only the Python standard library, and by default it talks only to the local adb server (`--adb-server` or `ADB_SERVER_SOCKET` can name another address; see [Options](docs/commands.md#options)).
 
+## Safe by default
+
+These are the defaults of a crawl. Most of them are settings you can change in `uiprobe.toml` or with an option; the fixed ones are named below. None is a guarantee (see [What uiprobe 0.1 does and does not do](docs/scope.md) and [Safety](docs/safety.md)).
+
+- `crawl` previews and presses nothing until you give `--press` (or set `press = true` in the settings file).
+- A pressing crawl runs on an emulator only. A real device needs `--allow-real-device` on every run; the settings file cannot give it.
+- By default it does not press an element with a deny word (`[deny] words`; `[deny] except` and `[deny] except_phrases` let some through), a confirm button on a screen where a deny word appears anywhere (`[confirm] words`), a dialog's positive button (`refuse_dialog_confirm`), or any element of a screen that says it cannot be undone (`refuse_irreversible_screens`).
+- By default it does not press switches, checkboxes and radio buttons (`skip_toggles`), sliders (`skip_sliders`), or elements with no label (`tap_unlabeled`). Text fields and password fields are never pressed, and the crawl never types; no setting changes that.
+- By default it presses only in the app you name; `also_target` adds packages. A tap goes out only when the window at its point belongs to the app, checked at the last read before the tap (`--no-tap-window-check` turns it off). See [Safety](docs/safety.md).
+- On a screen of another app it starts your app again. It presses BACK there only with `--back-on-other-screens` or `back_on_other_screens = true`; that BACK goes to the window that has the focus.
+- It does not scroll unless you ask (`--scroll` or `scroll_lists = true`). The settings file `uiprobe init` writes stops a run after 300 actions or 30 minutes (`[limits]`, `--actions`, `--minutes`); a slow read can run past the time.
+
 ## Status
 
 uiprobe is alpha software: the command line, the JSON formats and the Python API may change in any later version. This is a development snapshot, version 0.1.0a1.dev0; no alpha is tagged yet.
 
-Eleven commands exist: `devices`, `dump`, `screenshot`, `find`, `tap`, `swipe`, `key`, `type`, `launch`, `crawl` and `init`. By default `crawl` previews: it shows what a crawl would press on the screen showing now and presses nothing. `crawl --press --out DIR` crawls for real, and so does `crawl --out DIR` when the settings file says `press = true` (with `runs_dir` in the file, `--out DIR` can be left out): it presses on an emulator only (unless `--allow-real-device` is given, on every run), force-stops the app and then starts it (unless `--no-restart`), losing what it had not saved, scrolls no list unless asked (`[rules] scroll_lists = true` or `--scroll`: a mouse wheel turn, one way only, never a swipe, and only where the device's `input` lists it, to reach the rows below the fold; an app's own view can react to the wheel, see [Safety](docs/safety.md#a-wheel-scroll-from-the-crawl)), stops at the settings file's `[limits]` (300 sent actions, 30 minutes and 5 screens deep on one path in the file `uiprobe init` writes) unless told otherwise, and records every step in a new folder. Other ways of operating the app are planned. The guards have been checked only on Android emulators; real devices and other Android versions may behave differently.
+Thirteen commands exist: `devices`, `dump`, `screenshot`, `find`, `tap`, `swipe`, `key`, `type`, `launch`, `crawl`, `diagnose`, `tree` and `init`. By default `crawl` previews: it shows what a crawl would press on the screen showing now and presses nothing. `crawl PACKAGE --press --out DIR` crawls for real, and so does `crawl PACKAGE --out DIR` when the settings file says `press = true` (with `runs_dir` in the file, `--out DIR` can be left out): it presses on an emulator only (unless `--allow-real-device` is given, on every run), force-stops the app and then starts it (with `--no-restart`, only the start), losing what it had not saved, scrolls no list unless asked (`[rules] scroll_lists = true` or `--scroll`: a mouse wheel turn, one way only, never a swipe, and only where the device's `input` lists it, to reach the rows below the fold; an app's own view can react to the wheel, see [Safety](docs/safety.md#a-wheel-scroll-from-the-crawl)), stops at the settings file's `[limits]` (300 sent actions and 30 minutes in the file `uiprobe init` writes) unless told otherwise, taps at most `[limits] depth` screens deep on one path (5 in that file), and records every step in a new folder. Other ways of operating the app are planned. The guards have been checked mostly on Android emulators, and in a few supervised runs on Samsung Galaxy phones (Android 16 and 17, including a foldable); other devices and Android versions may behave differently.
 
 ## Safety
 
@@ -77,7 +89,7 @@ Add `--json` to get JSON instead of text (`uiprobe dump --json`), or `--brief` f
 | `tap` | Taps or long-presses an element or a point. | [Tapping](docs/commands.md#tapping) |
 | `swipe` | Drags one finger, or scrolls in a direction. | [Swiping and scrolling](docs/commands.md#swiping-and-scrolling) |
 | `key` | Presses one key. | [Pressing keys](docs/commands.md#pressing-keys) |
-| `type` | Types ASCII text into the focused field. | [Typing text](docs/commands.md#typing-text) |
+| `type` | Types ASCII text into the focused field. For other text, see [pasting](docs/commands.md#non-ascii-text-such-as-japanese). | [Typing text](docs/commands.md#typing-text) |
 | `launch` | Starts an app and waits until it is in front. | [Launching an app](docs/commands.md#launching-an-app) |
 | `crawl` | Previews what a crawl would press, using the settings file; with `--press` (or `press = true` in the file), crawls for real into a run folder. | [Crawling an app](docs/crawl.md) |
 | `diagnose tap-window` | Tells why the crawl's tap window check cannot read a device, in a report with no device values; presses nothing. | [Diagnosing the tap window check](docs/commands.md#diagnosing-the-tap-window-check) |
@@ -105,6 +117,7 @@ uiprobe connects only to the adb server, which is on `127.0.0.1:5037` unless you
 
 ## Documentation
 
+- [docs/scope.md](docs/scope.md): what uiprobe 0.1 does and does not do.
 - [docs/commands.md](docs/commands.md): every command, the options and the environment variables.
 - [docs/crawl.md](docs/crawl.md): previewing a crawl and the pressing crawl (`--press`), with the reasons, deny words and limits.
 - [docs/settings.md](docs/settings.md): the settings file `uiprobe.toml` and `uiprobe init`; `crawl` and `key` read it.

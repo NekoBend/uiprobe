@@ -33,7 +33,7 @@ build-backend = "uv_build"
 dev = [
     "pytest>=9.2.0",
     "ruff==0.17.6",
-    "ty==0.0.110",
+    "ty==0.0.113",
 ]
 
 [tool.ruff.lint]
@@ -108,6 +108,11 @@ unused-ignore-comment = "error"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
+# If one test runs longer than this (setup, call and teardown together; a
+# failure in setup or call stops the timer before teardown), print the stack
+# of every thread to show where a hang stands. The timeout itself does not
+# fail the test.
+faulthandler_timeout = 120
 # An exception that escapes a thread or a __del__ (for example an unclosed
 # socket) must fail the run instead of scrolling by as a warning.
 filterwarnings = [

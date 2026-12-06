@@ -31,6 +31,8 @@ e1 FrameLayout
 
 Add `--json` to get JSON instead of text (`uiprobe dump --json`).
 
+When `uiautomator dump` fails (exit 11, `dump_failed`), the device usually prints why, for example `ERROR: could not get idle state.` (the screen never settles) or `null root node returned by UiTestAutomationBridge.`. uiprobe shows that text at the end of the error message: `uiautomator dump failed (the device said: could not get idle state.)`. The text is the device's own output of the same dump command; nothing extra is sent. It is cleaned before it is shown: control and escape characters are removed, runs of white space become one space, a leading `ERROR:` is dropped and it is cut to 200 characters. If nothing printable is left, or the dump timed out, the message stays `uiautomator dump failed`. A crawl does not write this text into its run folder (see [Crawling an app](crawl.md)). The text comes from the device and can name things on it, such as a package or a path; it is shown in the message and in `details.device_reason` of `--json`, so check it before sharing an error output.
+
 ### Short view with `--brief`
 
 A real screen is mostly containers with no text, so the full tree can run to over a hundred lines. `uiprobe dump --brief` prints a shorter text view. It is opt-in: `uiprobe dump` without it prints the full tree as before.
@@ -89,7 +91,7 @@ With `--json` the result is a `uiprobe.screenshot/1` document, see [Output forma
 
 | Option | Matches |
 | --- | --- |
-| `--text TEXT` | The element's text. Spaces and line breaks at both ends are ignored on both sides, because some Android versions put a line break in front of a text. Otherwise the text must be equal. |
+| `--text TEXT` | The element's text. Spaces and line breaks at both ends are ignored on both sides, because some Android versions put a line break in front of a text. The text is first compared literally. Only when that finds nothing is it compared again with invisible characters ignored on both sides, so `Wi-Fi` matches a label written with a zero-width space inside when no label reads exactly `Wi-Fi` (a literal match is never joined by one that needs the second reading, and a text that is empty without these characters is only compared literally; the output shows the label as the device has it). The invisible characters are: zero-width space, zero-width non-joiner, zero-width joiner, word joiner, byte order mark (U+FEFF), soft hyphen, the left-to-right and right-to-left marks, the bidi embedding and override controls (U+202A to U+202E) and the bidi isolates (U+2066 to U+2069). No other character is ignored (a no-break space or an ideographic space is not). Otherwise the text must be equal. |
 | `--id ID` | The resource id, equal to the full id (`com.example.shop:id/login`) or to the part after `:id/` (`login`). |
 | `--desc DESC` | The content description, equal. |
 
@@ -264,6 +266,28 @@ Each piece is sent once and must report exit status 0 and print nothing else; ot
 
 With `--json` the result is `{"schema": "uiprobe.action/1", "action": "type", "length": 11, "device": {"serial": ...}, "captured_at": ...}`. `length` is the number of characters of the text that was given, all of which were sent with exit status 0. The text itself is never written to the output, because it can be a password. It is still visible elsewhere: on this computer, `TEXT` is an argument of the `uiprobe` process, so tools that list processes and the shell history can show it; on the device, each piece is an argument of the `input text` command while it runs, so a tool that lists the device's processes at that moment may show it (not measured). Do not type a secret you would not show there.
 
+### Non-ASCII text, such as Japanese
+
+`type` refuses non-ASCII text because Android's `input text` did not type it on any emulator tried (API 24, 30 and 36). uiprobe refuses before anything is sent, so you get the usage error above (exit 2) and not garbled text in the field.
+
+You can enter such text by pasting it. You do the copying; uiprobe presses the paste key:
+
+1. Copy the text on the device (or set the clipboard with your usual tool).
+2. Focus the field, for example `uiprobe tap --text "Search"` (an empty field may have no text; use `--id` or `--desc` then).
+3. Press paste: `uiprobe key KEYCODE_PASTE`.
+4. Check the result with `uiprobe dump` or `uiprobe find --text "..."`.
+
+`KEYCODE_PASTE` is not in the built-in refused-key lists, so `key` sends it. A settings file can add it to `[keys] refuse`; then `key` refuses it like any other listed key.
+
+On this path uiprobe does not check:
+
+- what is on the clipboard;
+- that a field has focus, or which app is in front;
+- that the field is not a password field;
+- that the paste landed. `key` reports success (`pressed key KEYCODE_PASTE`, or the JSON result with `--json`) when the device reported exit status 0 for the key event; the app can still ignore the key or paste something else.
+
+uiprobe does not set the clipboard itself. On the emulators tried (API 24, 36 and 37) the clipboard service is listed by `cmd -l`, but `cmd clipboard` has no shell command, so the plain shell command for it is not available there. A way for uiprobe to do this may come later; nothing is promised.
+
 ## Launching an app
 
 `uiprobe launch PACKAGE` starts an app through its launcher activity and waits until it is the app in front. `PACKAGE` follows the Android package rule: two or more dot-separated segments, each an ASCII letter followed by ASCII letters, digits or underscores, at most 255 characters. Anything else is a usage error (exit 2) before the adb server is contacted, so a name can never carry shell syntax to the device.
@@ -324,7 +348,7 @@ Limit: the `LaunchState:` values seen and accepted are `COLD`, `WARM`, `HOT` and
 
 With `--json` the result is a `uiprobe.action/1` object (see [Output formats](output.md)); `restart` is always written.
 
-`uiprobe launch` stops the app only with `--restart`. A pressing crawl has the opposite default: `uiprobe crawl PACKAGE --press --out DIR` (or `uiprobe crawl PACKAGE --out DIR` with `press = true` in the settings file) force-stops the app and then starts its launcher activity; which screen the app then shows is up to the app (as with `other_activity` above: Settings on API 36 and 37 emulators brought back another package's search screen after a force-stop). `--no-restart` turns the force-stop off, so the crawl starts from the screen the app shows now (see [Pressing crawl](crawl.md#pressing-crawl---press)). `--no-restart` is used only when the crawl presses (with `--press`, or with `press = true` in the settings file); given to a preview, it is a usage error.
+`uiprobe launch` stops the app only with `--restart`. A pressing crawl has the opposite default: `uiprobe crawl PACKAGE --press --out DIR` (or `uiprobe crawl PACKAGE --out DIR` with `press = true` in the settings file) force-stops the app and then starts its launcher activity; which screen the app then shows is up to the app (as with `other_activity` above: Settings on API 36 and 37 emulators brought back another package's search screen after a force-stop). `--no-restart` turns the force-stop off, but the launcher activity is still started, so many apps show the screen that was open and some go back to their first screen (Settings on an API 37 emulator did; see [Pressing crawl](crawl.md#pressing-crawl---press)). `--no-restart` is used only when the crawl presses (with `--press`, or with `press = true` in the settings file); given to a preview, it is a usage error.
 
 ## Diagnosing the tap window check
 

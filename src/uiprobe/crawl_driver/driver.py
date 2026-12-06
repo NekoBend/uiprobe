@@ -36,7 +36,7 @@ from uiprobe.guards import PERMISSION_PACKAGES, Policy
 from uiprobe.runlog import RunFolderError, RunWriter
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from uiprobe.device import Device
@@ -150,6 +150,7 @@ def crawl(
     record_text: bool = True,
     on_progress: Callable[[Progress], None] | None = None,
     _on_checked: Callable[[bool | None], None] | None = None,
+    _next_names: Iterator[str] | None = None,
 ) -> CrawlResult:
     """Crawl `package` on `device`, pressing what the guards allow, into `out`.
 
@@ -176,7 +177,9 @@ def crawl(
     again. When `stop` or the time limit ends the run between the two, the
     start is not sent (``start_not_sent``) and the summary says the app was
     stopped but not started. ``restart=False`` sends only the start, so the
-    crawl begins on the screen the app shows now. Earlier versions behaved
+    crawl begins wherever the app comes to when its launcher activity is
+    started: many apps show the screen that was open, some show their
+    first screen. Earlier versions behaved
     as ``restart=False``. Every launch and relaunch reads the app's launcher
     activity with ``cmd package resolve-activity`` right before its start
     and starts it with ``am start -W`` (`Device.launch`); when it cannot be
@@ -346,6 +349,7 @@ def crawl(
             record_text=record_text,
             on_progress=on_progress,
             on_checked=_on_checked,
+            next_names=_next_names,
         )
     finally:
         device.set_pin_watch(caller_watch)
@@ -369,6 +373,7 @@ def _crawl_on(
     record_text: bool,
     on_progress: Callable[[Progress], None] | None,
     on_checked: Callable[[bool | None], None] | None,
+    next_names: Iterator[str] | None,
 ) -> CrawlResult:
     """`crawl` after its arguments were checked: pin, check, run."""
     forget_displays(device)  # several displays seen count within one run
@@ -424,6 +429,7 @@ def _crawl_on(
         scroll_amount=limits.scroll_amount,
         scroll_incidents=limits.scroll_incidents,
         scroll_input=wheel,
+        next_names=next_names,
     )
     try:
         run = _Run(

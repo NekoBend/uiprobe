@@ -1225,12 +1225,13 @@ _ESCAPED_RANGES = [
     (0x2028, 0x2029),
     (0x202A, 0x202E),
     (0x2066, 0x2069),
+    (0x206A, 0x206F),
 ]
 _ESCAPED_CODE_POINTS = [
     code for low, high in _ESCAPED_RANGES for code in range(low, high + 1)
 ]
 # Neighbours of the ranges, and text, that must stay as they are in JSON.
-_PLAIN_CHARS = ["\u00a0", "\u00a1", "\u200d", "\u2030", "\u206a", "\u3042", "a", "~"]
+_PLAIN_CHARS = ["\u00a0", "\u00a1", "\u200c", "\u200d", "\u2030", "\u3042", "a", "~"]
 
 
 @pytest.mark.parametrize("code", _ESCAPED_CODE_POINTS, ids=hex)
@@ -1669,3 +1670,29 @@ def test_a_parent_cycle_does_not_hang_the_descendant_walk():
     with pytest.raises(ElementNotVisibleError) as info:
         screen.tap_point(screen.elements[0])
     assert info.value.details["covered_by"] == "e3"
+
+
+@pytest.mark.parametrize(
+    ("text", "escaped"),
+    [
+        ("\u206a", "\\u206a"),
+        ("\u200b", "\\u200b"),
+        ("\x7f\x9b", "\\u007f\\u009b"),
+        ("\u2028\u2029", "\\u2028\\u2029"),
+        ("\U000e0001", "\\udb40\\udc01"),
+        ("\u0378", "\\u0378"),
+    ],
+)
+def test_json_escapes_format_and_unassigned_characters(text, escaped):
+    from uiprobe._json import dumps
+
+    out = dumps({"k": text})
+    assert out == f'{{"k": "{escaped}"}}'
+    assert json.loads(out) == {"k": text}
+
+
+def test_json_keeps_printable_text_as_it_is():
+    from uiprobe._json import dumps
+
+    value = {"k": "ログイン \u00e9 \u00a0 \u200d \U0001f600"}
+    assert dumps(value) == json.dumps(value, ensure_ascii=False)
