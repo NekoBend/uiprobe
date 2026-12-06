@@ -3835,7 +3835,7 @@ def test_a_version_13_file_keeps_a_removed_version_14_word_out(tmp_path):
 
 
 def test_a_version_14_file_without_a_version_14_word_does_not_get_it_back(tmp_path):
-    text = render_default_settings().replace('    "recall",\n', "", 1)
+    text = version_text(14).replace('    "recall",\n', "", 1)
     assert '"recall"' not in text
     loaded = load_settings(write(tmp_path, text))
     assert "recall" not in loaded.deny_words
@@ -3870,7 +3870,7 @@ def test_policy_still_refuses_an_exception_equal_to_a_deny_word():
 
 
 def test_a_version_14_file_may_not_except_a_version_14_word(tmp_path):
-    text = render_default_settings().replace("except = []", 'except = ["recall"]', 1)
+    text = version_text(14).replace("except = []", 'except = ["recall"]', 1)
     refused(write(tmp_path, text), "[deny] except", "equals the deny word 'recall'")
 
 
