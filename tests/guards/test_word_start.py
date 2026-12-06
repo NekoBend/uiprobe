@@ -67,7 +67,6 @@ def test_a_latin_word_matches_where_a_word_starts(word: str, text: str) -> None:
         ("call", "Recall"),
         ("call", "Scallop"),
         ("call", "Basically"),
-        ("send", "Resend"),
         ("order", "Recorder"),
         ("order", "Border"),
         ("cart", "Descartes"),
@@ -132,15 +131,15 @@ def test_the_start_rule_applies_to_words_the_caller_adds() -> None:
 @pytest.mark.parametrize(
     ("value", "word"),
     [
-        ("Send", "send"),
-        ("send", "SEND"),
-        ("SENDING", "send"),
-        ("\uff33\uff25\uff2e\uff24", "send"),
+        ("Delete", "delete"),
+        ("delete", "DELETE"),
+        ("DELETED", "delete"),
+        ("\uff24\uff25\uff2c\uff25\uff34\uff25", "delete"),
     ],
 )
 def test_case_and_width_are_still_normalised(value: str, word: str) -> None:
     assert word_matches(value, word)
-    assert not word_matches("Resend", "send")
+    assert not word_matches("Undelete", "delete")
 
 
 def test_the_boundary_is_defined_in_one_place() -> None:
@@ -372,6 +371,10 @@ def test_the_money_word_set_is_one_named_constant() -> None:
         "checkout",
         "check out",
         "subscribe",
+        "transfer",
+        "withdraw",
+        "donate",
+        "send",
     } == guards.SUBSTRING_DENY_WORDS
     for word in guards.SUBSTRING_DENY_WORDS:
         assert word in DEFAULT_DENY_WORDS
@@ -518,3 +521,11 @@ def test_a_user_word_with_a_leading_space_keeps_substring_matching() -> None:
     assert not guards._word(" ship").at_start
     assert word_matches("Reship", " ship")
     assert guards._word("ship").at_start
+
+
+@pytest.mark.parametrize(
+    "label",
+    ["Autotransfer", "Autowithdraw", "Autodonate", "Quicksend $50", "Resend code"],
+)
+def test_the_money_or_goods_words_still_match_inside_a_word(label: str) -> None:
+    assert not _pressable(label)

@@ -76,7 +76,8 @@ payment phrases (``bill my``, ``charge my card``, ``card ending``), no rules
 or keys, and it changed the matching: an English deny word matches only where
 it begins a word of a text, description or hint (see
 `uiprobe.guards.word_matches`), except the money words ``pay``, ``buy``,
-``purchase``, ``checkout`` and ``subscribe``, which still match inside a word;
+``purchase``, ``checkout``, ``subscribe``, ``transfer``, ``withdraw``, ``donate``
+and ``send``, which still match inside a word;
 the new words keep prefixed labels refused. A file written at version 13 or
 older receives the 41 new words without an edit (``[deny] remove`` takes them
 out like any other word) but keeps substring matching for every word until it
@@ -705,7 +706,8 @@ def render_default_settings() -> str:
         "# description or hint, a word in Latin letters counts only where it",
         '# begins a word ("call" matches "Calling" and "Re call", not',
         '# "Automatically"); words in other scripts, the money words (pay, buy,',
-        "# purchase, checkout, subscribe) and every word in a resource id count",
+        "# purchase, checkout, subscribe, transfer, withdraw, donate, send) and",
+        "# every word in a resource id count",
         "# anywhere.",
         *_toml_list("words", _current(_DENY_WORDS)),
         "# Exception words, none by default. A deny word found inside one of these",

@@ -49,6 +49,7 @@ MATCHES = [
     ("post", "Posture"),
     ("order", "Orderer"),
     ("order", "Re order"),
+    ("send", "Resend"),
 ]
 
 
@@ -60,7 +61,6 @@ NO_MATCHES = [
     ("log out", "log in"),
     ("order", "Recorder"),
     ("call", "Automatically"),
-    ("send", "Resend"),
     ("sign in", "Designing"),
 ]
 

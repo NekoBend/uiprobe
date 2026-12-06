@@ -256,12 +256,25 @@ _PAYMENT_PHRASE_WORDS: Final[tuple[str, ...]] = (
 # are found inside a longer word too ("Quickpay", "Autopay"). Every
 # other English deny word matches only where a word starts (`_visible_starts`).
 # A miss on one of these is the costliest one (a press that spends money), so
-# they keep the widest reading; "pay" and "buy" are the certain members. The
+# they keep the widest reading; "pay" and "buy" are the certain members, and
+# "transfer", "withdraw", "donate" and "send" (money or goods moving) were
+# added on the owner's choice ("Autotransfer", "Quicksend"). The
 # set holds deny words as written in `DEFAULT_DENY_WORDS`; a word of a user (a
 # settings file, ``--deny``) is judged by the same list after `normalize`, so
 # a user's "pay" is a money word and a user's "ship" is not.
 SUBSTRING_DENY_WORDS: Final[frozenset[str]] = frozenset(
-    {"pay", "buy", "purchase", "checkout", "check out", "subscribe"}
+    {
+        "pay",
+        "buy",
+        "purchase",
+        "checkout",
+        "check out",
+        "subscribe",
+        "transfer",
+        "withdraw",
+        "donate",
+        "send",
+    }
 )
 
 # Chinese deny words, added in defaults version 13 (see docs/crawl.md). Always
