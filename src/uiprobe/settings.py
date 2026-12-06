@@ -69,9 +69,24 @@ not in ``confirm_words``: a dialog button whose whole label is one of them is
 refused, a longer label that merely starts with one is not
 (`DIALOG_ONLY_EXACT_LABELS`). An ``on`` or ``オン`` that an older file lists
 by hand stays a confirm word.
-Version 14 added the rule ``press_row_part_of_switch_rows`` (a missing one reads
-`PRESS_ROW_PART_OF_SWITCH_ROWS`, False); a file written at version 14 must have
-it, and an older uiprobe refuses a version 14 file. With true, a pressing crawl
+Version 13 added the Chinese deny words (no rules or keys).
+Version 14 added 38 prefixed English deny words (``repay``, ``reorder``,
+``autopay``, ``recall``, ...; `uiprobe.guards._PREFIXED_DENY_WORDS`) and three
+payment phrases (``bill my``, ``charge my card``, ``card ending``), no rules
+or keys, and it changed the matching: an English deny word matches only where
+it begins a word of a text, description or hint (see
+`uiprobe.guards.word_matches`), except the money words ``pay``, ``buy``,
+``purchase``, ``checkout``, ``subscribe``, ``transfer``, ``withdraw``, ``donate``
+and ``send``, which still match inside a word;
+the new words keep prefixed labels refused. A file written at version 13 or
+older receives the 41 new words without an edit (``[deny] remove`` takes them
+out like any other word) but keeps substring matching for every word until it
+is upgraded (`Settings.word_start`, `Policy.word_start`). If its ``[deny]
+except`` lists one of the new words, the word is not added for that file, with
+a warning, as for the Chinese words.
+Version 15 added the rule ``press_row_part_of_switch_rows`` (a missing one reads
+`PRESS_ROW_PART_OF_SWITCH_ROWS`, False); a file written at version 15 must have
+it, and an older uiprobe refuses a version 15 file. With true, a pressing crawl
 may press the text part of a switch row of one of two fixed shapes, never its
 switch, and stops doing so for the run when a switch changed or a result is
 unknown (see `uiprobe.guards.switchrows`). It counts only while ``skip_toggles``
@@ -151,6 +166,8 @@ from typing import TYPE_CHECKING, Final
 from uiprobe.crawl_preview import check_package
 from uiprobe.device import DEVICE_WIDE_KEY_PREFIXES, DEVICE_WIDE_KEYS, FIXED_DEVICE_KEYS
 from uiprobe.guards import (
+    _PAYMENT_PHRASE_WORDS,
+    _PREFIXED_DENY_WORDS,
     _STATE_DENY_WORDS,
     _ZH_HANS_DENY_WORDS,
     _ZH_HANT_DENY_WORDS,
@@ -200,7 +217,7 @@ __all__ = [
 
 SETTINGS_FILE: Final = "uiprobe.toml"
 FORMAT_VERSION: Final = 1
-DEFAULTS_VERSION: Final = 14
+DEFAULTS_VERSION: Final = 15
 MAX_SETTINGS_BYTES: Final = 1024 * 1024
 
 # Every default list item with the defaults version that introduced it. Each
@@ -232,10 +249,16 @@ MAX_SETTINGS_BYTES: Final = 1024 * 1024
 # Version 12 added the dialog labels on and オン (`_EXACT_LABELS`), which count
 # only as the whole label of a button on a dialog; they are not confirm words.
 # Version 13 added the Chinese deny words (Simplified and Traditional).
-# Version 14 added the rule press_row_part_of_switch_rows (no list items; a
+# Version 14 added the prefixed English deny words (repay, recall, autopay, ...;
+# `_PREFIXED_DENY_WORDS`), the payment phrases (`_PAYMENT_PHRASE_WORDS`) and the
+# word-start rule for English deny words (`Policy.word_start`): a file written
+# at version 13 or older keeps substring matching for every word until it is
+# upgraded (`Settings.word_start`). Those files receive the 41 new words through
+# the _LATER_DENY map, like the state words of version 7.
+# Version 15 added the rule press_row_part_of_switch_rows (no list items; a
 # missing one reads PRESS_ROW_PART_OF_SWITCH_ROWS, False). This constant and
 # DEFAULTS_VERSION are what to bump if another version comes first.
-_ROW_PART_VERSION: Final = 14
+_ROW_PART_VERSION: Final = 15
 _LATER_DENY: Final[dict[str, int]] = {
     "やり直": 2,
     "元に戻": 2,
@@ -245,16 +268,24 @@ _LATER_DENY: Final[dict[str, int]] = {
     **dict.fromkeys(
         (*_ZH_SHARED_DENY_WORDS, *_ZH_HANS_DENY_WORDS, *_ZH_HANT_DENY_WORDS), 13
     ),
+    **dict.fromkeys((*_PREFIXED_DENY_WORDS, *_PAYMENT_PHRASE_WORDS), 14),
 }
 # The [deny] except list has no built-in words. One added later starts at the
 # next defaults version (raise DEFAULTS_VERSION with it); before that, the
 # test that no default is tagged beyond the current version fails.
-_FIRST_EXCEPT: Final = 15
-# The defaults version that added the Chinese deny words, and the words.
+_FIRST_EXCEPT: Final = 16
+# The defaults versions that added the Chinese deny words and the prefixed
+# English words with the payment phrases, and each of those words with its
+# version (`_let_through_later`).
 _CHINESE_VERSION: Final = 13
+_PREFIXED_VERSION: Final = 14
 _CHINESE_DENY_WORDS: Final = frozenset(
     (*_ZH_SHARED_DENY_WORDS, *_ZH_HANS_DENY_WORDS, *_ZH_HANT_DENY_WORDS)
 )
+_LATER_DENY_VERSIONS: Final[dict[str, int]] = {
+    **dict.fromkeys(_CHINESE_DENY_WORDS, _CHINESE_VERSION),
+    **dict.fromkeys((*_PREFIXED_DENY_WORDS, *_PAYMENT_PHRASE_WORDS), _PREFIXED_VERSION),
+}
 # The dialog exact labels (`DIALOG_ONLY_EXACT_LABELS`) came with version 12.
 # A file lists them under [confirm] words, but they are not confirm words.
 _FIRST_EXACT: Final = 12
@@ -437,7 +468,7 @@ class Settings:
     `DEFAULT_SCROLLS_PER_SCREEN`, `DEFAULT_SCROLL_AMOUNT` and
     `DEFAULT_SCROLL_INCIDENTS`), added with defaults version 11.
     ``press_row_part_of_switch_rows`` (default
-    `PRESS_ROW_PART_OF_SWITCH_ROWS`, False), added with defaults version 14,
+    `PRESS_ROW_PART_OF_SWITCH_ROWS`, False), added with defaults version 15,
     is the last field.
     """
 
@@ -500,7 +531,14 @@ class Settings:
     # are listed under ``[confirm] words`` in a file, but they are not confirm
     # words.
     dialog_exact_labels: tuple[str, ...] = DIALOG_ONLY_EXACT_LABELS
-    # Added with defaults version 14: press the text part of a switch row of
+    # Added with defaults version 14: whether an English deny word matches only
+    # where a word starts (`Policy.word_start`). False for a file of an older
+    # version, which keeps substring matching for every word until upgraded.
+    # Left out (None), `policy_from_settings` follows `defaults_version`: False
+    # up to version 13, True from version 14, so a `Settings` built from the
+    # fields of an older version decides as that version did.
+    word_start: bool | None = None
+    # Added with defaults version 15: press the text part of a switch row of
     # one of two fixed shapes (off by default; `Policy` has the same field).
     press_row_part_of_switch_rows: bool = PRESS_ROW_PART_OF_SWITCH_ROWS
 
@@ -587,6 +625,11 @@ def policy_from_settings(
         deny_exceptions=settings.deny_exceptions,
         confirm_words=settings.confirm_words,
         dialog_exact_labels=settings.dialog_exact_labels,
+        word_start=(
+            settings.defaults_version >= _PREFIXED_VERSION
+            if settings.word_start is None
+            else settings.word_start
+        ),
         irreversible_phrases=settings.irreversible_phrases,
         skip_irreversible=settings.refuse_irreversible_screens,
         tap_unlabeled=settings.tap_unlabeled
@@ -681,13 +724,19 @@ def render_default_settings() -> str:
         '# runs_dir = "uiprobe-runs"',
         "",
         "[deny]",
-        "# Never press an element that contains one of these words.",
+        "# Never press an element that holds one of these words. In a text,",
+        "# description or hint, a word in Latin letters counts only where it",
+        '# begins a word ("call" matches "Calling" and "Re call", not',
+        '# "Automatically"); words in other scripts, the money words (pay, buy,',
+        "# purchase, checkout, subscribe, transfer, withdraw, donate, send) and",
+        "# every word in a resource id count",
+        "# anywhere.",
         *_toml_list("words", _current(_DENY_WORDS)),
         "# Exception words, none by default. A deny word found inside one of these",
         "# words does not count where the word stands whole in a text: with",
-        '# "automatically" here, "call" no longer refuses "Automatically". An',
+        '# "calling" here, "call" no longer refuses "Calling". An',
         "# element holding the word is then pressed unless another deny word",
-        '# matches, also "Bill my card automatically"; that is your',
+        '# matches, also "Start calling"; that is your',
         "# responsibility. A word here excuses every deny word, also the ones you",
         '# add. Any other word that holds a deny word is still refused. "remove"',
         "# also takes words out of this list.",
@@ -1119,40 +1168,52 @@ def _merge(
     return tuple(item for key, item in items.items() if key not in gone)
 
 
-def _let_through_chinese(
+def _let_through_later(
     deny_words: Sequence[str],
     deny_listed: Sequence[str],
     except_listed: Sequence[str],
     file_version: int,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Return the deny words without the version 13 words that the file lists
-    under ``[deny] except``, and one warning for each.
+    """Return the deny words without the later words that the file lists under
+    ``[deny] except``, and one warning for each.
 
-    Version 13 added the Chinese deny words (`_CHINESE_DENY_WORDS`). A file
-    written at an older version may already list one of them under
-    ``[deny] except`` (``关闭``), which was no conflict then. Such a file must
-    still load, and decide for that word exactly as before: the word is not
-    added for it, as if it were under ``[deny] remove``, and the exception stays
-    as written. The other new words are added. A file of version 13 or later
-    keeps the strict conflict error (`_exceptions`).
+    Version 13 added the Chinese deny words (`_CHINESE_DENY_WORDS`) and version
+    14 the prefixed English words and the payment phrases
+    (`_PREFIXED_DENY_WORDS`, `_PAYMENT_PHRASE_WORDS`); `_LATER_DENY_VERSIONS`
+    names each word's version. A file written at an older version may already
+    list one of them under ``[deny] except`` (``关闭``, ``recall``), which was
+    no conflict then. Such a file must still load, and decide for that word
+    exactly as before: the word is not added for it, as if it were under
+    ``[deny] remove``, and the exception stays as written. The other new words
+    are added. A file of the word's version or later keeps the strict conflict
+    error (`_exceptions`).
     """
-    if file_version >= _CHINESE_VERSION or not except_listed:
+    if not except_listed or file_version >= DEFAULTS_VERSION:
         return tuple(deny_words), ()
     own = {normalize(word) for word in deny_listed}
     # The exception keys once, not once per word (`_exception_conflict` would
-    # compute each of them again for every one of the Chinese words).
+    # compute each of them again for every one of the later words).
     keys = {_exception_key(exception) for exception in except_listed}
     kept: list[str] = []
     warnings: list[str] = []
     for word in deny_words:
+        version = _LATER_DENY_VERSIONS.get(word, 0)
+        forms = _deny_forms([word])
         if (
-            word in _CHINESE_DENY_WORDS
+            file_version < version
             and normalize(word) not in own
-            and not keys.isdisjoint(_deny_forms([word]))
+            and not keys.isdisjoint(forms)
         ):
+            # Name the entry as the file wrote it ("billmy" for "bill my").
+            entry = next(e for e in except_listed if _exception_key(e) in forms)
+            added = (
+                ""
+                if normalize(entry) == normalize(word)
+                else f" (as {_value_text(word)})"
+            )
             warnings.append(
-                f"[deny] except lists {_value_text(word)}, a deny word that defaults"
-                f" version {_CHINESE_VERSION} added after this file was written;"
+                f"[deny] except lists {_value_text(entry)}, a deny word that defaults"
+                f" version {version} added{added} after this file was written;"
                 " the word is not added for this file. To add it to the deny list,"
                 " drop it from [deny] except"
             )
@@ -1435,7 +1496,7 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
     deny_words = _merge(
         deny_listed, deny_removed, _DENY_WORDS, defaults_version, normalize
     )
-    deny_words, let_through = _let_through_chinese(
+    deny_words, let_through = _let_through_later(
         deny_words, deny_listed, except_listed, defaults_version
     )
     deny_exceptions, except_warnings = _exceptions(
@@ -1561,6 +1622,7 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
             defaults_version,
             _confirm_form,
         ),
+        word_start=defaults_version >= _PREFIXED_VERSION,
         dialog_exact_labels=_merge(
             exact_listed,
             confirm_removed,

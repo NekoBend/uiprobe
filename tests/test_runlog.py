@@ -275,9 +275,9 @@ def test_run_start_json(tmp_path):
 
 
 def test_run_start_json_lists_the_exception_words(tmp_path):
-    make(tmp_path, deny_exceptions=("border", "automatically"))
+    make(tmp_path, deny_exceptions=("border", "calling"))
     data = json.loads((tmp_path / "run" / "run-start.json").read_bytes())
-    assert data["deny_except"] == ["border", "automatically"]
+    assert data["deny_except"] == ["border", "calling"]
 
 
 def test_limits_may_be_a_plain_dict_and_the_time_defaults_to_now(tmp_path):

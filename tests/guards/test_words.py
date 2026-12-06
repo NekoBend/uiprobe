@@ -11,6 +11,8 @@ from tests.guards.helpers import (
     DIALOG_ROOT,
     EXPECTED_CONFIRM,
     EXTRA_DENY,
+    PAYMENT_PHRASES,
+    PREFIXED_DENY,
     SETTINGS_DENY,
     SHOP_DENY,
     STATE_DENY,
@@ -40,20 +42,37 @@ def test_default_word_lists_match_the_expected_lists() -> None:
     assert len(SETTINGS_DENY) == 9
     assert len(SHOP_DENY) == 4
     assert len(STATE_DENY) == 16
+    assert len(PREFIXED_DENY) == 38
+    assert len(PAYMENT_PHRASES) == 3
     # The 100 Chinese words (defaults version 13, tests/guards/test_words_zh.py)
     # come last.
     core = DEFAULT_DENY_WORDS[:-100]
-    assert core[-29:-20] == tuple(SETTINGS_DENY)
-    assert core[-20:-16] == tuple(SHOP_DENY)
-    assert core[-16:] == tuple(STATE_DENY)
+    assert core[-70:-61] == tuple(SETTINGS_DENY)
+    assert core[-61:-57] == tuple(SHOP_DENY)
+    assert core[-57:-41] == tuple(STATE_DENY)
+    assert core[-41:-3] == tuple(PREFIXED_DENY)
+    assert core[-3:] == tuple(PAYMENT_PHRASES)
     assert Counter(core) == Counter(
-        BASE_DENY + EXTRA_DENY + SETTINGS_DENY + SHOP_DENY + STATE_DENY
+        BASE_DENY
+        + EXTRA_DENY
+        + SETTINGS_DENY
+        + SHOP_DENY
+        + STATE_DENY
+        + PREFIXED_DENY
+        + PAYMENT_PHRASES
     )
     assert Counter(CONFIRM_WORDS) == Counter(EXPECTED_CONFIRM)
 
 
 @pytest.mark.parametrize(
-    "word", BASE_DENY + EXTRA_DENY + SETTINGS_DENY + SHOP_DENY + STATE_DENY
+    "word",
+    BASE_DENY
+    + EXTRA_DENY
+    + SETTINGS_DENY
+    + SHOP_DENY
+    + STATE_DENY
+    + PREFIXED_DENY
+    + PAYMENT_PHRASES,
 )
 def test_every_deny_word_refuses_a_button(word) -> None:
     found = run([el("e2", text=word)])
@@ -86,10 +105,7 @@ def test_sign_in_and_disable_labels_are_refused(label) -> None:
     ("label", "word"),
     [
         ("Signing out", "sign in"),
-        ("Catalog in stock", "log in"),
         ("Log info", "log in"),
-        ("Dialog input", "log in"),
-        ("Design info", "sign in"),
         ("Sign inbox", "sign in"),
         ("ブログインポート", "ログイン"),
         ("Disabled", "disable"),
@@ -100,6 +116,25 @@ def test_dry_run_words_over_block_as_documented(label, word) -> None:
     assert word_matches(label, word)
     found = run([el("e2", text=label)])
     assert "deny_word" in reasons(found, "e2")
+
+
+@pytest.mark.parametrize(
+    ("label", "word"),
+    [
+        ("Catalog in stock", "log in"),
+        ("Dialog input", "log in"),
+        ("Design info", "sign in"),
+        ("Designing", "sign in"),
+        ("Music artists", "cart"),
+        ("Comic art", "cart"),
+        ("Electric Artwork", "cart"),
+    ],
+)
+def test_words_that_only_join_inside_a_word_are_no_longer_refused(label, word) -> None:
+    # The hit starts inside a word of the label (spaces removed), where the
+    # word-start rule does not look.
+    assert not word_matches(label, word)
+    assert reasons(run([el("e2", text=label)]), "e2") == ()
 
 
 def test_disabled_status_text_does_not_match_the_japanese_word() -> None:
@@ -128,9 +163,6 @@ def test_cart_and_account_buttons_are_refused_and_products_is_not() -> None:
         ("Accounting", "account"),
         ("Cartoon", "cart"),
         ("Cartridge", "cart"),
-        ("Music artists", "cart"),
-        ("Comic art", "cart"),
-        ("Electric Artwork", "cart"),
         ("Ac count", "account"),
         ("カートゥーン", "カート"),
         ("アカウント情報", "アカウント"),
