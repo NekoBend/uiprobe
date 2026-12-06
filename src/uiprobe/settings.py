@@ -1175,9 +1175,14 @@ def _let_through_later(
         ):
             # Name the entry as the file wrote it ("billmy" for "bill my").
             entry = next(e for e in except_listed if _exception_key(e) in forms)
+            added = (
+                ""
+                if normalize(entry) == normalize(word)
+                else f" (as {_value_text(word)})"
+            )
             warnings.append(
                 f"[deny] except lists {_value_text(entry)}, a deny word that defaults"
-                f" version {version} added after this file was written;"
+                f" version {version} added{added} after this file was written;"
                 " the word is not added for this file. To add it to the deny list,"
                 " drop it from [deny] except"
             )

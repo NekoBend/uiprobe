@@ -3949,6 +3949,7 @@ def test_the_older_file_warning_names_the_entry_as_written(tmp_path):
     loaded = load_settings(write(tmp_path, text))
     assert loaded.warnings == (
         "[deny] except lists 'billmy', a deny word that defaults version 14 added"
+        " (as 'bill my')"
         " after this file was written; the word is not added for this file. To add it"
         " to the deny list, drop it from [deny] except",
     )
