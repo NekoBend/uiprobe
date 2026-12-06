@@ -7,10 +7,7 @@ from typing import Final
 from uiprobe.adb import quote_args
 from uiprobe.also_target import HOME_COMMAND
 from uiprobe.crawl_preview import check_package
-from uiprobe.device.displays import (
-    parse_active_display_number,
-    parse_active_display_physical_id,
-)
+from uiprobe.device.displays import parse_active_display
 from uiprobe.device.failure import _EXIT_SUFFIX, _escaped, _escaped_line, _input_failure
 from uiprobe.device.launch import (
     _FOREGROUND_LIMIT,
@@ -594,19 +591,26 @@ class _AppsMixin(_DeviceState):
                 PNG image, or the display could not be told on a device with
                 several (``details["reason"]`` is ``multiple_displays_unresolved``).
         """
-        self._screenshot_lit_display = None
+        return self._screenshot_and_display()[0]
+
+    def _screenshot_and_display(self) -> tuple[bytes, int | None]:
+        """Do what `screenshot` does; also return the logical display it took.
+
+        The number is None unless ``screencap`` warned of several displays and
+        the display that is on was found; then it is that display's logical
+        number. The display text is parsed once, before the second capture.
+        """
         data = self._screencap()
         error = _png_error(data)
         if error is None:
-            return data
+            return data, None
         if not data.startswith(MULTIPLE_DISPLAYS_WARNING):
             raise self._screenshot_failure(data, error) from error
         # A device with several displays warns in text and then shows the
         # first display it finds. Take the one that is on, which `dump` reads, by
         # its physical id instead.
-        text = self._shell("dumpsys display")
-        physical = parse_active_display_physical_id(text)
-        if physical is None:
+        lit = parse_active_display(self._shell("dumpsys display"))
+        if lit is None:
             msg = (
                 "this device has more than one display and uiprobe could not tell "
                 "which display is on (the one the screen read, dump, uses), so no "
@@ -619,21 +623,12 @@ class _AppsMixin(_DeviceState):
                     "bytes": len(data),
                 },
             )
+        physical, number = lit
         shot = self._screencap(physical)
         second = _png_error(shot)
         if second is not None:
             raise self._screenshot_failure(shot, second) from second
-        self._screenshot_lit_display = parse_active_display_number(text)
-        return shot
-
-    def screenshot_lit_display(self) -> str | None:
-        """Return the logical display the latest `screenshot` found on, or None.
-
-        Only a screenshot that `screencap` answered with the warning of several
-        displays, and that then took the display that is on, has one; every
-        other screenshot, and a failed one, gives None. Nothing is read.
-        """
-        return self._screenshot_lit_display
+        return shot, number
 
     def _screencap(self, display: str | None = None) -> bytes:
         command = ["screencap", "-p"]

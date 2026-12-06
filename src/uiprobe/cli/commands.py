@@ -55,6 +55,8 @@ INIT_SCHEMA = "uiprobe.init/1"
 
 
 SCREENSHOT_SCHEMA = "uiprobe.screenshot/1"
+# Draft name of the field that gives the size of the display that is on.
+DISPLAY_ON_FIELD = "display_on"
 
 
 _MAX_COORDINATE = 32767
@@ -548,19 +550,15 @@ def _cmd_screenshot(args: argparse.Namespace) -> int:
         adb=args.adb,
         start_server=args.start_server,
     )
-    png = device.screenshot()
+    png, lit_number = device._screenshot_and_display()  # noqa: SLF001 - uiprobe's own
     captured_at = datetime.now(UTC).astimezone()
     width, height = check_png(png)
     # Asked before the file is made, so that nothing slow or failing comes
     # between saving and reporting the saved file.
-    display = None
-    if args.json:
-        if device.screenshot_lit_display() not in {None, "0"}:
-            # Several displays, and the one that is on is not display 0: the
-            # picture is that display's, so its own size is the one to report.
-            display = (width, height)
-        else:
-            display = device.display_for_image(width, height)
+    display = device.display_for_image(width, height) if args.json else None
+    # Only when several displays were reported and the one that is on is not
+    # display 0 (a closed foldable): the image's own size.
+    display_on = (width, height) if args.json and lit_number not in {None, 0} else None
     try:
         save_png(path, png)
     except FileExistsError:
@@ -578,6 +576,11 @@ def _cmd_screenshot(args: argparse.Namespace) -> int:
         }
         if display is not None:
             payload["display"] = {"width": display[0], "height": display[1]}
+        if display_on is not None:
+            payload[DISPLAY_ON_FIELD] = {
+                "width": display_on[0],
+                "height": display_on[1],
+            }
         _emit(dumps(payload, indent=2))
     else:
         _emit(f"saved {_printable(path)} ({width}x{height}, {len(png)} bytes)")

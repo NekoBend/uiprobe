@@ -1144,56 +1144,90 @@ def test_a_trailing_separator_makes_no_file_and_the_error_shows_it(
     assert list(tmp_path.iterdir()) == []
 
 
-def test_the_lit_display_is_none_on_a_single_display_device(device):
+def lit_number(device: Device) -> int | None:
+    return device._screenshot_and_display()[1]
+
+
+def test_the_public_screenshot_still_returns_only_the_bytes(device, android):
+    two_displays(android, dumpsys=two_display_text(folded=True))
+    assert device.screenshot() == SECOND_PNG
+    assert isinstance(device.screenshot(), bytes)
+
+
+def test_the_lit_number_is_none_on_a_single_display_device(device):
+    assert device._screenshot_and_display() == (PNG, None)
+
+
+def test_the_lit_number_comes_with_the_bytes(device, android):
+    two_displays(android, dumpsys=two_display_text(folded=True))
+    assert device._screenshot_and_display() == (SECOND_PNG, 1)
+    two_displays(android)
+    assert device._screenshot_and_display() == (SECOND_PNG, 0)
+
+
+def test_no_state_is_stored_on_the_device(device, android):
+    before = dict(vars(device))
+    two_displays(android, dumpsys=two_display_text(folded=True))
     device.screenshot()
-    assert device.screenshot_lit_display() is None
+    lit_number(device)
+    assert vars(device).keys() == before.keys()
+    assert not [name for name in vars(device) if "lit" in name or "screenshot" in name]
 
 
-def test_the_lit_display_is_remembered_after_a_recapture_and_then_cleared(
-    device, android
+def test_the_display_text_is_parsed_once_before_the_recapture(
+    device, android, fake_adb, monkeypatch
 ):
+    from uiprobe.device import apps
+
+    calls: list[list[str]] = []
+    real = apps.parse_active_display
+
+    def counting(text):
+        calls.append(commands(fake_adb))
+        return real(text)
+
+    monkeypatch.setattr(apps, "parse_active_display", counting)
     two_displays(android, dumpsys=two_display_text(folded=True))
     device.screenshot()
-    assert device.screenshot_lit_display() == "1"
-    script(android, PNG)
-    device.screenshot()
-    assert device.screenshot_lit_display() is None
+    assert len(calls) == 1
+    assert calls[0] == ["exec:screencap -p", "shell:dumpsys display"]
+    assert commands(fake_adb).count("shell:dumpsys display") == 1
 
 
-def test_the_lit_display_is_none_when_the_recapture_fails(device, android):
-    two_displays(android, dumpsys=two_display_text(folded=True))
-    device.screenshot()
-    two_displays(android, dumpsys="no displays here\n")
-    with pytest.raises(ScreenshotFailedError):
-        device.screenshot()
-    assert device.screenshot_lit_display() is None
-
-
-def test_json_display_is_the_image_size_when_another_display_is_on(
+def test_json_keeps_display_and_adds_display_on_when_another_display_is_on(
     capsys, android, fake_adb, tmp_path
 ):
     two_displays(android, dumpsys=two_display_text(folded=True))
     code, out, err = shoot(capsys, fake_adb, tmp_path / "fold.png", "--json")
     assert (code, err) == (0, "")
     payload = json.loads(out)
-    assert (payload["width"], payload["height"]) == (3, 2)
-    assert payload["display"] == {"width": 3, "height": 2}
-    assert "shell:wm size" not in fake_adb.requests
+    assert list(payload)[-2:] == ["display", "display_on"]
+    # wm size is 320x640, turned to the landscape image; as on main.
+    assert payload["display"] == {"width": 640, "height": 320}
+    assert payload["display_on"] == {"width": 3, "height": 2}
+    assert "shell:wm size" in fake_adb.requests
 
 
-def test_json_display_is_unchanged_when_display_zero_is_on(
-    capsys, android, fake_adb, tmp_path
+@pytest.mark.parametrize("spelling", ["0", "00"])
+def test_json_has_no_display_on_when_display_zero_is_on(
+    capsys, android, fake_adb, tmp_path, spelling
 ):
-    two_displays(android)
-    code, out, err = shoot(capsys, fake_adb, tmp_path / "open.png", "--json")
-    assert (code, err) == (0, "")
+    text = two_display_text()
+    if spelling == "00":
+        text = (
+            text.replace("mDisplayId=0", "mDisplayId=00")
+            .replace("displayId=0,", "displayId=00,")
+            .replace("Display 0:", "Display 00:")
+        )
+    two_displays(android, dumpsys=text)
+    code, out, _ = shoot(capsys, fake_adb, tmp_path / "open.png", "--json")
+    assert code == 0
     payload = json.loads(out)
-    assert (payload["width"], payload["height"]) == (3, 2)
-    # wm size is 320x640, turned to the landscape image.
+    assert "display_on" not in payload
     assert payload["display"] == {"width": 640, "height": 320}
 
 
-def test_json_display_is_unchanged_when_the_warning_is_odd(
+def test_json_has_no_display_on_when_the_warning_is_odd(
     capsys, android, fake_adb, tmp_path
 ):
     script(android, b"[Warning] something else\n")
@@ -1201,8 +1235,11 @@ def test_json_display_is_unchanged_when_the_warning_is_odd(
     code, _, _ = shoot(capsys, fake_adb, target, "--json")
     assert code != 0
     assert not target.exists()
-    assert "shell:wm size" not in fake_adb.requests
-    assert "shell:dumpsys display" not in fake_adb.requests
+
+
+def test_json_of_an_ordinary_device_has_no_display_on(capsys, fake_adb, tmp_path):
+    _, out, _ = shoot(capsys, fake_adb, tmp_path / "x.png", "--json")
+    assert "display_on" not in json.loads(out)
 
 
 def test_plain_output_is_the_same_when_another_display_is_on(
