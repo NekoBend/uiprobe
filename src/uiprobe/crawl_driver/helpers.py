@@ -140,6 +140,7 @@ def _plain_policy(policy: Policy) -> Policy:
         dialog_exact_labels=_words("dialog_exact_labels", policy.dialog_exact_labels),
         scroll_lists=_flag("scroll_lists", policy.scroll_lists),
         except_phrases=_words("except_phrases", policy.except_phrases),
+        word_start=_flag("word_start", policy.word_start),
     )
 
 

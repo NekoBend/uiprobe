@@ -89,7 +89,9 @@ class _Judge:
         self._phrases = {normalize(phrase): phrase for phrase in policy.except_phrases}
         self.tree = _Tree(screen)
         self.elements = screen.elements
-        self.matcher = _Matcher(policy.deny_words, policy.deny_exceptions)
+        self.matcher = _Matcher(
+            policy.deny_words, policy.deny_exceptions, word_start=policy.word_start
+        )
         self.confirm = frozenset(_confirm_form(w) for w in policy.confirm_words)
         # The words that count only as the whole label of a button on a dialog
         # (`Policy.dialog_exact_labels`). They take no part in the confirm
@@ -391,7 +393,7 @@ class _Judge:
         """
         if not self.policy.deny_exceptions:
             return self.matcher
-        return _Matcher(self.policy.deny_words)
+        return _Matcher(self.policy.deny_words, word_start=self.policy.word_start)
 
     def _joined_word(
         self, elements: Iterable[Element], matcher: _Matcher | None = None
@@ -1004,7 +1006,9 @@ class _Judge:
         elements = [self.elements[j] for j in members]
         alone = [replace(self.elements[name], content_desc="", hint="", resource_id="")]
         for word in self.policy.deny_words:
-            matcher = _Matcher([word], self.policy.deny_exceptions)
+            matcher = _Matcher(
+                [word], self.policy.deny_exceptions, word_start=self.policy.word_start
+            )
             in_row = any(matcher.match(e) for e in elements) or (
                 self._joined_word(elements, matcher) is not None
             )

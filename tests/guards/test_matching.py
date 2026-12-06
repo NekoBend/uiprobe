@@ -47,7 +47,9 @@ MATCHES = [
     ("削除", "削除する"),
     ("check out", "CheckOut"),
     ("post", "Posture"),
-    ("order", "Recorder"),
+    ("order", "Orderer"),
+    ("order", "Re order"),
+    ("send", "Resend"),
 ]
 
 
@@ -57,6 +59,9 @@ NO_MATCHES = [
     ("buy", "Bus"),
     ("削除", "追加"),
     ("log out", "log in"),
+    ("order", "Recorder"),
+    ("call", "Automatically"),
+    ("sign in", "Designing"),
 ]
 
 
@@ -221,8 +226,8 @@ def test_a_real_boundary_between_fragments_keeps_the_exception(parts) -> None:
 @pytest.mark.parametrize(
     ("parts", "exception", "word"),
     [
-        (("recorder", "s"), "recorder", "order"),
-        (("recorder", "\u0332"), "recorder", "order"),
+        (("orderer", "s"), "orderer", "order"),
+        (("orderer", "\u0332"), "orderer", "order"),
         (
             ("\u524a\u9664\u6e08\u307f2", "3"),
             "\u524a\u9664\u6e08\u307f2",
@@ -233,7 +238,6 @@ def test_a_real_boundary_between_fragments_keeps_the_exception(parts) -> None:
             "\u524a\u9664\u6e08\u307f",
             "\u524a\u9664",
         ),
-        (("Turn on", "automatically"), "automatically", "call"),
     ],
 )
 def test_touching_fragments_are_one_word_in_every_script(
@@ -250,17 +254,29 @@ def test_touching_fragments_are_one_word_in_every_script(
     assert reasons(single, "e2") == ("deny_word",)
 
 
+def test_touching_fragments_that_read_as_two_words_are_refused_as_fragments() -> None:
+    # "Turn on" + "calling": a person reads two words, but the exception word
+    # touches a letter of the neighbouring text, so it does not stand alone and
+    # the hit counts. The single label "Turn oncalling" has no hit at all: the
+    # word-start rule finds no "call" at the start of a word there.
+    policy = Policy(deny_exceptions=("calling",))
+    detail = deny_of(run(_fragment_row(("Turn on", "calling")), policy=policy), "e2")
+    assert detail is not None
+    assert (detail.word, detail.field) == ("call", "joined")
+    assert reasons(run([el("e2", text="Turn oncalling")], policy=policy), "e2") == ()
+
+
 @pytest.mark.parametrize(
     "parts",
     [
         ("Network preferences", WIFI_SUMMARY),
-        ("recorder", " s"),
-        ("recorder", "!"),
-        ("Voice", " recorder"),
+        ("orderer", " s"),
+        ("orderer", "!"),
+        ("Voice", " orderer"),
     ],
 )
 def test_real_separators_between_fragments_keep_the_exception(parts) -> None:
-    policy = Policy(deny_exceptions=("recorder", "automatically"))
+    policy = Policy(deny_exceptions=("orderer", "calling"))
     assert reasons(run(_fragment_row(parts), policy=policy), "e2") == ()
 
 
@@ -326,14 +342,14 @@ def test_an_outer_clickable_cannot_hide_an_inner_buttons_refusal(
 @pytest.mark.parametrize(
     ("parts", "exceptions"),
     [
-        # The tight reading would excuse "recorders", a word over two texts.
-        (("recorder", "s"), ("recorder", "recorders")),
+        # The tight reading would excuse "orderers", a word over two texts.
+        (("orderer", "s"), ("orderer", "orderers")),
         # NFKC composes r + U+0301 in the tight reading and the hit is gone
         # there; the spaced reading still has it, and the mark joins.
-        (("recorder", "\u0301"), ("recorder",)),
+        (("orderer", "\u0301"), ("orderer",)),
         # A combining mark at the end of the previous text joins.
-        (("\u0332", "recorder"), ("recorder",)),
-        (("x\u0332", "\u200b", "recorder"), ("recorder",)),
+        (("\u0332", "orderer"), ("orderer",)),
+        (("x\u0332", "\u200b", "orderer"), ("orderer",)),
     ],
 )
 def test_a_hit_is_not_excused_across_a_field_boundary(parts, exceptions) -> None:
@@ -347,14 +363,14 @@ def test_a_hit_is_not_excused_across_a_field_boundary(parts, exceptions) -> None
     "parts",
     [
         ("\u200b", "Settings"),
-        ("\u200b", "recorder"),
+        ("\u200b", "orderer"),
         ("\u200b",),
         ("", "\u200b", "Help"),
     ],
 )
 def test_texts_with_only_invisible_characters_are_passed_over(parts) -> None:
     # A first text without a visible character used to raise TypeError.
-    policy = Policy(deny_exceptions=("recorder",))
+    policy = Policy(deny_exceptions=("orderer",))
     elements = _fragment_row(parts)
     found = run(elements, policy=policy, root_bounds=(0, 0, 320, 640))
     assert "deny_word" not in reasons(found, "e2")
@@ -375,7 +391,7 @@ def _count_calls(monkeypatch, name):
 def test_a_joined_text_without_hits_builds_no_source_maps(monkeypatch) -> None:
     traced = _count_calls(monkeypatch, "_original_forms")
     nfkc = _count_calls(monkeypatch, "_nfkc_traced")
-    policy = Policy(deny_exceptions=("recorder",))
+    policy = Policy(deny_exceptions=("orderer",))
     long_text = "Hello world, nothing to see here. " * 300
     found = run(_fragment_row((long_text, long_text)), policy=policy)
     assert reasons(found, "e2") == ()
@@ -385,12 +401,12 @@ def test_a_joined_text_without_hits_builds_no_source_maps(monkeypatch) -> None:
 
 def test_source_maps_are_built_only_for_a_hit_with_an_exception(monkeypatch) -> None:
     traced = _count_calls(monkeypatch, "_original_forms")
-    policy = Policy(deny_exceptions=("recorder",))
+    policy = Policy(deny_exceptions=("orderer",))
     # A hit, but no exception word in the texts: it counts without a map.
     found = run(_fragment_row(("Delete", "files")), policy=policy)
     assert reasons(found, "e2") == ("deny_word",)
     assert traced == []
     # A hit inside an exception word: the map decides, and the hit is excused.
-    found = run(_fragment_row(("Voice recorder", "!")), policy=policy)
+    found = run(_fragment_row(("Voice orderer", "!")), policy=policy)
     assert reasons(found, "e2") == ()
     assert traced

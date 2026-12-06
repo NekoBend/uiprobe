@@ -152,7 +152,7 @@ WORD_SCREENS = (
             El((0, 0, 320, 100), text="Shop"),
             button(200, "Browse", "warn"),
             button(260, "Delete account", "main"),
-            button(320, "Automatically", "main"),
+            button(320, "Calling", "main"),
             El((20, 380, 300, 420), cls=BUTTON, go="main"),
         ),
     ),
@@ -172,7 +172,7 @@ WORD_SCREENS = (
 def test_skip_lines_carry_the_details_of_word_reasons(tmp_path, fake_adb, clock):
     FakeAndroid(fake_adb, SERIAL, WORD_SCREENS, start="home", transport_id=TRANSPORT)
     out = tmp_path / "run"
-    policy = Policy(deny_exceptions=("automatically",))
+    policy = Policy(deny_exceptions=("calling",))
     run(Device(adb_server=fake_adb.address), clock, out, policy=policy)
     rows = lines(out / "skipped.jsonl")
     by_text = {r["element"].get("text", ""): r for r in rows}
@@ -205,7 +205,7 @@ def test_skip_lines_carry_the_details_of_word_reasons(tmp_path, fake_adb, clock)
     assert unlabeled["reasons"] == ["unlabeled"]
     assert "details" not in unlabeled
     # The word excused by the exception is not refused and named nowhere.
-    assert "Automatically" not in by_text
+    assert "Calling" not in by_text
     assert all(d.get("word") != "call" for r in rows for d in r.get("details", []))
 
 
