@@ -44,12 +44,15 @@ def test_default_word_lists_match_the_expected_lists() -> None:
     assert len(STATE_DENY) == 16
     assert len(PREFIXED_DENY) == 38
     assert len(PAYMENT_PHRASES) == 3
-    assert DEFAULT_DENY_WORDS[-70:-61] == tuple(SETTINGS_DENY)
-    assert DEFAULT_DENY_WORDS[-61:-57] == tuple(SHOP_DENY)
-    assert DEFAULT_DENY_WORDS[-57:-41] == tuple(STATE_DENY)
-    assert DEFAULT_DENY_WORDS[-41:-3] == tuple(PREFIXED_DENY)
-    assert DEFAULT_DENY_WORDS[-3:] == tuple(PAYMENT_PHRASES)
-    assert Counter(DEFAULT_DENY_WORDS) == Counter(
+    # The 100 Chinese words (defaults version 13, tests/guards/test_words_zh.py)
+    # come last.
+    core = DEFAULT_DENY_WORDS[:-100]
+    assert core[-70:-61] == tuple(SETTINGS_DENY)
+    assert core[-61:-57] == tuple(SHOP_DENY)
+    assert core[-57:-41] == tuple(STATE_DENY)
+    assert core[-41:-3] == tuple(PREFIXED_DENY)
+    assert core[-3:] == tuple(PAYMENT_PHRASES)
+    assert Counter(core) == Counter(
         BASE_DENY
         + EXTRA_DENY
         + SETTINGS_DENY

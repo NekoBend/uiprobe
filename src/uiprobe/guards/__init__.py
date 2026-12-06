@@ -35,7 +35,7 @@ irreversibility phrases. The built-in list holds the prefixed English forms
 that the rule would otherwise let through (``repay``, ``recall``,
 ``autopay``; `_PREFIXED_DENY_WORDS`) and three payment phrases
 (``bill my``, ``charge my card``, ``card ending``; `_PAYMENT_PHRASE_WORDS`),
-both added in defaults version 13.
+both added in defaults version 14.
 
 Exception words (``Policy.deny_exceptions``; the settings file's ``[deny]
 except``) are empty by default (`DEFAULT_DENY_EXCEPTIONS` is ``()``), so the
@@ -94,14 +94,17 @@ choice. Both are decided by equality, not by where a word came from: a
 settings file lists the built-in words itself, and an added word equal to a
 built-in one is that built-in word.
 
-The default deny words come from six lists: the base list (purchases,
+The default deny words come from ten lists: the base list (purchases,
 payments, sending, deleting, signing out and similar), a list of further
 actions such as subscriptions and starting over, the nine words for
 disabling, force-stopping and signing in (``_SETTINGS_DENY_WORDS``), and the
 four words for carts and accounts (``_SHOP_DENY_WORDS``), and the sixteen words
 for state-changing verbs of Settings pages such as "Forget" and "Disconnect"
-(``_STATE_DENY_WORDS``, added in defaults version 7), and the 38 prefixed or
-joined English words (``_PREFIXED_DENY_WORDS``, added in defaults version 13).
+(``_STATE_DENY_WORDS``, added in defaults version 7), 100 Chinese words
+(``_ZH_SHARED_DENY_WORDS``, ``_ZH_HANS_DENY_WORDS`` and
+``_ZH_HANT_DENY_WORDS``, added in defaults version 13), and the 38 prefixed or
+joined English words (``_PREFIXED_DENY_WORDS``) and three payment phrases
+(``_PAYMENT_PHRASE_WORDS``), added in defaults version 14.
 
 Known and accepted over-block: ``Posture`` begins with ``post`` and ``Orderly``
 with ``order``, so they match. They are not pressed (unless the caller lists
@@ -423,6 +426,9 @@ from uiprobe.guards.constants import (  # noqa: F401
     _UTF8_BOM,
     _UTF16_BOMS,
     _WORD_REASONS,
+    _ZH_HANS_DENY_WORDS,
+    _ZH_HANT_DENY_WORDS,
+    _ZH_SHARED_DENY_WORDS,
     API36_BOTTOM_PX,
     API36_SIDE_PX,
     API36_TOP_PX,
@@ -513,7 +519,6 @@ from uiprobe.guards.tree import (  # noqa: F401
 )
 from uiprobe.guards.words import (  # noqa: F401
     _BUILTIN_WORD_KEYS,
-    _VERSION_13_KEYS,
     _alone_in_join,
     _camel_boundary,
     _check_collection,

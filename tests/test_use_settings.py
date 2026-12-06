@@ -1359,13 +1359,12 @@ RECALL_SCREEN = Screen(
 
 RECALL_WARNING = (
     "uiprobe: warning: [deny] except lists 'recall', a deny word that defaults"
-    " version 13 added after this file was written; labels where it stands as a"
-    " whole word are let through, other labels holding it are refused. To refuse"
-    " it everywhere, drop it from [deny] except\n"
+    " version 14 added after this file was written; the word is not added for"
+    " this file. To add it to the deny list, drop it from [deny] except\n"
 )
 
 
-def test_an_older_file_that_excepts_a_version_13_word_loads_and_warns(
+def test_an_older_file_that_excepts_a_version_14_word_loads_and_warns(
     capsys, fake_adb, folder
 ) -> None:
     write(folder, with_except('["recall"]', _v2_text()))
@@ -1374,7 +1373,7 @@ def test_an_older_file_that_excepts_a_version_13_word_loads_and_warns(
     assert code == 0
     assert err == RECALL_WARNING
     payload = json.loads(out)
-    # Only the whole word is let through, as on main; the rest is refused.
+    # As on main: the whole word is let through, the rest is refused.
     assert pressed(payload) == ["Recall"]
     assert skipped(payload) == {
         "Recalling": ["deny_word"],
@@ -1382,7 +1381,7 @@ def test_an_older_file_that_excepts_a_version_13_word_loads_and_warns(
     }
 
 
-def test_a_version_13_file_that_excepts_a_version_13_word_is_still_refused(
+def test_a_version_14_file_that_excepts_a_version_14_word_is_still_refused(
     capsys, fake_adb, folder
 ) -> None:
     write(folder, with_except('["recall"]'))

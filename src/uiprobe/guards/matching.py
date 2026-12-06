@@ -119,6 +119,9 @@ def _traced_forms(text: str) -> list[_TracedForm] | None:
         if camel:
             separated.append((" ", index, False))
         separated.append((" " if _is_separator(char) else char, index, start))
+    shown = "".join(char for char, _, _ in visible)
+    if unicodedata.normalize("NFKC", shown) != shown:
+        return None  # removing an invisible character composed two characters
     plain = _fold_traced(visible)
     spaced = _fold_traced(separated)
     joined = [item for item in spaced if item[0] != " "]
@@ -183,14 +186,14 @@ def _hit_counts(
     at_start: bool = True,
 ) -> bool:
     """True when an occurrence of the deny word in the traced forms is outside
-    every run. A Latin word is looked for in the joined form only, where it
-    must begin a word (see `_word_hit`); any other word in all three forms."""
-    if at_start and word.at_start:
-        form, sources, starts = traced[2]
-        return _hit_outside(form, sources, word.joined, runs, starts)
+    every run. A word is looked for in all three forms, each with its own
+    span, so a hit that reaches a character the joined form leaves out (the
+    ``-`` of ``call-``) is outside a run that ends before it. A Latin word
+    must also begin a word (see `_word_hit`), by the flags of its form."""
+    use_starts = at_start and word.at_start
     return any(
-        _hit_outside(form, sources, word_form, runs)
-        for form, sources, _ in traced
+        _hit_outside(form, sources, word_form, runs, starts if use_starts else None)
+        for form, sources, starts in traced
         for word_form in word.forms
         if word_form
     )
@@ -222,7 +225,9 @@ class _Excuser:
         # every deny word that hits it.
         self._last: tuple[str, _Traced | None] | None = None
 
-    def counts(self, value: str, word: _Word, *, builtin: bool) -> bool:
+    def counts(
+        self, value: str, word: _Word, *, builtin: bool, at_start: bool = True
+    ) -> bool:
         """Return True when a hit of the deny word in `value` is not excused.
 
         `builtin` tells whether the deny word is a built-in one
@@ -236,7 +241,7 @@ class _Excuser:
         runs = [(first, end) for first, end, own in tagged if builtin or not own]
         if not runs:
             return True
-        return _hit_counts(word, forms, runs)
+        return _hit_counts(word, forms, runs, at_start=at_start)
 
     def _trace(self, value: str) -> _Traced | None:
         """Return the traced forms and the exception runs, or None when no
@@ -369,10 +374,10 @@ class _Joined:
             self._spans = spans
         return self._spans
 
-    def counts(self, word: _Word, *, builtin: bool) -> bool:
+    def counts(self, word: _Word, *, builtin: bool, at_start: bool = True) -> bool:
         """Return True when a hit of the word counts in either reading."""
         for text, field, starts in self._readings:
-            if not _word_hit(word, field):
+            if not _word_hit(word, field, at_start=at_start):
                 continue
             usable = [
                 (starts[i] + a, starts[i] + b)
@@ -386,7 +391,7 @@ class _Joined:
             traced = self._traced[text]
             if traced is None:
                 return True
-            if _hit_counts(word, traced, usable):
+            if _hit_counts(word, traced, usable, at_start=at_start):
                 return True
         return False
 
@@ -439,9 +444,9 @@ class _Matcher:
         # With `word_start` False (the irreversibility phrases) no word is held
         # to the word-start rule.
         self._word_start = word_start
-        self._cache: dict[str, str | None] = {}
-        self._plain_cache: dict[str, str | None] = {}
-        self._substring_cache: dict[str, str | None] = {}
+        # One cache per reading: with or without exceptions, with or without
+        # the word-start rule.
+        self._caches: dict[tuple[bool, bool], dict[str, str | None]] = {}
 
     @property
     def excuses(self) -> bool:
@@ -456,7 +461,7 @@ class _Matcher:
             (
                 word
                 for word, deny, builtin in self._words
-                if joined.counts(deny, builtin=builtin)
+                if joined.counts(deny, builtin=builtin, at_start=self._word_start)
             ),
             None,
         )
@@ -487,15 +492,8 @@ class _Matcher:
         same effect.
         """
         at_start = at_start and self._word_start
-        # Exception words apply only to the word-start reading.
-        excuse = excuse and at_start and bool(self._excuser.keys)
-        cache = (
-            self._cache
-            if excuse
-            else self._plain_cache
-            if at_start
-            else self._substring_cache
-        )
+        excuse = excuse and bool(self._excuser.keys)
+        cache = self._caches.setdefault((excuse, at_start), {})
         if value in cache:
             return cache[value]
         field = _field(value)
@@ -504,7 +502,12 @@ class _Matcher:
                 w
                 for w, word, builtin in self._words
                 if _word_hit(word, field, at_start=at_start)
-                and (not excuse or self._excuser.counts(value, word, builtin=builtin))
+                and (
+                    not excuse
+                    or self._excuser.counts(
+                        value, word, builtin=builtin, at_start=at_start
+                    )
+                )
             ),
             None,
         )

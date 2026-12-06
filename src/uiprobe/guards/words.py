@@ -11,8 +11,6 @@ from uiprobe.guards.constants import (
     _DEFAULT_IGNORABLE,
     _EMPTY_CATEGORIES,
     _JAPANESE_RANGES,
-    _PAYMENT_PHRASE_WORDS,
-    _PREFIXED_DENY_WORDS,
     _SEPARATOR_CHARS,
     _SPACES_RE,
     DEFAULT_DENY_WORDS,
@@ -342,17 +340,20 @@ def _field(value: str) -> _Field:
     joined = triple[2]
     flags: list[bool] = []
     built: list[str] = []
-    for _, char, _, start in _visible_starts(unicodedata.normalize("NFKC", value)):
+    visible = _visible_starts(unicodedata.normalize("NFKC", value))
+    for _, char, _, start in visible:
         if char.isspace() or _is_separator(char):
             continue
         folded = char.casefold()
         built.append(folded)
         flags.extend([start, *([False] * (len(folded) - 1))])
-    if "".join(built) != joined:
-        # Removing an invisible character let NFKC compose two characters (the
-        # length may stay the same: a + U+200B + U+0323 + acute): the characters
-        # differ from the real joined form, so the flags are not certain and
-        # every position starts a word.
+    shown = "".join(char for _, char, _, _ in visible)
+    if unicodedata.normalize("NFKC", shown) != shown or "".join(built) != joined:
+        # Removing an invisible character let NFKC compose two characters
+        # (a + U+200B + U+0323 + acute, j + U+200B + U+030C: the length may stay
+        # the same and case folding may take the composed form apart again, so
+        # the composition is looked for before the fold): the flags are not
+        # certain, so every position starts a word.
         flags = [True] * len(joined)
     return _Field(tuple(dict.fromkeys(triple)), joined, tuple(flags))
 
@@ -370,14 +371,6 @@ class _Word:
 # `SUBSTRING_DENY_WORDS` after `normalize`: the money words, which keep the
 # plain substring reading (see the word-start rule above).
 _SUBSTRING_KEYS: Final = frozenset(normalize(word) for word in SUBSTRING_DENY_WORDS)
-
-
-# The deny words of defaults version 13 (the prefixed words and the payment
-# phrases) after `normalize`. A settings file written before that version may
-# list one of them under ``[deny] except``; see `uiprobe.settings`.
-_VERSION_13_KEYS: Final = frozenset(
-    normalize(word) for word in (*_PREFIXED_DENY_WORDS, *_PAYMENT_PHRASE_WORDS)
-)
 
 
 def _word(word: str) -> _Word:

@@ -23,7 +23,6 @@ from uiprobe.guards.constants import (
     Reason,
 )
 from uiprobe.guards.words import (
-    _VERSION_13_KEYS,
     _check_no_conflict,
     _check_word,
     _confirm_form,
@@ -33,7 +32,6 @@ from uiprobe.guards.words import (
     _exception_keys,
     _forms,
     _forms_match,
-    normalize,
 )
 from uiprobe.model import MIN_VISIBLE_PX, Bounds
 
@@ -233,6 +231,12 @@ class Policy:
     after `normalize`. `with_deny_words` drops a phrase that holds an added
     word.
 
+    ``word_start`` (default True) is the word-start rule of the deny words: an
+    English deny word matches in a text, description or hint only where a word
+    begins, except the money words (`SUBSTRING_DENY_WORDS`). With False every
+    deny word is a plain substring, as before defaults version 14; that refuses
+    more, never less. A settings file of version 13 or older sets it False.
+
     ``back_on_other_screens`` (default False) is read by the pressing crawl
     only, not by `judge`. True lets the crawl press BACK while a screen of
     another app is in front (up to 2 in a row, then a relaunch), and that BACK
@@ -328,17 +332,19 @@ class Policy:
     scroll_lists: bool = DEFAULT_SCROLL_LISTS
     dialog_exact_labels: tuple[str, ...] = DIALOG_ONLY_EXACT_LABELS
     except_phrases: tuple[str, ...] = ()
+    word_start: bool = True
 
     def __post_init__(self) -> None:
-        if type(self.back_on_other_screens) is not bool:
-            msg = "back_on_other_screens must be a bool"
-            raise TypeError(msg)
-        if type(self.check_tap_window) is not bool:
-            msg = "check_tap_window must be a bool"
-            raise TypeError(msg)
-        if type(self.replay_path) is not bool:
-            msg = "replay_path must be a bool"
-            raise TypeError(msg)
+        for name, flag in (
+            ("back_on_other_screens", self.back_on_other_screens),
+            ("check_tap_window", self.check_tap_window),
+            ("replay_path", self.replay_path),
+            ("scroll_lists", self.scroll_lists),
+            ("word_start", self.word_start),
+        ):
+            if type(flag) is not bool:
+                msg = f"{name} must be a bool"
+                raise TypeError(msg)
         if not isinstance(self.also_target, tuple | list) or not all(
             type(name) is str for name in self.also_target
         ):
@@ -349,19 +355,11 @@ class Policy:
             # system UI, the fixed home apps); a refused entry cannot be built.
             # The target itself is checked where the target is known.
             check_also_target(None, self.also_target)
-        if type(self.scroll_lists) is not bool:
-            msg = "scroll_lists must be a bool"
-            raise TypeError(msg)
         for word in (*self.deny_words, *self.confirm_words, *self.irreversible_phrases):
             _check_word(word)
         _check_except_phrases(self.except_phrases)
         _exception_keys(self.deny_exceptions)
-        # The words of defaults version 13 may equal an exception: a settings
-        # file written before them can list one, and the loader decides there.
-        _check_no_conflict(
-            self.deny_exceptions,
-            tuple(w for w in self.deny_words if normalize(w) not in _VERSION_13_KEYS),
-        )
+        _check_no_conflict(self.deny_exceptions, self.deny_words)
         if self.edges is not None and (
             len(self.edges) != _EDGE_SIDES
             or any(type(size) is not int or size < 0 for size in self.edges)
@@ -430,6 +428,7 @@ class Policy:
             dialog_exact_labels=self.dialog_exact_labels,
             scroll_lists=self.scroll_lists,
             except_phrases=phrases,
+            word_start=self.word_start,
         )
 
 

@@ -320,18 +320,18 @@ def test_an_exception_phrase_still_lets_a_plain_row_through() -> None:
 # -- the settings versions ---------------------------------------------------------
 
 
-def test_the_prefixed_words_are_the_38_of_defaults_version_13() -> None:
-    assert settings.DEFAULTS_VERSION == 13
+def test_the_prefixed_words_are_the_38_of_defaults_version_14() -> None:
+    assert settings.DEFAULTS_VERSION == 14
     assert len(guards._PREFIXED_DENY_WORDS) == 38
     assert len(set(guards._PREFIXED_DENY_WORDS)) == 38
-    assert guards.DEFAULT_DENY_WORDS[-41:-3] == guards._PREFIXED_DENY_WORDS
-    assert guards.DEFAULT_DENY_WORDS[-3:] == guards._PAYMENT_PHRASE_WORDS
+    assert guards.DEFAULT_DENY_WORDS[-141:-103] == guards._PREFIXED_DENY_WORDS
+    assert guards.DEFAULT_DENY_WORDS[-103:-100] == guards._PAYMENT_PHRASE_WORDS
     assert "recall" in guards._PREFIXED_DENY_WORDS
-    tagged = {word for version, word in settings._DENY_WORDS if version == 13}
+    tagged = {word for version, word in settings._DENY_WORDS if version == 14}
     assert tagged == set(guards._PREFIXED_DENY_WORDS) | set(
         guards._PAYMENT_PHRASE_WORDS
     )
-    assert not tagged & {w for v, w in settings._DENY_WORDS if v < 13}
+    assert not tagged & {w for v, w in settings._DENY_WORDS if v < 14}
 
 
 def test_every_prefixed_word_is_a_default_and_is_refused_in_a_label() -> None:
@@ -454,3 +454,39 @@ def test_uncertain_normalisation_is_decided_by_the_characters() -> None:
     assert all(field.starts)
     assert word_matches(label, "call")
     assert not _pressable(label)
+
+
+def test_an_exception_keeps_the_span_of_each_form() -> None:
+    # "call-" holds a hyphen that the joined form leaves out; the hit in the
+    # plain form reaches past the end of "AutoCall", so it counts, as on main.
+    assert word_matches("AutoCall-", "call-", exceptions=("autocall",))
+    assert not word_matches("AutoCall", "call", exceptions=("autocall",))
+    policy = Policy(deny_words=("call-",), deny_exceptions=("autocall",))
+    assert not _pressable("AutoCall-", policy=policy)
+    assert _pressable("AutoCall", policy=policy)
+    flat = Policy(
+        deny_words=("call-",), deny_exceptions=("autocall",), word_start=False
+    )
+    assert not _pressable("AutoCall-", policy=flat)
+
+
+def test_a_recomposition_that_case_folding_hides_is_still_uncertain() -> None:
+    # j + U+200B + U+030C composes to U+01F0, which folds back to j + U+030C.
+    label = "j​̌ Automatically"
+    assert all(guards._field(label).starts)
+    assert not _pressable(label)
+
+
+def test_the_policy_flag_turns_the_rule_off_and_refuses_more() -> None:
+    flat = Policy(word_start=False)
+    for label in ("Automatically", "Recorder", "Reject", "Design up", "x̲Call"):
+        assert _pressable(label)
+        assert not _pressable(label, policy=flat), label
+    with pytest.raises(TypeError, match="word_start must be a bool"):
+        Policy(word_start=1)  # ty: ignore[invalid-argument-type]
+    assert Policy(word_start=False).with_deny_words(["zzz"]).word_start is False
+
+
+def test_policy_still_refuses_an_exception_equal_to_a_default_deny_word() -> None:
+    with pytest.raises(ValueError, match="equals the deny word"):
+        Policy(deny_words=("recall",), deny_exceptions=("recall",))

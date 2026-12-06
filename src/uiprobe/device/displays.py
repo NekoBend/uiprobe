@@ -27,7 +27,7 @@ from __future__ import annotations
 import re
 from typing import Final
 
-__all__ = ["parse_active_display_physical_id"]
+__all__ = ["parse_active_display", "parse_active_display_physical_id"]
 
 _VIEWPORTS_LINE: Final = re.compile(r"\s*mViewports=\[")
 _VIEWPORTS_INDENT: Final = 2
@@ -191,3 +191,26 @@ def parse_active_display_physical_id(text: str) -> str | None:
     if first != second or _PHYSICAL_ID.fullmatch(first) is None:
         return None
     return first
+
+
+def parse_active_display(text: str) -> tuple[str, int] | None:
+    """Return (physical id, logical display number) of the display on, or None.
+
+    One parse of the text, with the same conditions and the same display as
+    `parse_active_display_physical_id`: a pair is returned exactly when that
+    function returns an id, and its first item is that id.
+    """
+    lines = _lines(text)
+    views = _viewports(lines)
+    blocks = _logical(lines)
+    if views is None or blocks is None or views.keys() != blocks.keys():
+        return None
+    on = [
+        number for number, (_, active) in views.items() if active and blocks[number][1]
+    ]
+    if len(on) != 1:
+        return None
+    first, second = views[on[0]][0], blocks[on[0]][0]
+    if first != second or _PHYSICAL_ID.fullmatch(first) is None:
+        return None
+    return first, int(on[0])

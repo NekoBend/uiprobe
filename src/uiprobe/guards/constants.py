@@ -244,7 +244,7 @@ _PREFIXED_DENY_WORDS: Final[tuple[str, ...]] = (
 
 # Three phrases that say a press spends money on a card or bills it ("Bill my
 # card automatically", "Charge my card", "card ending in 1234"), added in
-# defaults version 13. They are deny words like "sign up": they match in the
+# defaults version 14. They are deny words like "sign up": they match in the
 # joined forms too ("Bill-my", "BillMy"), and, being English, at a word start.
 _PAYMENT_PHRASE_WORDS: Final[tuple[str, ...]] = (
     "bill my",
@@ -264,6 +264,124 @@ SUBSTRING_DENY_WORDS: Final[frozenset[str]] = frozenset(
     {"pay", "buy", "purchase", "checkout", "check out", "subscribe"}
 )
 
+# Chinese deny words, added in defaults version 13 (see docs/crawl.md). Always
+# on, no language switch. Chinese is not Latin, so they match as substrings,
+# like the Japanese words. NFKC and case folding leave every word unchanged;
+# Simplified and Traditional are separate words (NFKC does not convert between
+# them). Several are over-blocks on purpose, for example 关闭 / 關閉 also mean
+# Close, 退出 also means Exit and 清除 also means Clear. Words written alike in
+# both scripts are listed once, in _ZH_SHARED_DENY_WORDS. A word that is a
+# substring of another word of its script is not listed (登录 holds 退出登录,
+# 账号 holds 退出账号).
+_ZH_SHARED_DENY_WORDS: Final[tuple[str, ...]] = (
+    "付款",
+    "支付",
+    "分享",
+    "移除",
+    "清除",
+    "登出",
+    "提交",
+    "接受",
+    "格式化",
+    "停用",
+)
+
+_ZH_HANS_DENY_WORDS: Final[tuple[str, ...]] = (
+    "购买",
+    "结账",
+    "订单",
+    "下单",
+    "订阅",
+    "注册",
+    "发送",
+    "发布",
+    "删除",
+    "退订",
+    "重置",
+    "恢复出厂",
+    "举报",
+    "报告",
+    "屏蔽",
+    "拉黑",
+    "拨打",
+    "呼叫",
+    "转账",
+    "提现",
+    "捐赠",
+    "邀请",
+    "上传",
+    "回复",
+    "安装",
+    "卸载",
+    "清空",
+    "舍弃",
+    "升级",
+    "高级版",
+    "免费试用",
+    "重启",
+    "重新启动",
+    "撤销",
+    "撤消",
+    "禁用",
+    "强行停止",
+    "强制停止",
+    "登录",
+    "取消保存",
+    "断开",
+    "取消配对",
+    "关闭",
+    "弹出",
+    "取消关联",
+    "解除绑定",
+    "解绑",
+    "购物车",
+    "账号",
+    "账户",
+)
+
+_ZH_HANT_DENY_WORDS: Final[tuple[str, ...]] = (
+    "購買",
+    "結帳",
+    "訂單",
+    "訂閱",
+    "註冊",
+    "傳送",
+    "發布",
+    "發佈",
+    "刪除",
+    "重設",
+    "檢舉",
+    "回報",
+    "封鎖",
+    "撥號",
+    "撥打",
+    "通話",
+    "轉帳",
+    "匯款",
+    "捐款",
+    "邀請",
+    "上傳",
+    "回覆",
+    "安裝",
+    "捨棄",
+    "升級",
+    "免費試用",
+    "重新啟動",
+    "重新開始",
+    "復原",
+    "登入",
+    "中斷連線",
+    "取消配對",
+    "關閉",
+    "退出",
+    "取消連結",
+    "解除綁定",
+    "撤銷",
+    "購物車",
+    "帳戶",
+    "帳號",
+)
+
 DEFAULT_DENY_WORDS: Final[tuple[str, ...]] = (
     _BASE_DENY_WORDS
     + _EXTRA_DENY_WORDS
@@ -272,6 +390,9 @@ DEFAULT_DENY_WORDS: Final[tuple[str, ...]] = (
     + _STATE_DENY_WORDS
     + _PREFIXED_DENY_WORDS
     + _PAYMENT_PHRASE_WORDS
+    + _ZH_SHARED_DENY_WORDS
+    + _ZH_HANS_DENY_WORDS
+    + _ZH_HANT_DENY_WORDS
 )
 
 # Built-in exception words (see `word_matches`): none, so the defaults decide
