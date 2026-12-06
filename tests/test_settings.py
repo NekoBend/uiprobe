@@ -3574,3 +3574,32 @@ def test_a_version_12_file_loads_to_a_policy_that_refuses_the_prefixed_labels(tm
     for label in ("Repay", "Reorder", "Autopay", "Recall", "Resend"):
         found = run([el("e2", text=label)], policy=policy)
         assert reasons(found, "e2") == ("deny_word",), label
+
+
+def test_a_version_12_file_may_except_a_version_13_word(tmp_path):
+    text = v12_text().replace("except = []", 'except = ["Recall"]', 1)
+    loaded = load_settings(write(tmp_path, text))
+    assert loaded.deny_exceptions == ("Recall",)
+    assert "recall" not in loaded.deny_words
+    assert sum(word in loaded.deny_words for word in V13_DENY) == 37
+    assert loaded.warnings == (
+        "[deny] except lists 'recall', a deny word that defaults version 13 added"
+        " after this file was written; the word is not added for this file, so it"
+        " is let through. To refuse it again, drop it from [deny] except",
+    )
+
+
+def test_a_version_12_file_that_lists_the_word_itself_keeps_the_conflict(tmp_path):
+    text = v12_text().replace("except = []", 'except = ["recall"]', 1)
+    text = text.replace("words = [\n", 'words = [\n    "recall",\n', 1)
+    refused(write(tmp_path, text), "[deny] except", "equals the deny word 'recall'")
+
+
+def test_a_version_13_file_may_not_except_a_version_13_word(tmp_path):
+    text = render_default_settings().replace("except = []", 'except = ["recall"]', 1)
+    refused(write(tmp_path, text), "[deny] except", "equals the deny word 'recall'")
+
+
+def test_an_old_exception_that_is_not_a_new_word_still_errors(tmp_path):
+    text = v12_text().replace("except = []", 'except = ["call"]', 1)
+    refused(write(tmp_path, text), "[deny] except", "equals the deny word 'call'")

@@ -245,6 +245,8 @@ _LATER_DENY: Final[dict[str, int]] = {
 # next defaults version (raise DEFAULTS_VERSION with it); before that, the
 # test that no default is tagged beyond the current version fails.
 _FIRST_EXCEPT: Final = 14
+# The defaults version that added `_PREFIXED_DENY_WORDS`.
+_PREFIXED_VERSION: Final = 13
 # The dialog exact labels (`DIALOG_ONLY_EXACT_LABELS`) came with version 12.
 # A file lists them under [confirm] words, but they are not confirm words.
 _FIRST_EXACT: Final = 12
@@ -1096,6 +1098,45 @@ def _merge(
     return tuple(item for key, item in items.items() if key not in gone)
 
 
+def _let_through_prefixed(
+    deny_words: Sequence[str],
+    deny_listed: Sequence[str],
+    except_listed: Sequence[str],
+    file_version: int,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return the deny words without the version 13 words that the file lets
+    through, and one warning for each.
+
+    Version 13 added 38 deny words (`_PREFIXED_DENY_WORDS`). A file written at
+    an older version may already list one of them under ``[deny] except``
+    (``recall``), which was no conflict then. Such a file must still load: the
+    exception wins, and the word the file never listed is not added for it, as
+    if it were under ``[deny] remove``. A file of version 13 or later keeps the
+    strict conflict error (`_exceptions`).
+    """
+    if file_version >= _PREFIXED_VERSION or not except_listed:
+        return tuple(deny_words), ()
+    own = {normalize(word) for word in deny_listed}
+    kept: list[str] = []
+    warnings: list[str] = []
+    for word in deny_words:
+        forms = _deny_forms([word])
+        if (
+            word in _PREFIXED_DENY_WORDS
+            and normalize(word) not in own
+            and any(_exception_conflict(e, forms) for e in except_listed)
+        ):
+            warnings.append(
+                f"[deny] except lists {_value_text(word)}, a deny word that defaults"
+                f" version {_PREFIXED_VERSION} added after this file was written;"
+                f" the word is not added for this file, so it is let through. To"
+                f" refuse it again, drop it from [deny] except"
+            )
+        else:
+            kept.append(word)
+    return tuple(kept), tuple(warnings)
+
+
 def _exceptions(
     reader: _Reader,
     listed: Sequence[str],
@@ -1126,9 +1167,10 @@ def _exceptions(
                 " an exception cannot let its own deny word through: to let it"
                 " through, remove the deny word instead. If this file was written"
                 " by an older uiprobe, the deny word may be a default that a later"
-                f" defaults version added (current: {DEFAULTS_VERSION}, which added"
-                " forget, disconnect and others): drop the word from [deny] except"
-                " (it is now a default deny word), or add it to [deny] remove",
+                f" defaults version added (current: {DEFAULTS_VERSION}; for"
+                " example version 7 added forget and disconnect): drop the word"
+                " from [deny] except (it is now a default deny word), or add it"
+                " to [deny] remove",
             )
         else:
             warnings.append(
@@ -1369,6 +1411,9 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
     deny_words = _merge(
         deny_listed, deny_removed, _DENY_WORDS, defaults_version, normalize
     )
+    deny_words, let_through = _let_through_prefixed(
+        deny_words, deny_listed, except_listed, defaults_version
+    )
     deny_exceptions, except_warnings = _exceptions(
         reader,
         except_listed,
@@ -1459,7 +1504,8 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
         prefix_listed, key_removed, _REFUSE_PREFIXES, defaults_version, _key_identity
     )
     warnings = (
-        except_warnings
+        let_through
+        + except_warnings
         + tuple(
             f"[keys] remove lists {key}, which is always refused;"
             " the entry has no effect"

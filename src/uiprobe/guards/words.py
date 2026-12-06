@@ -276,7 +276,10 @@ def _forms_match(word_forms: tuple[str, ...], field_forms: tuple[str, ...]) -> b
 # * a removed invisible character (``auto`` + U+200B + ``call`` matches
 #   ``call``; ``Ca`` + U+00AD + ``ll`` still matches, the start is the ``C``);
 # * a camelCase boundary (`_camel_boundary`): ``signUp`` has a start at
-#   ``Up``, ``autoCall`` at ``Call``, ``HTMLCall`` at ``Call``.
+#   ``Up``, ``autoCall`` at ``Call``, ``HTMLCall`` at ``Call``. It compares the
+#   characters next to each other, so a combining mark between two letters
+#   hides it (``x`` + U+0332 + ``Call`` has no start at ``Call``), and an
+#   all-capital run has none (``AUTOCALL``). These are accepted gaps.
 #
 # The check runs on the joined form, with a flag per character telling
 # whether that character began a word in the spaced reading, so a word with a

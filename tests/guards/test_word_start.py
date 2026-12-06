@@ -332,3 +332,15 @@ def test_every_prefixed_word_is_a_default_and_is_refused_in_a_label() -> None:
         assert word in DEFAULT_DENY_WORDS
         assert word_matches(word.capitalize(), word)
         assert not _pressable(word.capitalize()), word
+
+
+def test_the_documented_gaps_of_the_camel_case_boundary() -> None:
+    # A combining mark between two letters hides the boundary; an all-capital
+    # run has none (docs/crawl.md, "Two limits of the camelCase boundary").
+    assert word_matches("xCall", "call")
+    assert not word_matches("x̲Call", "call")
+    assert not word_matches("AUTOCALL", "call")
+
+
+def test_uncertain_normalisation_counts_every_position_as_a_start() -> None:
+    assert word_matches("e​́ Automatically", "call")

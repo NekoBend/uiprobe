@@ -1347,6 +1347,46 @@ def test_a_dropped_builtin_exception_warns(
     assert pressed(json.loads(out)) == []
 
 
+RECALL_SCREEN = Screen(
+    "recall",
+    f"{SHOP}/.Recall",
+    (
+        El((40, 100, 280, 150), text="Recall", go="recall"),
+        El((40, 160, 280, 210), text="Repay", go="recall"),
+    ),
+)
+
+RECALL_WARNING = (
+    "uiprobe: warning: [deny] except lists 'recall', a deny word that defaults"
+    " version 13 added after this file was written; the word is not added for"
+    " this file, so it is let through. To refuse it again, drop it from [deny]"
+    " except\n"
+)
+
+
+def test_an_older_file_that_excepts_a_version_13_word_loads_and_warns(
+    capsys, fake_adb, folder
+) -> None:
+    write(folder, with_except('["recall"]', _v2_text()))
+    FakeAndroid(fake_adb, SERIAL, (RECALL_SCREEN,), start="recall")
+    code, out, err = invoke(capsys, fake_adb, "crawl", SHOP, "--dry-run", "--json")
+    assert code == 0
+    assert err == RECALL_WARNING
+    payload = json.loads(out)
+    # The word the file lets through is pressed; the other new words still hold.
+    assert pressed(payload) == ["Recall"]
+    assert skipped(payload) == {"Repay": ["deny_word"]}
+
+
+def test_a_version_13_file_that_excepts_a_version_13_word_is_still_refused(
+    capsys, fake_adb, folder
+) -> None:
+    write(folder, with_except('["recall"]'))
+    code, _out, err = invoke(capsys, fake_adb, "crawl", SHOP, "--dry-run")
+    assert code != 0
+    assert "equals the deny word 'recall'" in err
+
+
 def test_a_listed_exception_equal_to_a_deny_word_stops_the_crawl(
     capsys, fake_adb, folder
 ) -> None:
