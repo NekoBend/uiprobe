@@ -3,7 +3,9 @@
 It speaks the part of the adb server protocol that uiprobe uses, on a loopback
 port, and records every request it receives. Behaviour is scripted from
 Python: the device list, the output of shell and exec commands, requests that
-fail, and connections that break in the middle of a response.
+fail, and connections that break in the middle of a response. It also serves
+the ``sync:`` service (files sent with SEND are kept in `pushes`) and an
+``exec:`` command that talks while it runs (`on_stream`).
 """
 
 from __future__ import annotations
@@ -14,17 +16,19 @@ import socketserver
 import struct
 import sys
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self, cast
 
 from tests.helpers import allow_port
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Sequence
     from types import TracebackType
 
 type Reply = bytes | Fail | Stall | Trickle | Reset
+type StreamHandler = Callable[[Stream], None]
+type PushHandler = Callable[[str, int, bytes], str | None]
 type Response = Reply | Callable[[str], Reply]
 type Matcher = str | re.Pattern[str]
 # An allowlist: one list for every kind, or a list per service kind.
@@ -69,6 +73,74 @@ class Reset:
     From a callable this is evaluated before OKAY, so a command can take
     effect on the device and then lose its connection before any reply.
     """
+
+
+@dataclass(frozen=True, slots=True)
+class Push:
+    """One file received through the ``sync:`` service."""
+
+    serial: str
+    path: str
+    mode: int
+    data: bytes
+    mtime: int
+    chunks: tuple[int, ...]
+
+
+class Stream:
+    """The device side of an open ``exec:`` service with input and output.
+
+    A handler registered with `FakeAdbServer.on_stream` gets one, after the
+    server has answered OKAY. Reads and writes are blocking and bounded by
+    the server's stop; the handler ends the service by returning.
+    """
+
+    def __init__(self, sock: socket.socket, stop: threading.Event) -> None:
+        self._sock = sock
+        self._stop = stop
+        self._pending = b""
+        self.eof = False
+
+    def send(self, data: bytes) -> None:
+        """Print `data` as the command's output."""
+        self._sock.sendall(data)
+
+    def read_line(self) -> bytes | None:
+        """Read the input up to a line feed (not included); None at its end."""
+        while b"\n" not in self._pending:
+            chunk = self._sock.recv(4096)
+            if not chunk:
+                self.eof = True
+                rest, self._pending = self._pending, b""
+                return rest or None
+            self._pending += chunk
+        line, _, self._pending = self._pending.partition(b"\n")
+        return line
+
+    def wait_byte(self, timeout: float) -> bool:
+        """Wait up to `timeout` s for one more input byte.
+
+        True when one came (and is consumed); False on silence, and also when
+        the input has ended: a command that polls ``available()`` sees no
+        byte at the end of input either, so it only stops at its own timer.
+        """
+        if self._pending:
+            self._pending = self._pending[1:]
+            return True
+        if self.eof:
+            self._stop.wait(timeout)
+            return False
+        self._sock.settimeout(timeout)
+        try:
+            chunk = self._sock.recv(1)
+        except TimeoutError:
+            return False
+        finally:
+            self._sock.settimeout(None)
+        if not chunk:
+            self.eof = True
+            return False
+        return True
 
 
 _HEADER = re.compile(rb"[0-9a-fA-F]{4}")
@@ -184,8 +256,10 @@ class _Handler(socketserver.BaseRequestHandler):
                 bound = self._select(fake, request)
                 if bound is None:
                     return
-            elif request.startswith(("shell:", "exec:")) and bound is not None:
-                self._answer_service(fake, bound, request)
+            elif bound is not None and (
+                request.startswith(("shell:", "exec:")) or request == "sync:"
+            ):
+                self._answer_device_service(fake, bound, request)
                 return
             elif request.startswith("host:"):
                 self._answer_host(fake, request)
@@ -298,6 +372,57 @@ class _Handler(socketserver.BaseRequestHandler):
             return
         self._send(fake, OKAY + frame(body))
 
+    def _answer_device_service(
+        self, fake: FakeAdbServer, serial: str, request: str
+    ) -> None:
+        if request == "sync:":
+            self._answer_sync(fake, serial)
+        elif not self._answer_stream(fake, serial, request):
+            self._answer_service(fake, serial, request)
+
+    def _answer_stream(self, fake: FakeAdbServer, serial: str, request: str) -> bool:
+        """Run a registered stream handler for `request`; False when none is."""
+        kind, _, command = request.partition(":")
+        if kind != "exec":
+            return False
+        for matcher, handler in fake._streams.get(serial, []):
+            if _matches(matcher, command):
+                self._send(fake, OKAY)
+                handler(Stream(self.request, fake._stop))
+                return True
+        return False
+
+    def _answer_sync(self, fake: FakeAdbServer, serial: str) -> None:
+        """Serve the ``sync:`` service: files sent with SEND, DATA and DONE."""
+        if not fake._admit_sync(serial):
+            self._send(fake, FAIL + frame(b"sync is not allowed by the test"))
+            return
+        self._send(fake, OKAY)
+        path, mode, data, chunks = "", 0, b"", []
+        while (head := self._recv_exact(8)) is not None:
+            tag, size = head[:4], int.from_bytes(head[4:], "little")
+            body = self._recv_exact(size) if tag in (b"SEND", b"DATA") else b""
+            if body is None or tag == b"QUIT":
+                break
+            if tag == b"SEND":
+                spec, _, mode_text = body.decode().rpartition(",")
+                path, mode, data, chunks = spec, int(mode_text), b"", []
+            elif tag == b"DATA":
+                data += body
+                chunks.append(len(body))
+            elif tag == b"DONE":
+                push = Push(serial, path, mode, data, size, tuple(chunks))
+                error = fake._receive_push(push)
+                if error is None:
+                    self._send(fake, b"OKAY" + bytes(4))
+                else:
+                    message = error.encode()
+                    self._send(fake, b"FAIL" + len(message).to_bytes(4, "little"))
+                    self._send(fake, message)
+            else:
+                fake.protocol_errors.append(f"unknown sync message {tag!r}")
+                break
+
     def _answer_service(self, fake: FakeAdbServer, serial: str, request: str) -> None:
         kind, _, command = request.partition(":")
         table = fake._shell if kind == "shell" else fake._exec
@@ -358,6 +483,7 @@ class FakeAdbServer:
             ``(serial, service, command)`` in arrival order (``service`` is
             ``"shell"`` or ``"exec"``), including those a script then resets,
             stalls or fails.
+        pushes: Every file received through ``sync:``.
         unexpected: Commands refused by strict mode, and requests for services
             the fake does not implement while strict mode is on (see
             `allow_only`).
@@ -385,6 +511,11 @@ class FakeAdbServer:
         self._raw: dict[str, bytes] = {}
         self._stalls: set[str] = set()
         self._resets: set[str] = set()
+        self._streams: dict[str, list[tuple[Matcher, StreamHandler]]] = {}
+        self._sync_allowed: set[str] = set()
+        self._push_handlers: dict[str, PushHandler] = {}
+        self._push_failure: str | None = None
+        self.pushes: list[Push] = []
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._connections: set[socket.socket] = set()
@@ -423,6 +554,48 @@ class FakeAdbServer:
     ) -> None:
         """Script the answer to ``exec:`` commands that match `matcher`."""
         self._add(self._exec, serial, matcher, response, first=first)
+
+    def on_stream(self, serial: str, matcher: Matcher, handler: StreamHandler) -> None:
+        """Answer ``exec:`` commands that match `matcher` with a `Stream` handler.
+
+        Unlike `on_exec` the handler talks to the client while the command
+        runs: it reads the input and prints output, and the service ends when
+        it returns. The command must still be admitted by `allow_only`.
+        """
+        self._streams.setdefault(serial, []).append((matcher, handler))
+
+    def allow_sync(self, serial: str, handler: PushHandler | None = None) -> None:
+        """Serve the ``sync:`` service for `serial` also in strict mode.
+
+        `handler(path, mode, data)` is called for each file received and
+        returns None to accept it, or the message the device refuses it with.
+        """
+        with self._lock:
+            self._sync_allowed.add(serial)
+            if handler is not None:
+                self._push_handlers[serial] = handler
+
+    def fail_pushes(self, message: str | None) -> None:
+        """Refuse every file sent through ``sync:`` with `message` (None: accept)."""
+        self._push_failure = message
+
+    def _admit_sync(self, serial: str) -> bool:
+        """Record a ``sync:`` request; in strict mode only an allowed device's."""
+        with self._lock:
+            if not self._rules or serial in self._sync_allowed or serial in self._open:
+                return True
+            self.unexpected.append(f"sync: (for {serial})")
+            return False
+
+    def _receive_push(self, push: Push) -> str | None:
+        """Keep a received file; return the refusal message, or None."""
+        with self._lock:
+            self.pushes.append(push)
+            handler = self._push_handlers.get(push.serial)
+            failure = self._push_failure
+        if failure is not None:
+            return failure
+        return handler(push.path, push.mode, push.data) if handler else None
 
     @staticmethod
     def _add(
