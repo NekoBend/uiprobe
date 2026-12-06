@@ -235,7 +235,10 @@ class Policy:
     English deny word matches in a text, description or hint only where a word
     begins, except the money words (`SUBSTRING_DENY_WORDS`). With False every
     deny word is a plain substring, as before defaults version 14; that refuses
-    more, never less. A settings file of version 13 or older sets it False.
+    more, with one corner: an ``except_phrases`` row whose text and description
+    spell the phrase in different cases (``Autocall`` and ``AutoCall``) is let
+    through without the rule and refused with it. A settings file of version 13
+    or older sets it False.
 
     ``back_on_other_screens`` (default False) is read by the pressing crawl
     only, not by `judge`. True lets the crawl press BACK while a screen of

@@ -377,11 +377,16 @@ def _word(word: str) -> _Word:
     """Return the matching forms of a deny word."""
     triple = _form_triple(word)
     joined = triple[2]
+    # The first character of the normalized word decides, as written: a word
+    # that starts with punctuation or a digit ("-ship", "2call") keeps the
+    # substring reading, whatever its joined form starts with.
+    plain = triple[0]
     return _Word(
         tuple(dict.fromkeys(triple)),
         joined,
-        bool(joined)
-        and _is_latin_letter(joined[0])
+        bool(plain)
+        and bool(joined)
+        and _is_latin_letter(plain[0])
         and normalize(word) not in _SUBSTRING_KEYS,
     )
 

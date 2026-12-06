@@ -515,7 +515,10 @@ class Settings:
     # Added with defaults version 14: whether an English deny word matches only
     # where a word starts (`Policy.word_start`). False for a file of an older
     # version, which keeps substring matching for every word until upgraded.
-    word_start: bool = True
+    # Left out (None), `policy_from_settings` follows `defaults_version`: False
+    # up to version 13, True from version 14, so a `Settings` built from the
+    # fields of an older version decides as that version did.
+    word_start: bool | None = None
 
 
 def _separators() -> str:
@@ -600,7 +603,11 @@ def policy_from_settings(
         deny_exceptions=settings.deny_exceptions,
         confirm_words=settings.confirm_words,
         dialog_exact_labels=settings.dialog_exact_labels,
-        word_start=settings.word_start,
+        word_start=(
+            settings.defaults_version >= _PREFIXED_VERSION
+            if settings.word_start is None
+            else settings.word_start
+        ),
         irreversible_phrases=settings.irreversible_phrases,
         skip_irreversible=settings.refuse_irreversible_screens,
         tap_unlabeled=settings.tap_unlabeled

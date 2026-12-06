@@ -1463,3 +1463,25 @@ def test_an_exception_in_the_file_does_not_weaken_the_confirm_check(
     payload = crawl_json(capsys, fake_adb)
     assert pressed(payload) == []
     assert skipped(payload) == {"Continue": ["confirm_button"]}
+
+
+def test_deny_option_that_starts_with_punctuation_stays_a_substring(
+    capsys, fake_adb, folder
+) -> None:
+    screen = Screen(
+        "punct",
+        f"{SHOP}/.Punct",
+        (
+            El((40, 100, 280, 150), text="Wi-Fi-calling", go="punct"),
+            El((40, 160, 280, 210), text="Reship", go="punct"),
+            El((40, 220, 280, 270), text="Wi-Fi calling", go="punct"),
+        ),
+    )
+    write(folder, with_except('["calling"]'))
+    FakeAndroid(fake_adb, SERIAL, (screen,), start="punct")
+    payload = crawl_json(capsys, fake_adb, "--deny=-call", "--deny=-ship")
+    assert skipped(payload) == {
+        "Wi-Fi-calling": ["deny_word"],
+        "Reship": ["deny_word"],
+    }
+    assert pressed(payload) == ["Wi-Fi calling"]

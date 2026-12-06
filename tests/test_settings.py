@@ -2378,7 +2378,8 @@ def test_settings_built_with_the_earlier_fields_still_work(tmp_path):
     values = {name: getattr(loaded, name) for name in OLD_SETTINGS_FIELDS}
     by_keyword = settings.Settings(**values)
     by_position = settings.Settings(*values.values())
-    assert by_keyword == by_position == loaded
+    left_out = dataclasses.replace(loaded, word_start=None)
+    assert by_keyword == by_position == left_out
     assert by_keyword.deny_exceptions == ()
     assert by_position.confirm_words == CONFIRM_WORDS
     assert settings.policy_from_settings(by_position).deny_exceptions == ()
@@ -2719,7 +2720,7 @@ def test_replay_path_comes_after_runs_dir_so_positional_settings_still_work(tmp_
     assert by_position.scroll_lists is False
     assert by_position.scrolls_per_screen == 10
     assert by_position.runs_dir == loaded.runs_dir
-    assert by_position == loaded
+    assert by_position == dataclasses.replace(loaded, word_start=None)
     off = dataclasses.replace(loaded, replay_path=False)
     assert settings.policy_from_settings(off).replay_path is False
 
@@ -3901,3 +3902,27 @@ def test_a_version_14_file_refuses_the_bill_row_by_its_own_words(tmp_path):
     policy = settings.policy_from_settings(load_settings(default_file(tmp_path)))
     found = run([el("e2", text="Bill my card automatically")], policy=policy)
     assert decision(found, "e2").details[0].word == "bill my"
+
+
+def test_settings_built_without_the_flag_follow_the_defaults_version(tmp_path):
+    from tests.guards.helpers import el, reasons, run
+
+    # The fields of main's version 13 (no word_start): decides as version 13.
+    loaded = load_settings(write(tmp_path, v13_text()))
+    values: dict[str, Any] = {
+        f.name: getattr(loaded, f.name)
+        for f in dataclasses.fields(settings.Settings)
+        if f.name != "word_start"
+    }
+    old = settings.Settings(**values)
+    assert old.word_start is None
+    policy = settings.policy_from_settings(old)
+    assert policy.word_start is False
+    for label in ("Recall", "Automatically"):
+        assert reasons(run([el("e2", text=label)], policy=policy), "e2") == (
+            "deny_word",
+        ), label
+    values["defaults_version"] = 14
+    new = settings.Settings(**values)
+    assert settings.policy_from_settings(new).word_start is True
+    assert dataclasses.replace(new, word_start=False).word_start is False

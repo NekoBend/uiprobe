@@ -490,3 +490,17 @@ def test_the_policy_flag_turns_the_rule_off_and_refuses_more() -> None:
 def test_policy_still_refuses_an_exception_equal_to_a_default_deny_word() -> None:
     with pytest.raises(ValueError, match="equals the deny word"):
         Policy(deny_words=("recall",), deny_exceptions=("recall",))
+
+
+def test_a_user_word_that_starts_with_punctuation_keeps_substring_matching() -> None:
+    # Classification looks at the first character as written, not at the
+    # joined form: "-ship" and "-call" are substrings, as on main.
+    assert word_matches("Reship", "-ship")
+    assert word_matches("Wi-Fi-calling", "-call")
+    assert word_matches("x2call", "2call")
+    assert not guards._word("-ship").at_start
+    assert guards._word("ship").at_start
+    policy = Policy(deny_words=("-call",), deny_exceptions=("calling",))
+    assert not _pressable("Wi-Fi-calling", policy=policy)
+    assert _pressable("Wi-Fi calling", policy=policy)
+    assert not _pressable("Reship", policy=Policy(deny_words=("-ship",)))
