@@ -232,13 +232,15 @@ def test_a_change_of_another_switch_is_noted_as_another_switch():
     done = result(other, late, stopped="a switch changed")
     joined = "\n".join(crawl_press._press_hints(done, package=SHOP, back=False))
     assert (
-        "a switch other than the one of the row pressed in action 4 on screen"
+        "a switch or check box other than the one of the row pressed in action"
+        " 4 on screen"
         " s-0123456789ab changed after that press; it stays changed until someone"
         " sets it back (the crawl never presses a switch); no more row parts were"
         " pressed"
     ) in joined
     assert (
-        "a switch other than the one of the row pressed in action 6 on screen"
+        "a switch or check box other than the one of the row pressed in action"
+        " 6 on screen"
         " s-0123456789ab changed after that press (found by a later read); it"
         " stays changed"
     ) in joined

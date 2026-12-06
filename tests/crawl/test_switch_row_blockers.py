@@ -178,3 +178,58 @@ def test_row_parts_are_off_without_the_window_check():
     screen = one_screen()
     eng = engine(Policy(press_row_part_of_switch_rows=True, check_tap_window=False))
     assert not isinstance(eng.next(seen(screen)), Tap)
+
+
+def _pressed_switch_gone_and_the_other_flipped():
+    """A read where the pressed row has no switch any more and the other row's
+    switch is on."""
+    return page(("plain", "Alpha", False), ("samsung", "Beta", True))
+
+
+def test_an_unreadable_pressed_switch_with_another_change_is_not_the_rows_own():
+    from uiprobe.crawl_driver.helpers import row_part_notes
+
+    screen = two_rows()
+    eng = engine()
+    press(eng, screen, action_id=3)
+    eng.next(seen(_pressed_switch_gone_and_the_other_flipped(), 1.0))
+    (found,) = results(eng)
+    assert (found.toggled, found.after, found.late) == (True, None, False)
+    assert found.reason == "another switch changed"
+    assert eng.row_parts_stopped
+    (note,) = row_part_notes(results(eng))
+    assert note.startswith("a switch or check box other than the one of the row")
+    assert "the switch of the row pressed" not in note
+
+
+def test_the_same_found_late_is_not_the_rows_own_either():
+    from uiprobe.crawl_driver.helpers import row_part_notes
+
+    screen = page(
+        ("samsung", "Alpha", False),
+        ("samsung", "Beta", False),
+        ("plain", "Other", False),
+    )
+    eng = engine()
+    press(eng, screen, action_id=3)
+    proof(eng, screen, 1.0)
+    assert [r.toggled for r in results(eng)] == [False]
+    gone = page(
+        ("plain", "Alpha", False), ("samsung", "Beta", True), ("plain", "Other", False)
+    )
+    eng.read_before_end(seen(gone, 6.0))
+    late = results(eng)[-1]
+    assert (late.toggled, late.late, late.after) == (True, True, None)
+    assert late.reason == "another switch changed"
+    note = row_part_notes((late,))[0]
+    assert "changed after that press (found by a later read);" in note
+    assert "the switch of the row pressed" not in note
+
+
+def test_the_rows_own_switch_seen_changed_keeps_an_empty_reason():
+    screen = two_rows()
+    eng = engine()
+    press(eng, screen, action_id=3)
+    eng.next(seen(flag_flipped(screen, "r0s", checked=True), 1.0))
+    (found,) = results(eng)
+    assert (found.toggled, found.after, found.reason) == (True, True, "")

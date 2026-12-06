@@ -436,9 +436,11 @@ class CrawlEngine:
     @property
     def row_part_results(self) -> tuple[RowPartResult, ...]:
         """What the presses on the text part of switch rows did to their
-        switches, in the order the results were found. Only ever added to; always
+        switches or to another checkable element on the same screen, in the
+        order the results were found. Only ever added to; always
         empty unless ``Policy.press_row_part_of_switch_rows`` is on (with
-        ``skip_toggles``, ``skip_two_target_rows`` and the tap window check)."""
+        ``skip_toggles``, ``skip_two_target_rows`` and the tap window check; a
+        row on a screen whose rotation is not 0 stays refused)."""
         return tuple(self._rowparts.results)
 
     @property

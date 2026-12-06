@@ -161,8 +161,9 @@ def row_part_notes(results: tuple[RowPartResult, ...]) -> list[str]:
             late = " (found by a later read)" if found.late else ""
             if found.reason == "another switch changed":
                 notes.append(
-                    f"a switch other than the one of {where} changed after that"
-                    f" press{late}; it stays changed until someone sets it back"
+                    f"a switch or check box other than the one of {where} changed"
+                    f" after that press{late}; it stays changed until someone"
+                    " sets it back"
                     " (the crawl never presses a switch); no more row parts were"
                     " pressed"
                 )

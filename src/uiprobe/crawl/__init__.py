@@ -72,8 +72,11 @@ where screen ids change are listed under the stated limits below.
   so a driver that never sends a tap still ends the crawl. Both `recheck` and
   `tap_sent` accept only the very `Tap` instance ``next`` returned, never an
   equal one.
-* Row parts (``Policy.press_row_part_of_switch_rows``, off by default). A
-  switch row of the two fixed shapes of `uiprobe.guards.switchrows` is judged
+* Row parts (``Policy.press_row_part_of_switch_rows``, off by default; it
+  counts only while ``skip_toggles``, ``skip_two_target_rows`` and the tap
+  window check are on, and a row on a screen whose rotation is not 0 stays
+  refused, judged per screen, not per run). A switch row of the two fixed
+  shapes of `uiprobe.guards.switchrows` is judged
   pressable at a point in its text part, and the engine presses it only under
   the watch of `uiprobe.crawl.rowpart`: the switch's state is noted in the read
   made by `recheck`, a watch opens before anything is sent (`recheck` approves,

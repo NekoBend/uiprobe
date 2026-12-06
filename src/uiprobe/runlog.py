@@ -937,7 +937,8 @@ class RunWriter:
         late: bool = False,
     ) -> None:
         """Write what a press on the text part of a switch row did to the row's
-        switch (a line of its own, schema ``uiprobe.switch_row/1``).
+        switch or to another checkable element on that screen (a line of its
+        own, schema ``uiprobe.switch_row/1``).
 
         ``toggled`` is True when the pressed row's switch, or another checkable
         element on that screen, changed its checked state, False when the row's

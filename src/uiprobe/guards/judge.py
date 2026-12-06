@@ -169,7 +169,8 @@ class _Judge:
         """Return the switch row that candidate ``i`` is, or None. Always None
         unless the rule is on and ``skip_toggles``, ``skip_two_target_rows`` and
         the tap window check are on and the screen's rotation is 0 (a row on a
-        rotated screen stays refused; see `uiprobe.guards.switchrows`)."""
+        screen whose rotation is not 0 stays refused, judged per screen, not per
+        run; see `uiprobe.guards.switchrows`)."""
         policy = self.policy
         if not (
             policy.press_row_part_of_switch_rows

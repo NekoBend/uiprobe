@@ -393,7 +393,11 @@ class _RowParts:
         return the verdict and the pressed switch's state."""
         kind, reason, after = self._verdict(w, view, lenient=lenient)
         if kind == "changed":
-            neighbour = "" if after != w.before else "another switch changed"
+            # "" only when the pressed row's own switch was seen changed; when
+            # only another element changed (or the pressed switch cannot be read
+            # in this view), the change is not the row's.
+            own = after is not None and after != w.before
+            neighbour = "" if own else "another switch changed"
             self._record(
                 w,
                 toggled=True,

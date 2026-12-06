@@ -587,9 +587,10 @@ class Decision:
     ``except_phrase`` is the phrase of ``Policy.except_phrases`` (as written)
     that let this element through a deny word; it is ``""`` otherwise, always
     with no phrases in the policy. ``switch_row`` is set when the element is a
-    recognised switch row (only with ``Policy.press_row_part_of_switch_rows``;
-    see `uiprobe.guards.switchrows`): ``point`` is then its press point in the
-    text part.
+    recognised switch row (only with ``Policy.press_row_part_of_switch_rows``,
+    ``skip_toggles``, ``skip_two_target_rows`` and ``check_tap_window``, and on
+    a screen whose rotation is 0; see `uiprobe.guards.switchrows`): ``point``
+    is then its press point in the text part.
     """
 
     element: Element

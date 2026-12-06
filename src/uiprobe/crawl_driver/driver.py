@@ -63,9 +63,11 @@ class CrawlResult:
     another app (a BACK, a relaunch, or the stop at the relaunch limit), with
     how many times each, most frequent first and, for equal counts, first seen
     first. ``row_parts`` are what the presses on the text part of switch rows
-    did to their switches (empty unless ``Policy.press_row_part_of_switch_rows``
+    did to their switches or to another checkable element on that screen (empty
+    unless ``Policy.press_row_part_of_switch_rows``
     is on, with ``skip_toggles``, ``skip_two_target_rows`` and the tap window
-    check on too): one
+    check on too; a row on a screen whose rotation is not 0 stays refused,
+    judged per screen): one
     `RowPartResult` per result, a change found late included, and
     ``row_parts_stopped`` says why no more row parts were pressed (``""`` while
     they could be). A run with a result that is ``True`` or ``"unknown"`` has
