@@ -504,3 +504,17 @@ def test_a_user_word_that_starts_with_punctuation_keeps_substring_matching() -> 
     assert not _pressable("Wi-Fi-calling", policy=policy)
     assert _pressable("Wi-Fi calling", policy=policy)
     assert not _pressable("Reship", policy=Policy(deny_words=("-ship",)))
+
+
+def test_the_money_check_uses_the_cleaned_spelling() -> None:
+    # A soft hyphen inside "pay" is removed by the matching; it must not make
+    # the word a start-only word.
+    assert not guards._word("pa­y").at_start
+    assert word_matches("Quickpay", "pa­y")
+    assert not _pressable("Quickpay", policy=Policy(deny_words=("pa­y",)))
+
+
+def test_a_user_word_with_a_leading_space_keeps_substring_matching() -> None:
+    assert not guards._word(" ship").at_start
+    assert word_matches("Reship", " ship")
+    assert guards._word("ship").at_start

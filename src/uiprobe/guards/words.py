@@ -377,17 +377,20 @@ def _word(word: str) -> _Word:
     """Return the matching forms of a deny word."""
     triple = _form_triple(word)
     joined = triple[2]
-    # The first character of the normalized word decides, as written: a word
-    # that starts with punctuation or a digit ("-ship", "2call") keeps the
-    # substring reading, whatever its joined form starts with.
-    plain = triple[0]
+    # The first character of the word as written (after NFKC, before any
+    # whitespace or invisible character is removed) decides: a word that starts
+    # with punctuation, a digit or a space ("-ship", "2call", " ship") keeps the
+    # substring reading, whatever its joined form starts with. The money-word
+    # check uses the cleaned spelling, as the matching does: an invisible
+    # character inside "pay" does not make it another word.
+    written = unicodedata.normalize("NFKC", word)
     return _Word(
         tuple(dict.fromkeys(triple)),
         joined,
-        bool(plain)
+        bool(written)
         and bool(joined)
-        and _is_latin_letter(plain[0])
-        and normalize(word) not in _SUBSTRING_KEYS,
+        and _is_latin_letter(written[0])
+        and triple[0] not in _SUBSTRING_KEYS,
     )
 
 

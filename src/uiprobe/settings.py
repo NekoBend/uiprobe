@@ -1167,13 +1167,16 @@ def _let_through_later(
     warnings: list[str] = []
     for word in deny_words:
         version = _LATER_DENY_VERSIONS.get(word, 0)
+        forms = _deny_forms([word])
         if (
             file_version < version
             and normalize(word) not in own
-            and not keys.isdisjoint(_deny_forms([word]))
+            and not keys.isdisjoint(forms)
         ):
+            # Name the entry as the file wrote it ("billmy" for "bill my").
+            entry = next(e for e in except_listed if _exception_key(e) in forms)
             warnings.append(
-                f"[deny] except lists {_value_text(word)}, a deny word that defaults"
+                f"[deny] except lists {_value_text(entry)}, a deny word that defaults"
                 f" version {version} added after this file was written;"
                 " the word is not added for this file. To add it to the deny list,"
                 " drop it from [deny] except"

@@ -1485,3 +1485,17 @@ def test_deny_option_that_starts_with_punctuation_stays_a_substring(
         "Reship": ["deny_word"],
     }
     assert pressed(payload) == ["Wi-Fi calling"]
+
+
+def test_deny_option_with_a_leading_space_stays_a_substring(
+    capsys, fake_adb, folder
+) -> None:
+    screen = Screen(
+        "space",
+        f"{SHOP}/.Space",
+        (El((40, 100, 280, 150), text="Reship", go="space"),),
+    )
+    write(folder, render_default_settings())
+    FakeAndroid(fake_adb, SERIAL, (screen,), start="space")
+    payload = crawl_json(capsys, fake_adb, "--deny= ship")
+    assert skipped(payload) == {"Reship": ["deny_word"]}

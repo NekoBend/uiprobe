@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from tests.guards.helpers import el, reasons, run
-from uiprobe import cli, guards, pngfile, settings
+from uiprobe import cli, crawl_driver, guards, pngfile, settings
 from uiprobe.device import DEVICE_WIDE_KEY_PREFIXES, DEVICE_WIDE_KEYS
 from uiprobe.guards import (
     API36_BOTTOM_PX,
@@ -3926,3 +3926,30 @@ def test_settings_built_without_the_flag_follow_the_defaults_version(tmp_path):
     new = settings.Settings(**values)
     assert settings.policy_from_settings(new).word_start is True
     assert dataclasses.replace(new, word_start=False).word_start is False
+
+
+def test_a_v14_file_with_a_soft_hyphen_in_pay_still_refuses_quickpay(tmp_path):
+    from tests.guards.helpers import el, reasons, run
+
+    text = render_default_settings().replace('    "pay",\n', '    "pa\\u00ady",\n', 1)
+    assert "pa\\u00ady" in text
+    loaded = load_settings(write(tmp_path, text))
+    assert "pa\u00ady" in loaded.deny_words
+    for policy in (
+        settings.policy_from_settings(loaded),
+        crawl_driver._plain_policy(settings.policy_from_settings(loaded)),
+    ):
+        assert reasons(run([el("e2", text="Quickpay")], policy=policy), "e2") == (
+            "deny_word",
+        )
+
+
+def test_the_older_file_warning_names_the_entry_as_written(tmp_path):
+    text = v13_text().replace("except = []", 'except = ["billmy"]', 1)
+    loaded = load_settings(write(tmp_path, text))
+    assert loaded.warnings == (
+        "[deny] except lists 'billmy', a deny word that defaults version 14 added"
+        " after this file was written; the word is not added for this file. To add it"
+        " to the deny list, drop it from [deny] except",
+    )
+    assert "bill my" not in loaded.deny_words
