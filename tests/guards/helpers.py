@@ -368,6 +368,50 @@ STATE_DENY = [
 ]
 
 
+# The 38 English words of defaults version 13 (prefixed forms and labels that
+# join words in lower case), listed apart from the code under test.
+PREFIXED_DENY = [
+    "rebuy",
+    "oneclickbuy",
+    "repurchase",
+    "repay",
+    "prepay",
+    "autopay",
+    "gpay",
+    "applepay",
+    "reorder",
+    "preorder",
+    "resubscribe",
+    "preregister",
+    "deregister",
+    "unregister",
+    "resend",
+    "unsend",
+    "emailsend",
+    "repost",
+    "reshare",
+    "unshare",
+    "undelete",
+    "factoryreset",
+    "hardreset",
+    "masterreset",
+    "unblock",
+    "recall",
+    "videocall",
+    "missedcall",
+    "resubmit",
+    "reinstall",
+    "reformat",
+    "retransfer",
+    "reinvite",
+    "republish",
+    "unpublish",
+    "reupload",
+    "disagree",
+    "relogin",
+]
+
+
 EXPECTED_CONFIRM = [
     *[
         "OK",

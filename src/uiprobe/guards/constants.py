@@ -194,12 +194,59 @@ _SHOP_DENY_WORDS: Final[tuple[str, ...]] = (
     "account",
 )
 
+# English words that join a deny word to a prefix ("repay", "unregister") or
+# to another word in lower case ("autopay", "factoryreset"), added in defaults
+# version 13. They are deny words of their own so that a deny word matching
+# only where a word starts does not let them through. "recall" also refuses a
+# "Recall" that is not an action: a miss is worse than an over-block.
+_PREFIXED_DENY_WORDS: Final[tuple[str, ...]] = (
+    "rebuy",
+    "oneclickbuy",
+    "repurchase",
+    "repay",
+    "prepay",
+    "autopay",
+    "gpay",
+    "applepay",
+    "reorder",
+    "preorder",
+    "resubscribe",
+    "preregister",
+    "deregister",
+    "unregister",
+    "resend",
+    "unsend",
+    "emailsend",
+    "repost",
+    "reshare",
+    "unshare",
+    "undelete",
+    "factoryreset",
+    "hardreset",
+    "masterreset",
+    "unblock",
+    "recall",
+    "videocall",
+    "missedcall",
+    "resubmit",
+    "reinstall",
+    "reformat",
+    "retransfer",
+    "reinvite",
+    "republish",
+    "unpublish",
+    "reupload",
+    "disagree",
+    "relogin",
+)
+
 DEFAULT_DENY_WORDS: Final[tuple[str, ...]] = (
     _BASE_DENY_WORDS
     + _EXTRA_DENY_WORDS
     + _SETTINGS_DENY_WORDS
     + _SHOP_DENY_WORDS
     + _STATE_DENY_WORDS
+    + _PREFIXED_DENY_WORDS
 )
 
 # Built-in exception words (see `word_matches`): none, so the defaults decide
