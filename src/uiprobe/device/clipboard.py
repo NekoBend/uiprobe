@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import re
-import time
 import unicodedata
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, NamedTuple
@@ -14,10 +13,16 @@ from uiprobe.clipjar import DEVICE_JAR, pinned_jar, require_pinned
 from uiprobe.crawl_preview import check_package
 from uiprobe.device.failure import _EXIT_SUFFIX, EXIT_MARKER, _input_failure
 from uiprobe.device.keys import _key_code
+from uiprobe.device.pin import SEND_STOPPED, _monotonic
+from uiprobe.device.select import _Dispatch
 from uiprobe.device.state import _DeviceState
 from uiprobe.device.text import _clipboard_text
 from uiprobe.errors import (
     AdbError,
+    AdbServerUnavailableError,
+    DeviceNotFoundError,
+    DeviceOfflineError,
+    DeviceUnauthorizedError,
     DumpError,
     ElementNotFoundError,
     InputFailedError,
@@ -100,12 +105,36 @@ class PasteResult(NamedTuple):
     jar_removed: bool
 
 
+class PasteInterrupted(KeyboardInterrupt):
+    """Ctrl+C during a paste, carrying what the clean-up left.
+
+    ``message`` says it in words and ``details`` has the same facts as an
+    error of the route (``jar_may_remain``, ``clip_cleared`` or
+    ``clip_may_hold_text``). Only fixed words and numbers.
+    """
+
+    def __init__(self, message: str, details: dict[str, object]) -> None:
+        super().__init__(message)
+        self.message = message
+        self.details = details
+
+
+class _Where(NamedTuple):
+    """Where the focused field is: the window with focus, the activity and the
+    chain of classes and ids from the root to the field."""
+
+    window: tuple[object, ...]
+    activity: tuple[str, str] | None
+    chain: tuple[tuple[str, str], ...]
+
+
 @dataclass(frozen=True, slots=True)
 class _Field:
-    """The one focused field of a dump, and what its text was."""
+    """The one focused field of a dump, what its text was, and where it is."""
 
     element: Element
     hints_listed: bool
+    where: _Where
 
     @property
     def identity(self) -> tuple[object, ...]:
@@ -131,12 +160,15 @@ class _Field:
 class _PasteState:
     """Where a paste has got to, for its error and its clean-up."""
 
-    step: str = "push"
+    step: str = "guard"
     stream: ExecStream | None = None
+    started: bool = False  # the push began: something may be on the device
     sent: bool = False  # the text was sent to the helper
     cleared: bool = False  # the helper printed ``cleared``
     jar_removed: bool = False  # the jar is confirmed gone
+    deadline: float = 0.0  # when the whole route must be over
     window_end: float = 0.0  # when the paste key must be done
+    baseline_changed: bool = False  # the field's text changed before the key
 
 
 class _Outcome(NamedTuple):
@@ -184,16 +216,30 @@ def _normal(text: str) -> str:
     return unicodedata.normalize("NFC", text)
 
 
+def _normal_inserted(base: str, piece: str, after: str) -> bool:
+    """Whether `after` is `base` with `piece` inserted, once all are normalised.
+
+    The text is joined before it is normalised, so a mark that composes with
+    the character before it across the border counts.
+    """
+    if len(base) > 4000:
+        return False
+    target = _normal(after)
+    return any(
+        _normal(base[:at] + piece + base[at:]) == target for at in range(len(base) + 1)
+    )
+
+
 def _outcome_for(sent: str, base: str, after: str) -> _Outcome:
     """Judge `after` against one earlier text of the field."""
     if _inserted(base, sent, after):
         return _Outcome("ok")
+    if _replaced(base, sent, after):
+        return _Outcome("unverified", why="selection_replaced")
     shown = len(after) - len(base)
     if 0 < shown < len(sent) and _inserted(base, sent[:shown], after):
         return _Outcome("cut", shown)
-    if _replaced(base, sent, after):
-        return _Outcome("unverified", why="selection_replaced")
-    if _inserted(_normal(base), _normal(sent), _normal(after)):
+    if _normal_inserted(base, sent, after):
         return _Outcome("unverified", why="normalisation")
     return _Outcome("differs")
 
@@ -211,6 +257,65 @@ def _judge_paste(sent: str, field_texts: Sequence[str], after: str) -> _Outcome:
     return _Outcome("unverified", why="hint_ambiguous")
 
 
+# What an error that leaves the route may say, by class: fixed words, nothing
+# the device or the adb server printed. `InputFailedError` and
+# `ElementNotFoundError` are built here from fixed words and are kept.
+_FIXED_MESSAGES: Final = (
+    (AdbServerUnavailableError, "the adb server cannot be reached"),
+    (DeviceUnauthorizedError, "the device has not authorized this computer"),
+    (DeviceOfflineError, "the device is offline"),
+    (DeviceNotFoundError, "the device is gone, or is not the one that was chosen"),
+    (DumpError, "the screen could not be read (uiautomator dump failed)"),
+    (AdbError, "the adb request failed"),
+)
+_KEPT_DETAILS: Final = frozenset(
+    {
+        "command",
+        "via",
+        "step",
+        "reason",
+        "package",
+        "count",
+        "not_edit_text",
+        "helper_error",
+        "why",
+        "sent_length",
+        "shown_length",
+        "length_before",
+        "length_after",
+        "clip_cleared",
+        "clip_may_hold_text",
+        "jar_may_remain",
+    }
+)
+_KEPT_REASONS: Final = frozenset(
+    {"timeout", "pin_not_proven", "device_changed", "dump_failed", "deadline"}
+)
+
+
+def _fixed_error(error: UiprobeError) -> UiprobeError:
+    """A new error with a fixed message from the closed list above.
+
+    Nothing the device, adb or the server said is kept: not in the message,
+    not in the details, and not as a cause or context.
+    """
+    if isinstance(error, InputFailedError | ElementNotFoundError):
+        fixed: UiprobeError = type(error)(error.message, details=error.details)
+    else:
+        kind, message = next(
+            ((k, m) for k, m in _FIXED_MESSAGES if isinstance(error, k)),
+            (UiprobeError, "the paste failed"),
+        )
+        details = {k: v for k, v in error.details.items() if k in _KEPT_DETAILS}
+        reason = error.details.get("reason")
+        if reason in _KEPT_REASONS:
+            details["reason"] = reason
+        fixed = kind(message, details=details)
+    fixed.__cause__ = fixed.__context__ = None
+    fixed.__suppress_context__ = True
+    return fixed
+
+
 class _ClipboardMixin(_DeviceState):
     """Pasting text through the device clipboard."""
 
@@ -223,24 +328,26 @@ class _ClipboardMixin(_DeviceState):
         a small helper program, presses ``KEYCODE_PASTE`` and clears the
         clipboard. What was on the clipboard before is lost.
 
-        It sends nothing unless all of these hold in one dump taken first:
-        `package` is the app in front, exactly one element has input focus,
-        that element is an ``android.widget.EditText`` and it is not a
-        password field. Right before the paste key the window that has focus
-        (its owner must be `package`) and the dump are read again: it must be
-        the same field (class, resource id, bounds) and still not a password
-        field, or the key is not sent. After the paste it dumps again and
-        compares: the same field must show its earlier text with the whole
-        text inserted.
+        The whole route runs on the pinned transport (`pin_transport` is
+        called first), under one absolute time limit (`ROUTE_LIMIT`), with the
+        key due within `PASTE_WINDOW` seconds of the helper's ``ok``.
+
+        It sends nothing unless all of these hold in the first reads: `package`
+        is the app in front and owns the window with focus, exactly one element
+        has input focus, that element is an ``android.widget.EditText`` and it
+        is not a password field. Right before the paste key the window that
+        has focus (before and after a fresh dump), the activity, the chain of
+        classes and ids above the field, and the field (class, resource id,
+        package, bounds) are read again and must be the same, or the key is not
+        sent. After the paste the same things are read once more and the
+        field's text is compared with its text in the fresh dump.
 
         On the device, ``/data/local/tmp/uiprobe-clip.jar`` (2,990 bytes,
         built in memory and checked against a pinned SHA-256) is pushed, run
         with ``app_process`` and removed by the helper itself and again by
-        uiprobe (``rm -f``, then a check that it is gone). The text goes to
-        the helper on its input through the adb connection: it is in no
-        command and no file. The whole route has a time limit
-        (`ROUTE_LIMIT`), and the key must be done within `PASTE_WINDOW`
-        seconds of the helper's ``ok``.
+        uiprobe (``rm -f``, then a check that it is gone, through the pin
+        check). The text goes to the helper on its input through the adb
+        connection: it is in no command and no file.
 
         Returns:
             A `PasteResult`. ``jar_removed`` False means the removal of the
@@ -261,40 +368,69 @@ class _ClipboardMixin(_DeviceState):
                 ``details["reason"]`` says why. ``text_cut`` (with
                 ``sent_length`` and ``shown_length``) means the field kept only
                 the first part of the text, ``text_differs`` that it shows
-                something else, ``not_verified`` that the dump cannot settle it.
-                ``clip_cleared`` is True only when the helper said it cleared
-                the clipboard; ``clip_may_hold_text`` is True when it did not.
-                ``jar_may_remain`` is True when the jar's removal was not
-                confirmed. Nothing is repeated: look at the screen before you
-                run it again.
-            DumpError: The screen could not be read (a fixed message).
-            AdbError: The adb protocol or a command failed.
-            AdbServerUnavailableError: The adb server cannot be reached.
-            DeviceNotFoundError: The device is gone.
-            DeviceOfflineError: The device is offline.
-            DeviceUnauthorizedError: The device has not authorized this host.
+                something else, ``not_verified`` that the dump cannot settle it,
+                ``deadline`` that a time limit passed.
+            DumpError, AdbError, AdbServerUnavailableError, DeviceNotFoundError,
+            DeviceOfflineError, DeviceUnauthorizedError: With a fixed message
+                from a closed list, never what the device or adb said, and no
+                cause or context.
+            PasteInterrupted: (a `KeyboardInterrupt`) after something was sent.
 
-        The first three are raised before anything is sent to the adb server.
-        No error and no output holds the text or anything the device printed.
+        ``details["clip_cleared"]`` is True only when the helper said it
+        cleared the clipboard; ``details["clip_may_hold_text"]`` is True in
+        every other case after the text was sent. ``details["jar_may_remain"]``
+        is True when the jar's removal was not confirmed, or could not be sent.
+        The first three exceptions are raised before anything is sent. No error
+        and no output holds the text.
         """
         plain = _clipboard_text(text)
         wanted = str.__str__(check_package(package))  # a plain str
         jar = self._helper_jar()
-        start = self._clock()
-        before = self._guard(wanted)
         state = _PasteState()
+        failure: BaseException | None = None
         try:
-            try:
-                self._paste_steps(plain, wanted, jar, before, state, start)
-            finally:
+            self._route(plain, wanted, jar, state)
+        except UiprobeError as error:
+            failure = self._sanitised(error, state)
+        except KeyboardInterrupt as interrupt:
+            if not state.started:
+                raise
+            failure = self._interrupted_report(interrupt, state)
+        if failure is not None:
+            raise failure
+        return PasteResult(state.jar_removed)
+
+    def _route(self, text: str, package: str, jar: bytes, state: _PasteState) -> None:
+        """The whole route: pin, guard, steps, clean-up, check."""
+        state.deadline = self._clock() + ROUTE_LIMIT
+        self.pin_transport()
+        before = self._guard(package, state)
+        fresh = before
+        try:
+            fresh = self._paste_steps(text, package, jar, before, state)
+        finally:
+            if state.started:
                 self._release(state)
                 state.jar_removed = self._remove_helper()
-            state.step = "verify"
-            self._verify(plain, wanted, before)
-        except UiprobeError as error:
-            self._annotate(error, state)
-            raise
-        return PasteResult(state.jar_removed)
+        state.step = "verify"
+        self._time(state)
+        self._verify(text, package, fresh, state)
+
+    # --- time ---
+
+    def _time(self, state: _PasteState) -> None:
+        """Raise `InputFailedError` (``deadline``) when the route's time is up."""
+        if self._clock() >= state.deadline:
+            msg = "the paste took longer than its time limit"
+            raise InputFailedError(
+                msg, details=_details(step=state.step, reason="deadline")
+            )
+
+    def _dispatch(self, state: _PasteState, until: float) -> _Dispatch:
+        """The last check of a request that changes the device: it must be
+        written before `until` (a value of the device's clock)."""
+        send_by = _monotonic() + (min(until, state.deadline) - self._clock())
+        return _Dispatch(send_by, None)
 
     # --- before anything is sent ---
 
@@ -312,15 +448,36 @@ class _ClipboardMixin(_DeviceState):
                 msg, details=_details(step="build", reason="helper_not_pinned")
             ) from None
 
-    def _guard(self, package: str) -> _Field:
+    def _guard(self, package: str, state: _PasteState) -> _Field:
         """Read the screen once; refuse unless the paste has one safe target."""
+        self._time(state)
         if self.foreground() != package:
             raise _refusal("other_app_in_front", package, late=False)
+        return self._read_field(package, late=False, state=state)
+
+    def _read_field(self, package: str, *, late: bool, state: _PasteState) -> _Field:
+        """The window with focus, a fresh dump, the window again, the activity.
+
+        Raises `ElementNotFoundError` unless the window with focus is
+        `package`'s both times, it did not change in between, and exactly one
+        focused non-password EditText of `package` is in the dump.
+        """
+        self._time(state)
+        first = self.focused_window()
+        if not _owns(first, package):
+            raise _refusal("other_app_in_front", package, late=late)
         elements, hints_listed = self._read_elements()
-        found = self._focused(elements, package, late=False)
+        second = self.focused_window()
+        if not _owns(second, package):
+            raise _refusal("other_app_in_front", package, late=late)
+        found = self._focused(elements, package, late=late)
         if isinstance(found, ElementNotFoundError):
             raise found
-        return _Field(found, hints_listed)
+        activity = self._trusted_component()
+        if first != second:
+            raise _refusal("focus_changed", package, late=late)
+        where = _Where(tuple(second or ()), activity, _chain(elements, found))
+        return _Field(found, hints_listed, where)
 
     def _read_elements(self) -> tuple[list[Element], bool]:
         """Dump the screen; return its elements and whether it lists hints.
@@ -360,86 +517,94 @@ class _ClipboardMixin(_DeviceState):
     # --- the steps on the device ---
 
     def _paste_steps(
-        self,
-        text: str,
-        package: str,
-        jar: bytes,
-        before: _Field,
-        state: _PasteState,
-        start: float,
-    ) -> None:
-        """Push, start the helper, paste, and have the clipboard cleared."""
-        limit = start + ROUTE_LIMIT
+        self, text: str, package: str, jar: bytes, before: _Field, state: _PasteState
+    ) -> _Field:
+        """Push, start the helper, paste, and have the clipboard cleared.
+
+        Returns the field as the fresh dump right before the key showed it.
+        """
         state.step = "push"
+        self._time(state)
+        state.started = True
         self._call(
             lambda pin, guard=None: self._client.push(
                 self.serial,
                 DEVICE_JAR,
                 require_pinned(jar),  # the very bytes, checked right before
-                mtime=int(time.time()),
                 _before_send=guard,
                 **pin,
             ),
             strict=True,
             changing=True,
+            dispatch=self._dispatch(state, state.deadline),
         )
         state.step = "set_clip"
+        self._time(state)
         state.stream = stream = self._call(
             lambda pin, guard=None: self._client.open_exec(
                 self.serial, HELPER_COMMAND, _before_send=guard, **pin
             ),
             strict=True,
             changing=True,
+            dispatch=self._dispatch(state, state.deadline),
         )
         state.sent = True  # from here the text may be on the clipboard
-        stream.send(text.encode("utf-8") + b"\n")
-        self._helper_said(stream, "ok", "set_clip", HELPER_START_TIMEOUT, limit)
+        self._send_stream(stream, text.encode("utf-8") + b"\n")
+        self._helper_said(stream, "ok", "set_clip", HELPER_START_TIMEOUT, state)
         state.window_end = self._clock() + PASTE_WINDOW
         state.step = "paste"
-        self._recheck(package, before)
-        self._press_paste(state, limit)
+        fresh = self._recheck(package, before, state)
+        state.baseline_changed = fresh.element.text != before.element.text
+        self._press_paste(state)
         state.step = "clear"
-        stream.send(_CLEAR_BYTE)
-        self._helper_said(stream, "cleared", "clear", HELPER_CLEAR_TIMEOUT, limit)
+        self._send_stream(stream, _CLEAR_BYTE)
+        self._helper_said(stream, "cleared", "clear", HELPER_CLEAR_TIMEOUT, state)
         state.cleared = True
+        return fresh
 
-    def _recheck(self, package: str, before: _Field) -> None:
-        """Right before the paste key: the same focused field of `package`.
+    def _recheck(self, package: str, before: _Field, state: _PasteState) -> _Field:
+        """Right before the paste key: the same field, in the same window.
 
-        Reads the window that has input focus (its owner) and a fresh dump.
-        Raises `ElementNotFoundError` (the key is then not sent) unless the
-        owner is `package` and the one focused element is the field the guard
-        saw: same class, resource id, package and bounds, not a password field.
+        Reads the window with focus before and after a fresh dump, and the
+        activity. Raises `ElementNotFoundError` (the key is then not sent)
+        unless they all equal what the first reads showed: the window (owner,
+        title, token, user), the activity, the chain of classes and ids above
+        the field and the field itself.
         """
-        window = self.focused_window()
-        if not _owns(window, package):
-            raise _refusal("other_app_in_front", package, late=True)
-        elements, _ = self._read_elements()
-        found = self._focused(elements, package, late=True)
-        if isinstance(found, ElementNotFoundError):
-            reason = found.details["reason"]
-            if reason in {"other_app_in_front", "password_field"}:
-                raise found
+        try:
+            now = self._read_field(package, late=True, state=state)
+        except ElementNotFoundError as refusal:
+            if refusal.details["reason"] in {
+                "other_app_in_front",
+                "password_field",
+                "focus_changed",
+            }:
+                raise
+            raise _refusal("focus_changed", package, late=True) from None
+        if now.where != before.where or now.identity != before.identity:
             raise _refusal("focus_changed", package, late=True)
-        if _Field(found, before.hints_listed).identity != before.identity:
-            raise _refusal("focus_changed", package, late=True)
+        return now
 
-    def _press_paste(self, state: _PasteState, limit: float) -> None:
-        """Send the paste key, within the window the helper's own timer leaves."""
-        now = self._clock()
-        left = min(state.window_end, limit) - now
+    def _press_paste(self, state: _PasteState) -> None:
+        """Send the paste key, within the window the helper's own timer leaves.
+
+        The time is checked again on the connection, right before the request
+        is written, so a handshake that was slow cannot let it go late.
+        """
+        left = min(state.window_end, state.deadline) - self._clock()
         if left < 1.0:
-            msg = (
-                "too little time is left before the helper clears the"
-                " clipboard; the paste key was not sent"
-            )
-            raise InputFailedError(
-                msg, details=_details(step="paste", reason="deadline")
-            )
+            raise self._late_key()
         code = _key_code(PASTE_KEY, None)
-        output = self._shell_text(
-            quote_args("input", "keyevent", code) + _EXIT_SUFFIX, timeout=left
-        )
+        try:
+            output = self._shell_text(
+                quote_args("input", "keyevent", code) + _EXIT_SUFFIX,
+                timeout=left,
+                dispatch=self._dispatch(state, state.window_end),
+            )
+        except DeviceNotFoundError as error:
+            if error.details.get("reason") == SEND_STOPPED:
+                raise self._late_key() from None
+            raise
         failure = _input_failure("key", {"key": code}, output)
         if failure is not None:
             reason = failure.details.get("reason")
@@ -448,30 +613,60 @@ class _ClipboardMixin(_DeviceState):
                 InputFailedError(msg, details=_details(step="paste", reason=reason))
             )
 
+    @staticmethod
+    def _late_key() -> InputFailedError:
+        msg = (
+            "too little time is left before the helper clears the clipboard;"
+            " the paste key was not sent"
+        )
+        return InputFailedError(msg, details=_details(step="paste", reason="deadline"))
+
+    def _stream_failed(self) -> None:
+        """The helper's stream broke or ended: what was proven about the
+        device is stale, like after any failed request on the pin."""
+        if self._transport_id is not None:
+            self._epoch += 1
+
+    def _send_stream(self, stream: ExecStream, data: bytes) -> None:
+        """Send on the helper's input; a failed stream moves the pin epoch."""
+        try:
+            stream.send(data)
+        except AdbError:
+            self._stream_failed()
+            raise
+
     def _helper_said(
         self,
         stream: ExecStream,
         word: str,
         step: str,
         timeout: float,
-        limit: float,
+        state: _PasteState,
+        *,
+        until: float | None = None,
     ) -> None:
         """Wait for the helper to print `word` on a line of its own.
 
         Other lines are ignored (up to `MAX_HELPER_NOISE`) and never shown:
-        only a class name from `KNOWN_HELPER_ERRORS` is. The route's time limit
-        `limit` (a value of the device's clock) cuts every wait.
+        only a class name from `KNOWN_HELPER_ERRORS` is. The wait ends at one
+        absolute time (`timeout` from now, or `until`, and never after the
+        route's own end), which lines and partial reads do not extend. A
+        stream that fails or ends moves the pin epoch.
         """
+        end = min(
+            until if until is not None else self._clock() + timeout, state.deadline
+        )
         for _ in range(MAX_HELPER_NOISE + 1):
-            left = limit - self._clock()
+            left = end - self._clock()
             if left <= 0:
                 msg = "the paste took longer than its time limit"
                 raise InputFailedError(
                     msg, details=_details(step=step, reason="deadline")
                 )
             try:
-                line = stream.read_line(min(timeout, left))
+                line = stream.read_line(left)
             except AdbError as error:
+                self._stream_failed()
                 if error.details.get("reason") != "timeout":
                     raise
                 msg = "the clipboard helper did not answer in time"
@@ -479,6 +674,7 @@ class _ClipboardMixin(_DeviceState):
                     msg, details=_details(step=step, reason="helper_timeout")
                 ) from None
             if line is None:
+                self._stream_failed()
                 msg = "the clipboard helper ended without answering"
                 raise InputFailedError(
                     msg, details=_details(step=step, reason="no_answer")
@@ -500,19 +696,37 @@ class _ClipboardMixin(_DeviceState):
             msg, details=_details(step=step, reason="unexpected_output")
         )
 
-    @staticmethod
-    def _annotate(error: UiprobeError, state: _PasteState) -> None:
-        """Make an error that is leaving say where the paste stopped and what is left.
-
-        Only fixed words and numbers are added, and nothing the device printed
-        stays in the error: an adb refusal's own message, and the errors it was
-        raised from, are dropped.
-        """
-        details = error.details
+    def _sanitised(self, error: UiprobeError, state: _PasteState) -> UiprobeError:
+        """The error to raise for `error`: a fixed message, details from the
+        closed list, and what is left on the device and the clipboard."""
+        if isinstance(error, DeviceNotFoundError) and (
+            error.details.get("reason") == SEND_STOPPED
+        ):
+            msg = "the paste took longer than its time limit; nothing more was sent"
+            error = InputFailedError(
+                msg, details=_details(step=state.step, reason="deadline")
+            )
+        fixed = _fixed_error(error)
+        details = fixed.details
         details.setdefault("command", "type")
         details.setdefault("via", "clipboard")
-        details.setdefault("step", state.step)
+        notes = self._left_behind(state, details)
+        if state.started:
+            details.setdefault("step", state.step)
+        if notes:
+            fixed.message = fixed.message + "; " + "; ".join(notes)
+        fixed.args = (fixed.message,)
+        return fixed
+
+    @staticmethod
+    def _left_behind(state: _PasteState, details: dict[str, object]) -> list[str]:
+        """Say what may remain on the device, in `details`; return the notes.
+
+        Only what was confirmed is called cleared or removed.
+        """
         notes = []
+        if not state.started:
+            return notes
         if state.sent:
             if state.cleared:
                 details["clip_cleared"] = True
@@ -522,14 +736,20 @@ class _ClipboardMixin(_DeviceState):
         if not state.jar_removed:
             details["jar_may_remain"] = True
             notes.append(JAR_MAY_REMAIN)
-        if isinstance(error, AdbError) and "message" in details:
-            del details["message"]
-            error.message = "the adb request failed"
-        if notes:
-            error.message = error.message + "; " + "; ".join(notes)
-        error.args = (error.message,)
-        error.__cause__ = error.__context__ = None
-        error.__suppress_context__ = True
+        return notes
+
+    def _interrupted_report(
+        self, interrupt: KeyboardInterrupt, state: _PasteState
+    ) -> PasteInterrupted:
+        """Ctrl+C after something was sent: say what the clean-up left."""
+        details = _details(step=state.step)
+        notes = self._left_behind(state, details)
+        message = "; ".join(["interrupted", *notes])
+        report = PasteInterrupted(message, details)
+        report.__cause__ = report.__context__ = None
+        report.__suppress_context__ = True
+        del interrupt
+        return report
 
     def _release(self, state: _PasteState) -> None:
         """Have the helper clear the clipboard if it must, and close its stream.
@@ -543,13 +763,13 @@ class _ClipboardMixin(_DeviceState):
         try:
             if state.sent and not state.cleared:
                 with contextlib.suppress(Exception):
-                    stream.send(_CLEAR_BYTE)
+                    self._send_stream(stream, _CLEAR_BYTE)
                     self._helper_said(
                         stream,
                         "cleared",
                         "clear",
                         CLEANUP_CLEAR_TIMEOUT,
-                        self._clock() + CLEANUP_CLEAR_TIMEOUT,
+                        _PasteState(deadline=self._clock() + CLEANUP_CLEAR_TIMEOUT),
                     )
                     state.cleared = True
         finally:
@@ -559,33 +779,55 @@ class _ClipboardMixin(_DeviceState):
     def _remove_helper(self) -> bool:
         """Remove the helper's jar and check it is gone; say whether it is.
 
-        Both requests go through the same pin check as any other request: when
-        it fails nothing is sent and the answer is False (the jar may remain).
-        ``rm -f`` must report exit status 0, and ``[ -e PATH ]`` must then
-        report 1 (it does not exist).
+        Both requests go through the pin check, and the last check on the
+        connection right before each is written: when it fails nothing is sent
+        and the answer is False (the jar may remain). ``rm -f`` must report
+        exit status 0, and ``[ -e PATH ]`` must then report 1.
         """
         path = DEVICE_JAR
         try:
-            removed = self._shell_text(quote_args("rm", "-f", path) + _EXIT_SUFFIX)
+            removed = self._cleanup_shell(quote_args("rm", "-f", path) + _EXIT_SUFFIX)
             if _exit_status(removed) != 0:
                 return False
-            return _exit_status(self._shell_text(f"[ -e {path} ]{_EXIT_SUFFIX}")) == 1
+            return (
+                _exit_status(self._cleanup_shell(f"[ -e {path} ]{_EXIT_SUFFIX}")) == 1
+            )
         except UiprobeError:
             return False
 
+    def _cleanup_shell(self, command: str) -> str:
+        """Run a clean-up command like a request that changes the device:
+        the pin is proven first and checked again on the connection."""
+        raw = self._call(
+            lambda pin, guard=None: self._client.shell(
+                self.serial, command, **pin, **self._extras(guard)
+            ),
+            strict=False,
+            changing=True,
+        )
+        return raw.decode("utf-8", errors="replace")
+
     # --- after the paste ---
 
-    def _verify(self, sent: str, package: str, before: _Field) -> None:
-        """Dump again and compare; raise `InputFailedError` unless it matches."""
-        elements, _ = self._read_elements()
-        found = self._focused(elements, package, late=True)
-        numbers = {"sent_length": len(sent), "length_before": len(before.element.text)}
-        if isinstance(found, ElementNotFoundError):
+    def _verify(
+        self, sent: str, package: str, fresh: _Field, state: _PasteState
+    ) -> None:
+        """Read again and compare with the field as the pre-key dump showed it.
+
+        Raises `InputFailedError` unless it matches.
+        """
+        numbers = {"sent_length": len(sent), "length_before": len(fresh.element.text)}
+        try:
+            now = self._read_field(package, late=True, state=state)
+        except ElementNotFoundError:
+            raise self._not_verified("field_changed", numbers, None) from None
+        if now.where != fresh.where or now.identity != fresh.identity:
             raise self._not_verified("field_changed", numbers, None)
-        if _Field(found, before.hints_listed).identity != before.identity:
-            raise self._not_verified("field_changed", numbers, None)
-        outcome = _judge_paste(sent, before.texts, found.text)
-        after = len(found.text)
+        outcome = _judge_paste(sent, fresh.texts, now.element.text)
+        after = len(now.element.text)
+        if outcome.kind != "ok" and state.baseline_changed:
+            # the field changed by itself (autofill) between the two dumps
+            raise self._not_verified("baseline_changed", numbers, after)
         if outcome.kind == "ok":
             return
         if outcome.kind == "cut":
@@ -626,6 +868,17 @@ class _ClipboardMixin(_DeviceState):
         if after is not None:
             details["length_after"] = after
         return InputFailedError(msg, details=details)
+
+
+def _chain(elements: Sequence[Element], field: Element) -> tuple[tuple[str, str], ...]:
+    """The classes and resource ids from the root down to `field`."""
+    by_id = {e.id: e for e in elements}
+    chain: list[tuple[str, str]] = []
+    current: Element | None = field
+    while current is not None:
+        chain.append((current.class_name, current.resource_id))
+        current = by_id.get(current.parent) if current.parent is not None else None
+    return tuple(reversed(chain))
 
 
 def _owns(window: FocusedWindow | None, package: str) -> bool:

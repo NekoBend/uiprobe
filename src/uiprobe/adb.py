@@ -642,7 +642,8 @@ class ExecStream:
 
         Returns None when the output has ended and nothing is left; the last
         line without a line feed is returned as it is. `timeout` is the
-        silence allowed (seconds), by default the client's.
+        most time the call may take (seconds; partial reads do not extend
+        it), by default the client's.
 
         Raises:
             AdbError: The silence lasted longer than the timeout, the line is
@@ -650,13 +651,14 @@ class ExecStream:
         """
         wait = self._timeout if timeout is None else timeout
         old = self._sock.gettimeout()
-        self._sock.settimeout(wait)
         try:
-            return self._line()
+            return self._line(time.perf_counter() + wait)
         finally:
             self._sock.settimeout(old)
 
-    def _line(self) -> bytes | None:
+    def _line(self, until: float) -> bytes | None:
+        """Read one line before the absolute time `until` (partial reads do not
+        extend it)."""
         while True:
             end = self._pending.find(b"\n")
             if end >= 0 and end <= MAX_STREAM_LINE:
@@ -666,6 +668,11 @@ class ExecStream:
                 msg = f"output from the device has a line over {MAX_STREAM_LINE} bytes"
                 raise AdbError(msg, details={"request": self._request})
             try:
+                left = until - time.perf_counter()
+                if left <= 0:
+                    msg = "timed out"
+                    raise TimeoutError(msg)
+                self._sock.settimeout(left)
                 chunk = _recv(self._sock, 4096)
             except TimeoutError as exc:
                 message = "timed out reading output from the adb server"

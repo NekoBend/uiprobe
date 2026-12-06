@@ -662,6 +662,10 @@ class FakeAndroid:
         # An empty field with a hint shows the hint as its text, and the dump
         # has no ``hint`` attribute (captured shape of older Android).
         self.hint_as_text = False
+        # Run when the helper starts (after the guard, before the key).
+        self.helper_hook: Callable[[], None] | None = None
+        # Dump attempt (1-based) -> a function run right after that dump.
+        self.dump_hooks: dict[int, Callable[[], None]] = {}
         self.input_usage = self.USAGE_WHEEL if wheel else self.USAGE_OLD
         self.stack, self.offsets = [start], {}
         self.inputs: list[Input] = []
@@ -857,6 +861,9 @@ class FakeAndroid:
 
     def _clip_helper(self, stream: Stream) -> None:
         """The helper as the device runs it: text in, ok, wait, clear, cleared."""
+        hook = self.helper_hook
+        if hook is not None:
+            hook()  # something happens on the screen as the helper starts
         with self._lock:
             self.helper_starts += 1
             keeps = self.helper_keeps_jar
@@ -878,6 +885,8 @@ class FakeAndroid:
         if fault == "error_at_start":
             stream.send(b"error: java.lang.NoSuchMethodException\n")
             return
+        if fault == "reset":
+            return  # the connection ends without a word
         if fault == "error_unknown_class":
             stream.send(b"error: com.example.WeirdException\n")
             return
@@ -1114,6 +1123,8 @@ class FakeAndroid:
             self._files[path] = self.render_xml()
         if attempt in self.faults.after_dump:
             self.show(self.faults.after_dump[attempt])
+        if attempt in self.dump_hooks:
+            self.dump_hooks[attempt]()
         return (DUMP_FAILED if failed else DUMP_OK.format(path)).encode()
 
     def _input(self, args: list[str]) -> None:
