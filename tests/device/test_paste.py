@@ -34,12 +34,12 @@ CLEANUP = (
     f" then rm -f {DEVICE_JAR}; echo uiprobe-rm:$?;"
     f" if [ -e {DEVICE_JAR} ]; then echo uiprobe-jar:present;"
     " else echo uiprobe-jar:gone; fi;"
-    ' left=0; for d in /data/local/tmp/oat/*; do [ -d "$d" ] || continue;'
-    " for n in odex vdex art; do"
-    ' rm -f "$d/uiprobe-clip.$n";'
-    ' if [ -e "$d/uiprobe-clip.$n" ]; then left=1; fi; done;'
-    ' rmdir "$d" 2>/dev/null; done;'
-    " rmdir /data/local/tmp/oat 2>/dev/null;"
+    " left=0; if [ -d /data/local/tmp/oat ] && [ ! -L /data/local/tmp/oat ];"
+    " then for d in /data/local/tmp/oat/*; do"
+    ' if [ -d "$d" ] && [ ! -L "$d" ]; then for n in odex vdex art; do'
+    ' rm -f "$d/uiprobe-clip.$n" || left=1;'
+    ' if [ -e "$d/uiprobe-clip.$n" ]; then left=1; fi; done; fi;'
+    " done; fi;"
     " if [ $left = 0 ]; then echo uiprobe-oat:gone;"
     " else echo uiprobe-oat:present; fi;"
     " else echo uiprobe-identity:mismatch; fi"
@@ -3046,9 +3046,107 @@ def test_the_cleanup_command_names_three_files_and_never_removes_a_tree():
     assert "rm -f -r" not in CLEANUP
     assert "uiprobe-clip.$n" in CLEANUP
     assert "for n in odex vdex art" in CLEANUP
-    assert 'rmdir "$d"' in CLEANUP
-    assert "rmdir /data/local/tmp/oat" in CLEANUP
+    assert "rmdir" not in CLEANUP  # no folder is removed
+    assert '[ ! -L "$d" ]' in CLEANUP  # real folders only, no links
+    assert "|| left=1" in CLEANUP  # a failed unlink counts as present
     assert "dalvik" not in CLEANUP
+
+
+# --- round nine: narrow bounds, ambiguous hints, safe traversal ---
+
+
+def element_with(left, top, right, bottom):
+    from uiprobe.model import Bounds, Element
+
+    return Element(
+        id="e1", parent=None, class_name=EDIT, bounds=Bounds(left, top, right, bottom)
+    )
+
+
+@pytest.mark.parametrize(
+    ("new", "ok"),
+    [
+        ((0, 0, 400, 50), True),  # unchanged
+        ((0, 0, 320, 50), True),  # a clear button narrows it (20 %)
+        ((0, 0, 300, 50), True),  # 25 %
+        ((0, 0, 299, 50), False),  # more than 25 %
+        ((0, 0, 520, 50), False),  # it widens by more than 25 %
+        ((1, 0, 400, 50), False),  # the left edge moved
+        ((0, 1, 400, 50), False),  # the top edge moved
+        ((0, 0, 400, 49), False),  # the bottom edge moved
+        ((0, 0, 0, 50), False),  # nothing left of it
+    ],
+)
+def test_only_the_right_edge_may_move_and_only_a_little(new, ok):
+    from uiprobe.device.clipboard import _bounds_after_ok
+
+    assert _bounds_after_ok(element_with(0, 0, 400, 50), element_with(*new)) is ok
+
+
+def test_a_matching_editor_with_overlapping_bounds_after_a_tab_switch_is_not_verified(
+    fake_adb, capsys
+):
+    android = FakeAndroid(
+        fake_adb,
+        SERIAL,
+        (
+            Screen("main", f"{SHOP}/.Main", (field(),)),
+            Screen(
+                "again",
+                f"{SHOP}/.Main",
+                (
+                    El(
+                        (50, 100, 300, 160), text=JAPANESE, hint="Search", rid=FIELD,
+                        cls=EDIT, focusable=True, focused=True,
+                    ),
+                ),
+            ),
+        ),
+        start="main",
+        clipboard=True,
+        transport_id=7,
+    )  # fmt: skip
+    android.paste_then_show = "again"  # the paste landed in the other editor
+    error = failure(capsys, fake_adb)
+    assert error["details"]["reason"] == "not_verified"
+    assert error["details"]["why"] == "field_changed"
+
+
+@pytest.mark.parametrize("sent", ["京", "東京"])
+def test_a_paste_handler_that_clears_the_field_and_reveals_the_hint_is_not_verified(
+    fake_adb, capsys, sent
+):
+    android = FakeAndroid(
+        fake_adb, SERIAL, form(query(text="東", hint="東京")),
+        start="main", clipboard=True, transport_id=7,
+    )  # fmt: skip
+    android.hint_as_text = True  # an empty field shows its hint as its text
+    android.paste_transform = lambda _old, _clip: ""  # the key consumed and cleared
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv(text=sent))
+    assert code == 14
+    assert error_of(out)["details"]["reason"] == "not_verified"
+    assert error_of(out)["details"]["why"] == "hint_ambiguous"
+
+
+def test_a_hintless_paste_that_leaves_a_text_the_field_showed_is_not_verified(
+    fake_adb, capsys
+):
+    android = FakeAndroid(
+        fake_adb, SERIAL, form(query(text="abc", hint="")), start="main", api=28,
+        clipboard=True, transport_id=7,
+    )  # fmt: skip
+    android.paste_transform = lambda old, _clip: old
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv(text="abc"))
+    assert code == 14
+    assert error_of(out)["details"]["reason"] == "not_verified"
+
+
+def test_the_cleanup_leaves_every_folder_and_follows_no_link():
+    assert "rmdir" not in CLEANUP
+    assert "[ ! -L /data/local/tmp/oat ]" in CLEANUP
+    assert CLEANUP.count("! -L") == 2
+    assert "|| left=1" in CLEANUP
+    assert "-e " in CLEANUP
 
 
 # --- the crawl never pastes ---

@@ -437,13 +437,14 @@ class FakeAndroid:
         rf"; then rm -f {re.escape(DEVICE_JAR)}; echo uiprobe-rm:\$\?;"
         rf" if \[ -e {re.escape(DEVICE_JAR)} \]; then echo uiprobe-jar:present;"
         r" else echo uiprobe-jar:gone; fi;"
-        # the compiled copies: three file names, rmdir, never a recursive removal
-        r' left=0; for d in /data/local/tmp/oat/\*; do \[ -d "\$d" \] \|\| continue;'
-        r" for n in odex vdex art; do"
-        r' rm -f "\$d/uiprobe-clip\.\$n";'
-        r' if \[ -e "\$d/uiprobe-clip\.\$n" \]; then left=1; fi; done;'
-        r' rmdir "\$d" 2>/dev/null; done;'
-        r" rmdir /data/local/tmp/oat 2>/dev/null;"
+        # the compiled copies: three file names, real folders only, no removal
+        # of any folder
+        r" left=0; if \[ -d /data/local/tmp/oat \] && \[ ! -L /data/local/tmp/oat \];"
+        r" then for d in /data/local/tmp/oat/\*; do"
+        r' if \[ -d "\$d" \] && \[ ! -L "\$d" \]; then for n in odex vdex art; do'
+        r' rm -f "\$d/uiprobe-clip\.\$n" \|\| left=1;'
+        r' if \[ -e "\$d/uiprobe-clip\.\$n" \]; then left=1; fi; done; fi;'
+        r" done; fi;"
         r" if \[ \$left = 0 \]; then echo uiprobe-oat:gone;"
         r" else echo uiprobe-oat:present; fi;"
         r" else echo uiprobe-identity:mismatch; fi\Z"

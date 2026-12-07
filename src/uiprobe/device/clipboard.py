@@ -220,6 +220,7 @@ class _PasteState:
     window_end: float = 0.0  # when the paste key must be done
     epoch: int = 0  # the pin epoch when the text was sent to the helper
     dump_start: float = 0.0  # when the latest dump was asked for
+    guard_text: str = ""  # the field's text in the first check
     baseline_changed: bool = False  # the field's text changed before the key
 
 
@@ -559,6 +560,7 @@ class _ClipboardMixin(_DeviceState):
             )
             raise InputFailedError(msg, details=_details(reason="no_boot_id"))
         before = self._guard(package, state)
+        state.guard_text = before.element.text
         fresh = before
         try:
             fresh = self._paste_steps(text, package, jar, before, state)
@@ -1085,15 +1087,16 @@ class _ClipboardMixin(_DeviceState):
         path = DEVICE_JAR
         oat = OAT_DIRECTORY
         # The compiled copies of the jar that app_process may leave: only the
-        # three files by name, in each abi folder; a folder is removed only
-        # when it is empty then (rmdir, never a recursive removal).
+        # three files by name, in each real (not linked) abi folder directly
+        # under a real oat folder. No folder is removed (an empty one stays:
+        # uiprobe cannot tell that it made it), and nothing is removed
+        # recursively. A failed `rm`, or a file still there, counts as present.
         compiled = (
-            f'left=0; for d in {oat}/*; do [ -d "$d" ] || continue;'
-            " for n in odex vdex art; do"
-            ' rm -f "$d/uiprobe-clip.$n";'
-            ' if [ -e "$d/uiprobe-clip.$n" ]; then left=1; fi; done;'
-            ' rmdir "$d" 2>/dev/null; done;'
-            f" rmdir {oat} 2>/dev/null;"
+            f"left=0; if [ -d {oat} ] && [ ! -L {oat} ]; then for d in {oat}/*; do"
+            ' if [ -d "$d" ] && [ ! -L "$d" ]; then for n in odex vdex art; do'
+            ' rm -f "$d/uiprobe-clip.$n" || left=1;'
+            ' if [ -e "$d/uiprobe-clip.$n" ]; then left=1; fi; done; fi;'
+            " done; fi;"
             " if [ $left = 0 ]; then echo uiprobe-oat:gone;"
             " else echo uiprobe-oat:present; fi;"
         )
@@ -1138,6 +1141,16 @@ class _ClipboardMixin(_DeviceState):
         # attributes are compared here.
         if not _same_after(fresh, now):
             raise self._not_verified("field_changed", numbers, None)
+        if now.element.hint and now.element.text == now.element.hint:
+            # the field shows its hint as its text: it may be empty now (a paste
+            # handler can consume the key and clear the field)
+            raise self._not_verified("hint_ambiguous", numbers, len(now.element.text))
+        if not fresh.hints_listed and now.element.text in {
+            fresh.element.text,
+            state.guard_text,
+        }:
+            # a text the field showed before is no proof of a landed paste
+            raise self._not_verified("hint_ambiguous", numbers, len(now.element.text))
         if _placeholder_replaced(fresh, now, sent):
             return
         if not fresh.hints_listed:
@@ -1280,14 +1293,22 @@ def _placeholder_replaced(fresh: _Field, now: _Field, sent: str) -> bool:
     return True
 
 
-def _overlap(a: Element, b: Element) -> bool:
-    """Whether the bounds of the two elements share some area."""
-    return (
-        a.bounds.left < b.bounds.right
-        and b.bounds.left < a.bounds.right
-        and a.bounds.top < b.bounds.bottom
-        and b.bounds.top < a.bounds.bottom
-    )
+BOUNDS_SHIFT: Final = 0.25
+"""Most the right edge of the field may move after the paste, as a share of its
+old width: room for one clear button, and no more."""
+
+
+def _bounds_after_ok(old: Element, new: Element) -> bool:
+    """Whether `new` can be the bounds of the field `old` after the paste.
+
+    The left, top and bottom edges must be equal. Only the right edge may move,
+    by at most `BOUNDS_SHIFT` of the old width (a clear button appears and
+    narrows the field, or goes and widens it).
+    """
+    a, b = old.bounds, new.bounds
+    if (a.left, a.top, a.bottom) != (b.left, b.top, b.bottom) or b.right <= b.left:
+        return False
+    return abs(b.right - a.right) <= a.width * BOUNDS_SHIFT
 
 
 def _same_after(fresh: _Field, now: _Field) -> bool:
@@ -1295,8 +1316,9 @@ def _same_after(fresh: _Field, now: _Field) -> bool:
 
     The window, activity and parent chain, and the field's class, resource id,
     package, hint, content description and password flag must be the same. The
-    bounds may change (a clear button appears and the field narrows) but must
-    still overlap the earlier ones. The neighbouring labels are not compared
+    left, top and bottom edges of the bounds must be equal and the right edge
+    may move by at most a quarter of the width (a clear button appears and the
+    field narrows). The neighbouring labels are not compared
     here: they were compared before the key, and after it a label can change
     because of the paste (a counter) or a neighbour in the field's own
     container can appear (the clear button). Two fields that look the same
@@ -1307,7 +1329,7 @@ def _same_after(fresh: _Field, now: _Field) -> bool:
     return (
         now.where._replace(neighbours=quiet) == fresh.where._replace(neighbours=quiet)
         and now.identity_inside == fresh.identity_inside
-        and _overlap(fresh.element, now.element)
+        and _bounds_after_ok(fresh.element, now.element)
     )
 
 
