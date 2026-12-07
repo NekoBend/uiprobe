@@ -247,6 +247,7 @@ def test_the_clock_values_given_to_the_engine_stay_in_range(
         *,
         reads_intact: bool = False,
         epoch: int | None = None,
+        window: str | None = None,
     ) -> Observation:
         nows.append(now)
         return real(
@@ -256,6 +257,7 @@ def test_the_clock_values_given_to_the_engine_stay_in_range(
             now,
             reads_intact=reads_intact,
             epoch=epoch,
+            window=window,
         )
 
     # The gate and `observe` read `Observation` in their own modules.

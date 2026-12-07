@@ -681,7 +681,7 @@ def test_the_error_of_a_missing_dump_file_is_unchanged(device, monkeypatch):
 
 
 @pytest.mark.parametrize("unreadable", [True, False], ids=["recovery", "ordinary"])
-def test_an_open_switch_row_watch_ends_when_a_relaunch_is_sent(
+def test_an_open_switch_row_watch_ends_at_the_force_stop_of_a_recovery_only(
     tmp_path, device, android, clock, monkeypatch, unreadable
 ):
     from uiprobe.crawl import CrawlEngine
@@ -721,11 +721,28 @@ def test_an_open_switch_row_watch_ends_when_a_relaunch_is_sent(
         return real_dump()
 
     monkeypatch.setattr(device, "dump", dump)
+    real_stop = device.stop_app
+
+    def stop_app(*args, **kwargs):
+        order.append("force-stop")
+        return real_stop(*args, **kwargs)
+
+    monkeypatch.setattr(device, "stop_app", stop_app)
     run(device, clock, tmp_path / "run", policy=RELAUNCH)
-    second = [i for i, step in enumerate(order) if step == "start"][1]
-    # the relaunch's start, then the watch ends, then the next read
-    assert order[second + 1] == "interrupt: the app was started again"
-    assert order[second + 2] == "read"
+    second = [i for i, step in enumerate(order) if step == "force-stop"][1]
+    if unreadable:
+        # the watch ends as soon as the force-stop went out, before the start
+        assert order[second : second + 4] == [
+            "force-stop",
+            "interrupt: the app was started again",
+            "start",
+            "read",
+        ]
+    else:
+        # an ordinary relaunch is left as on main: the engine ends the watch
+        # when it is given the next read
+        assert order[second : second + 3] == ["force-stop", "start", "read"]
+        assert not [step for step in order if step.startswith("interrupt")]
 
 
 def test_a_blind_back_taken_back_at_dispatch_is_not_counted(
@@ -752,3 +769,91 @@ def test_a_blind_back_taken_back_at_dispatch_is_not_counted(
     # counted for it
     assert result.stop_reason == "dump_failed_repeatedly"
     assert result.unreadable_screens == 0
+
+
+# -- the streak is bound to the window; the restart's records --------------------------
+
+
+@pytest.mark.parametrize("policy", [RELAUNCH, BACK])
+def test_two_failures_in_browse_and_one_in_detail_send_nothing(
+    tmp_path, device, android, clock, monkeypatch, policy
+):
+    android.make_unreadable("browse", "detail")
+    counts = _count_failed_dumps(device, monkeypatch)
+    real_check = device.check_pin
+    switched = {"done": False}
+
+    def check_pin(*args, **kwargs):
+        if counts["failed"] == 2 and not switched["done"]:
+            switched["done"] = True
+            android.show("detail")  # another activity's window, same app
+        return real_check(*args, **kwargs)
+
+    monkeypatch.setattr(device, "check_pin", check_pin)
+    result = run(device, clock, tmp_path / "run", policy=policy)
+    assert switched["done"]
+    assert result.stop_reason == "dump_failed_repeatedly"
+    assert _keys(android) == []
+    assert android.stopped == [SHOP]
+    assert result.unreadable_screens == 0
+
+
+def test_a_restart_that_expired_at_dispatch_is_not_recorded_as_one(
+    tmp_path, device, android, clock, monkeypatch
+):
+    from uiprobe.crawl import CrawlEngine
+    from uiprobe.device import SEND_STOPPED
+    from uiprobe.errors import DeviceNotFoundError
+
+    android.make_unreadable("browse")
+    interrupts: list[str] = []
+    real_interrupt = CrawlEngine.interrupt_row_parts
+
+    def interrupt(self, reason):
+        interrupts.append(reason)
+        return real_interrupt(self, reason)
+
+    monkeypatch.setattr(CrawlEngine, "interrupt_row_parts", interrupt)
+    real_stop = device.stop_app
+    calls = {"n": 0}
+
+    def stop_app(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 2:  # the recovery's force-stop: the time is up
+            raise DeviceNotFoundError(
+                "too late", details={"reason": SEND_STOPPED, "why": "time_limit"}
+            )
+        return real_stop(*args, **kwargs)
+
+    monkeypatch.setattr(device, "stop_app", stop_app)
+    out = tmp_path / "run"
+    result = run(device, clock, out, policy=RELAUNCH)
+    assert android.stopped == [SHOP]  # only the first launch's force-stop
+    assert interrupts == []
+    assert result.unreadable_relaunches == 0
+    assert _summary_notes(out)[0] == (
+        "screens that could not be read (3 failed dumps in a row): 1;"
+        " BACK sent 0, app restarted 0"
+    )
+
+
+def test_ctrl_c_between_the_force_stop_and_the_start_still_counts_the_screen(
+    tmp_path, device, android, clock, monkeypatch
+):
+    android.make_unreadable("browse")
+    real_check = device.check_pin
+
+    def check_pin(*args, **kwargs):
+        if len(android.stopped) == 2:  # the recovery's force-stop went out
+            raise KeyboardInterrupt
+        return real_check(*args, **kwargs)
+
+    monkeypatch.setattr(device, "check_pin", check_pin)
+    out = tmp_path / "run"
+    with pytest.raises(KeyboardInterrupt):
+        run(device, clock, out, policy=RELAUNCH)
+    assert android.stopped == [SHOP, SHOP]
+    assert _summary_notes(out)[0] == (
+        "screens that could not be read (3 failed dumps in a row): 1;"
+        " BACK sent 0, app restarted 0"
+    )

@@ -175,7 +175,8 @@ where screen ids change are listed under the stated limits below.
   re-read; 3 failed dumps in a row stop with ``dump_failed_repeatedly``.
   ``Policy.on_unreadable_screen`` ``"relaunch"`` or ``"back"`` acts instead,
   but only when the 3 are one clean streak (``Observation.reads_intact``, the
-  same ``Observation.epoch``, the target itself as foreground in each):
+  same ``Observation.epoch`` and ``Observation.window``, the target itself
+  as foreground in each):
   ``"relaunch"`` returns `Relaunch`, ``"back"`` returns `Back` when the
   keyboard is known to be hidden, ``Policy.check_tap_window`` is on, fewer
   than ``BACK_LIMIT`` BACKs were sent in a row (shared with BACKs on other
@@ -185,7 +186,10 @@ where screen ids change are listed under the stated limits below.
   ``from_screen_id``; the tap that led there is recorded once with
   ``unreadable_next_screen`` and its fingerprint is never handed out again
   (a scroll that led there blocks its container); `CrawlEngine.withdraw`
-  keeps that mark and does not bring the streak back. With ``"stop"`` (the
+  keeps that mark and does not bring the streak back. The element that
+  received the tap is marked by its fingerprint too, and the first readable
+  screen after the action that is not where the path says is placed at its
+  known depth, or at the depth limit. With ``"stop"`` (the
   default) nothing of this happens.
 * Clock. ``now`` and ``started_at`` must be numbers of seconds at least 0 and
   below 2**40, so the deadline arithmetic in floats stays exact to well under

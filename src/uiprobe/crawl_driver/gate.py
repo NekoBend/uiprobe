@@ -32,6 +32,7 @@ from uiprobe.crawl_driver.helpers import (
     _takes_named,
     _unreadable_launcher,
 )
+from uiprobe.crawl_driver.observe import _window_name
 from uiprobe.crawl_driver.state import _RunState
 from uiprobe.device import PIN_NOT_PROVEN, PIN_WAIT_STOPPED, displays_seen
 from uiprobe.errors import DeviceNotFoundError, LaunchFailedError, UiprobeError
@@ -372,9 +373,14 @@ class _GateMixin(_RunState):
             return seen.observation
         # The gate's own dump failed and nothing happened to the pin during
         # its reads: a clean failed dump (Policy.on_unreadable_screen).
-        if not self.dump_clean:
-            return seen.observation  # a timeout: never clean
-        return replace(seen.observation, reads_intact=True, epoch=self.gate_epoch)
+        if not self.dump_clean or seen.focus is None:
+            return seen.observation  # not a clean failure
+        return replace(
+            seen.observation,
+            reads_intact=True,
+            epoch=self.gate_epoch,
+            window=_window_name(seen.focus),
+        )
 
     def gate(
         self, action: Action, observation: Observation | None

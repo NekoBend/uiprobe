@@ -142,10 +142,13 @@ class Observation:
     unique, and nothing happened to the device's connection during the reads
     (the driver sets it; a timeout, or an XML the parser refuses, is never
     clean). ``epoch`` (default None) is the pin epoch sampled before the
-    reads began and unchanged after them. Only 3 clean failed dumps in a row with the
-    same ``epoch`` and the target app itself as ``foreground`` let
+    reads began and unchanged after them, and ``window`` (default None) names
+    the window that had the input focus (the driver: its owner, title and
+    hash), so a streak tells one activity's window from another's. Only 3
+    clean failed dumps in a row with the same ``epoch``, the same ``window``
+    and the target app itself as ``foreground`` let
     ``Policy.on_unreadable_screen`` act; with the defaults the engine stops as
-    it always did. Both are ignored when the screen was read.
+    it always did. All three are ignored when the screen was read.
 
     Raises (on construction):
         TypeError: a field has the wrong type.
@@ -158,6 +161,7 @@ class Observation:
     now: float
     reads_intact: bool = False
     epoch: int | None = None
+    window: str | None = None
 
     def __post_init__(self) -> None:
         if self.screen is not None and not isinstance(self.screen, Screen):
@@ -179,6 +183,9 @@ class Observation:
             isinstance(self.epoch, bool) or not isinstance(self.epoch, int)
         ):
             msg = "epoch must be an int or None"
+            raise TypeError(msg)
+        if self.window is not None and not isinstance(self.window, str):
+            msg = "window must be a string or None"
             raise TypeError(msg)
 
 

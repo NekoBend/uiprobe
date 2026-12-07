@@ -217,6 +217,57 @@ def test_the_hint_says_why_a_run_that_could_go_on_stopped():
         if "uiautomator" in h
     ]
     assert hint.endswith(
-        "; nothing was sent because the foreground could not be read or the"
-        " device had to be proven again during the reads"
+        "; nothing was sent because the 3 failed reads were not one clean"
+        " streak (a timeout, the device proven again, another window or app"
+        " in front, or one that could not be read)"
     )
+
+
+@pytest.mark.parametrize("unreadable", ["stop", "relaunch", "back"])
+def test_the_hint_after_malformed_xml_has_its_own_wording(unreadable):
+    result = CrawlResult(
+        Path("run"),
+        "dump_failed_repeatedly",
+        1,
+        2,
+        last_foreground=SHOP,
+        last_screen_id="s-1",
+        failed_dumps=("malformed",),
+    )
+    [hint] = [
+        h
+        for h in _press_hints(result, package=SHOP, back=False, unreadable=unreadable)
+        if "uiautomator" in h
+    ]
+    assert hint.endswith(
+        "; the dump came back as XML the parser refused (a malformed"
+        " hierarchy), and on_unreadable_screen never acts on that"
+    )
+    assert "foreground" not in hint.split(")", 1)[1]
+    assert "proven again" not in hint
+
+
+@pytest.mark.parametrize("value", [None, "relaunch"])
+def test_a_run_on_malformed_xml_says_so_in_its_hint(
+    fake_adb, android, capsys, here, monkeypatch, value
+):
+    from uiprobe.device import Device
+
+    real = Device._dump_xml
+
+    def dump_xml(self):
+        if android.screen.name == "browse":
+            return b"<hierarchy rotation='0'><node"
+        return real(self)
+
+    monkeypatch.setattr(Device, "_dump_xml", dump_xml)
+    write_file(here, value)
+    code, text, _err = run(capsys, fake_adb, here)
+    assert code == 0
+    assert "stopped: dump_failed_repeatedly" in text
+    hint = next(x for x in text.splitlines() if "uiautomator dump kept" in x)
+    assert hint.endswith(
+        "; the dump came back as XML the parser refused (a malformed"
+        " hierarchy), and on_unreadable_screen never acts on that"
+    )
+    assert android.stopped == [SHOP]

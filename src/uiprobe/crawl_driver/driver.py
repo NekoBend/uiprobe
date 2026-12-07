@@ -77,7 +77,9 @@ class CrawlResult:
     in a row and got a BACK or relaunch (``Policy.on_unreadable_screen``;
     one refused by the gate included), ``unreadable_backs`` and
     ``unreadable_relaunches`` how many of those were sent; all 0 with the
-    default ``"stop"``.
+    default ``"stop"``. ``failed_dumps`` names the kinds of the failed dumps
+    since a screen was last read (``ids``, ``malformed``, ``missing``,
+    ``timeout``), sorted; empty when the last read worked.
     """
 
     out: Path
@@ -98,6 +100,7 @@ class CrawlResult:
     unreadable_screens: int = 0
     unreadable_backs: int = 0
     unreadable_relaunches: int = 0
+    failed_dumps: tuple[str, ...] = ()
 
 
 def _check_flag(name: str, value: object) -> None:
@@ -643,4 +646,5 @@ def _result(run: _Run, writer: RunWriter, reason: str) -> CrawlResult:
         unreadable_screens=run.unreadable_screens,
         unreadable_backs=run.unreadable_backs,
         unreadable_relaunches=run.unreadable_relaunches,
+        failed_dumps=tuple(sorted(run.failed_dumps)),
     )

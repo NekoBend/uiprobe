@@ -186,15 +186,28 @@ class _SendMixin(_RunState):
         return None, None
 
     def restarted(self, action: Action, half: str | None) -> None:
-        """After a relaunch returned (`half`: why the start was not sent, or
-        None): unless the engine took it back, an open switch-row watch ends
-        now, before any read (the app was stopped, or stopped and started), and
-        one decided on a screen that could not be read is counted."""
-        if not isinstance(action, Relaunch) or self.withdrawn:
+        """After a relaunch decided on a screen that could not be read returned
+        (`half`: why the start was not sent, or None): unless the engine took
+        it back, the screen is counted (when its force-stop did not go out,
+        see `forced_stop`) and so is a restart that was sent. An ordinary
+        relaunch counts nothing here."""
+        if not isinstance(action, Relaunch) or not self.blind or self.withdrawn:
+            return
+        if not self.blind_counted:
+            self.unreadable_screens += 1  # decided, and nothing was sent
+            self.blind_counted = True
+        self.unreadable_relaunches += half is None
+
+    def forced_stop(self, action: Launch | Relaunch) -> None:
+        """The force-stop of a relaunch decided on a screen that could not be
+        read went out: an open switch-row watch ends now, and the screen is
+        counted now, so an interrupt before the start does not lose either.
+        An ordinary relaunch and the first launch are left as they were."""
+        if not isinstance(action, Relaunch) or not self.blind:
             return
         self.engine.interrupt_row_parts("the app was started again")
-        self.unreadable_screens += self.blind
-        self.unreadable_relaunches += self.blind and half is None
+        self.unreadable_screens += 1
+        self.blind_counted = True
 
     def note_blind(self, action: Action, observation: Observation | None) -> None:
         """Note whether `action` is a BACK or relaunch decided on a screen that
@@ -206,6 +219,7 @@ class _SendMixin(_RunState):
             and observation is not None
             and observation.screen is None
         )
+        self.blind_counted = False
         if self.blind:
             self.scrolled = None
 
@@ -425,6 +439,7 @@ class _SendMixin(_RunState):
         unsent = self.relaunch_stop(action_id, action)
         if unsent is not None:
             return unsent
+        self.forced_stop(action)
         try:
             reason = self.relaunch_halt(action_id)
             # The last comparison before the start, inside the region: nothing

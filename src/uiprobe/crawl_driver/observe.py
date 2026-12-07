@@ -18,7 +18,26 @@ from uiprobe.errors import DumpError, ScreenshotFailedError
 from uiprobe.guards import _WORD_REASONS
 
 if TYPE_CHECKING:
+    from uiprobe.device import FocusedWindow
     from uiprobe.model import Element, Screen
+
+
+def _failure_kind(error: DumpError) -> str:
+    """What kind of failed dump `error` is, for the stop hint: ``missing`` (no
+    dump came out), ``timeout`` or ``malformed`` (an XML the parser refused)."""
+    if isinstance(error, _NoDumpError):
+        return "missing"
+    if error.details.get("reason") == "timeout":
+        return "timeout"
+    return "malformed"
+
+
+def _window_name(focus: FocusedWindow | None) -> str | None:
+    """The focused window as `Observation.window` names it: its owner, title,
+    hash and user (None when it was not read)."""
+    if focus is None:
+        return None
+    return f"{focus.owner}|{focus.title}|{focus.window}|u{focus.user}"
 
 
 class _ObserveMixin(_RunState):
@@ -36,11 +55,14 @@ class _ObserveMixin(_RunState):
             # wrote none, or the file was missing or empty); a timeout or an
             # XML the parser refuses never does.
             self.dump_clean = isinstance(error, _NoDumpError)
+            self.failed_dumps.add(_failure_kind(error))
             return None
         if screen is not None and not _ids_unique(screen):
             # The engine counts a screen whose element ids are not unique as
             # a failed dump (judge refuses it), so it is recorded as one.
+            self.failed_dumps.add("ids")
             return None
+        self.failed_dumps.clear()  # a screen was read
         return screen
 
     def observe(self) -> Observation:
@@ -84,6 +106,7 @@ class _ObserveMixin(_RunState):
             screen is None
             and self.dump_clean
             and self.device.pin_epoch == self.epoch_seen
+            and focus is not None
         )
         if screen is not None:
             self.last_screen_id = screen.screen_id
@@ -98,6 +121,7 @@ class _ObserveMixin(_RunState):
             self.now(),
             reads_intact=intact,
             epoch=self.epoch_seen if intact else None,
+            window=_window_name(focus) if intact else None,
         )
         self.record(_Seen(observation, focus), self.epoch_seen)
         return observation

@@ -855,14 +855,26 @@ def _press_hints(
             " that changes every second, an animation) makes it fail, so avoid"
             f" that screen (app in front at the last read: {_printable(str(front))},"
             f" last screen read: {result.last_screen_id or 'none'})"
-            + (
-                '; [rules] on_unreadable_screen = "relaunch" or "back" goes on instead'
-                if unreadable == "stop"
-                else "; nothing was sent because the foreground could not be"
-                " read or the device had to be proven again during the reads"
-            )
+            + _dump_failed_suffix(result, unreadable)
         )
     return hints
+
+
+def _dump_failed_suffix(result: CrawlResult, unreadable: str) -> str:
+    """The end of the hint after ``dump_failed_repeatedly``: why the run did
+    not go on (`unreadable` is the run's ``on_unreadable_screen``)."""
+    if "malformed" in result.failed_dumps:
+        return (
+            "; the dump came back as XML the parser refused (a malformed"
+            " hierarchy), and on_unreadable_screen never acts on that"
+        )
+    if unreadable == "stop":
+        return '; [rules] on_unreadable_screen = "relaunch" or "back" goes on instead'
+    return (
+        "; nothing was sent because the 3 failed reads were not one clean"
+        " streak (a timeout, the device proven again, another window or app"
+        " in front, or one that could not be read)"
+    )
 
 
 def _unreadable_summary(result: CrawlResult) -> str:

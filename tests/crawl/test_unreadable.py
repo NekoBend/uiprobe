@@ -67,6 +67,17 @@ def streak(eng, last=None, **kw):
     return eng.next(failed(**kw) if last is None else last)
 
 
+def back_to_the_root(eng, labels=("Open", "Other"), now=4.0):
+    """After a recovery relaunch, the app shows its start screen again (the
+    root): press the next row there, which leads one level down."""
+    root = on_screen(list(labels), now=now)
+    action = eng.next(root)
+    assert isinstance(action, Tap)
+    assert eng.recheck(action, root)
+    eng.tap_sent(action)
+    return action
+
+
 def after_tap(policy, labels=("Open", "Other")):
     """An engine that pressed the first row of the main screen."""
     eng = started(policy=policy)
@@ -334,6 +345,8 @@ def test_the_row_that_led_to_the_unreadable_screen_is_skipped_once_and_not_press
     assert [(m.screen_id, m.fingerprint) for m in marks] == [
         (tap.screen_id, tap.fingerprint)
     ]
+    # back on the root, the row is not pressed again
+    assert back_to_the_root(eng).fingerprint != tap.fingerprint
     # the same activity with another screen id (a row was added): the row is
     # not pressed there either, and no second record is made
     grown = on_screen(["Open", "Other", "New"], now=5.0)
@@ -358,6 +371,7 @@ def test_the_mark_is_by_fingerprint_so_the_same_row_elsewhere_is_refused_too():
     # another activity (or a read without an activity) is not pressed either.
     eng, tap = after_tap(RELAUNCH, labels=("Open", "Other"))
     assert streak(eng) == Relaunch()
+    back_to_the_root(eng)
     other = on_screen(["Open", "Other"], name="elsewhere", now=5.0)
     action = eng.next(other)
     assert isinstance(action, Tap)
@@ -564,8 +578,12 @@ def test_a_tap_that_reaches_the_same_receiver_is_not_sent_again(withdrawn, extra
     # the other element at (160, 80) is not pressed: it reaches the same view
     assert all(t.point != (160, 80) for t in pressed)
     assert all(t.fingerprint != first.fingerprint for t in pressed)
-    if extra_row:
+    if extra_row and withdrawn:
         assert [t.point for t in pressed] == [(160, 320)]
+    elif extra_row:
+        # after the relaunch the app is not on its start screen: the place of
+        # this screen is not known, so it counts as at the depth limit
+        assert pressed == []
 
 
 def _until_not_a_tap(eng, observation):
@@ -608,9 +626,99 @@ def test_a_readable_screen_of_a_listed_package_does_not_refill_the_blind_backs()
     assert streak(eng) == Back()
     listed = on_screen(["Elsewhere"], name="helper", package=helper, now=1.0)
     listed = Observation(listed.screen, helper, keyboard_shown=False, now=1.0)
-    tap = eng.next(listed)
-    assert isinstance(tap, Tap)
-    assert eng.recheck(tap, listed)
-    eng.tap_sent(tap)
+    action = eng.next(listed)  # a readable target screen, not the app's own
+    assert not isinstance(action, Stop)
+    if isinstance(action, Tap):
+        assert eng.recheck(action, listed)
+        eng.tap_sent(action)
     # the app's own screen is unreadable again: no third BACK
     assert streak(eng) == Relaunch()
+
+
+# -- the element that received the tap, the window of a streak, the depth -----------
+
+
+def _moved_child(top):
+    """`_parent_and_child`, with the child moved down to start at `top` (out of
+    the parent's rectangle); its fingerprint stays the same."""
+    from uiprobe.model import Bounds
+
+    screen = _parent_and_child()
+    elements = tuple(
+        replace(e, bounds=Bounds(100, top, 220, top + 30)) if e.id == "e3" else e
+        for e in screen.elements
+    )
+    return replace(screen, elements=elements)
+
+
+@pytest.mark.parametrize("withdrawn", [False, True])
+def test_the_element_that_received_the_tap_is_not_tapped_after_it_moved(withdrawn):
+    eng = started(policy=RELAUNCH)
+    screen = _parent_and_child()
+    observation = Observation(screen, PKG, keyboard_shown=False, now=0.0)
+    first = eng.next(observation)
+    assert isinstance(first, Tap)
+    assert first.point == (160, 80)  # the parent, whose child receives it
+    assert eng.recheck(first, observation)
+    eng.tap_sent(first)
+    action = streak(eng, now=1.0)
+    assert action == Relaunch()
+    if withdrawn:
+        eng.withdraw(action)
+    moved = _moved_child(165)
+    assert moved.screen_id == screen.screen_id  # the layout shift keeps the id
+    pressed = _taps(eng, Observation(moved, PKG, keyboard_shown=False, now=5.0))
+    assert all(t.point != (160, 180) for t in pressed)
+    assert pressed == []  # the parent and the child are both marked
+
+
+@pytest.mark.parametrize("policy", [RELAUNCH, BACK])
+def test_a_streak_ends_when_the_window_changes(policy):
+    eng, _ = after_tap(policy)
+
+    def read(window):
+        return Observation(
+            None,
+            PKG,
+            keyboard_shown=False,
+            now=0.0,
+            reads_intact=True,
+            epoch=0,
+            window=window,
+        )
+
+    assert isinstance(eng.next(read("Browse")), Reread)
+    assert isinstance(eng.next(read("Browse")), Reread)
+    assert eng.next(read("Detail")) == Stop(DUMP_FAILED_REPEATEDLY)
+
+
+def test_a_landing_whose_place_is_unknown_is_not_pressed_beyond_the_depth():
+    # --depth 2: the app starts with an overlay nobody can read over its
+    # second page; the BACK dismisses it and shows that page, which must not
+    # become the root (it would be pressed one level too deep)
+    eng = started(Limits(depth=2), policy=BACK)
+    assert streak(eng, now=1.0) == Back()
+    page = on_screen(["Deeper"], name="page2", now=2.0)
+    action = eng.next(page)
+    assert not isinstance(action, Tap)
+    assert eng.depth == 2  # at the limit, not the root
+    assert eng.start_screen_id is None
+
+
+def test_a_recovery_relaunch_that_lands_on_the_start_screen_makes_it_the_root():
+    eng, tap = after_tap(RELAUNCH)
+    assert streak(eng) == Relaunch()
+    action = back_to_the_root(eng)
+    assert action.fingerprint != tap.fingerprint
+    assert eng.depth == 1
+
+
+def test_a_known_depth_is_used_for_a_landing_after_a_recovery():
+    eng = started(Limits(depth=4), policy=RELAUNCH)
+    press(eng, on_screen(["Open", "Other"]))
+    sub = on_screen(["A", "B"], name="sub", now=1.0)
+    press(eng, sub)  # sub is known at depth 2
+    assert streak(eng, now=2.0) == Relaunch()
+    action = eng.next(on_screen(["A", "B"], name="sub", now=3.0))
+    assert isinstance(action, Tap)  # depth 2 of 4: B is pressed
+    assert eng.depth == 2

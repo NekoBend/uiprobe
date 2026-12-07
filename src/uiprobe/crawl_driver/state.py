@@ -145,6 +145,11 @@ class _RunState:
         self.blind = False
         # Whether the last failed dump may count as clean (not a timeout).
         self.dump_clean = True
+        # The kinds of the failed dumps since a screen was last read
+        # (``missing``, ``ids``, ``timeout``, ``malformed``), for the hint.
+        self.failed_dumps: set[str] = set()
+        # Whether the screen of the BACK or relaunch in `send` was counted.
+        self.blind_counted = False
         self.unreadable_screens = 0
         self.unreadable_backs = 0
         self.unreadable_relaunches = 0
@@ -186,6 +191,7 @@ class _RunState:
         ) -> dict[str, str | int] | None: ...
         def unreadable_note(self) -> str | None: ...
         def restarted(self, action: Action, half: str | None) -> None: ...
+        def forced_stop(self, action: Launch | Relaunch) -> None: ...
         def note_blind(
             self, action: Action, observation: Observation | None
         ) -> None: ...

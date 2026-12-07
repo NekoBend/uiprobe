@@ -88,6 +88,9 @@ class _Pending:
     # The package and activity (None when not read) of the screen a tap was
     # approved on.
     place: tuple[str, str | None] | None = None
+    # The fingerprint of the element that received the tap (the deepest
+    # clickable element at its point on the screen it was approved on).
+    receiver: str | None = None
     amount: int | None = None
     # The screen read right before a scroll was sent, to see what it changed.
     scroll_pre: Screen | None = None
@@ -230,6 +233,7 @@ class _State:
     replay_ids: set[int]
     approved_bounds: tuple[int, ...] | None
     approved_place: tuple[str, str | None] | None
+    approved_receiver: str | None
     scrolls: dict[str, int]
     family_scrolls: dict[str, int]
     lists_scrolls: dict[str, int]
@@ -243,11 +247,41 @@ class _State:
     scroll_blocked: set[str]
     scroll_incidents: int
     clean_failures: int
-    streak: tuple[int, str] | None
+    streak: tuple[int, str, str | None] | None
     failed_after: _Pending | None
     blind_backs: int
     unreadable_next: set[str]
     unreadable_areas: set[tuple[str, str | None, tuple[int, ...]]]
+
+
+def _receiver_of(screen: Screen, point: tuple[int, int]) -> str | None:
+    """The fingerprint of the element that receives a tap at `point`: the
+    deepest clickable element whose bounds hold the point (the last one in
+    document order among equals), or None."""
+    parents = {e.id: e.parent for e in screen.elements}
+
+    def depth(ident: str | None) -> int:
+        count = 0
+        seen: set[str] = set()
+        while ident is not None and ident in parents and ident not in seen:
+            seen.add(ident)
+            ident = parents[ident]
+            count += 1
+        return count
+
+    x, y = point
+    best: tuple[int, int] | None = None
+    chosen: Element | None = None
+    for index, element in enumerate(screen.elements):
+        b = element.bounds
+        if "clickable" not in element.flags or not (
+            b.left <= x <= b.right and b.top <= y <= b.bottom
+        ):
+            continue
+        rank = (depth(element.id), index)
+        if best is None or rank > best:
+            best, chosen = rank, element
+    return None if chosen is None else _Prints(screen).of(chosen)
 
 
 class _BadgeFree:
@@ -379,6 +413,7 @@ class CrawlEngine:
         self._replay_ids: set[int] = set()
         self._approved_bounds: tuple[int, ...] | None = None
         self._approved_place: tuple[str, str | None] | None = None
+        self._approved_receiver: str | None = None
         self._init_scrolling()
         # The watches, results and stop of the row-part presses. Not part of
         # `_State`: `withdraw` never takes a result or the stop back.
@@ -641,6 +676,7 @@ class CrawlEngine:
             replay_ids=set(self._replay_ids),
             approved_bounds=self._approved_bounds,
             approved_place=self._approved_place,
+            approved_receiver=self._approved_receiver,
             scrolls=dict(self._scrolls),
             family_scrolls=dict(self._family_scrolls),
             lists_scrolls=dict(self._lists_scrolls),
@@ -702,6 +738,7 @@ class CrawlEngine:
         self._replay_ids = set(state.replay_ids)
         self._approved_bounds = state.approved_bounds
         self._approved_place = state.approved_place
+        self._approved_receiver = state.approved_receiver
         self._scrolls = dict(state.scrolls)
         self._family_scrolls = dict(state.family_scrolls)
         self._lists_scrolls = dict(state.lists_scrolls)
@@ -818,6 +855,9 @@ class CrawlEngine:
             self._approved_place = (
                 None if fresh is None else (fresh.package, fresh.activity)
             )
+            self._approved_receiver = (
+                None if fresh is None else _receiver_of(fresh, tap.point)
+            )
             return True
         self._mark_tried(tap.screen_id, tap.fingerprint, planned.bare)
         self._add_skip(tap.screen_id, tap.fingerprint, (CHANGED_BEFORE_PRESS,))
@@ -874,9 +914,11 @@ class CrawlEngine:
             element_id=tap.element_id,
             bounds=self._approved_bounds,
             place=self._approved_place,
+            receiver=self._approved_receiver,
         )
         self._approved_bounds = None
         self._approved_place = None
+        self._approved_receiver = None
         self._relaunches = 0
         self._refused = 0
         self._label_run = 0
@@ -964,6 +1006,7 @@ class CrawlEngine:
         self._approved = None
         self._approved_bounds = None
         self._approved_place = None
+        self._approved_receiver = None
         if unsent is not None and unsent is self._replay_tap:
             self._abandon_replay()
         self._replay_tap = None
@@ -1209,6 +1252,9 @@ class CrawlEngine:
             # Policy.also_target) refills the BACKs on screens nobody read.
             self._blind_backs = 0
         self._seen.add(sid)
+        if pending is not None and pending.unreadable:
+            self._place_recovered(sid, relaunched=kind == "relaunch")
+            return
         if pending is None and self._path:
             # Nothing was sent since the last observation (a refused recheck):
             # this is the same frame read again, so a changed screen replaces
@@ -1416,7 +1462,7 @@ class CrawlEngine:
         # Failed dumps in a row that are one clean streak, and its pin epoch
         # and app in front (see `_count_clean`).
         self._clean_failures = 0
-        self._streak: tuple[int, str] | None = None
+        self._streak: tuple[int, str, str | None] | None = None
         # The action whose end line said the dump failed, in this streak.
         self._failed_after: _Pending | None = None
         # BACKs sent to screens nobody read since the last readable target
@@ -1436,16 +1482,17 @@ class CrawlEngine:
 
         A read counts when it is clean (`Observation.reads_intact`), names its
         pin epoch (`Observation.epoch`) and has the app itself in front, and
-        the epoch and the app are those of the reads before it in the streak;
-        a read with another epoch or app starts a new streak. Any other read
-        ends the streak.
+        the epoch, the app and the window (`Observation.window`, when given)
+        are those of the reads before it in the streak; a read with another
+        epoch, app or window starts a new streak. Any other read ends the
+        streak.
         """
         epoch, front = observation.epoch, observation.foreground
         if not observation.reads_intact or epoch is None or front != self._package:
             self._clean_failures = 0
             self._streak = None
             return
-        key = (epoch, front)
+        key = (epoch, front, observation.window)
         if self._clean_failures and self._streak == key:
             self._clean_failures += 1
         else:
@@ -1479,6 +1526,9 @@ class CrawlEngine:
             return
         if pending.kind == "tap" and pending.fingerprint is not None:
             self._unreadable_next.add(pending.fingerprint)
+            if pending.receiver is not None:
+                # The element that received the tap, wherever it moves.
+                self._unreadable_next.add(pending.receiver)
             if pending.place is not None and pending.bounds is not None:
                 package, activity = pending.place
                 self._unreadable_areas.add((package, activity, pending.bounds))
@@ -1487,6 +1537,30 @@ class CrawlEngine:
             )
         elif pending.kind == "scroll" and pending.scroll_key is not None:
             self._scroll_blocked.add(pending.scroll_key)
+
+    def _place_recovered(self, sid: str, *, relaunched: bool) -> None:
+        """Place the first target screen read after a BACK or relaunch sent on
+        a screen that could not be read.
+
+        A relaunch that lands on the run's start screen (or its root) makes
+        it the root, as every relaunch does. A BACK that lands on the screen
+        on top of the path, or on the one below it, is where the path says.
+        Any other landing has no known place in the tree: it is taken to be at
+        its smallest known depth, or at the depth limit when none is known,
+        so nothing is pressed deeper than the limit allows.
+        """
+        path = self._path
+        if relaunched and sid in (self._start_id, self._root):
+            self._place(sid, tapped=False)
+            return
+        if not relaunched and path and path[-1] == sid:
+            return
+        if not relaunched and len(path) > 1 and path[-2] == sid:
+            path.pop()
+            return
+        depth = self._depths.get(sid, self._limits.depth)
+        self._path = [_ANCESTOR] * (depth - 1) + [sid]
+        self._depths.setdefault(sid, depth)
 
     def _led_to_unreadable(self, fingerprint: str) -> bool:
         """Whether the row's tap led to a screen that could not be read."""
