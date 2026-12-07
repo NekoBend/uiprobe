@@ -48,6 +48,10 @@ class _Prints:
         self._chains[element.id] = chain
         return chain
 
+    def ancestors(self, element: Element) -> tuple[Element, ...]:
+        """The elements above ``element``, from the top down."""
+        return self._chain(element)
+
     def descendants(self, element: Element) -> tuple[Element, ...]:
         """The elements below ``element``, in document order."""
         if self._below is None:

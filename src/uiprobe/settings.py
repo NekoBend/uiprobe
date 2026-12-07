@@ -84,6 +84,14 @@ out like any other word) but keeps substring matching for every word until it
 is upgraded (`Settings.word_start`, `Policy.word_start`). If its ``[deny]
 except`` lists one of the new words, the word is not added for that file, with
 a warning, as for the Chinese words.
+Version 15 added the rule ``press_row_part_of_switch_rows`` (a missing one reads
+`PRESS_ROW_PART_OF_SWITCH_ROWS`, False); a file written at version 15 must have
+it, and an older uiprobe refuses a version 15 file. With true, a pressing crawl
+may press the text part of a switch row of one of two fixed shapes, never its
+switch, and stops doing so for the run when a switch changed or a result is
+unknown (see `uiprobe.guards.switchrows`). It counts only while ``skip_toggles``,
+``skip_two_target_rows`` and the tap window check are all on (a row on a screen
+whose rotation is not 0 stays refused).
 
 ``[deny] except`` holds exception words (see `uiprobe.guards.word_matches`): a
 deny-word hit that lies completely inside one of them, where it stands as a
@@ -177,6 +185,7 @@ from uiprobe.guards import (
     DEFAULT_SCROLLS_PER_SCREEN,
     IRREVERSIBLE_PHRASES,
     MAX_SCROLL_AMOUNT,
+    PRESS_ROW_PART_OF_SWITCH_ROWS,
     Policy,
     _check_word,
     _confirm_form,
@@ -209,7 +218,7 @@ __all__ = [
 
 SETTINGS_FILE: Final = "uiprobe.toml"
 FORMAT_VERSION: Final = 1
-DEFAULTS_VERSION: Final = 14
+DEFAULTS_VERSION: Final = 15
 MAX_SETTINGS_BYTES: Final = 1024 * 1024
 
 # Every default list item with the defaults version that introduced it. Each
@@ -247,6 +256,10 @@ MAX_SETTINGS_BYTES: Final = 1024 * 1024
 # at version 13 or older keeps substring matching for every word until it is
 # upgraded (`Settings.word_start`). Those files receive the 41 new words through
 # the _LATER_DENY map, like the state words of version 7.
+# Version 15 added the rule press_row_part_of_switch_rows (no list items; a
+# missing one reads PRESS_ROW_PART_OF_SWITCH_ROWS, False). This constant and
+# DEFAULTS_VERSION are what to bump if another version comes first.
+_ROW_PART_VERSION: Final = 15
 _LATER_DENY: Final[dict[str, int]] = {
     "やり直": 2,
     "元に戻": 2,
@@ -261,7 +274,7 @@ _LATER_DENY: Final[dict[str, int]] = {
 # The [deny] except list has no built-in words. One added later starts at the
 # next defaults version (raise DEFAULTS_VERSION with it); before that, the
 # test that no default is tagged beyond the current version fails.
-_FIRST_EXCEPT: Final = 15
+_FIRST_EXCEPT: Final = 16
 # The defaults versions that added the Chinese deny words and the prefixed
 # English words with the payment phrases, and each of those words with its
 # version (`_let_through_later`).
@@ -344,6 +357,7 @@ _BOOL_RULES: Final = (
     "replay_path",
     "back_on_other_screens",
     "scroll_lists",
+    "press_row_part_of_switch_rows",
 )
 # table -> key -> (lowest, highest) allowed value
 _INT_RANGES: Final[dict[str, dict[str, tuple[int, int]]]] = {
@@ -377,6 +391,7 @@ _LATER_RULES: Final[dict[str, int]] = {
     "replay_path": 5,
     "back_on_other_screens": 10,
     "scroll_lists": 11,
+    "press_row_part_of_switch_rows": _ROW_PART_VERSION,
 }
 # Keys of [limits] that a later version added, with that version (a missing one
 # takes its default).
@@ -402,6 +417,7 @@ _LATER_RULE_VALUES: Final[dict[str, bool]] = {
     "replay_path": True,
     "back_on_other_screens": False,
     "scroll_lists": DEFAULT_SCROLL_LISTS,
+    "press_row_part_of_switch_rows": PRESS_ROW_PART_OF_SWITCH_ROWS,
 }
 _TABLE_KEYS: Final[dict[str, frozenset[str]]] = {
     "deny": frozenset({"words", "except", "except_phrases", "remove"}),
@@ -452,6 +468,9 @@ class Settings:
     ``scroll_amount`` and ``scroll_incidents`` (defaults
     `DEFAULT_SCROLLS_PER_SCREEN`, `DEFAULT_SCROLL_AMOUNT` and
     `DEFAULT_SCROLL_INCIDENTS`), added with defaults version 11.
+    ``press_row_part_of_switch_rows`` (default
+    `PRESS_ROW_PART_OF_SWITCH_ROWS`, False), added with defaults version 15,
+    is the last field.
     """
 
     source: Path
@@ -520,6 +539,9 @@ class Settings:
     # up to version 13, True from version 14, so a `Settings` built from the
     # fields of an older version decides as that version did.
     word_start: bool | None = None
+    # Added with defaults version 15: press the text part of a switch row of
+    # one of two fixed shapes (off by default; `Policy` has the same field).
+    press_row_part_of_switch_rows: bool = PRESS_ROW_PART_OF_SWITCH_ROWS
 
 
 def _separators() -> str:
@@ -624,6 +646,7 @@ def policy_from_settings(
         also_target=settings.also_target,
         back_on_other_screens=settings.back_on_other_screens,
         scroll_lists=settings.scroll_lists,
+        press_row_part_of_switch_rows=settings.press_row_part_of_switch_rows,
         except_phrases=settings.deny_except_phrases,
         refuse_dialog_confirm=settings.refuse_dialog_confirm,
         edges=(
@@ -780,6 +803,14 @@ def render_default_settings() -> str:
         "# An app's own view of such a class can still react to the wheel (see",
         "# docs/safety.md). --scroll and --no-scroll override it for one run.",
         f"scroll_lists = {_toml_bool(DEFAULT_SCROLL_LISTS)}",
+        "# With true, a pressing crawl may press the TEXT part of a settings row",
+        "# that has a separate switch (Samsung One UI and AOSP rows of two fixed",
+        "# shapes), never the switch, and stops pressing such rows for the run when",
+        "# a switch changed or cannot be told. A switch that still moves under the",
+        "# press stays changed until someone sets it back. It counts only while",
+        "# skip_toggles, skip_two_target_rows and the tap window check are on; a row",
+        "# on a screen whose rotation is not 0 stays refused (see docs/safety.md).",
+        f"press_row_part_of_switch_rows = {_toml_bool(PRESS_ROW_PART_OF_SWITCH_ROWS)}",
         '# also_target = ["com.example.helper"]   # apps the crawl may also press in; system UI and the home app are refused, the controls of permission screens are never tapped (they get BACK when back_on_other_screens is true)',  # noqa: E501
         f"min_visible_px = {MIN_VISIBLE_PX}",
         f"edge_top_px = {API36_TOP_PX}",
@@ -1621,6 +1652,7 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
         also_target=also_target,
         back_on_other_screens=flags["back_on_other_screens"],
         scroll_lists=flags["scroll_lists"],
+        press_row_part_of_switch_rows=flags["press_row_part_of_switch_rows"],
         scrolls_per_screen=limits["scrolls_per_screen"],
         scroll_amount=limits["scroll_amount"],
         scroll_incidents=limits["scroll_incidents"],

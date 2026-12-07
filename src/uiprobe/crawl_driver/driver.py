@@ -13,7 +13,7 @@ from uiprobe.also_target import (
     check_home,
     not_installed_error,
 )
-from uiprobe.crawl import CrawlEngine, Limits, _check_clock
+from uiprobe.crawl import CrawlEngine, Limits, RowPartResult, _check_clock
 from uiprobe.crawl_driver.constants import (
     _OWN_CLOCK,
     INTERRUPTED,
@@ -22,7 +22,12 @@ from uiprobe.crawl_driver.constants import (
     NOT_SENT_TIME_LIMIT,
     STOP_ERROR,
 )
-from uiprobe.crawl_driver.helpers import Progress, _plain_policy, _seconds
+from uiprobe.crawl_driver.helpers import (
+    Progress,
+    _plain_policy,
+    _seconds,
+    row_part_notes,
+)
 from uiprobe.crawl_driver.run import _Run
 from uiprobe.crawl_preview import check_package
 from uiprobe.device import PIN_WAIT_STOPPED, _monotonic, forget_displays
@@ -57,7 +62,17 @@ class CrawlResult:
     ``other_apps`` the packages in front when the engine acted on a screen of
     another app (a BACK, a relaunch, or the stop at the relaunch limit), with
     how many times each, most frequent first and, for equal counts, first seen
-    first.
+    first. ``row_parts`` are what the presses on the text part of switch rows
+    did to their switches or to another checkable element on that screen (empty
+    unless ``Policy.press_row_part_of_switch_rows``
+    is on, with ``skip_toggles``, ``skip_two_target_rows`` and the tap window
+    check on too; a row on a screen whose rotation is not 0 stays refused,
+    judged per screen): one
+    `RowPartResult` per result, a change found late included, and
+    ``row_parts_stopped`` says why no more row parts were pressed (``""`` while
+    they could be). A run with a result that is ``True`` or ``"unknown"`` has
+    this ending in its summary notes, and the one switch that changed stays
+    changed until someone sets it back: the crawl never presses a switch.
     """
 
     out: Path
@@ -73,6 +88,8 @@ class CrawlResult:
     cover_rule: str | None = None
     last_focus: str | None = None
     other_apps: tuple[tuple[str, int], ...] = ()
+    row_parts: tuple[RowPartResult, ...] = ()
+    row_parts_stopped: str = ""
 
 
 def _check_flag(name: str, value: object) -> None:
@@ -554,8 +571,14 @@ def _end(
     `quiet` keeps an earlier error: a failure to write is then reported only
     by the result, not raised.
     """
+    # A row-part watch with no proof yet is "unknown" now, whichever way the
+    # run ends; the result goes into the run folder when its tap can take it.
+    run.engine.finish_row_parts(f"the run ended ({reason}) before the row was compared")
+    with contextlib.suppress(RunFolderError):
+        run.write_row_parts()
     screens, actions = run.count()
     notes = list(run.notes)
+    notes.extend(row_part_notes(run.engine.row_part_results))
     repins = run.device.repins[run.repins_before :]
     notes.extend(
         f"transport {old} -> {new} for {run.device.serial}:"
@@ -601,4 +624,6 @@ def _result(run: _Run, writer: RunWriter, reason: str) -> CrawlResult:
         last_foreground=run.last_foreground,
         last_focus=None if run.focus is None else run.focus.owner,
         other_apps=_ranked(run.other_apps),
+        row_parts=run.engine.row_part_results,
+        row_parts_stopped=run.engine.row_parts_stopped,
     )
