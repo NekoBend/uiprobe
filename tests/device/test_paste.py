@@ -35,11 +35,14 @@ CLEANUP = (
     f" if [ -e {DEVICE_JAR} ]; then echo uiprobe-jar:present;"
     " else echo uiprobe-jar:gone; fi;"
     " left=0; if [ -d /data/local/tmp/oat ] && [ ! -L /data/local/tmp/oat ];"
-    " then for d in /data/local/tmp/oat/*; do"
-    ' if [ -d "$d" ] && [ ! -L "$d" ]; then for n in odex vdex art; do'
+    " then if [ ! -r /data/local/tmp/oat ] || [ ! -x /data/local/tmp/oat ];"
+    " then left=1; else for d in /data/local/tmp/oat/*; do"
+    ' if [ -d "$d" ] && [ ! -L "$d" ]; then'
+    ' if [ ! -r "$d" ] || [ ! -x "$d" ]; then left=1; else'
+    " for n in odex vdex art; do"
     ' rm -f "$d/uiprobe-clip.$n" || left=1;'
-    ' if [ -e "$d/uiprobe-clip.$n" ]; then left=1; fi; done; fi;'
-    " done; fi;"
+    ' if [ -e "$d/uiprobe-clip.$n" ]; then left=1; fi; done;'
+    " fi; fi; done; fi; fi;"
     " if [ $left = 0 ]; then echo uiprobe-oat:gone;"
     " else echo uiprobe-oat:present; fi;"
     " else echo uiprobe-identity:mismatch; fi"
@@ -3147,6 +3150,28 @@ def test_the_cleanup_leaves_every_folder_and_follows_no_link():
     assert CLEANUP.count("! -L") == 2
     assert "|| left=1" in CLEANUP
     assert "-e " in CLEANUP
+
+
+def test_an_oat_folder_that_cannot_be_listed_is_reported_as_present(
+    android, fake_adb, capsys
+):
+    android.oat_unlistable = True
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 0  # the paste worked and was checked
+    assert json.loads(out)["warnings"] == [JAR_NOTE]
+
+
+def test_an_unlistable_oat_folder_is_part_of_an_error_too(android, fake_adb, capsys):
+    android.oat_unlistable = True
+    android.paste_limit = 3
+    error = failure(capsys, fake_adb)
+    assert error["details"]["jar_may_remain"] is True
+    assert error["message"].endswith(JAR_NOTE)
+
+
+def test_the_cleanup_command_checks_that_a_folder_can_be_read_and_searched():
+    assert CLEANUP.count("[ ! -r ") == 2  # the oat folder and each abi folder
+    assert CLEANUP.count("[ ! -x ") == 2
 
 
 # --- the crawl never pastes ---
