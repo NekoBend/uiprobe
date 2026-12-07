@@ -3197,6 +3197,129 @@ def test_a_linked_oat_folder_is_reported_as_present(android, fake_adb, capsys):
     assert json.loads(out)["warnings"] == [JAR_NOTE]
 
 
+# --- a helper stream that resets is the same as one that ends ---
+
+
+@pytest.mark.parametrize("fault", ["no_file", "rst", "reset"])
+def test_a_helper_that_ends_or_resets_is_the_same_outcome_on_every_host(
+    android, fake_adb, capsys, fault
+):
+    android.helper_fault = fault
+    error = failure(capsys, fake_adb)
+    assert error["details"]["step"] == "set_clip"
+    assert error["details"]["reason"] == "no_answer"
+    assert error["details"]["clip_may_hold_text"] is True
+    assert not [i for i in android.inputs if i.kind == "key"]
+    assert removed(fake_adb)
+
+
+class _BrokenSocket:
+    """A socket whose reads and writes fail like the host system's."""
+
+    def __init__(self, error: OSError) -> None:
+        self.error = error
+
+    def gettimeout(self):
+        return 1.0
+
+    def settimeout(self, _timeout):
+        return None
+
+    def recv(self, _size):
+        raise self.error
+
+    def sendall(self, _data):
+        raise self.error
+
+    def close(self):
+        return None
+
+
+RESET_ERRORS = [
+    ConnectionResetError(10054, "reset"),
+    ConnectionAbortedError(10053, "aborted"),
+    BrokenPipeError(32, "pipe"),
+]
+
+
+@pytest.mark.parametrize("error", RESET_ERRORS, ids=lambda e: type(e).__name__)
+def test_a_stream_that_resets_says_so_when_read_or_written(error):
+    from uiprobe.adb import STREAM_RESET, ExecStream
+    from uiprobe.errors import AdbError
+
+    stream = ExecStream(_BrokenSocket(error), "exec:x", 1.0)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(AdbError) as read:
+        stream.read_line()
+    assert read.value.details["reason"] == STREAM_RESET
+    with pytest.raises(AdbError) as write:
+        stream.send(b"x")
+    assert write.value.details["reason"] == STREAM_RESET
+
+
+def test_any_other_stream_error_keeps_no_reason():
+    from uiprobe.adb import ExecStream
+    from uiprobe.errors import AdbError
+
+    stream = ExecStream(_BrokenSocket(OSError(5, "I/O error")), "exec:x", 1.0)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(AdbError) as read:
+        stream.read_line()
+    assert "reason" not in read.value.details
+
+
+@pytest.mark.usefixtures("android")
+@pytest.mark.parametrize("error", RESET_ERRORS, ids=lambda e: type(e).__name__)
+def test_a_reset_while_waiting_for_ok_is_no_answer_not_an_adb_error(
+    fake_adb, capsys, monkeypatch, error
+):
+    from uiprobe.adb import ExecStream
+    from uiprobe.errors import AdbError
+
+    def line(self, _until):
+        raise AdbError("failed", details=self._broken(error))
+
+    monkeypatch.setattr(ExecStream, "_line", line)
+    result = failure(capsys, fake_adb)
+    assert result["details"]["reason"] == "no_answer"
+    assert result["details"]["step"] == "set_clip"
+    assert removed(fake_adb)
+
+
+@pytest.mark.usefixtures("android")
+@pytest.mark.parametrize("error", RESET_ERRORS, ids=lambda e: type(e).__name__)
+def test_a_reset_while_sending_the_text_is_no_answer_too(
+    fake_adb, capsys, monkeypatch, error
+):
+    from uiprobe.adb import ExecStream
+
+    real = ExecStream.send
+
+    def send(self, data):
+        if data.endswith(b"\n"):  # the text, not the clearing byte
+            self._sock.close()
+            self._sock = _BrokenSocket(error)
+        return real(self, data)
+
+    monkeypatch.setattr(ExecStream, "send", send)
+    result = failure(capsys, fake_adb)
+    assert result["details"]["reason"] == "no_answer"
+    assert result["details"]["step"] == "set_clip"
+    assert removed(fake_adb)
+
+
+@pytest.mark.usefixtures("android")
+def test_an_adb_failure_elsewhere_is_still_an_adb_error(fake_adb, capsys, monkeypatch):
+    from uiprobe.adb import AdbClient
+    from uiprobe.errors import AdbError
+
+    def open_exec(*_args, **_kwargs):
+        raise AdbError("refused", details={"request": "exec:x"})
+
+    monkeypatch.setattr(AdbClient, "open_exec", open_exec)
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 10
+    assert error_of(out)["details"]["step"] == "set_clip"
+
+
 # --- the crawl never pastes ---
 
 

@@ -9,7 +9,7 @@ import unicodedata
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, NamedTuple, NoReturn
 
-from uiprobe.adb import ExecStream, quote_args
+from uiprobe.adb import STREAM_RESET, ExecStream, quote_args
 from uiprobe.clipjar import DEVICE_JAR, pinned_jar, require_pinned
 from uiprobe.crawl_preview import check_package
 from uiprobe.device.failure import _EXIT_SUFFIX, EXIT_MARKER, _input_failure
@@ -732,7 +732,7 @@ class _ClipboardMixin(_DeviceState):
         # key's time and the pin epoch it is bound to start here, not at ``ok``.
         state.window_end = self._clock() + PASTE_WINDOW
         state.epoch = self._epoch
-        self._send_stream(stream, text.encode("utf-8") + b"\n")
+        self._send_stream(stream, text.encode("utf-8") + b"\n", "set_clip")
         self._helper_said(stream, "ok", "set_clip", HELPER_START_TIMEOUT, state)
         state.step = "paste"
         self._epoch_unmoved(state)
@@ -744,7 +744,7 @@ class _ClipboardMixin(_DeviceState):
         state.baseline_changed = fresh.element.text != before.element.text
         self._press_paste(state)
         state.step = "clear"
-        self._send_stream(stream, _CLEAR_BYTE)
+        self._send_stream(stream, _CLEAR_BYTE, "clear")
         self._helper_said(stream, "cleared", "clear", HELPER_CLEAR_TIMEOUT, state)
         state.cleared = True
         return fresh
@@ -877,13 +877,19 @@ class _ClipboardMixin(_DeviceState):
         if self._transport_id is not None:
             self._epoch += 1
 
-    def _send_stream(self, stream: ExecStream, data: bytes) -> None:
-        """Send on the helper's input; a failed stream moves the pin epoch."""
+    def _send_stream(self, stream: ExecStream, data: bytes, step: str) -> None:
+        """Send on the helper's input; a failed stream moves the pin epoch.
+
+        A stream that was reset or closed (the helper ended) is the same
+        outcome as a helper that ended without answering, on every host system.
+        """
         try:
             stream.send(data)
-        except AdbError:
+        except AdbError as error:
             self._stream_failed()
-            raise
+            if error.details.get("reason") != STREAM_RESET:
+                raise
+            raise _helper_ended(step) from None
 
     def _helper_said(
         self,
@@ -917,6 +923,8 @@ class _ClipboardMixin(_DeviceState):
                 line = stream.read_line(left)
             except AdbError as error:
                 self._stream_failed()
+                if error.details.get("reason") == STREAM_RESET:
+                    raise _helper_ended(step) from None
                 if error.details.get("reason") != "timeout":
                     raise
                 msg = "the clipboard helper did not answer in time"
@@ -925,10 +933,7 @@ class _ClipboardMixin(_DeviceState):
                 ) from None
             if line is None:
                 self._stream_failed()
-                msg = "the clipboard helper ended without answering"
-                raise InputFailedError(
-                    msg, details=_details(step=step, reason="no_answer")
-                )
+                raise _helper_ended(step)
             if line == word.encode("ascii"):
                 return
             failed = _HELPER_ERROR.fullmatch(line.decode("utf-8", "replace"))
@@ -1027,7 +1032,7 @@ class _ClipboardMixin(_DeviceState):
         try:
             if state.sent and not state.cleared:
                 with contextlib.suppress(Exception):
-                    self._send_stream(stream, _CLEAR_BYTE)
+                    self._send_stream(stream, _CLEAR_BYTE, "clear")
                     self._helper_said(
                         stream,
                         "cleared",
@@ -1462,6 +1467,12 @@ def _refusal(
     kept = {k: v for k, v in extra.items() if k != "unknown"}
     details = _details(reason=reason, package=package, **kept)
     return ElementNotFoundError(f"{what}; {end}", details=details)
+
+
+def _helper_ended(step: str) -> InputFailedError:
+    """The helper's stream ended, was reset or was aborted without its answer."""
+    msg = "the clipboard helper ended without answering"
+    return InputFailedError(msg, details=_details(step=step, reason="no_answer"))
 
 
 def _exit_status(output: str) -> int | None:

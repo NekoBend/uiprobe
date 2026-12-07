@@ -105,6 +105,14 @@ class Stream:
         """Print `data` as the command's output."""
         self._sock.sendall(data)
 
+    def abort(self) -> None:
+        """End the connection with a reset (RST), as a host that closes a socket
+        with unread data does (Windows reports that as a connection reset)."""
+        self._sock.setsockopt(
+            socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0)
+        )
+        self._sock.close()
+
     def read_line(self) -> bytes | None:
         """Read the input up to a line feed (not included); None at its end."""
         while b"\n" not in self._pending:

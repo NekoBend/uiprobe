@@ -60,6 +60,8 @@ SYNC_CHUNK: Final = 64 * 1024
 MAX_REMOTE_PATH: Final = 1000
 # The most an ``exec:`` stream may print in one line before it is cut off.
 MAX_STREAM_LINE: Final = 4096
+# details["reason"] of an `ExecStream` whose connection was reset or aborted.
+STREAM_RESET: Final = "stream_reset"
 
 _HEX4 = re.compile(rb"[0-9a-fA-F]{4}")
 # A token such as ``model:Pixel`` or ``some_future_key:x`` starts the fields
@@ -638,7 +640,24 @@ class ExecStream:
             self._sock.sendall(data)
         except OSError as exc:
             msg = f"sending to the adb server failed: {exc}"
-            raise AdbError(msg, details={"request": self._request}) from exc
+            raise AdbError(msg, details=self._broken(exc)) from exc
+
+    def _broken(self, exc: OSError) -> dict[str, object]:
+        """The details of a failed read or write of the stream.
+
+        A connection that was reset, aborted or closed by the other side (the
+        command ended and the connection went with it) has ``reason``
+        ``stream_reset``. How the host reports that differs: a closed
+        connection with unread data is an end of input on one system and a
+        reset on another (Windows), so both are the same here. Any other
+        error has no reason.
+        """
+        details: dict[str, object] = {"request": self._request}
+        if isinstance(
+            exc, ConnectionResetError | ConnectionAbortedError | BrokenPipeError
+        ):
+            details["reason"] = STREAM_RESET
+        return details
 
     def read_line(self, timeout: float | None = None) -> bytes | None:
         """Read one line of output, without its line feed (or CR before it).
@@ -684,7 +703,7 @@ class ExecStream:
                 ) from exc
             except OSError as exc:
                 msg = f"connection to the adb server failed: {exc}"
-                raise AdbError(msg, details={"request": self._request}) from exc
+                raise AdbError(msg, details=self._broken(exc)) from exc
             if not chunk:
                 rest, self._pending = self._pending, b""
                 return rest.removesuffix(b"\r") if rest else None

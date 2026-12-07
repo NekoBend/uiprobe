@@ -903,7 +903,7 @@ class FakeAndroid:
             self._files[path] = data
             self.pushed.append((path, mode, data))
 
-    def _clip_helper(self, stream: Stream) -> None:
+    def _clip_helper(self, stream: Stream) -> None:  # noqa: PLR0911 - one return per fault
         """The helper as the device runs it: text in, ok, wait, clear, cleared."""
         hook = self.helper_hook
         if hook is not None:
@@ -933,6 +933,9 @@ class FakeAndroid:
             text_hook()  # something happens as the text arrives
         if fault == "error_at_start":
             stream.send(b"error: java.lang.NoSuchMethodException\n")
+            return
+        if fault == "rst":
+            stream.abort()  # the connection is reset, with the text unread
             return
         if fault == "reset":
             return  # the connection ends without a word
