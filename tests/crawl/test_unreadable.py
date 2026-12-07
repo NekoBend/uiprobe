@@ -36,6 +36,7 @@ from uiprobe.crawl import (
     Observation,
     Relaunch,
     Reread,
+    Scroll,
     Stop,
     Tap,
 )
@@ -479,3 +480,137 @@ def test_a_blind_back_ends_an_open_row_part_watch_as_unknown():
     (found,) = eng.row_part_results
     assert (found.toggled, found.reason) == ("unknown", "a screen could not be read")
     assert eng.row_parts_stopped
+
+
+# -- a shared receiver, and the scroll block, survive a withdrawn recovery ------------
+
+
+def _parent_and_child(*, extra_row=False):
+    """A screen with a clickable parent whose clickable child takes the same
+    point (160, 80): two elements, one receiver."""
+    from tests.crawl.helpers import DISPLAY, make_screen
+    from uiprobe.model import Bounds, Element
+
+    base = make_screen([])
+    parent = Element(
+        "e2",
+        "e1",
+        "android.widget.LinearLayout",
+        Bounds(40, 60, 280, 100),
+        text="Open",
+        resource_id=f"{PKG}:id/row",
+        package=PKG,
+        flags=("clickable",),
+    )
+    child = Element(
+        "e3",
+        "e2",
+        "android.widget.Button",
+        Bounds(100, 65, 220, 95),
+        text="Go",
+        resource_id=f"{PKG}:id/go",
+        package=PKG,
+        flags=("clickable",),
+    )
+    elements = [*base.elements, parent, child]
+    if extra_row:
+        elements.append(
+            Element(
+                "e4",
+                "e1",
+                "android.widget.Button",
+                Bounds(40, 300, 280, 340),
+                text="Later",
+                resource_id=f"{PKG}:id/later",
+                package=PKG,
+                flags=("clickable",),
+            )
+        )
+    assert base.display == DISPLAY
+    return replace(base, elements=tuple(elements))
+
+
+def _taps(eng, observation, count=4):
+    pressed = []
+    for _ in range(count):
+        action = eng.next(observation)
+        if not isinstance(action, Tap):
+            break
+        pressed.append(action)
+        assert eng.recheck(action, observation)
+        eng.tap_sent(action)
+    return pressed
+
+
+@pytest.mark.parametrize("withdrawn", [False, True])
+@pytest.mark.parametrize("extra_row", [False, True], ids=["same_id", "new_id"])
+def test_a_tap_that_reaches_the_same_receiver_is_not_sent_again(withdrawn, extra_row):
+    eng = started(policy=RELAUNCH)
+    screen = _parent_and_child()
+    first = eng.next(Observation(screen, PKG, keyboard_shown=False, now=0.0))
+    assert isinstance(first, Tap)
+    assert first.point == (160, 80)
+    observation = Observation(screen, PKG, keyboard_shown=False, now=0.0)
+    assert eng.recheck(first, observation)
+    eng.tap_sent(first)
+    action = streak(eng, now=1.0)
+    assert action == Relaunch()
+    if withdrawn:
+        eng.withdraw(action)
+    again = _parent_and_child(extra_row=extra_row)
+    if extra_row:
+        assert again.screen_id != screen.screen_id
+    pressed = _taps(eng, Observation(again, PKG, keyboard_shown=False, now=5.0))
+    # the other element at (160, 80) is not pressed: it reaches the same view
+    assert all(t.point != (160, 80) for t in pressed)
+    assert all(t.fingerprint != first.fingerprint for t in pressed)
+    if extra_row:
+        assert [t.point for t in pressed] == [(160, 320)]
+
+
+def _until_not_a_tap(eng, observation):
+    for _ in range(10):
+        action = eng.next(observation)
+        if not isinstance(action, Tap):
+            return action
+        assert eng.recheck(action, observation)
+        eng.tap_sent(action)
+    msg = "only taps"
+    raise AssertionError(msg)
+
+
+@pytest.mark.parametrize("withdrawn", [False, True])
+def test_the_scroll_that_led_there_is_not_repeated(withdrawn):
+    from tests.crawl.test_scroll import list_screen, policy_on
+
+    def read(labels, now):
+        return Observation(list_screen(labels), PKG, keyboard_shown=False, now=now)
+
+    eng = started(policy=policy_on(on_unreadable_screen="relaunch"))
+    scroll = _until_not_a_tap(eng, read(["Row 01"], 0.0))
+    assert isinstance(scroll, Scroll)
+    assert eng.recheck(scroll, read(["Row 01"], 0.0))
+    eng.scroll_sent(scroll)
+    action = streak(eng, now=1.0)
+    assert action == Relaunch()
+    if withdrawn:
+        eng.withdraw(action)
+    # the same list comes back readable with its next row: the row is
+    # pressed, and the wheel is not turned on that list again
+    after = _until_not_a_tap(eng, read(["Row 01", "Row 02"], 5.0))
+    assert not isinstance(after, Scroll)
+
+
+def test_a_readable_screen_of_a_listed_package_does_not_refill_the_blind_backs():
+    helper = "com.example.helper"
+    eng, _ = after_tap(replace(BACK, also_target=(helper,)))
+    assert streak(eng) == Back()
+    assert streak(eng) == Back()
+    listed = on_screen(["Elsewhere"], name="helper", package=helper, now=1.0)
+    listed = Observation(listed.screen, helper, keyboard_shown=False, now=1.0)
+    tap = eng.next(listed)
+    assert isinstance(tap, Tap)
+    assert eng.recheck(tap, listed)
+    eng.tap_sent(tap)
+    # the app's own screen is unreadable again: no third BACK
+    assert streak(eng) == Relaunch()

@@ -13,6 +13,7 @@ from uiprobe.crawl_driver.helpers import (
     _skipped_element,
 )
 from uiprobe.crawl_driver.state import _RunState
+from uiprobe.device.reads import _NoDumpError
 from uiprobe.errors import DumpError, ScreenshotFailedError
 from uiprobe.guards import _WORD_REASONS
 
@@ -25,14 +26,16 @@ class _ObserveMixin(_RunState):
 
     def dump(self) -> Screen | None:
         """The screen, or None for a failed dump; `dump_clean` then says
-        whether the failure may count toward Policy.on_unreadable_screen (not
-        a timeout)."""
+        whether the failure may count toward Policy.on_unreadable_screen (no
+        dump came out; not a timeout or an XML the parser refuses)."""
         self.dump_clean = True
         try:
             screen: Screen | None = self.device.dump()
         except DumpError as error:
-            # A timeout says nothing about the screen: never a clean failure.
-            self.dump_clean = error.details.get("reason") != "timeout"
+            # Only a dump that did not come out counts (uiautomator said it
+            # wrote none, or the file was missing or empty); a timeout or an
+            # XML the parser refuses never does.
+            self.dump_clean = isinstance(error, _NoDumpError)
             return None
         if screen is not None and not _ids_unique(screen):
             # The engine counts a screen whose element ids are not unique as

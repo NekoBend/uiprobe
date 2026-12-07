@@ -85,6 +85,9 @@ class _Pending:
     replay: bool = False
     element_id: str | None = None
     bounds: tuple[int, ...] | None = None
+    # The package and activity (None when not read) of the screen a tap was
+    # approved on.
+    place: tuple[str, str | None] | None = None
     amount: int | None = None
     # The screen read right before a scroll was sent, to see what it changed.
     scroll_pre: Screen | None = None
@@ -226,6 +229,7 @@ class _State:
     replay_tap: Tap | None
     replay_ids: set[int]
     approved_bounds: tuple[int, ...] | None
+    approved_place: tuple[str, str | None] | None
     scrolls: dict[str, int]
     family_scrolls: dict[str, int]
     lists_scrolls: dict[str, int]
@@ -243,6 +247,7 @@ class _State:
     failed_after: _Pending | None
     blind_backs: int
     unreadable_next: set[str]
+    unreadable_areas: set[tuple[str, str | None, tuple[int, ...]]]
 
 
 class _BadgeFree:
@@ -373,6 +378,7 @@ class CrawlEngine:
         self._replay_tap: Tap | None = None
         self._replay_ids: set[int] = set()
         self._approved_bounds: tuple[int, ...] | None = None
+        self._approved_place: tuple[str, str | None] | None = None
         self._init_scrolling()
         # The watches, results and stop of the row-part presses. Not part of
         # `_State`: `withdraw` never takes a result or the stop back.
@@ -572,6 +578,8 @@ class CrawlEngine:
         # their skip records, outlive a withdrawal: they say something about
         # the app, not about the connection.
         marks = set(self._unreadable_next)
+        areas = set(self._unreadable_areas)
+        blocked = set(self._scroll_blocked)
         marked = {
             key: item
             for key, item in self._skipped.items()
@@ -580,6 +588,10 @@ class CrawlEngine:
         self._restore(returned[1])
         self._returned = None
         self._unreadable_next |= marks
+        self._unreadable_areas |= areas
+        if recovery:
+            # A scroll that led to the screen stays blocked.
+            self._scroll_blocked |= blocked
         for key, item in marked.items():
             self._skipped.setdefault(key, item)
         if recovery:
@@ -628,6 +640,7 @@ class CrawlEngine:
             replay_tap=self._replay_tap,
             replay_ids=set(self._replay_ids),
             approved_bounds=self._approved_bounds,
+            approved_place=self._approved_place,
             scrolls=dict(self._scrolls),
             family_scrolls=dict(self._family_scrolls),
             lists_scrolls=dict(self._lists_scrolls),
@@ -647,6 +660,7 @@ class CrawlEngine:
             else replace(self._failed_after),
             blind_backs=self._blind_backs,
             unreadable_next=set(self._unreadable_next),
+            unreadable_areas=set(self._unreadable_areas),
         )
 
     def _restore(self, state: _State) -> None:  # noqa: PLR0915 - one line per field
@@ -687,6 +701,7 @@ class CrawlEngine:
         self._replay_tap = state.replay_tap
         self._replay_ids = set(state.replay_ids)
         self._approved_bounds = state.approved_bounds
+        self._approved_place = state.approved_place
         self._scrolls = dict(state.scrolls)
         self._family_scrolls = dict(state.family_scrolls)
         self._lists_scrolls = dict(state.lists_scrolls)
@@ -706,6 +721,7 @@ class CrawlEngine:
         )
         self._blind_backs = state.blind_backs
         self._unreadable_next = set(state.unreadable_next)
+        self._unreadable_areas = set(state.unreadable_areas)
 
     def _decide(self, observation: Observation) -> Action:
         """The body of `next`, after its checks."""
@@ -737,6 +753,9 @@ class CrawlEngine:
                     on_target=on_target,
                     foreground_unknown=observation.foreground is None,
                 ),
+                primary=on_target
+                and screen is not None
+                and screen.package == self._package,
             )
         limit = self._limit_reached(observation.now)
         if limit is not None:
@@ -795,6 +814,10 @@ class CrawlEngine:
         ):
             self._approved = tap
             self._approved_bounds = tuple(planned.element.bounds.to_list())
+            fresh = observation.screen
+            self._approved_place = (
+                None if fresh is None else (fresh.package, fresh.activity)
+            )
             return True
         self._mark_tried(tap.screen_id, tap.fingerprint, planned.bare)
         self._add_skip(tap.screen_id, tap.fingerprint, (CHANGED_BEFORE_PRESS,))
@@ -850,8 +873,10 @@ class CrawlEngine:
             replay=replay,
             element_id=tap.element_id,
             bounds=self._approved_bounds,
+            place=self._approved_place,
         )
         self._approved_bounds = None
+        self._approved_place = None
         self._relaunches = 0
         self._refused = 0
         self._label_run = 0
@@ -938,6 +963,7 @@ class CrawlEngine:
         self._planned = None
         self._approved = None
         self._approved_bounds = None
+        self._approved_place = None
         if unsent is not None and unsent is self._replay_tap:
             self._abandon_replay()
         self._replay_tap = None
@@ -1136,6 +1162,7 @@ class CrawlEngine:
         on_target: bool,
         keyboard: bool,
         effect: str | None = None,
+        primary: bool = False,
     ) -> None:
         navigated = effect == "navigation" and on_target
         deferred, self._deferred = self._deferred, None
@@ -1177,7 +1204,10 @@ class CrawlEngine:
         if not on_target:
             return
         self._backs = 0
-        self._blind_backs = 0  # a readable screen of the app
+        if primary:
+            # Only a readable screen of the app itself (not of a package of
+            # Policy.also_target) refills the BACKs on screens nobody read.
+            self._blind_backs = 0
         self._seen.add(sid)
         if pending is None and self._path:
             # Nothing was sent since the last observation (a refused recheck):
@@ -1395,6 +1425,11 @@ class CrawlEngine:
         # Fingerprints of rows whose tap led to a screen that could not be
         # read: never pressed again, on any screen.
         self._unreadable_next: set[str] = set()
+        # The rectangles of the elements those taps hit, with the package and
+        # activity of their screen: a later tap whose point lands inside one
+        # reaches the same receiver (a parent and its child, overlapping
+        # elements), so it is not sent either.
+        self._unreadable_areas: set[tuple[str, str | None, tuple[int, ...]]] = set()
 
     def _count_clean(self, observation: Observation) -> None:
         """Count a failed read toward the clean streak, or end the streak.
@@ -1444,6 +1479,9 @@ class CrawlEngine:
             return
         if pending.kind == "tap" and pending.fingerprint is not None:
             self._unreadable_next.add(pending.fingerprint)
+            if pending.place is not None and pending.bounds is not None:
+                package, activity = pending.place
+                self._unreadable_areas.add((package, activity, pending.bounds))
             self._add_skip(
                 pending.from_screen_id, pending.fingerprint, (UNREADABLE_NEXT_SCREEN,)
             )
@@ -1453,6 +1491,28 @@ class CrawlEngine:
     def _led_to_unreadable(self, fingerprint: str) -> bool:
         """Whether the row's tap led to a screen that could not be read."""
         return fingerprint in self._unreadable_next
+
+    def _in_unreadable_area(
+        self, screen: Screen, point: tuple[int, int] | None
+    ) -> bool:
+        """Whether a tap at `point` of `screen` lands inside the element a tap
+        that led to a screen that could not be read hit, on a screen of the
+        same package and activity (an activity that was not read, on either
+        side, matches any): it would reach the same receiver."""
+        if point is None or not self._unreadable_areas:
+            return False
+        x, y = point
+        return any(
+            package == screen.package
+            and (
+                activity is None
+                or screen.activity is None
+                or activity == screen.activity
+            )
+            and bounds[0] <= x <= bounds[2]
+            and bounds[1] <= y <= bounds[3]
+            for package, activity, bounds in self._unreadable_areas
+        )
 
     def _on_target(  # noqa: PLR0911 - one return per way a screen is left
         self,
@@ -1525,7 +1585,7 @@ class CrawlEngine:
         bare = _BadgeFree(screen, prints) if counting and prints is not None else None
         if self._replay is not None:
             replayed = self._replay_step(
-                sid, judgement, prints, bare=bare, refused_out=refused_out
+                screen, sid, judgement, prints, bare=bare, refused_out=refused_out
             )
             if replayed is not None:
                 return replayed
@@ -1546,6 +1606,9 @@ class CrawlEngine:
                     None if bare is None else bare.key_of(decision.element, fingerprint)
                 )
                 if self._led_to_unreadable(fingerprint):
+                    continue
+                if self._in_unreadable_area(screen, decision.point):
+                    self._add_skip(sid, fingerprint, (UNREADABLE_NEXT_SCREEN,))
                     continue
                 if self._is_tried(sid, fingerprint, key):
                     continue
@@ -1896,6 +1959,7 @@ class CrawlEngine:
 
     def _replay_step(
         self,
+        screen: Screen,
         sid: str,
         judgement: Judgement,
         prints: _Prints | None,
@@ -1941,6 +2005,7 @@ class CrawlEngine:
                 and tuple(decision.element.bounds.to_list()) == way.bounds
                 and (sid, shape) not in self._volatile
                 and not self._led_to_unreadable(way.fingerprint)
+                and not self._in_unreadable_area(screen, way.point)
             ):
                 tap = self._send_tap(
                     sid,

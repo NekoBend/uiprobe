@@ -629,3 +629,126 @@ def test_a_recovery_drops_the_scroll_a_read_would_be_written_under(
     driver.scrolled = 5  # a scroll whose result screen was never read
     driver.send(Back(), observation)
     assert driver.scrolled is None
+
+
+# -- which failed dumps count ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("xml", "acts"),
+    [
+        (b"", True),  # the dump file was missing or empty
+        (b"   \n", True),
+        (b"<hierarchy rotation='0'><node", False),  # the parser refuses it
+        (b"<other/>", False),
+    ],
+    ids=["empty", "blank", "malformed", "not_a_hierarchy"],
+)
+def test_only_a_dump_that_did_not_come_out_counts(
+    tmp_path, device, android, clock, monkeypatch, xml, acts
+):
+    real = device._dump_xml
+
+    def dump_xml():
+        if android.screen.name == "browse":
+            return xml
+        return real()
+
+    monkeypatch.setattr(device, "_dump_xml", dump_xml)
+    result = run(device, clock, tmp_path / "run", policy=RELAUNCH)
+    if acts:
+        assert result.unreadable_relaunches == 1
+        assert android.stopped == [SHOP, SHOP]
+    else:
+        assert result.stop_reason == "dump_failed_repeatedly"
+        assert android.stopped == [SHOP]
+        assert result.unreadable_screens == 0
+
+
+@pytest.mark.usefixtures("android")
+def test_the_error_of_a_missing_dump_file_is_unchanged(device, monkeypatch):
+    from uiprobe.device.reads import _NoDumpError
+
+    monkeypatch.setattr(device, "_dump_xml", lambda: b"")
+    with pytest.raises(DumpError) as caught:
+        device.dump()
+    assert isinstance(caught.value, _NoDumpError)
+    assert caught.value.code == "dump_failed"
+    assert caught.value.message == "UI dump is not well-formed XML"
+
+
+# -- the relaunch: the watch ends at the send, and the counts ------------------------
+
+
+@pytest.mark.parametrize("unreadable", [True, False], ids=["recovery", "ordinary"])
+def test_an_open_switch_row_watch_ends_when_a_relaunch_is_sent(
+    tmp_path, device, android, clock, monkeypatch, unreadable
+):
+    from uiprobe.crawl import CrawlEngine
+
+    if unreadable:
+        android.make_unreadable("browse")
+    else:
+        # the first tap brings a screen of another app: an ordinary relaunch
+        real_tap = device.tap
+
+        def tap(point, _send_by=None, _epoch=None):
+            result = real_tap(point, _send_by=_send_by, _epoch=_epoch)
+            if "ext1" not in android.stack:
+                android.show("ext1")
+            return result
+
+        monkeypatch.setattr(device, "tap", tap)
+    order: list[str] = []
+    real_interrupt = CrawlEngine.interrupt_row_parts
+
+    def interrupt(self, reason):
+        order.append(f"interrupt: {reason}")
+        return real_interrupt(self, reason)
+
+    monkeypatch.setattr(CrawlEngine, "interrupt_row_parts", interrupt)
+    real_launch = device._launch_component
+
+    def launch(*args, **kwargs):
+        order.append("start")
+        return real_launch(*args, **kwargs)
+
+    monkeypatch.setattr(device, "_launch_component", launch)
+    real_dump = device.dump
+
+    def dump():
+        order.append("read")
+        return real_dump()
+
+    monkeypatch.setattr(device, "dump", dump)
+    run(device, clock, tmp_path / "run", policy=RELAUNCH)
+    second = [i for i, step in enumerate(order) if step == "start"][1]
+    # the relaunch's start, then the watch ends, then the next read
+    assert order[second + 1] == "interrupt: the app was started again"
+    assert order[second + 2] == "read"
+
+
+def test_a_blind_back_taken_back_at_dispatch_is_not_counted(
+    tmp_path, device, android, clock, monkeypatch
+):
+    from uiprobe.device import PIN_NOT_PROVEN
+    from uiprobe.errors import DeviceNotFoundError
+
+    android.make_unreadable("browse")
+    real = device.key
+    calls = {"n": 0}
+
+    def key(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise DeviceNotFoundError("again", details={"reason": PIN_NOT_PROVEN})
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(device, "key", key)
+    result = run(device, clock, tmp_path / "run", policy=BACK)
+    assert calls["n"] == 1
+    assert _keys(android) == []
+    # taken back: the reads before it do not count again, and nothing was
+    # counted for it
+    assert result.stop_reason == "dump_failed_repeatedly"
+    assert result.unreadable_screens == 0

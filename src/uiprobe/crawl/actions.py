@@ -137,11 +137,12 @@ class Observation:
     least 0 and below 2**40.
 
     ``reads_intact`` (default False) says that a failed dump failed cleanly:
-    ``uiautomator dump`` itself reported a failure (or the hierarchy had
-    element ids that are not unique) and nothing happened to the device's
-    connection during the reads (the driver sets it; a timeout is never
-    clean). ``epoch`` (default None) is the pin epoch sampled before the reads
-    began and unchanged after them. Only 3 clean failed dumps in a row with the
+    no dump came out (``uiautomator dump`` did not report a dump, or the dump
+    file was missing or empty) or the hierarchy had element ids that are not
+    unique, and nothing happened to the device's connection during the reads
+    (the driver sets it; a timeout, or an XML the parser refuses, is never
+    clean). ``epoch`` (default None) is the pin epoch sampled before the
+    reads began and unchanged after them. Only 3 clean failed dumps in a row with the
     same ``epoch`` and the target app itself as ``foreground`` let
     ``Policy.on_unreadable_screen`` act; with the defaults the engine stops as
     it always did. Both are ignored when the screen was read.
