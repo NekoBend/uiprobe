@@ -2303,16 +2303,225 @@ def test_a_denied_unlink_inside_the_cleanup_command_is_unconfirmed(device, andro
     assert device.paste_text(JAPANESE, package=SHOP).jar_removed is False
 
 
-def test_a_device_without_a_boot_id_is_proven_by_its_other_identity(fake_adb):
+def test_a_device_without_a_boot_id_is_refused_before_anything_is_pushed(
+    fake_adb, capsys
+):
     android = FakeAndroid(
         fake_adb, SERIAL, form(query()), start="main", clipboard=True, transport_id=7
     )
     android.boot_id = None
-    device = Device(adb_server=fake_adb.address)
-    assert device.paste_text(JAPANESE, package=SHOP).jar_removed is True
-    command = next(c for _, _, c in fake_adb.commands if c.startswith("if [ "))
-    assert "boot_id" not in command
-    assert "ro.build.fingerprint" in command
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 14
+    error = error_of(out)
+    assert error["details"] == {
+        "command": "type",
+        "via": "clipboard",
+        "reason": "no_boot_id",
+    }
+    assert error["message"] == (
+        "the device's boot id could not be read, so the device cannot be proven"
+        " later and the helper is not sent; nothing was sent"
+    )
+    sent_nothing(fake_adb, android)
+
+
+@pytest.mark.usefixtures("android")
+def test_the_boot_id_is_in_no_output(android, fake_adb, capsys):
+    android.jar_rm_denied = android.helper_keeps_jar = True
+    code, out, err = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 0
+    assert BOOT not in out + err
+    assert SERIAL not in out + err
+    android.paste_limit = 3
+    error = failure(capsys, fake_adb)
+    assert BOOT not in json.dumps(error)
+
+
+def test_a_missing_password_attribute_refuses(android, fake_adb, capsys):
+    android.omit_attributes = {"password"}
+    error = refusal(capsys, fake_adb)
+    assert error["details"]["reason"] == "password_field"
+    assert error["message"] == (
+        "the dump does not say that the focused field is not a password field;"
+        " nothing was sent"
+    )
+    sent_nothing(fake_adb, android)
+
+
+def test_an_activity_that_cannot_be_told_refuses(
+    android, fake_adb, capsys, monkeypatch
+):
+    monkeypatch.setattr(Device, "foreground", lambda _self: SHOP)
+    monkeypatch.setattr(Device, "_trusted_component", lambda _self: None)
+    error = refusal(capsys, fake_adb)
+    assert error["details"]["reason"] == "activity_unknown"
+    sent_nothing(fake_adb, android)
+
+
+def test_an_activity_of_another_package_refuses(android, fake_adb, capsys, monkeypatch):
+    monkeypatch.setattr(
+        Device, "_trusted_component", lambda _self: ("com.example.other", ".Main")
+    )
+    error = refusal(capsys, fake_adb)
+    assert error["details"]["reason"] == "other_app_in_front"
+    sent_nothing(fake_adb, android)
+
+
+# --- timing: the cap counts from the dump request, and success has a deadline ---
+
+
+def test_a_slow_unlink_of_the_dump_file_does_not_hide_a_stale_screen(
+    device, android, fake_adb, monkeypatch
+):
+    now = fake_clock(device, monkeypatch)
+    real = type(device)._shell
+
+    def shell(self, command):
+        dump_file = command.startswith("rm -f /data/local/tmp/uiprobe-")
+        if dump_file and command.endswith(".xml") and android.dumps == 2:
+            now[0] += 8.0  # the dump right before the key
+        return real(self, command)
+
+    monkeypatch.setattr(type(device), "_shell", shell)
+    with pytest.raises(UiprobeError) as caught:
+        device.paste_text(JAPANESE, package=SHOP)
+    assert caught.value.details["reason"] == "deadline"
+    assert caught.value.details["step"] == "paste"
+    assert not [i for i in android.inputs if i.kind == "key"]
+    assert removed(fake_adb)
+
+
+def test_a_pause_in_the_comparison_is_no_success_past_the_limit(
+    device, android, monkeypatch
+):
+    from uiprobe.device import clipboard
+
+    now = fake_clock(device, monkeypatch)
+    real = clipboard._judge_paste
+
+    def judge(*args):
+        now[0] += 61.0  # the comparison paused for 61 seconds
+        return real(*args)
+
+    monkeypatch.setattr(clipboard, "_judge_paste", judge)
+    with pytest.raises(UiprobeError) as caught:
+        device.paste_text(JAPANESE, package=SHOP)
+    assert caught.value.details["reason"] == "deadline"
+    assert caught.value.details["step"] == "verify"
+    assert shown(android) == JAPANESE
+
+
+# --- normalised joined replacements ---
+
+
+def test_cafex_with_x_replaced_through_a_combining_mark_is_not_verified(
+    fake_adb, capsys
+):
+    android = FakeAndroid(
+        fake_adb, SERIAL, form(query(text="CafeX", hint="")), start="main",
+        clipboard=True, transport_id=7,
+    )  # fmt: skip
+    # the selected X is replaced; the field shows the joined text normalised
+    android.paste_transform = lambda _old, _clip: "Café noir"
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv(text="́ noir"))
+    assert code == 14
+    details = error_of(out)["details"]
+    assert (details["reason"], details["why"]) == ("not_verified", "normalisation")
+
+
+def test_a_combining_mark_selection_is_not_a_cut(fake_adb, capsys):
+    android = FakeAndroid(
+        fake_adb, SERIAL, form(query(text="e", hint="")), start="main",
+        clipboard=True, transport_id=7,
+    )  # fmt: skip
+    # all three characters were taken; the field shows two after composing
+    android.paste_transform = lambda _old, _clip: "éx"
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv(text="́x"))
+    assert code == 14
+    assert error_of(out)["details"]["reason"] == "not_verified"
+
+
+# --- design B: the whole visible content of the window must stay the same ---
+
+
+def box(desc: str, *inside: El) -> tuple[El, ...]:
+    """A container with a content description holding `inside` (the fake nests
+    what follows a scrollable element)."""
+    group = El(
+        (0, 0, 320, 640), cls="android.view.ViewGroup", desc=desc, scrollable=True
+    )
+    return (group, *inside)
+
+
+def screen_changed(capsys, fake_adb, android) -> dict:
+    error = late_refusal(capsys, fake_adb, android, "screen_changed")
+    assert error["message"] == (
+        "the screen changed after it was checked; the paste key was not sent;"
+        " try again on a still screen, or use plain uiprobe type for ASCII text"
+    )
+    return error
+
+
+def test_a_parent_label_that_changes_is_a_changed_screen(fake_adb, capsys):
+    android = swap_at_helper_start(
+        fake_adb, box("Billing address", field()), box("Shipping address", field())
+    )
+    screen_changed(capsys, fake_adb, android)
+
+
+def test_a_far_label_beside_an_ancestor_that_changes_is_a_changed_screen(
+    fake_adb, capsys
+):
+    # not the nearest labelled neighbour: only the whole-window comparison sees it
+    android = swap_at_helper_start(
+        fake_adb,
+        (label("Billing", 10), label("Name", 60), *box("", field())),
+        (label("Shipping", 10), label("Name", 60), *box("", field())),
+    )
+    screen_changed(capsys, fake_adb, android)
+
+
+def test_a_section_header_that_changes_is_a_changed_screen(fake_adb, capsys):
+    header = lambda text: El((0, 0, 320, 30), text=text, cls="android.widget.TextView")  # noqa: E731
+    android = swap_at_helper_start(
+        fake_adb,
+        (header("Delivery"), label("Street", 40), field(), label("City", 300)),
+        (header("Billing"), label("Street", 40), field(), label("City", 300)),
+    )
+    screen_changed(capsys, fake_adb, android)
+
+
+def test_a_clock_that_changes_is_a_changed_screen(fake_adb, capsys):
+    android = swap_at_helper_start(
+        fake_adb,
+        (label("12:00", 0), label("Name", 40), field(), label("City", 300)),
+        (label("12:01", 0), label("Name", 40), field(), label("City", 300)),
+    )
+    error = screen_changed(capsys, fake_adb, android)
+    assert error["details"] == {
+        "command": "type",
+        "via": "clipboard",
+        "reason": "screen_changed",
+        "package": SHOP,
+        "clip_cleared": True,
+        "step": "paste",
+    }
+
+
+def test_an_unchanged_screen_passes(fake_adb):
+    screens = (label("12:00", 0), label("Name", 40), field(), label("City", 300))
+    android = FakeAndroid(
+        fake_adb, SERIAL, (Screen("main", f"{SHOP}/.Main", screens),),
+        start="main", clipboard=True, transport_id=7,
+    )  # fmt: skip
+    Device(adb_server=fake_adb.address).paste_text(JAPANESE, package=SHOP)
+    assert shown(android) == JAPANESE
+
+
+def test_the_fields_own_text_is_not_part_of_the_screen_comparison(fake_adb, capsys):
+    # the field's text is compared on its own (focus_changed), not as content
+    android = swap_at_helper_start(fake_adb, (field(text="a"),), (field(text="b"),))
+    late_refusal(capsys, fake_adb, android, "focus_changed", text="a")
 
 
 # --- the crawl never pastes ---

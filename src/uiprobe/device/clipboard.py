@@ -148,6 +148,9 @@ class _Field:
     element: Element
     hints_listed: bool
     where: _Where
+    # the visible content of the whole window that holds the field (see
+    # `_window_content`); compared before the key
+    content: tuple[tuple[str, ...], ...] = ()
 
     @property
     def identity(self) -> tuple[object, ...]:
@@ -195,7 +198,7 @@ class _PasteState:
     deadline: float = 0.0  # when the whole route must be over
     window_end: float = 0.0  # when the paste key must be done
     epoch: int = 0  # the pin epoch when the text was sent to the helper
-    dump_end: float = 0.0  # when the latest dump ended
+    dump_start: float = 0.0  # when the latest dump was asked for
     baseline_changed: bool = False  # the field's text changed before the key
 
 
@@ -274,18 +277,33 @@ def _normal_inserted(base: str, piece: str, after: str) -> bool:
     )
 
 
-def _normal_forms_explain(base: str, sent: str, after: str) -> bool:
-    """Whether, once all three are in Unicode form NFC, `after` is `base` with
-    the paste (or its first part) inserted or in place of a selection.
+_JOINED_LIMIT: Final = 40
 
-    Only asked when some text is not in NFC already: a field that normalises
-    what it shows can make a replaced selection look like a cut or a changed
-    text, so the raw verdict is not trusted then.
+
+def _normal_forms_explain(base: str, sent: str, after: str) -> bool:
+    """Whether `after` is explained only by normalisation: once normalised (NFC)
+    it equals `base` with the paste, or a first part of it, inserted or in
+    place of a selected part, although it is not that text letter for letter.
+
+    The pieces are joined first and normalised after, so a mark that composes
+    with the character next to it across a border counts. The search tries
+    every selection and every cut, so it is only done for texts up to
+    `_JOINED_LIMIT` characters; for longer ones the answer is True when
+    something is not in normal form already (it cannot be ruled out) and False
+    otherwise.
     """
-    if all(_normal(text) == text for text in (base, sent, after)):
-        return False
-    nb, ns, na = _normal(base), _normal(sent), _normal(after)
-    return _inserted(nb, ns, na) or _replaced(nb, ns, na)
+    if len(base) > _JOINED_LIMIT or len(sent) > _JOINED_LIMIT:
+        return any(_normal(text) != text for text in (base, sent, after))
+    target = _normal(after)
+    for start in range(len(base) + 1):
+        for end in range(start, len(base) + 1):
+            for kept in range(len(sent) + 1):
+                if end == start and kept == 0:
+                    continue
+                joined = base[:start] + sent[:kept] + base[end:]
+                if joined != after and _normal(joined) == target:
+                    return True
+    return False
 
 
 def _outcome_for(sent: str, base: str, after: str) -> _Outcome:
@@ -469,6 +487,13 @@ class _ClipboardMixin(_DeviceState):
         """The whole route: pin, guard, steps, clean-up, check."""
         state.deadline = self._clock() + ROUTE_LIMIT
         self.pin_transport()
+        pinned = self.pinned_identity
+        if pinned is None or not pinned.boot_id:
+            msg = (
+                "the device's boot id could not be read, so the device cannot be"
+                " proven later and the helper is not sent; nothing was sent"
+            )
+            raise InputFailedError(msg, details=_details(reason="no_boot_id"))
         before = self._guard(package, state)
         fresh = before
         try:
@@ -480,6 +505,7 @@ class _ClipboardMixin(_DeviceState):
         state.step = "verify"
         self._time(state)
         self._verify(text, package, fresh, state)
+        self._time(state)  # a pause in the comparison is no success past the limit
 
     # --- time ---
 
@@ -534,8 +560,8 @@ class _ClipboardMixin(_DeviceState):
         first = self.focused_window()
         if not _owns(first, package):
             raise _refusal("other_app_in_front", package, late=late)
+        state.dump_start = self._clock()  # the key's 3 seconds count from here
         elements, hints_listed = self._read_elements()
-        state.dump_end = self._clock()
         self._time(state)
         second = self.focused_window()
         if not _owns(second, package):
@@ -544,6 +570,10 @@ class _ClipboardMixin(_DeviceState):
         if isinstance(found, ElementNotFoundError):
             raise found
         activity = self._trusted_component()
+        if activity is None:
+            raise _refusal("activity_unknown", package, late=late)
+        if activity[0] != package:
+            raise _refusal("other_app_in_front", package, late=late)
         if first != second:
             raise _refusal("focus_changed", package, late=late)
         twins = _twins(elements, found)
@@ -555,7 +585,7 @@ class _ClipboardMixin(_DeviceState):
             _chain(elements, found),
             _neighbours(elements, found),
         )
-        return _Field(found, hints_listed, where)
+        return _Field(found, hints_listed, where, _window_content(elements, found))
 
     def _read_elements(self) -> tuple[list[Element], bool]:
         """Dump the screen; return its elements and whether it lists hints.
@@ -588,8 +618,10 @@ class _ClipboardMixin(_DeviceState):
             return _refusal("other_app_in_front", package, late=late)
         if element.class_name != EDIT_TEXT:
             return _refusal("no_focused_field", package, late=late, not_edit_text=True)
-        if "password" in element.flags:
-            return _refusal("password_field", package, late=late)
+        if "password" in element.flags or not element.password_false:
+            # a missing attribute is not a statement that it is no password field
+            unknown = "password" not in element.flags
+            return _refusal("password_field", package, late=late, unknown=unknown)
         return element
 
     # --- the steps on the device ---
@@ -661,6 +693,7 @@ class _ClipboardMixin(_DeviceState):
                 "password_field",
                 "focus_changed",
                 "field_not_unique",
+                "activity_unknown",
             }:
                 raise
             raise _refusal("focus_changed", package, late=True) from None
@@ -670,6 +703,8 @@ class _ClipboardMixin(_DeviceState):
             or now.element.text != before.element.text  # exactly as first read
         ):
             raise _refusal("focus_changed", package, late=True)
+        if now.content != before.content:
+            raise _refusal("screen_changed", package, late=True)
         return now
 
     def _press_paste(self, state: _PasteState) -> None:
@@ -681,10 +716,10 @@ class _ClipboardMixin(_DeviceState):
         self._epoch_unmoved(state)
         now = self._clock()
         left = min(state.window_end, state.deadline) - now
-        sent_by = min(state.window_end, state.dump_end + KEY_AFTER_DUMP)
+        sent_by = min(state.window_end, state.dump_start + KEY_AFTER_DUMP)
         if left < 1.0:
             raise self._late_key()
-        if now >= state.dump_end + KEY_AFTER_DUMP:
+        if now >= state.dump_start + KEY_AFTER_DUMP:
             raise self._stale_screen()
         code = _key_code(PASTE_KEY, None)
         try:
@@ -923,30 +958,20 @@ class _ClipboardMixin(_DeviceState):
     def _cleanup_command(self) -> str | None:
         """The one command that proves the device and removes the jar.
 
-        None when no identity was pinned (nothing can be proven). The values
-        are the pinned device's own, quoted for the shell; the command prints
-        ``uiprobe-rm:STATUS`` and ``uiprobe-jar:gone`` or ``:present``, or
-        ``uiprobe-identity:mismatch``, and nothing else of its own.
+        None when the pinned identity has no boot id (the route does not start
+        then, so this is only a guard). The boot id is the pinned device's own
+        value, quoted for the shell; it is in the command line only, which is
+        never printed. The command prints ``uiprobe-rm:STATUS`` and
+        ``uiprobe-jar:gone`` or ``:present``, or ``uiprobe-identity:mismatch``,
+        and nothing else of its own.
         """
         pinned = self.pinned_identity
-        if pinned is None:
+        if pinned is None or not pinned.boot_id:
             return None
-        if pinned.boot_id:
-            same = (
-                '[ "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" = '
-                f"{shlex.quote(pinned.boot_id)} ]"
-            )
-        else:
-            emulator = "=" if pinned.emulator else "!="
-            fingerprint = shlex.quote(pinned.fingerprint)
-            serialno = shlex.quote(pinned.serialno)
-            same = " && ".join(
-                [
-                    f'[ "$(getprop ro.build.fingerprint)" = {fingerprint} ]',
-                    f'[ "$(getprop ro.serialno)" = {serialno} ]',
-                    f'[ "$(getprop ro.kernel.qemu)" {emulator} 1 ]',
-                ]
-            )
+        same = (
+            '[ "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" = '
+            f"{shlex.quote(pinned.boot_id)} ]"
+        )
         path = DEVICE_JAR
         return (
             f"if {same}; then rm -f {path}; echo uiprobe-rm:$?;"
@@ -1062,6 +1087,35 @@ def fixed_failure(error: UiprobeError) -> UiprobeError:
     return fixed
 
 
+def _window_content(
+    elements: Sequence[Element], field: Element
+) -> tuple[tuple[str, ...], ...]:
+    """The visible content of the whole window that holds `field`.
+
+    The window is the top-level element above `field` and everything under
+    it. The content is the list, in document order, of every element's
+    (text, content description, hint, class, resource id, bounds). The
+    field's own text is left out (it is compared on its own, exactly as it
+    was first read).
+    """
+    by_id = {e.id: e for e in elements}
+    root = field
+    while root.parent is not None and root.parent in by_id:
+        root = by_id[root.parent]
+    inside: set[str] = set()
+    content: list[tuple[str, ...]] = []
+    for e in elements:
+        if e.id != root.id and e.parent not in inside:
+            continue
+        inside.add(e.id)
+        text = "" if e.id == field.id else e.text
+        bounds = ",".join(str(v) for v in e.bounds.to_list())
+        content.append(
+            (text, e.content_desc, e.hint, e.class_name, e.resource_id, bounds)
+        )
+    return tuple(content)
+
+
 def _chain(elements: Sequence[Element], field: Element) -> tuple[tuple[str, str], ...]:
     """The classes and resource ids from the root down to `field`."""
     by_id = {e.id: e for e in elements}
@@ -1155,6 +1209,8 @@ _REFUSALS: Final = {
     "several_focused_fields": "several elements have input focus in the dump",
     "password_field": "the focused field is a password field",
     "focus_changed": "the focused field is not the one that was checked",
+    "activity_unknown": "the activity in front could not be told",
+    "screen_changed": "the screen changed after it was checked",
     "field_not_unique": (
         "another field of the screen is the same in everything the dump shows"
     ),
@@ -1172,8 +1228,13 @@ def _refusal(
     what = _REFUSALS[reason].format(package=package)
     if extra.get("not_edit_text"):
         what = f"the focused element is not an {EDIT_TEXT}"
+    if extra.get("unknown"):
+        what = "the dump does not say that the focused field is not a password field"
     end = "the paste key was not sent" if late else "nothing was sent"
-    details = _details(reason=reason, package=package, **extra)
+    if reason == "screen_changed":
+        end += "; try again on a still screen, or use plain uiprobe type for ASCII text"
+    kept = {k: v for k, v in extra.items() if k != "unknown"}
+    details = _details(reason=reason, package=package, **kept)
     return ElementNotFoundError(f"{what}; {end}", details=details)
 
 

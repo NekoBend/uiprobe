@@ -445,11 +445,6 @@ class FakeAndroid:
             r'^if \[ "\$\(cat /proc/sys/kernel/random/boot_id 2>/dev/null\)" = '
             r"[0-9a-f-]{36} \]" + _CLEANUP_TAIL
         ),
-        re.compile(
-            r'^if \[ "\$\(getprop ro\.build\.fingerprint\)" = \S* \]'
-            r' && \[ "\$\(getprop ro\.serialno\)" = \S* \]'
-            r' && \[ "\$\(getprop ro\.kernel\.qemu\)" (?:=|!=) 1 \]' + _CLEANUP_TAIL
-        ),
     )
     CLIPBOARD_EXEC_ALLOWED = (
         re.compile(
@@ -679,6 +674,8 @@ class FakeAndroid:
         # An empty field with a hint shows the hint as its text, and the dump
         # has no ``hint`` attribute (captured shape of older Android).
         self.hint_as_text = False
+        # Attribute names left out of every node of the dump (a quirky device).
+        self.omit_attributes: set[str] = set()
         # Run right after the paste key put the text in (a counter changes).
         self.after_paste: Callable[[], None] | None = None
         # Run when the helper starts (after the guard, before the key).
@@ -998,22 +995,7 @@ class FakeAndroid:
         """The clean-up command: compare the identity, then ``rm -f`` and test."""
         boot = re.search(r'boot_id 2>/dev/null\)" = (\S+) \]', command)
         with self._lock:
-            if boot is not None:
-                same = shlex.split(boot[1])[0] == (self.boot_id or "")
-            else:
-                found = {
-                    name: re.search(rf'{name}\)" = (\S*) \]', command)
-                    for name in ("ro.build.fingerprint", "ro.serialno")
-                }
-                same = all(
-                    m is not None
-                    and shlex.split(m[1] or "''")[0:1]
-                    in (
-                        [self.props.get(name, "")],
-                        [] if not self.props.get(name, "") else [None],
-                    )
-                    for name, m in found.items()
-                )
+            same = boot is not None and shlex.split(boot[1])[0] == (self.boot_id or "")
             if not same or self.cleanup_sees_another_device:
                 return b"uiprobe-identity:mismatch\n"
             if self.jar_rm_denied:
@@ -1319,6 +1301,7 @@ class FakeAndroid:
         ]
         if self.extra_attributes:
             pairs += [("drawing-order", str(order)), ("hint", el.hint)]
+        pairs = [(k, v) for k, v in pairs if k not in self.omit_attributes]
         attrs = " ".join(f'{key}="{_escape(value)}"' for key, value in pairs)
         return f"<node {attrs}>{children}</node>" if children else f"<node {attrs} />"
 
