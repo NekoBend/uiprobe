@@ -761,11 +761,11 @@ def test_a_word_made_with_the_summary_refuses_the_row() -> None:
 
 def test_a_word_in_the_summary_that_the_title_does_not_hold_refuses_the_row() -> None:
     policy = Policy(
-        deny_words=("order",), deny_exceptions=("recorder",), except_phrases=("Audio",)
+        deny_words=("order",), deny_exceptions=("orderer",), except_phrases=("Audio",)
     )
-    assert verdict(row("Audio", "Recorder"), policy).except_phrase == ""
+    assert verdict(row("Audio", "Orderer"), policy).except_phrase == ""
     policy = Policy(deny_words=("order",), except_phrases=("Audio",))
-    d = verdict(row("Audio", "Recorder"), policy)
+    d = verdict(row("Audio", "Orderer"), policy)
     assert "deny_word" in d.reasons
     assert d.except_phrase == ""
 

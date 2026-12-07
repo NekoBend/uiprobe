@@ -71,6 +71,7 @@ class _ObserveMixin(_RunState):
         if screen is not None:
             self.last_screen_id = screen.screen_id
         self.last_foreground = foreground
+        self.check_row_part_epoch()
         observation = Observation(screen, foreground, keyboard, self.now())
         self.record(_Seen(observation, focus), self.epoch_seen)
         return observation
@@ -158,6 +159,40 @@ class _ObserveMixin(_RunState):
         return foreground == screen.package and (
             screen.package == self.package or screen.package in self.also
         )
+
+    def write_row_parts(self) -> None:
+        """Write the engine's new row-part results (what a press on the text
+        part of a switch row did to its switch) as lines of transitions.jsonl. A
+        result whose tap cannot take a line (its start line was never written,
+        or it was closed as not sent) is left out; the summary still names it."""
+        self.check_row_part_epoch()
+        results = self.engine.row_part_results
+        for number in range(self._row_parts_written, len(results)):
+            found = results[number]
+            if self.writer.can_write_switch_row(found.action_id):
+                self.writer.write_switch_row(
+                    found.action_id,
+                    toggled=found.toggled,
+                    title=found.title,
+                    screen_id=found.screen_id,
+                    to_screen_id=found.to_screen_id,
+                    before=found.before,
+                    after=found.after,
+                    reason=found.reason,
+                    late=found.late,
+                )
+            # Counted only once the line is on disk: an interrupt before the
+            # append leaves the result to be written when the run ends.
+            self._row_parts_written = number + 1
+
+    def check_row_part_epoch(self) -> None:
+        """A move of the pinned transport since the last check leaves a row-part
+        watch without proof unanswerable (``unknown``); the engine is told before
+        it sees another read."""
+        epoch = self.device.pin_epoch
+        if epoch != self._row_part_epoch:
+            self._row_part_epoch = epoch
+            self.engine.interrupt_row_parts("the device was proven again")
 
     def write_skips(self, *screens: Screen | None, tap: Tap | None = None) -> None:
         """Write the engine's new skipped elements; `screens` hold the elements.

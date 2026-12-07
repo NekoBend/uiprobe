@@ -41,6 +41,7 @@ def test_guards_imports_only_allowed_modules(path: Path) -> None:
         "uiprobe.guards.matching",
         "uiprobe.guards.policy",
         "uiprobe.guards.scroll",
+        "uiprobe.guards.switchrows",
         "uiprobe.guards.tree",
         "uiprobe.guards.words",
     }
@@ -65,6 +66,7 @@ def test_the_guards_package_holds_exactly_the_known_files() -> None:
         "matching.py",
         "policy.py",
         "scroll.py",
+        "switchrows.py",
         "tree.py",
         "words.py",
     ]
@@ -88,7 +90,16 @@ def test_every_annotation_in_the_guards_package_resolves() -> None:
         "Screen": Screen,
     }
     functions = []
-    for name in ("constants", "judge", "matching", "policy", "scroll", "tree", "words"):
+    for name in (
+        "constants",
+        "judge",
+        "matching",
+        "policy",
+        "scroll",
+        "switchrows",
+        "tree",
+        "words",
+    ):
         module = importlib.import_module(f"uiprobe.guards.{name}")
         for value in vars(module).values():
             if getattr(value, "__module__", None) != module.__name__:

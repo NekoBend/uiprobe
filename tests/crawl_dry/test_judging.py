@@ -211,10 +211,10 @@ AUTO = Screen(
     "auto",
     f"{SHOP}/.Auto",
     (
-        El((40, 100, 280, 150), text="Automatically", go="auto"),
-        El((40, 160, 280, 210), text="Automatically pay", go="auto"),
-        El((40, 220, 280, 270), text="Bill my card automatically", go="auto"),
-        El((40, 280, 280, 330), text="Voice Recorder", go="auto"),
+        El((40, 100, 280, 150), text="Calling", go="auto"),
+        El((40, 160, 280, 210), text="Calling pay", go="auto"),
+        El((40, 220, 280, 270), text="Keep calling", go="auto"),
+        El((40, 280, 280, 330), text="Voice Orderer", go="auto"),
         El((40, 340, 280, 390), text="Job order", go="auto"),
     ),
 )
@@ -237,34 +237,34 @@ def test_the_default_preview_has_no_exceptions(fake_adb, capsys):
     payload = crawl_json(capsys, fake_adb)
     assert payload["press"] == []
     assert _words(payload) == {
-        "Automatically": "call",
-        "Automatically pay": "pay",
-        "Bill my card automatically": "call",
-        "Voice Recorder": "order",
+        "Calling": "call",
+        "Calling pay": "pay",
+        "Keep calling": "call",
+        "Voice Orderer": "order",
         "Job order": "order",
     }
     assert_read_only(fake_adb, android)
 
 
 def test_the_preview_lets_an_exception_word_through(fake_adb, capsys, settings_dir):
-    _with_except(settings_dir, '["automatically", "recorder"]')
+    _with_except(settings_dir, '["calling", "orderer"]')
     android = FakeAndroid(fake_adb, SERIAL, (AUTO,), start="auto")
     payload = crawl_json(capsys, fake_adb)
     assert [e["text"] for e in payload["press"]] == [
-        "Automatically",
-        "Bill my card automatically",
-        "Voice Recorder",
+        "Calling",
+        "Keep calling",
+        "Voice Orderer",
     ]
-    assert _words(payload) == {"Automatically pay": "pay", "Job order": "order"}
+    assert _words(payload) == {"Calling pay": "pay", "Job order": "order"}
     assert_read_only(fake_adb, android)
 
 
 def test_deny_blocks_a_word_that_is_also_an_exception(fake_adb, capsys, settings_dir):
-    _with_except(settings_dir, '["automatically", "recorder"]')
+    _with_except(settings_dir, '["calling", "orderer"]')
     FakeAndroid(fake_adb, SERIAL, (AUTO,), start="auto")
-    payload = crawl_json(capsys, fake_adb, "--deny", "automatically")
-    assert [e["text"] for e in payload["press"]] == ["Voice Recorder"]
-    entry = skipped_by_text(payload)["Automatically"]
+    payload = crawl_json(capsys, fake_adb, "--deny", "calling")
+    assert [e["text"] for e in payload["press"]] == ["Voice Orderer"]
+    entry = skipped_by_text(payload)["Calling"]
     assert entry["reasons"] == ["deny_word"]
     # The exception equal to the added word is dropped, so the first default
     # word found ("call") refuses it again, as it does without exceptions.
@@ -273,11 +273,11 @@ def test_deny_blocks_a_word_that_is_also_an_exception(fake_adb, capsys, settings
 
 def test_an_exception_also_excuses_a_deny_word(fake_adb, capsys, settings_dir):
     # A user exception excuses every deny word, the added ones too.
-    _with_except(settings_dir, '["automatically"]')
+    _with_except(settings_dir, '["calling"]')
     FakeAndroid(fake_adb, SERIAL, (AUTO,), start="auto")
     payload = crawl_json(capsys, fake_adb, "--deny", "matic")
-    assert "Automatically" in [e["text"] for e in payload["press"]]
-    assert _words(payload)["Automatically pay"] == "pay"
+    assert "Calling" in [e["text"] for e in payload["press"]]
+    assert _words(payload)["Calling pay"] == "pay"
 
 
 def rows_device(

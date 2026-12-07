@@ -471,7 +471,7 @@ def test_the_policy_copy_keeps_every_field():
         "skip_irreversible": False,
         "back_on_other_screens": True,
         "check_tap_window": False,
-        "deny_exceptions": ("automatically",),
+        "deny_exceptions": ("calling",),
         "skip_two_target_rows": False,
         "skip_rows_with_buttons": True,
         "skip_navigate_up": False,
@@ -481,6 +481,8 @@ def test_the_policy_copy_keeps_every_field():
         "scroll_lists": True,
         "dialog_exact_labels": ("off",),
         "except_phrases": ("quick zap",),
+        "press_row_part_of_switch_rows": True,
+        "word_start": False,
     }
     assert set(values) == {f.name for f in fields(Policy)}
     default = Policy()

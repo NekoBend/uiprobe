@@ -89,7 +89,7 @@ Records:
 
 ## Known limits
 
-The guards are word lists and structure checks on what `uiautomator` reports. They cannot see pixels, icon-only buttons without labels, or what a press leads to. Words over-block (`Posture` contains `post`). Details and accepted limits: [Safety](safety.md).
+The guards are word lists and structure checks on what `uiautomator` reports. They cannot see pixels, icon-only buttons without labels, or what a press leads to. Words over-block (`Posture` begins with `post`). Details and accepted limits: [Safety](safety.md).
 
 ## Platforms
 

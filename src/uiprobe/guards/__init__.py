@@ -11,14 +11,35 @@ supplies the foreground package, the screen-edge rectangles (`edge_areas`)
 and the deny words (`parse_deny_file` turns the bytes of a deny file into
 words; the settings file is what `crawl` reads).
 
-Deny words are matched as substrings ("contains") on a
-normalized form of each field (see `normalize`), also with camelCase and the
-separators ``_ - . / :`` read as spaces, and also with all spaces removed. So
-``signUp``, ``sign-up`` and ``SIGN UP`` all match the word ``sign up``.
+Deny words are matched on a normalized form of each field (see
+`normalize`), also with camelCase and the separators ``_ - . / :`` read as
+spaces, and also with all spaces removed. So ``signUp``, ``sign-up`` and
+``SIGN UP`` all match the word ``sign up``.
+
+A deny word that starts with a Latin letter (English) matches in the text,
+content description and hint, and in the joined texts built from them, only
+where it begins a word, not inside one: ``call`` matches ``Call us`` and
+``Calling``, not ``Automatically`` or ``Recall``. The money words
+(`SUBSTRING_DENY_WORDS`: ``pay``, ``buy``, ``purchase``, ``checkout``,
+``subscribe``) are the exception: they match inside a word too
+(``Quickpay``). A word of a user (settings file, ``--deny``) follows the
+word-start rule unless it is one of them. The rule, with its exact
+boundary, is defined once, above `_visible_starts` in
+``uiprobe.guards.words``: a word begins at the start of the field, after any
+character that is not inside a Latin word (a space, a separator, punctuation,
+an apostrophe, a digit, a letter of another script, a removed invisible
+character) and at a camelCase boundary; the end of the word is free. Every
+other deny word (Japanese or any other script, or a word that starts with a
+digit) and every resource id match as plain substrings, and so do the
+irreversibility phrases. The built-in list holds the prefixed English forms
+that the rule would otherwise let through (``repay``, ``recall``,
+``autopay``; `_PREFIXED_DENY_WORDS`) and three payment phrases
+(``bill my``, ``charge my card``, ``card ending``; `_PAYMENT_PHRASE_WORDS`),
+both added in defaults version 14.
 
 Exception words (``Policy.deny_exceptions``; the settings file's ``[deny]
 except``) are empty by default (`DEFAULT_DENY_EXCEPTIONS` is ``()``), so the
-defaults decide exactly as substring matching alone. With exception words, in
+defaults decide exactly as the word matching alone. With exception words, in
 the text, content description and hint, and in the joined texts built from
 them, an occurrence of a deny word is not counted when it lies completely
 inside an exception word that stands as one whole word of the field: a word
@@ -26,20 +47,20 @@ run (a maximal run of letters and digits, `str.isalnum`, with the combining
 marks that follow them) of the field after NFKC, with invisible characters
 still in place (they end a run), whose case-folded text equals the exception
 after NFKC and case folding, whose characters NFKC left unchanged, and next to
-which no invisible character hides a longer word. With ``automatically``
-listed, ``call`` in ``Automatically`` does not count, and an element holding
+which no invisible character hides a longer word. With ``calling``
+listed, ``call`` in ``Calling`` does not count, and an element holding
 the word is pressed unless another deny word or reason refuses it, also
-"Bill my card automatically": whoever lists the word takes that on. The deny
+"Start calling": whoever lists the word takes that on. The deny
 words are still found on the normalized forms; each occurrence is traced back
 to the characters of the field it comes from and checked on its own: one
 occurrence outside every exception run, or one that only overlaps a run,
-counts (``Automatically pay``, ``Recorder order``). A run joined across a
-space or a separator does not count (``Job order`` holds ``border`` only once
-spaces are removed), nor does an inflected form (``Borders``), a run with an
+counts (``Calling pay``, ``Orderer order``). A run joined across a
+space or a separator does not count (``Order ly`` holds ``orderly`` only once
+spaces are removed), nor does an inflected form (``Orderers``), a run with an
 invisible character, a full-width or circled letter, or a combining mark the
 exception word does not have (or has differently) in it. A run counts only when
 it is a whole word also with the invisible characters around it removed
-(``x`` + U+200B + U+0332 + ``recorder`` is one word) and in the original text
+(``x`` + U+200B + U+0332 + ``orderer`` is one word) and in the original text
 before NFKC (U+013F + ``recorder`` is one word; NFKC would split it). In a
 joined text (`_Joined`), every hit is traced back to the field values it
 comes from, and it may be excused only when the hit and the exception word
@@ -53,8 +74,8 @@ exception word that would span two values, and a hit that cannot be traced
 are never excused. Hits are found both with the values joined by one space
 and with the values joined directly where letters, digits or marks touch
 (`_tight_separators`); a hit found in either reading counts unless excused.
-So ``recorder`` + ``s``, ``recorder`` + U+0301, U+0332 + ``recorder``,
-削除済み + にする and ``Turn on`` + ``automatically`` (with the exception word
+So ``orderer`` + ``s``, ``orderer`` + U+0301, U+0332 + ``orderer``,
+削除済み + にする and ``Turn on`` + ``calling`` (with the exception word
 listed) are refused, and the Wi-Fi summary of a Settings row stays excused.
 When the trace is not certain (NFKC of the characters one by one differs from
 NFKC of the field, or a traced form differs from the real one), every
@@ -73,19 +94,22 @@ choice. Both are decided by equality, not by where a word came from: a
 settings file lists the built-in words itself, and an added word equal to a
 built-in one is that built-in word.
 
-The default deny words come from eight lists: the base list (purchases,
+The default deny words come from ten lists: the base list (purchases,
 payments, sending, deleting, signing out and similar), a list of further
 actions such as subscriptions and starting over, the nine words for
 disabling, force-stopping and signing in (``_SETTINGS_DENY_WORDS``), and the
 four words for carts and accounts (``_SHOP_DENY_WORDS``), and the sixteen words
 for state-changing verbs of Settings pages such as "Forget" and "Disconnect"
-(``_STATE_DENY_WORDS``, added in defaults version 7), and 100 Chinese words
+(``_STATE_DENY_WORDS``, added in defaults version 7), 100 Chinese words
 (``_ZH_SHARED_DENY_WORDS``, ``_ZH_HANS_DENY_WORDS`` and
-``_ZH_HANT_DENY_WORDS``, added in defaults version 13).
+``_ZH_HANT_DENY_WORDS``, added in defaults version 13), and the 38 prefixed or
+joined English words (``_PREFIXED_DENY_WORDS``) and three payment phrases
+(``_PAYMENT_PHRASE_WORDS``), added in defaults version 14.
 
-Known and accepted over-block: because words are substrings, ``Posture``
-matches ``post`` and ``Recorder`` matches ``order``. They are not pressed
-(unless the caller lists them as exception words). The package part of a
+Known and accepted over-block: ``Posture`` begins with ``post`` and ``Orderly``
+with ``order``, so they match. They are not pressed (unless the caller lists
+them as exception words). A deny word inside a longer word that does not begin
+it (``Recorder``, ``Automatically``) no longer counts. The package part of a
 resource id is not looked at, so ``com.example.pay:id/next`` does not match
 ``pay``.
 
@@ -173,6 +197,22 @@ Six crawl rules, each a separate check that a
   reported in a dump has not been checked; the class rule finds it only if
   it is reported with one of these class names. A ``ProgressBar`` is not
   refused (it shows a value and takes no input).
+
+A switch row of one of two fixed shapes may be pressed at its text part when
+``Policy.press_row_part_of_switch_rows`` is on (default
+`PRESS_ROW_PART_OF_SWITCH_ROWS`, False) and ``skip_toggles``,
+``skip_two_target_rows`` and the tap window check are on too (a row on a screen
+whose rotation is not 0 stays refused): Samsung's row with ``:id/widget_frame``,
+``:id/switch_divider_normal`` and ``:id/switch_widget``, and AOSP's row with
+``:id/two_target_divider`` and ``:id/switchWidget``, exact structure and
+geometry in `uiprobe.guards.switchrows`. The row is then not refused for
+``toggle`` or ``two_target_row``, but only at its press point in the text part
+(halfway between the row's left edge and the divider, at the row's vertical
+centre, at least 24 pixels left of the divider and 30% of the row's width left
+of the switch, in no checkable and no divider, the row the deepest clickable
+element there); `Decision.point` is that point and `Decision.switch_row` is
+set. Every other rule applies at that point unchanged. A row of any other
+shape is refused as without the rule.
 
 Neither row rule sees a row with no structural sign: a saved Wi-Fi network
 row whose press reconnects, with no divider and no button inside, is still
@@ -315,49 +355,48 @@ Known limits:
   password field count.
 * The words ``restart`` and ``undo`` (やり直, 元に戻) are deny words, so an
   ``Undo`` button that only reverts the last edit is refused too, and so is a
-  ``Restart`` button of a media player. Because they match as substrings,
+  ``Restart`` button of a media player. Because the end of a word is free,
   ``Restarted``, ``Undone``, ``Undoubtedly`` and ``Undock`` are refused as
   well. All of these are accepted:
   a miss is worse than an over-block.
 * Half-width or full-width katakana ``ハイ`` (``ﾊｲ``) is not a confirm word,
   because the confirm list has only ``はい``.
-* Substring matching over-blocks: ``Posture`` contains ``post`` and
-  ``Recorder`` contains ``order``.
+* Words that start with a deny word over-block: ``Posture`` begins with
+  ``post`` and ``Orderly`` with ``order``.
 * An exception word lets through every label in which it stands whole and no
   other deny word matches, including labels that name an action: with
-  ``automatically`` listed, ``Bill my card automatically``, ``Dial
-  automatically`` and ``Redial automatically`` are pressable.
+  ``calling`` listed, ``Start calling``, ``Keep calling`` and ``Forward
+  calling`` are pressable.
 * Accepted limits of exception words in joined texts and folding: a
   compatibility character that NFKC turns into a letter at the start of the
-  next part is not seen as continuing the word (``recorder`` + U+24E2), a
+  next part is not seen as continuing the word (``orderer`` + U+24E2), a
   combining mark at the start of a part after punctuation is passed over
-  (``!`` + U+0332 + ``recorder``), and case folding can create the hit that
-  the exception excuses (``reaßigning`` with ``reassigning`` listed). The
+  (``!`` + U+0332 + ``orderer``), and case folding can create the hit that
+  the exception excuses (``Mißedcalls`` with ``mißedcalls`` listed). The
   other way round, a neighbouring part that NFKC changes makes the whole
   reading untraceable, and every hit in it counts.
 * The nine words for disabling, force-stopping and signing in (``disable``,
   ``force stop``, ``sign in``, ``log in``, ``login``, 無効, 強制停止, ログイン,
   サインイン)
-  over-block too: ``sign in`` matches ``Designing`` and ``Signing out`` once
-  spaces are removed, and ``log in`` and
-  ``sign in`` match any word ending in ``log`` or ``sign`` followed by a word
-  starting with ``in`` the same way
-  (``Log info``, ``Dialog input``, ``Catalog in stock``, ``Design info``,
-  ``Sign inbox``); ログイン also matches inside ブログインポート.
+  over-block too: ``sign in`` matches ``Signing out`` once spaces are
+  removed, and ``log in`` and ``sign in`` match a word that starts with
+  ``log`` or ``sign`` followed by a word starting with ``in`` the same way
+  (``Log info``, ``Sign inbox``); ``Designing``, ``Dialog input`` and
+  ``Catalog in stock`` no longer match, as the hit starts inside a word.
+  ログイン also matches inside ブログインポート (Japanese words match as
+  substrings).
   ``disable`` matches a ``Disabled`` status text, and 無効 matches a status
   text such as ``Wi-Fi 無効`` in a Settings row. 無効 does not match
   ``Disabled``. All of these are accepted: a miss is worse than an
   over-block.
 * The four words for carts and accounts (``カート``, ``アカウント``,
   ``cart``, ``account``) over-block too: ``account`` matches ``Accounts`` in
-  Settings and ``Accounting``; ``cart`` matches ``Cartoon``, ``Cartridge`` and
-  ``Descartes``; カート matches ``カートゥーン``;
-  アカウント matches ``アカウント情報``. With spaces removed, ``cart`` also
-  matches a word ending in ``c`` followed by a word starting with ``art``
-  (``Music artists``, ``Comic art``) and ``account`` matches ``Ac count``.
-  Exception words do not help where the hit spans two words (``Dialog
-  input``, ``Catalog in stock``, ``Music artists``). All of these are
-  accepted: a miss is worse than an over-block.
+  Settings and ``Accounting``; ``cart`` matches ``Cartoon`` and
+  ``Cartridge``; カート matches ``カートゥーン``;
+  アカウント matches ``アカウント情報``. With spaces removed, ``account``
+  matches ``Ac count``. ``Descartes``, ``Music artists`` and ``Comic art`` no
+  longer match ``cart``. All of these are accepted: a miss is worse than an
+  over-block.
 """
 
 from __future__ import annotations
@@ -386,6 +425,8 @@ from uiprobe.guards.constants import (  # noqa: F401
     _NAVIGATE_UP,
     _NUMBER_CATEGORIES,
     _PASSWORD,
+    _PAYMENT_PHRASE_WORDS,
+    _PREFIXED_DENY_WORDS,
     _SEARCH_AUTOCOMPLETE,
     _SEPARATOR_CHARS,
     _SETTINGS_DENY_WORDS,
@@ -418,9 +459,11 @@ from uiprobe.guards.constants import (  # noqa: F401
     MAX_ELEMENTS,
     MAX_SCROLL_AMOUNT,
     PERMISSION_PACKAGES,
+    PRESS_ROW_PART_OF_SWITCH_ROWS,
     REASONS,
     SCROLL_CONTAINER_CLASSES,
     SCROLL_POINT_CLASSES,
+    SUBSTRING_DENY_WORDS,
     Reason,
 )
 from uiprobe.guards.judge import (  # noqa: F401
@@ -468,6 +511,7 @@ from uiprobe.guards.scroll import (
     scroll_target,
     scrolled_container_on,
 )
+from uiprobe.guards.switchrows import SwitchRow, find_switch_row, is_divider  # noqa: F401
 from uiprobe.guards.tree import (  # noqa: F401
     _CELLS_X,
     _CELLS_Y,
@@ -494,6 +538,7 @@ from uiprobe.guards.tree import (  # noqa: F401
 from uiprobe.guards.words import (  # noqa: F401
     _BUILTIN_WORD_KEYS,
     _alone_in_join,
+    _camel_boundary,
     _check_collection,
     _check_no_conflict,
     _check_word,
@@ -504,6 +549,8 @@ from uiprobe.guards.words import (  # noqa: F401
     _exception_conflict,
     _exception_key,
     _exception_keys,
+    _Field,
+    _field,
     _form_triple,
     _forms,
     _forms_match,
@@ -514,7 +561,9 @@ from uiprobe.guards.words import (  # noqa: F401
     _is_default_ignorable,
     _is_invisible,
     _is_japanese_letter,
+    _is_latin_letter,
     _is_mark,
+    _is_separator,
     _is_word_char,
     _join,
     _phrase_key,
@@ -525,6 +574,10 @@ from uiprobe.guards.words import (  # noqa: F401
     _strip_marks,
     _tight_separators,
     _visible_end,
+    _visible_starts,
+    _Word,
+    _word,
+    _word_hit,
     _word_runs,
     normalize,
 )
@@ -545,6 +598,7 @@ __all__ = [
     "MAX_ELEMENTS",
     "MAX_SCROLL_AMOUNT",
     "PERMISSION_PACKAGES",
+    "PRESS_ROW_PART_OF_SWITCH_ROWS",
     "REASONS",
     "SCROLL_CONTAINER_CLASSES",
     "SCROLL_POINT_CLASSES",
@@ -553,6 +607,7 @@ __all__ = [
     "Judgement",
     "Policy",
     "Reason",
+    "SwitchRow",
     "api36_fallback_areas",
     "changed_by_wheel",
     "container_key",

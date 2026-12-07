@@ -783,6 +783,7 @@ def _rank(tap: _Tap) -> int:
 
 _START: Final = "uiprobe.transition_start/1"
 _END: Final = "uiprobe.transition_end/1"
+_SWITCH_ROW: Final = "uiprobe.switch_row/1"
 _STAMP: Final = re.compile(
     r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2}(?::\d{2})?)?"
 )
@@ -1020,13 +1021,75 @@ def _end_problem(line: dict[str, object]) -> str | None:
     return "end line without a result"
 
 
+def _switch_row_problem(line: dict[str, object]) -> str | None:
+    """Why `line` is not a switch row line as `RunWriter.write_switch_row`
+    writes it, or None: ``toggled`` true, false or ``"unknown"``, the title (a
+    blank one is named in ``hidden``), the screen ids and the states."""
+    hidden = line.get("hidden", ["title"])
+    toggled = line.get("toggled")
+    ok = (
+        _keys_ok(
+            line,
+            {"schema", "recorded_at", "action_id", "toggled", "title", "screen_id"}
+            | {"before"},
+            {"to_screen_id", "after", "reason", "late", "hidden"},
+        )
+        and _stamped(line, _SWITCH_ROW)
+        and (toggled is True or toggled is False or toggled == "unknown")
+        and _is_text(line["title"])
+        and _screen_id(line["screen_id"]) is not None
+        and ("to_screen_id" not in line or _screen_id(line["to_screen_id"]) is not None)
+        and type(line["before"]) is bool
+        and ("after" not in line or type(line["after"]) is bool)
+        and (
+            "reason" not in line or (_is_text(line["reason"]) and bool(line["reason"]))
+        )
+        and ("late" not in line or line["late"] is True)
+        and hidden == ["title"]
+        and ("hidden" not in line or line["title"] == "")
+    )
+    return None if ok else "switch row line"
+
+
 def _line_problem(line: dict[str, object]) -> str | None:
     schema = line.get("schema")
     if schema == _START:
         return _start_problem(line)
     if schema == _END:
         return _end_problem(line)
+    if schema == _SWITCH_ROW:
+        return _switch_row_problem(line)
     return "schema"
+
+
+def _switch_row_place_problem(
+    entries: list[dict[str, object]], rows: list[tuple[int, int, int]]
+) -> tuple[int, str] | None:
+    """The first switch row line (counted from 1 among all lines) that names
+    something but a tap whose start line comes before it and that was not closed
+    as not sent.
+
+    ``rows`` holds (line number, action id, number of start and end lines before
+    it). The line is not a start or end line, so it may come after later ones.
+    """
+    for number, action_id, before in rows:
+        start = next(
+            (
+                e
+                for e in entries[:before]
+                if e["schema"] == _START and e["action_id"] == action_id
+            ),
+            None,
+        )
+        action = start["action"] if start is not None else None
+        is_tap = isinstance(action, dict) and action.get("kind") == "tap"
+        unsent = any(
+            e["schema"] == _END and e["action_id"] == action_id and "not_sent" in e
+            for e in entries
+        )
+        if not is_tap or unsent:
+            return number, "a switch row line that does not follow the start of its tap"
+    return None
 
 
 def _after_scroll_problem(
@@ -1146,6 +1209,8 @@ def _check_transitions(data: bytes, *, distrust: bool = False) -> _Lines:
         else:
             cut = True  # not JSON: a write that was cut short
     entries: list[dict[str, object]] = []
+    numbers: list[int] = []  # the line number of each entry
+    switch_rows: list[tuple[int, int, int]] = []
     parsed: list[dict[str, object]] = []
     problem: tuple[int, str] | None = None
     for number, raw in enumerate(raws, 1):
@@ -1156,10 +1221,18 @@ def _check_transitions(data: bytes, *, distrust: bool = False) -> _Lines:
         if line is None or why is not None:
             problem = problem or (number, why or "line")
             continue
+        if line["schema"] == _SWITCH_ROW:
+            switch_rows.append((number, int(str(line["action_id"])), len(entries)))
+            continue
         entries.append(line)
+        numbers.append(number)
     found = _Lines()
     if problem is None:
-        problem = _sequence_problem(entries)
+        order = _sequence_problem(entries)
+        if order is not None:
+            problem = (numbers[order[0] - 1], order[1])
+        else:
+            problem = _switch_row_place_problem(entries, switch_rows)
     found.problem = problem
     found.trusted = problem is None and not distrust
     if found.trusted:

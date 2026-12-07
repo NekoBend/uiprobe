@@ -183,6 +183,7 @@ from uiprobe.crawl_driver.helpers import (  # noqa: F401
     _takes_named,
     _unreadable_launcher,
     _words,
+    row_part_notes,
 )
 from uiprobe.crawl_driver.run import _Run  # noqa: F401
 from uiprobe.crawl_preview import check_package  # noqa: F401

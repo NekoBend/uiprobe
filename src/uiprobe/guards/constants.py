@@ -87,10 +87,10 @@ _BASE_DENY_WORDS: Final[tuple[str, ...]] = (
     "call",
 )
 # Not deny words: "redial", "charge", "top up" and "renew" were considered as
-# defaults that would keep labels such as "Redial automatically" or "Charge
-# automatically" refused next to an exception word. They over-block
-# ("Charger", "Stop updates", "Renewal") and are left for a later, more
-# careful change; add them in a settings file to use them now.
+# defaults that would keep labels such as "Redial calling" or "Charge calling"
+# refused next to an exception word. They over-block ("Charger", "Stop
+# updates", "Renewal") and are left for a later, more careful change; add them
+# in a settings file to use them now.
 
 # Further deny words: subscriptions, sign-off and similar (Japanese, then English).
 _EXTRA_DENY_WORDS: Final[tuple[str, ...]] = (
@@ -192,6 +192,89 @@ _SHOP_DENY_WORDS: Final[tuple[str, ...]] = (
     "アカウント",
     "cart",
     "account",
+)
+
+# English words that join a deny word to a prefix ("repay", "unregister") or
+# to another word in lower case ("autopay", "factoryreset"). English deny
+# words match only at the start of a word (`_visible_starts`), so "pay" no
+# longer finds "repay" and "call" no longer finds "recall" or "videocall";
+# these words stand for what the rule would otherwise let through. "recall"
+# also refuses a "Recall" that is not an action: a miss is worse than an
+# over-block.
+_PREFIXED_DENY_WORDS: Final[tuple[str, ...]] = (
+    "rebuy",
+    "oneclickbuy",
+    "repurchase",
+    "repay",
+    "prepay",
+    "autopay",
+    "gpay",
+    "applepay",
+    "reorder",
+    "preorder",
+    "resubscribe",
+    "preregister",
+    "deregister",
+    "unregister",
+    "resend",
+    "unsend",
+    "emailsend",
+    "repost",
+    "reshare",
+    "unshare",
+    "undelete",
+    "factoryreset",
+    "hardreset",
+    "masterreset",
+    "unblock",
+    "recall",
+    "videocall",
+    "missedcall",
+    "resubmit",
+    "reinstall",
+    "reformat",
+    "retransfer",
+    "reinvite",
+    "republish",
+    "unpublish",
+    "reupload",
+    "disagree",
+    "relogin",
+)
+
+# Three phrases that say a press spends money on a card or bills it ("Bill my
+# card automatically", "Charge my card", "card ending in 1234"), added in
+# defaults version 14. They are deny words like "sign up": they match in the
+# joined forms too ("Bill-my", "BillMy"), and, being English, at a word start.
+_PAYMENT_PHRASE_WORDS: Final[tuple[str, ...]] = (
+    "bill my",
+    "charge my card",
+    "card ending",
+)
+
+# The money words: the English deny words that keep SUBSTRING matching, so they
+# are found inside a longer word too ("Quickpay", "Autopay"). Every
+# other English deny word matches only where a word starts (`_visible_starts`).
+# A miss on one of these is the costliest one (a press that spends money), so
+# they keep the widest reading; "pay" and "buy" are the certain members, and
+# "transfer", "withdraw", "donate" and "send" (money or goods moving) were
+# added on the owner's choice ("Autotransfer", "Quicksend"). The
+# set holds deny words as written in `DEFAULT_DENY_WORDS`; a word of a user (a
+# settings file, ``--deny``) is judged by the same list after `normalize`, so
+# a user's "pay" is a money word and a user's "ship" is not.
+SUBSTRING_DENY_WORDS: Final[frozenset[str]] = frozenset(
+    {
+        "pay",
+        "buy",
+        "purchase",
+        "checkout",
+        "check out",
+        "subscribe",
+        "transfer",
+        "withdraw",
+        "donate",
+        "send",
+    }
 )
 
 # Chinese deny words, added in defaults version 13 (see docs/crawl.md). Always
@@ -318,17 +401,19 @@ DEFAULT_DENY_WORDS: Final[tuple[str, ...]] = (
     + _SETTINGS_DENY_WORDS
     + _SHOP_DENY_WORDS
     + _STATE_DENY_WORDS
+    + _PREFIXED_DENY_WORDS
+    + _PAYMENT_PHRASE_WORDS
     + _ZH_SHARED_DENY_WORDS
     + _ZH_HANS_DENY_WORDS
     + _ZH_HANT_DENY_WORDS
 )
 
 # Built-in exception words (see `word_matches`): none, so the defaults decide
-# exactly as substring matching alone. A built-in exception would excuse only
+# exactly as the word matching alone. A built-in exception would excuse only
 # the built-in deny words; exception words come from the settings file's
 # ``[deny] except`` or ``Policy.deny_exceptions``. A word such as
-# ``automatically`` (holds ``call``) is a candidate, but it also lets through
-# labels such as "Bill my card automatically", so the choice is left to the
+# ``calling`` (starts with ``call``) is a candidate, but it also lets through
+# labels such as "Start calling", so the choice is left to the
 # person who writes the settings file.
 DEFAULT_DENY_EXCEPTIONS: Final[tuple[str, ...]] = ()
 
@@ -444,6 +529,29 @@ _CHECKABLE: Final = "checkable"
 # The resource id suffix of the divider AOSP Settings draws between the two
 # targets of a two-target row (the row and its gear).
 _TWO_TARGET_DIVIDER: Final = ":id/two_target_divider"
+# The row-part rule (see `uiprobe.guards.switchrows`) knows two shapes of a row
+# with a text part and a switch of its own. The ids are fixed here, not a
+# setting: Samsung One UI Settings and AOSP Settings.
+_SWITCH_DIVIDER_NORMAL: Final = ":id/switch_divider_normal"
+_SWITCH_WIDGET: Final = ":id/switch_widget"
+_AOSP_SWITCH_WIDGET: Final = ":id/switchWidget"
+_WIDGET_FRAME: Final = ":id/widget_frame"
+_TITLE_ID: Final = ":id/title"
+_SWITCH_CLASS: Final = "android.widget.Switch"
+_SWITCH_DIVIDERS: Final = (_SWITCH_DIVIDER_NORMAL, _TWO_TARGET_DIVIDER)
+_SCROLLABLE: Final = "scrollable"
+# The text part of the row (its left edge to the divider's left edge) is at
+# least this share of the row's width, in percent, and this many pixels wide.
+_ROW_PART_MIN_SHARE_PERCENT: Final = 40
+_ROW_PART_MIN_PX: Final = 48
+# The press point lies at least this many pixels left of the divider, and at
+# least this share of the row's width, in percent, left of the switch (the
+# smallest measured on real rows was 40.3%).
+_ROW_PART_POINT_GAP_PX: Final = 24
+_ROW_PART_MIN_SWITCH_GAP_PERCENT: Final = 30
+# The default of `Policy.press_row_part_of_switch_rows` and of the settings key
+# `[rules] press_row_part_of_switch_rows`: the one place to change it.
+PRESS_ROW_PART_OF_SWITCH_ROWS: Final = False
 # The signs of a toolbar's up button (see the ``navigate_up`` rule).
 _UP_CLASSES: Final = ("ImageButton", "ImageView")
 _TOOLBAR_CLASS: Final = "Toolbar"
