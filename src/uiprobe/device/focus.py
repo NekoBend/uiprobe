@@ -322,11 +322,10 @@ def _read_source(text: str, source: _Source) -> tuple[str, str] | object | None:
     only line is not a record (``null``), so nothing forged can hide behind it.
     None means the source cannot be trusted: several different lines claim
     the field and one is not well formed, they are in different shapes, or
-    they name different components.
+    they name different components. Each line loses at most one CR before
+    its LF (see `_dump_lines`); any other CR makes it not well formed.
     """
-    lines = {
-        line.rstrip("\r") for line in text.split("\n") if source.claims.match(line)
-    }
+    lines = {line for line in _dump_lines(text) if source.claims.match(line)}
     if not lines:
         return _ABSENT
     forms: set[int] = set()

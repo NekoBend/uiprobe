@@ -332,3 +332,53 @@ def test_a_crawl_at_api_33_presses_as_at_api_34(tmp_path, fake_adb):
     assert at_33.stop_reason == "exhausted"
     assert {"tap", "back"} <= set(at_33.kinds)
     assert any(kind == "tap" for kind, _, _ in at_33.inputs)
+
+
+# --- carriage returns: only one CR right before a line's LF is removed ---
+
+
+RECORD_FORMS = {"api33": api33(), "usual": usual()}
+LINE_BUILDERS = [
+    (focused, _FOCUSED_APP_SOURCE),
+    (top_resumed, _RESUMED_SOURCE),
+    (resumed, _RESUMED_SOURCE),
+]
+LINE_IDS = ["focused-app", "top-resumed", "resumed"]
+PADDINGS = {"two-crs": "\r\r", "4096-crs": "\r" * 4096}
+
+
+@pytest.mark.parametrize("record", RECORD_FORMS.values(), ids=RECORD_FORMS.keys())
+@pytest.mark.parametrize(("build", "source"), LINE_BUILDERS, ids=LINE_IDS)
+def test_one_cr_before_the_line_end_is_accepted(build, source, record):
+    assert _read_source(build(record).replace("\n", "\r\n"), source) == COMPONENT
+
+
+@pytest.mark.parametrize("padding", PADDINGS.values(), ids=PADDINGS.keys())
+@pytest.mark.parametrize("record", RECORD_FORMS.values(), ids=RECORD_FORMS.keys())
+@pytest.mark.parametrize(("build", "source"), LINE_BUILDERS, ids=LINE_IDS)
+def test_more_crs_before_the_line_end_are_refused(build, source, record, padding):
+    padded = build(record).replace("\n", padding + "\n")
+    # Alone, the line is not a record, like any other malformed line.
+    assert _read_source(padded, source) is _ABSENT
+    # Beside a genuine line, the source cannot be trusted.
+    assert _read_source(build(record) + padded, source) is None
+
+
+@pytest.mark.parametrize("record", RECORD_FORMS.values(), ids=RECORD_FORMS.keys())
+@pytest.mark.parametrize(("build", "source"), LINE_BUILDERS, ids=LINE_IDS)
+def test_a_cr_with_no_line_end_after_it_is_refused(build, source, record):
+    assert _read_source(build(record).replace("\n", "\r"), source) is _ABSENT
+
+
+@pytest.mark.parametrize("padding", PADDINGS.values(), ids=PADDINGS.keys())
+@pytest.mark.parametrize("record", RECORD_FORMS.values(), ids=RECORD_FORMS.keys())
+def test_the_device_does_not_read_a_record_padded_with_crs(fake_adb, record, padding):
+    device = make(fake_adb, focused(record).replace("\n", padding + "\n"))
+    assert device.foreground() is None
+    assert device.dump().activity is None
+
+
+@pytest.mark.parametrize("record", RECORD_FORMS.values(), ids=RECORD_FORMS.keys())
+def test_the_device_reads_a_record_with_one_cr(fake_adb, record):
+    device = make(fake_adb, focused(record).replace("\n", "\r\n"))
+    assert device.foreground() == PACKAGE
