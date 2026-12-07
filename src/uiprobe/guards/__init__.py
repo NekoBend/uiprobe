@@ -18,8 +18,11 @@ spaces, and also with all spaces removed. So ``signUp``, ``sign-up`` and
 of the fields also go through the match fold (`_match_fold`, defined once in
 ``uiprobe.guards.words``): the accents of Latin letters are dropped and curly
 apostrophes read as plain ones, so ``regístrate`` matches ``REGISTRATE`` and
-``transfer`` matches ``Transférer``. It works one character at a time, so it
-only adds hits; exception words and exception phrases are not folded.
+``transfer`` matches ``Transférer``. Every value is matched without the fold
+(the matching of defaults version 15) and with it, and a word counts when
+either reading counts it, so the fold only adds hits; an exception word or
+phrase lets a hit through only where it does so in both readings, and is
+not folded itself.
 
 A deny word that starts with a Latin letter (English) matches in the text,
 content description and hint, and in the joined texts built from them, only
@@ -565,6 +568,8 @@ from uiprobe.guards.words import (  # noqa: F401
     _exception_keys,
     _Field,
     _field,
+    _field_pair,
+    _fold_note,
     _form_triple,
     _forms,
     _forms_match,

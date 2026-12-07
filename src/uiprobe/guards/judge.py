@@ -456,9 +456,12 @@ class _Judge:
     ) -> str | None:
         """Return the deny word found in the joined text of the elements.
 
-        Three strings are matched, each joined by one space: the text and
-        content_desc sequence, the texts alone and the content_descs alone, so
-        that a field between two parts of a phrase does not hide it.
+        Three sequences are matched: the text and content_desc sequence, the
+        texts alone and the content_descs alone, so that a field between two
+        parts of a phrase does not hide it. Each is read joined by one space
+        and joined directly where letters, digits or marks touch
+        (`_tight_separators`), with or without exception words (``か`` +
+        U+3099 in two texts reads ``が``).
         """
         parts: list[str] = []
         texts: list[str] = []
@@ -472,10 +475,7 @@ class _Judge:
                 descs.append(element.content_desc)
         matcher = matcher or self.matcher
         for joined in (parts, texts, descs):
-            if not matcher.excuses:
-                word = matcher.match_text(" ".join(joined))
-            else:
-                word = matcher.match_joined(joined) if joined else None
+            word = matcher.match_joined(joined) if joined else None
             if word is not None:
                 return word
         return None
@@ -494,20 +494,18 @@ class _Judge:
         word and whose subtree holds the element, or ``_NONE``.
 
         The scope is the subtree of the highest clickable element at or above
-        it. Without exception words its joined text is enough: a deny word in
-        the joined text of a subtree is also in that of every clickable
-        ancestor. With exception words that does not hold (a longer exception
-        word can form in the ancestor's text), so the joined text of every
-        clickable element in that subtree is matched as well, the root first,
-        then in document order; the first one with a hit is returned.
+        it. The joined text of every clickable element in that subtree is
+        matched, the root first, then in document order; the first one with a
+        hit is returned. (A hit in a subtree's joined text need not be in the
+        ancestor's: a longer exception word, or a character composed across
+        the joint, can form there. This is done with or without exception
+        words, so that dropping one never matches less.)
         """
         root = self.top[i]
         if root == -1:
             return _NONE
         if self.joined_hit(root) is not None:
             return root
-        if not self.matcher.excuses:
-            return _NONE
         if root not in self._joined_below:
             self._joined_below[root] = next(
                 (
@@ -1071,22 +1069,28 @@ class _Judge:
         """True when the deny words found in the row `i` are exactly the ones
         found in the name text alone (same matcher, exceptions and readings), so
         no word is made with the rest of the row: ``Log`` + ``out`` reads
-        ``log out`` only together."""
+        ``log out`` only together. This must hold without the match fold and
+        with it, each on its own, so that a phrase lets through only what it
+        lets through in both."""
         members = self.tree.subtree(i)
         elements = [self.elements[j] for j in members]
         alone = [replace(self.elements[name], content_desc="", hint="", resource_id="")]
         for word in self.policy.deny_words:
-            matcher = _Matcher(
-                [word], self.policy.deny_exceptions, word_start=self.policy.word_start
-            )
-            in_row = any(matcher.match(e) for e in elements) or (
-                self._joined_word(elements, matcher) is not None
-            )
-            in_name = matcher.match(alone[0]) is not None or (
-                self._joined_word(alone, matcher) is not None
-            )
-            if in_row != in_name:
-                return False
+            for fold in (False, True):
+                matcher = _Matcher(
+                    [word],
+                    self.policy.deny_exceptions,
+                    word_start=self.policy.word_start,
+                    folds=(fold,),
+                )
+                in_row = any(matcher.match(e) for e in elements) or (
+                    self._joined_word(elements, matcher) is not None
+                )
+                in_name = matcher.match(alone[0]) is not None or (
+                    self._joined_word(alone, matcher) is not None
+                )
+                if in_row != in_name:
+                    return False
         return True
 
     def unsafe_ids(self) -> frozenset[str]:

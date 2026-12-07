@@ -101,15 +101,16 @@ def _split_camel(value: str) -> str:
 # * every other character stays as it is (kana voiced sound marks, Chinese,
 #   Devanagari and Arabic marks are not in the range).
 #
-# Because it works character by character, a deny word found in a field
-# before the fold is found at the same place after it, so the fold only adds
-# hits, and a hit keeps the text span it had (for the exception words; see
-# `uiprobe.guards.matching._fold_accents`). Two things deliberately stay
-# unfolded: exception words, which are compared with the word runs of the
-# field exactly (`_exception_key`), and the ``[deny] except_phrases``, which
-# are compared with `normalize`. The word-start flags and the "not certain"
+# Deny matching runs twice, without and with the fold, and a hit counts when
+# either reading counts it (`uiprobe.guards.matching._Matcher`): the reading
+# without the fold is exactly the matching of defaults version 15, so nothing
+# that version refuses is let through, whatever words, exception words and
+# phrases a settings file holds. An exception word excuses a hit only where it
+# does so in both readings. Exception words are compared with the word runs of
+# the field exactly (`_exception_key`), and ``[deny] except_phrases`` with
+# `normalize`; neither is folded. The word-start flags and the "not certain"
 # checks are computed on the unfolded text and carried over (`_field`,
-# `_traced_forms`).
+# `uiprobe.guards.matching._traced_forms`).
 
 _FOLDED: dict[str, str] = {}
 
@@ -151,18 +152,21 @@ def _raw_form_triple(value: str) -> tuple[str, str, str]:
     return plain, spaced, joined
 
 
-def _form_triple(value: str) -> tuple[str, str, str]:
+def _form_triple(value: str, *, fold: bool = True) -> tuple[str, str, str]:
     """Return the normalized, spaced and joined forms of a value, in order,
-    with the match fold applied (the forms that deny matching compares)."""
+    with the match fold applied unless `fold` is False."""
     plain, spaced, joined = _raw_form_triple(value)
+    if not fold:
+        return plain, spaced, joined
     return _match_fold(plain), _match_fold(spaced), _match_fold(joined)
 
 
-def _forms(value: str) -> tuple[str, ...]:
-    """Return the distinct normalized, spaced and joined forms of a value."""
+def _forms(value: str, *, fold: bool = True) -> tuple[str, ...]:
+    """Return the distinct normalized, spaced and joined forms of a value
+    (with the match fold applied unless `fold` is False)."""
     # The spaced form is redundant with plain + joined (removing spaces on
     # both sides keeps a substring a substring); it is kept for clarity.
-    return tuple(dict.fromkeys(_form_triple(value)))
+    return tuple(dict.fromkeys(_form_triple(value, fold=fold)))
 
 
 def _is_word_char(char: str) -> bool:
@@ -429,13 +433,49 @@ class _Field:
     starts: tuple[bool, ...]
 
 
-def _field(value: str) -> _Field:
+def _field_pair(value: str) -> tuple[_Field, _Field]:
+    """Return the fields of `value` without and with the match fold; the
+    second is the first object itself when the fold changes nothing."""
+    raw, triple, uncertain = _raw_field(value)
+    folded = _fold_field(raw, triple, uncertain=uncertain)
+    return raw, (raw if folded == raw else folded)
+
+
+def _fold_field(
+    raw: _Field, triple: tuple[str, str, str], *, uncertain: bool
+) -> _Field:
+    """Return the field `raw` (built from `triple`) with the match fold; when
+    its flags are not `uncertain`, only the first character a character folds
+    to keeps its flag, otherwise every position starts a word."""
+    folded_chars: list[str] = []
+    folded_flags: list[bool] = []
+    for char, start in zip(raw.joined, raw.starts, strict=True):
+        out = _match_fold_char(char)
+        folded_chars.append(out)
+        if out:
+            folded_flags.extend([start, *([uncertain] * (len(out) - 1))])
+    return _Field(
+        tuple(dict.fromkeys(_match_fold(form) for form in triple)),
+        "".join(folded_chars),
+        tuple(folded_flags),
+    )
+
+
+def _field(value: str, *, fold: bool = True) -> _Field:
     """Return the forms of `value` with the word starts of its joined form.
 
-    The flags are found on the joined form before the match fold and then
-    carried over: each character's flag goes to the first character it folds
-    to; a character that folds to nothing (a combining accent) leaves none.
+    With `fold` False these are the forms without the match fold. Otherwise
+    the flags are found on the joined form before the fold and then carried
+    over: each character's flag goes to the first character it folds to; a
+    character that folds to nothing (a combining accent) leaves none.
     """
+    raw, triple, uncertain = _raw_field(value)
+    return _fold_field(raw, triple, uncertain=uncertain) if fold else raw
+
+
+def _raw_field(value: str) -> tuple[_Field, tuple[str, str, str], bool]:
+    """Return the field of `value` without the match fold, its raw forms and
+    whether its flags were not certain (see `_field`)."""
     triple = _raw_form_triple(value)
     joined = triple[2]
     flags: list[bool] = []
@@ -454,38 +494,22 @@ def _field(value: str) -> _Field:
         # the same and case folding may take the composed form apart again, so
         # the composition is looked for before the fold): the flags are not
         # certain, so every position starts a word.
-        folded = _match_fold(joined)
-        return _Field(
-            tuple(dict.fromkeys(_match_fold(form) for form in triple)),
-            folded,
-            (True,) * len(folded),
+        return (
+            _Field(tuple(dict.fromkeys(triple)), joined, (True,) * len(joined)),
+            triple,
+            True,
         )
-    folded_chars: list[str] = []
-    folded_flags: list[bool] = []
-    for char, start in zip(joined, flags, strict=True):
-        out = _match_fold_char(char)
-        folded_chars.append(out)
-        if out:
-            folded_flags.extend([start, *([False] * (len(out) - 1))])
-    return _Field(
-        tuple(dict.fromkeys(_match_fold(form) for form in triple)),
-        "".join(folded_chars),
-        tuple(folded_flags),
-    )
+    return _Field(tuple(dict.fromkeys(triple)), joined, tuple(flags)), triple, False
 
 
 @dataclass(frozen=True, slots=True)
 class _Word:
-    """A deny word: its forms, its joined form, whether the word-start rule
-    applies to it (its joined form starts with a Latin letter) and whether a
-    form before the match fold starts or ends with a character that the fold
-    drops (a combining accent; its hits are traced with widened spans, see
-    `uiprobe.guards.matching._fold_accents`)."""
+    """A deny word: its forms, its joined form and whether the word-start rule
+    applies to it (its joined form starts with a Latin letter)."""
 
     forms: tuple[str, ...]
     joined: str
     at_start: bool
-    edge_accent: bool = False
 
 
 # `SUBSTRING_DENY_WORDS` after `normalize`: the money words, which keep the
@@ -493,15 +517,16 @@ class _Word:
 _SUBSTRING_KEYS: Final = frozenset(normalize(word) for word in SUBSTRING_DENY_WORDS)
 
 
-def _word(word: str) -> _Word:
-    """Return the matching forms of a deny word.
+def _word(word: str, *, fold: bool = True) -> _Word:
+    """Return the matching forms of a deny word (with the match fold applied
+    unless `fold` is False).
 
     Raises:
         ValueError: The word holds nothing but combining accents and spaces
             (`_check_folds`).
     """
     _check_folds(word)
-    triple = _form_triple(word)
+    triple = _form_triple(word, fold=fold)
     joined = triple[2]
     # The first character of the word as written (after NFKC, before any
     # whitespace or invisible character is removed) decides: a word that starts
@@ -517,10 +542,6 @@ def _word(word: str) -> _Word:
         and bool(joined)
         and _is_latin_letter(written[0])
         and triple[0] not in _SUBSTRING_KEYS,
-        edge_accent=any(
-            form and not (_match_fold_char(form[0]) and _match_fold_char(form[-1]))
-            for form in _raw_form_triple(word)
-        ),
     )
 
 
@@ -651,8 +672,9 @@ def _check_no_conflict(exceptions: Iterable[str], deny_words: Iterable[str]) -> 
         word = _exception_conflict(exception, deny_forms)
         if word is not None:
             msg = (
-                f"exception word {exception!r} equals the deny word {word!r};"
-                " an exception cannot excuse its own deny word"
+                f"exception word {exception!r} equals the deny word {word!r}"
+                f"{_fold_note(exception, word)}; an exception cannot excuse its"
+                " own deny word"
             )
             raise ValueError(msg)
 
@@ -663,13 +685,21 @@ def _check_no_conflict(exceptions: Iterable[str], deny_words: Iterable[str]) -> 
 _BUILTIN_WORD_KEYS: Final = frozenset(normalize(word) for word in DEFAULT_DENY_WORDS)
 
 
-def _deny_forms(words: Iterable[str]) -> dict[str, str]:
+def _deny_forms(words: Iterable[str], *, fold: bool = True) -> dict[str, str]:
     """Return every form (see `_forms`) of the deny words, each with its word."""
     found: dict[str, str] = {}
     for word in words:
-        for form in _forms(word):
+        for form in _forms(word, fold=fold):
             found.setdefault(form, word)
     return found
+
+
+def _fold_note(exception: str, word: str) -> str:
+    """Return " apart from accents or apostrophes" when the exception word
+    equals the deny word only once the match fold is applied, else ""."""
+    if _exception_key(exception) in _forms(word, fold=False):
+        return ""
+    return " apart from accents or apostrophes"
 
 
 def _exception_conflict(exception: str, deny_forms: dict[str, str]) -> str | None:

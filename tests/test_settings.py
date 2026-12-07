@@ -4497,3 +4497,43 @@ def test_the_new_confirm_words_refuse_next_to_a_deny_word(tmp_path):
     for label in ("Sí", "Confirmar", "Oui", "确定"):
         found = run([prompt, el("e2", text=label)], policy=policy)
         assert "confirm_button" in reasons(found, "e2"), label
+
+
+def test_an_older_word_is_not_skipped_for_an_exception_equal_apart_from_accents(
+    tmp_path,
+):
+    # Main loads this version 13 file, adds `bill my` and refuses
+    # "Bill my card". Only the words of version 16 are compared with the fold
+    # for the warning, so `bill my` is not dropped; the exception now equals
+    # it apart from accents, and the file is refused at load (it fails closed).
+    text = v13_text().replace("except = []", 'except = ["bíllmy"]', 1)
+    refused(write(tmp_path, text), "[deny] except", "equals the deny word 'bill my'")
+
+
+ACUTE = chr(0xB4)  # the spacing acute accent; NFKC makes it a space and U+0301
+
+
+def test_a_lone_accent_and_an_apostrophe_pair_are_refused_at_load(tmp_path):
+    for table, key in (("deny", "words"), ("irreversible", "phrases")):
+        for entry in ("\\u0301", ACUTE):
+            text = render_default_settings()
+            head, sep, tail = text.partition(f"[{table}]\n")
+            tail = tail.replace(f"{key} = [\n", f'{key} = [\n    "{entry}",\n', 1)
+            refused(
+                write(tmp_path, head + sep + tail),
+                f"[{table}] {key}",
+                "nothing left once accents are removed",
+            )
+    text = render_default_settings()
+    head, sep, tail = text.partition("[irreversible]\n")
+    tail = tail.replace("remove = []", f'remove = ["{ACUTE}"]', 1)
+    refused(
+        write(tmp_path, head + sep + tail),
+        "[irreversible] remove",
+        "nothing left once accents are removed",
+    )
+    text = render_default_settings().replace(
+        "words = [\n", 'words = [\n    "x\'y",\n', 1
+    )
+    text = text.replace("except = []", f'except = ["x{chr(0x2BC)}y"]', 1)
+    refused(write(tmp_path, text), "[deny] except", 'equals the deny word "x\'y"')

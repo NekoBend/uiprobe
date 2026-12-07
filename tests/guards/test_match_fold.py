@@ -18,8 +18,6 @@ from uiprobe.guards import (
     deny_word_in,
     word_matches,
 )
-from uiprobe.guards import matching as matching_module
-from uiprobe.guards import words as words_module
 from uiprobe.guards.matching import _Matcher
 
 
@@ -294,10 +292,12 @@ def _fuzz_labels(count: int) -> list[str]:
     return labels
 
 
-def _hits(labels: list[str], exceptions: tuple[str, ...]) -> set[tuple[int, str]]:
+def _hits(
+    labels: list[str], exceptions: tuple[str, ...], folds: tuple[bool, ...]
+) -> set[tuple[int, str]]:
     found = set()
     for word in _FUZZ_WORDS:
-        matcher = _Matcher((word,), exceptions)
+        matcher = _Matcher((word,), exceptions, folds=folds)
         for index, label in enumerate(labels):
             if matcher.match_text(label) is not None:
                 found.add((index, word))
@@ -307,24 +307,20 @@ def _hits(labels: list[str], exceptions: tuple[str, ...]) -> set[tuple[int, str]
 
 
 @pytest.mark.parametrize("exceptions", [(), _FUZZ_EXCEPTIONS])
-def test_every_hit_without_the_fold_is_a_hit_with_it(monkeypatch, exceptions) -> None:
+def test_every_hit_without_the_fold_is_a_hit_with_it(exceptions) -> None:
     labels = _fuzz_labels(300)
-    with monkeypatch.context() as patch:
-        # Without the fold (the matching of defaults version 15 and older).
-        patch.setattr(words_module, "_match_fold_char", lambda char: char)
-        patch.setattr(matching_module, "_match_fold_char", lambda char: char)
-        before = _hits(labels, exceptions)
-    after = _hits(labels, exceptions)
+    # The reading without the fold is the matching of defaults version 15.
+    before = _hits(labels, exceptions, (False,))
+    after = _hits(labels, exceptions, (False, True))
+    folded_only = _hits(labels, exceptions, (True,))
     assert before, "the corpus must hold hits"
     assert before <= after, sorted(before - after)[:5]
+    assert after == before | folded_only
     assert len(after) > len(before)
 
 
-def test_the_unfolded_reading_of_the_fuzz_corpus_has_no_accent_hits(
-    monkeypatch,
-) -> None:
-    # The switch above really turns the fold off.
-    monkeypatch.setattr(words_module, "_match_fold_char", lambda char: char)
-    monkeypatch.setattr(matching_module, "_match_fold_char", lambda char: char)
-    assert not word_matches("REGISTRATE", "regístrate")
-    assert unicodedata.normalize("NFKC", "Regístrate") == "Regístrate"
+def test_the_reading_without_the_fold_is_the_old_matching() -> None:
+    old = _Matcher(("regístrate",), folds=(False,))
+    assert old.match_text("REGISTRATE") is None
+    assert old.match_text("Regístrate") == "regístrate"
+    assert _Matcher(("regístrate",)).match_text("REGISTRATE") == "regístrate"

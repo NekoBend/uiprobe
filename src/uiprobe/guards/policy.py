@@ -423,7 +423,14 @@ class Policy:
         phrases = tuple(
             phrase
             for phrase in self.except_phrases
-            if not any(_forms_match(_forms(word), _forms(phrase)) for word in added)
+            # Compared without the match fold, as by defaults version 15: a
+            # phrase dropped here no longer counts towards the cap on phrase
+            # rows (`MAX_PHRASE_CANDIDATES`), so dropping more could let more
+            # through.
+            if not any(
+                _forms_match(_forms(word, fold=False), _forms(phrase, fold=False))
+                for word in added
+            )
         )
         return Policy(
             deny_words=merged,

@@ -18,8 +18,7 @@ from uiprobe.guards.words import (
     _check_word,
     _exception_keys,
     _Field,
-    _field,
-    _form_triple,
+    _field_pair,
     _is_builtin_word,
     _is_separator,
     _join,
@@ -66,12 +65,9 @@ def word_matches(value: str, word: str, *, exceptions: Iterable[str] = ()) -> bo
     """
     _check_word(word)
     exceptions = tuple(_check_collection(exceptions))
-    excuser = _Excuser(_exception_keys(exceptions))
+    matcher = _Matcher((word,), exceptions)
     _check_no_conflict(exceptions, (word,))
-    deny = _word(word)
-    if not _word_hit(deny, _field(value)):
-        return False
-    return excuser.counts(value, deny, builtin=_is_builtin_word(word))
+    return matcher.match_text(value) is not None
 
 
 # The same as `_exception_key` of each word (a test checks it); that function
@@ -81,13 +77,14 @@ _BUILTIN_EXCEPTION_KEYS: Final = frozenset(
 )
 
 
-# A traced form: the form; for each form character the index in the text of
-# the character it comes from, with the span of indexes it stands for once
-# widened over the combining accents next to it that the match fold dropped
-# (``(source, low, high)``, see `_fold_accents`); and whether that character
-# begins a word (the word-start rule, `_visible_starts`; only the joined
-# form's flags are used).
-_TracedForm = tuple[str, list[tuple[int, int, int]], list[bool]]
+# A traced form: the form, the index in the text of the character each form
+# character comes from, and whether that character begins a word (the
+# word-start rule, `_visible_starts`; only the joined form's flags are used).
+_TracedForm = tuple[str, list[int], list[bool]]
+
+# The two readings of deny matching: without the match fold (the matching of
+# defaults version 15) and with it. A hit counts when either reading counts it.
+_READINGS: Final = (False, True)
 
 
 def _fold_traced(
@@ -107,16 +104,18 @@ def _fold_traced(
     return out
 
 
-def _traced_forms(text: str) -> list[_TracedForm] | None:
-    """Return the three forms of an NFKC text, with the match fold applied,
-    each with the index in `text` of the character that every form character
-    comes from (and its widened span, see `_TracedForm`) and whether it
-    begins a word.
+def _traced_forms(text: str, *, fold: bool = True) -> list[_TracedForm] | None:
+    """Return the three forms of an NFKC text, each with the index in `text`
+    of the character that every form character comes from and whether it
+    begins a word; with `fold` (the default) the match fold is applied after
+    the check below.
 
     The forms are built character by character the way `_form_triple` builds
-    them; None when the result differs from `_form_triple` (for example when
-    removing an invisible character lets NFKC compose two characters), so
-    that the caller can count every hit.
+    them; None when the result differs from the forms without the fold (for
+    example when removing an invisible character lets NFKC compose two
+    characters), so that the caller can count every hit. The fold works one
+    character at a time: each output character keeps the source of the
+    character it comes from, and only the first one keeps its start flag.
     """
     visible: list[tuple[str, int, bool]] = []
     separated: list[tuple[str, int, bool]] = []
@@ -131,72 +130,50 @@ def _traced_forms(text: str) -> list[_TracedForm] | None:
     plain = _fold_traced(visible)
     spaced = _fold_traced(separated)
     joined = [item for item in spaced if item[0] != " "]
+    traced = [
+        (
+            "".join(char for char, _, _ in items),
+            [index for _, index, _ in items],
+            [start for _, _, start in items],
+        )
+        for items in (plain, spaced, joined)
+    ]
     # Checked before the match fold, so that the fold cannot make two forms
     # that differ look alike (the trace would then be trusted where it is not).
-    raw = tuple(
-        "".join(char for char, _, _ in items) for items in (plain, spaced, joined)
-    )
-    if raw != _raw_form_triple(text):
+    if tuple(form for form, _, _ in traced) != _raw_form_triple(text):
         return None
-    traced = [_fold_accents(items) for items in (plain, spaced, joined)]
-    if tuple(form for form, _, _ in traced) != _form_triple(text):
-        return None
-    return traced
+    if not fold:
+        return traced
+    return [_fold_accents(*item) for item in traced]
 
 
-def _fold_accents(items: Sequence[tuple[str, int, bool]]) -> _TracedForm:
+def _fold_accents(form: str, sources: list[int], starts: list[bool]) -> _TracedForm:
     """Apply the match fold (`uiprobe.guards.words._match_fold`) to a traced
-    form given as ``(char, source, start)`` items.
-
-    Each output character keeps the source and the start flag of the
-    character it comes from (only its first output character keeps the
-    flag). A character that folds to nothing (a combining accent) widens the
-    span of the output characters on both sides of it to its own source.
-    The widened span is used for a deny word whose unfolded form starts or
-    ends with such an accent (`_Word.edge_accent`): its hit then still holds
-    the characters it held before the fold, and cannot shrink into an
-    exception run that the unfolded hit reached out of. Any other hit holds
-    the same first and last source as before the fold.
-    """
+    form: each output character keeps the source of the character it comes
+    from, and only the first one keeps its start flag; a character that folds
+    to nothing leaves nothing."""
     chars: list[str] = []
-    spans: list[list[int]] = []
-    starts: list[bool] = []
-    pending: int | None = None
-    for char, source, start in items:
-        out = _match_fold_char(char)
-        if not out:
-            if spans:
-                spans[-1][2] = max(spans[-1][2], source)
-            pending = source if pending is None else pending
-            continue
-        low = source if pending is None else min(pending, source)
-        pending = None
-        for position, folded in enumerate(out):
+    out_sources: list[int] = []
+    out_starts: list[bool] = []
+    for char, source, start in zip(form, sources, starts, strict=True):
+        for position, folded in enumerate(_match_fold_char(char)):
             chars.append(folded)
-            spans.append([source, low, source])
-            starts.append(start and position == 0)
-    return (
-        "".join(chars),
-        [(source, low, high) for source, low, high in spans],
-        starts,
-    )
+            out_sources.append(source)
+            out_starts.append(start and position == 0)
+    return "".join(chars), out_sources, out_starts
 
 
 def _hit_outside(
     form: str,
-    sources: list[tuple[int, int, int]],
+    sources: list[int],
     word_form: str,
     runs: list[tuple[int, int]],
     starts: list[bool] | None = None,
-    *,
-    wide: bool = False,
 ) -> bool:
     """True when an occurrence of `word_form` in `form` is outside every run.
 
     With `starts` (the word starts of `form`), only an occurrence that begins
-    a word is looked at. `sources` holds the source and the widened span of
-    each character of `form` (see `_TracedForm`); with `wide` the widened
-    spans are used.
+    a word is looked at.
 
     `runs` are disjoint and in text order, and the sources of later
     occurrences do not start earlier (the traced forms keep text order), so
@@ -211,12 +188,7 @@ def _hit_outside(
             start = form.find(word_form, start + 1)
             continue
         span = sources[start : start + len(word_form)]
-        if wide:
-            low = min(first for _, first, _ in span)
-            high = max(last for _, _, last in span)
-        else:
-            low = min(source for source, _, _ in span)
-            high = max(source for source, _, _ in span)
+        low, high = min(span), max(span)
         while index < len(runs) and runs[index][1] <= low:
             index += 1
         if index == len(runs) or not runs[index][0] <= low or high >= runs[index][1]:
@@ -245,14 +217,7 @@ def _hit_counts(
     must also begin a word (see `_word_hit`), by the flags of its form."""
     use_starts = at_start and word.at_start
     return any(
-        _hit_outside(
-            form,
-            sources,
-            word_form,
-            runs,
-            starts if use_starts else None,
-            wide=word.edge_accent,
-        )
+        _hit_outside(form, sources, word_form, runs, starts if use_starts else None)
         for form, sources, starts in traced
         for word_form in word.forms
         if word_form
@@ -280,21 +245,29 @@ class _Excuser:
 
     def __init__(self, keys: frozenset[str]) -> None:
         self.keys = keys
-        self._cache: dict[str, _Traced | None] = {}
+        self._cache: dict[tuple[bool, str], _Traced | None] = {}
         # The last long value (not cached): a joined text is matched against
         # every deny word that hits it.
-        self._last: tuple[str, _Traced | None] | None = None
+        self._last: tuple[tuple[bool, str], _Traced | None] | None = None
 
     def counts(
-        self, value: str, word: _Word, *, builtin: bool, at_start: bool = True
+        self,
+        value: str,
+        word: _Word,
+        *,
+        builtin: bool,
+        at_start: bool = True,
+        fold: bool = True,
     ) -> bool:
         """Return True when a hit of the deny word in `value` is not excused.
 
         `builtin` tells whether the deny word is a built-in one
         (`_is_builtin_word`); otherwise the built-in exception words do not
-        excuse it. The caller has already found at least one hit.
+        excuse it. `fold` tells the reading the hit was found in (`word` holds
+        the forms of that reading). The caller has already found at least one
+        hit.
         """
-        traced = self._trace(value)
+        traced = self._trace(value, fold=fold)
         if traced is None:
             return True
         forms, tagged = traced
@@ -303,22 +276,23 @@ class _Excuser:
             return True
         return _hit_counts(word, forms, runs, at_start=at_start)
 
-    def _trace(self, value: str) -> _Traced | None:
+    def _trace(self, value: str, *, fold: bool) -> _Traced | None:
         """Return the traced forms and the exception runs, or None when no
         hit can be excused (no exception run, or tracing is not certain).
         """
-        if value in self._cache:
-            return self._cache[value]
-        if self._last is not None and self._last[0] == value:
+        key = (fold, value)
+        if key in self._cache:
+            return self._cache[key]
+        if self._last is not None and self._last[0] == key:
             return self._last[1]
-        result = self._compute(value)
+        result = self._compute(value, fold=fold)
         if len(value) <= _CACHED_VALUE_LENGTH:
-            self._cache[value] = result
+            self._cache[key] = result
         else:
-            self._last = (value, result)
+            self._last = (key, result)
         return result
 
-    def _compute(self, value: str) -> _Traced | None:
+    def _compute(self, value: str, *, fold: bool) -> _Traced | None:
         if not self.keys:
             return None
         traced = _nfkc_traced(value)
@@ -328,7 +302,7 @@ class _Excuser:
         runs = self._runs(value, text, unchanged, origin)
         if not runs:
             return None
-        forms = _traced_forms(text)
+        forms = _traced_forms(text, fold=fold)
         if forms is None:
             return None
         return forms, runs
@@ -397,20 +371,27 @@ class _Joined:
     two readings, the values joined by one space and the tight reading
     (`_tight_separators`), and traced back to the characters of the values;
     a hit that spans two values, or one that cannot be traced, counts. A
-    hit found in either reading counts unless it is excused there.
+    hit found in either reading counts unless it is excused there. Each
+    reading is matched without and with the match fold (`_READINGS`).
     """
 
-    def __init__(self, parts: Sequence[str], excuser: _Excuser) -> None:
+    def __init__(
+        self,
+        parts: Sequence[str],
+        excuser: _Excuser,
+        folds: tuple[bool, ...] = _READINGS,
+    ) -> None:
         self._parts = tuple(parts)
         self._excuser = excuser
+        self._folds = folds
         # The exception spans, as (part, start, end, builtin) in the part's own
         # text; found on the first hit, so a text without hits costs nothing
         # more than the matching without exceptions.
         self._spans: list[tuple[int, int, int, bool]] | None = None
         # Per reading: its forms, where each part starts in it, and its traced
         # forms (built only when a hit there needs an exception span).
-        self._readings: list[tuple[str, _Field, list[int]]] = []
-        self._traced: dict[str, list[_TracedForm] | None] = {}
+        self._readings: list[tuple[str, tuple[_Field, _Field], list[int]]] = []
+        self._traced: dict[tuple[bool, str], list[_TracedForm] | None] = {}
         seen: set[str] = set()
         for separators in ([" "] * len(parts), _tight_separators(parts)):
             separators[0] = ""
@@ -418,7 +399,7 @@ class _Joined:
             if text in seen:
                 continue
             seen.add(text)
-            self._readings.append((text, _field(text), starts))
+            self._readings.append((text, _field_pair(text), starts))
 
     def _exception_spans(self) -> list[tuple[int, int, int, bool]]:
         if self._spans is None:
@@ -434,46 +415,83 @@ class _Joined:
             self._spans = spans
         return self._spans
 
-    def counts(self, word: _Word, *, builtin: bool, at_start: bool = True) -> bool:
+    def counts(self, words: _WordPair, *, builtin: bool, at_start: bool = True) -> bool:
         """Return True when a hit of the word counts in either reading."""
-        for text, field, starts in self._readings:
-            if not _word_hit(word, field, at_start=at_start):
-                continue
-            usable = [
-                (starts[i] + a, starts[i] + b)
-                for i, a, b, own in self._exception_spans()
-                if builtin or not own
-            ]
-            if not usable:
-                return True
-            if text not in self._traced:
-                self._traced[text] = _original_forms(text)
-            traced = self._traced[text]
-            if traced is None:
-                return True
-            if _hit_counts(word, traced, usable, at_start=at_start):
-                return True
+        for text, fields, starts in self._readings:
+            for fold, word, field in _looks(words, fields, self._folds):
+                if not _word_hit(word, field, at_start=at_start):
+                    continue
+                usable = [
+                    (starts[i] + a, starts[i] + b)
+                    for i, a, b, own in self._exception_spans()
+                    if builtin or not own
+                ]
+                if not usable:
+                    return True
+                key = (fold, text)
+                if key not in self._traced:
+                    self._traced[key] = _original_forms(text, fold=fold)
+                traced = self._traced[key]
+                if traced is None:
+                    return True
+                if _hit_counts(word, traced, usable, at_start=at_start):
+                    return True
         return False
 
 
-def _original_forms(value: str) -> list[_TracedForm] | None:
-    """Return the three forms of `value`, each character with the index of the
-    character of `value` (before NFKC) it comes from and whether it begins a
-    word; None when not certain."""
+def _original_forms(value: str, *, fold: bool = True) -> list[_TracedForm] | None:
+    """Return the three forms of `value` (with the match fold unless `fold` is
+    False), each character with the index of the character of `value` (before
+    NFKC) it comes from and whether it begins a word; None when not
+    certain."""
     traced = _nfkc_traced(value)
     if traced is None:
         return None
     text, _, origin = traced
-    forms = _traced_forms(text)
+    forms = _traced_forms(text, fold=fold)
     if forms is None:
         return None
     return [
-        (
-            form,
-            [(origin[i], origin[low], origin[high]) for i, low, high in sources],
-            starts,
+        (form, [origin[i] for i in sources], starts) for form, sources, starts in forms
+    ]
+
+
+# A deny word's forms without and with the match fold; the second is the first
+# object itself when the fold changes nothing.
+_WordPair = tuple[_Word, _Word]
+
+
+# `_word_pair` of the words seen so far: a judge builds a matcher for every
+# screen, from the same few hundred words. Bounded, so that words a caller
+# makes up cannot grow it without end.
+_WORD_PAIRS: dict[str, _WordPair] = {}
+_MAX_WORD_PAIRS: Final = 4096
+
+
+def _word_pair(word: str) -> _WordPair:
+    """Return the forms of a deny word in both readings."""
+    pair = _WORD_PAIRS.get(word)
+    if pair is None:
+        raw = _word(word, fold=False)
+        folded = _word(word)
+        pair = raw, (raw if folded == raw else folded)
+        if len(_WORD_PAIRS) < _MAX_WORD_PAIRS:
+            _WORD_PAIRS[word] = pair
+    return pair
+
+
+def _looks(
+    words: _WordPair, fields: tuple[_Field, _Field], folds: tuple[bool, ...]
+) -> list[tuple[bool, _Word, _Field]]:
+    """Return ``(fold, word, field)`` for each reading in `folds`. The reading
+    with the fold is left out when it is the same as the one without it (the
+    fold changes neither the word nor the field)."""
+    return [
+        (fold, words[1], fields[1]) if fold else (fold, words[0], fields[0])
+        for fold in folds
+        if not (
+            fold and False in folds and words[1] is words[0] and fields[1] is fields[0]
         )
-        for form, sources, starts in forms
     ]
 
 
@@ -493,7 +511,12 @@ def _fields(element: Element) -> tuple[tuple[str, str], ...]:
 
 
 class _Matcher:
-    """Deny words with their forms computed once, and the exception words."""
+    """Deny words with their forms computed once, and the exception words.
+
+    Each value is matched in the readings of `folds`: without the match fold
+    (the matching of defaults version 15) and with it, by default. A word
+    counts when it counts in either reading, so the fold only adds hits.
+    """
 
     def __init__(
         self,
@@ -501,10 +524,12 @@ class _Matcher:
         exceptions: Iterable[str] = (),
         *,
         word_start: bool = True,
+        folds: tuple[bool, ...] = _READINGS,
     ) -> None:
         self._words = tuple(
-            (word, _word(word), _is_builtin_word(word)) for word in words
+            (word, _word_pair(word), _is_builtin_word(word)) for word in words
         )
+        self._folds = folds
         self._excuser = _Excuser(_exception_keys(exceptions))
         # With `word_start` False (the irreversibility phrases) no word is held
         # to the word-start rule.
@@ -521,7 +546,7 @@ class _Matcher:
     def match_joined(self, parts: Sequence[str]) -> str | None:
         """Return the first deny word that counts in the joined text of the
         field values `parts` (see `_Joined`), or None."""
-        joined = _Joined(parts, self._excuser)
+        joined = _Joined(parts, self._excuser, self._folds)
         return next(
             (
                 word
@@ -561,17 +586,20 @@ class _Matcher:
         cache = self._caches.setdefault((excuse, at_start), {})
         if value in cache:
             return cache[value]
-        field = _field(value)
+        fields = _field_pair(value)
         found = next(
             (
                 w
-                for w, word, builtin in self._words
-                if _word_hit(word, field, at_start=at_start)
-                and (
-                    not excuse
-                    or self._excuser.counts(
-                        value, word, builtin=builtin, at_start=at_start
+                for w, words, builtin in self._words
+                if any(
+                    _word_hit(word, field, at_start=at_start)
+                    and (
+                        not excuse
+                        or self._excuser.counts(
+                            value, word, builtin=builtin, at_start=at_start, fold=fold
+                        )
                     )
+                    for fold, word, field in _looks(words, fields, self._folds)
                 )
             ),
             None,

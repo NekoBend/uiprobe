@@ -380,9 +380,9 @@ def _count_calls(monkeypatch, name):
     calls: list[str] = []
     original = getattr(guards.matching, name)
 
-    def counted(*args):
+    def counted(*args, **kwargs):
         calls.append(name)
-        return original(*args)
+        return original(*args, **kwargs)
 
     monkeypatch.setattr(guards.matching, name, counted)
     return calls

@@ -208,6 +208,7 @@ from uiprobe.guards import (
     _except_phrase_key,
     _exception_conflict,
     _exception_key,
+    _fold_note,
     _match_fold,
     _phrase_key,
     normalize,
@@ -1224,10 +1225,12 @@ def _let_through_later(
     (``关闭``, ``recall``, ``aceptar``), which was no conflict then. Such a file
     must still load, and decide for that word exactly as before: the word is
     not added for it, as if it were under ``[deny] remove``, and the exception
-    stays as written. An exception that equals a word apart from accents
-    (``registrate`` for ``regístrate``) counts too: the deny matching ignores
-    accents, so it is compared with the match fold applied
-    (`_exception_conflict`). The other new words are added. A file of the
+    stays as written. For a word of version 16, an exception that equals it
+    apart from accents (``registrate`` for ``regístrate``) counts too: it is
+    compared with the match fold applied. An older word is compared without
+    the fold, as its own version did: ``bíllmy`` does not keep ``bill my``
+    out of a version 13 file, and `_exceptions` then refuses the file. The
+    other new words are added. A file of the
     word's version or later keeps the strict conflict error (`_exceptions`).
     """
     if not except_listed or file_version >= DEFAULTS_VERSION:
@@ -1235,20 +1238,30 @@ def _let_through_later(
     own = {normalize(word) for word in deny_listed}
     # The exception keys once, not once per word (`_exception_conflict` would
     # compute each of them again for every one of the later words).
-    keys = {_match_fold(_exception_key(exception)) for exception in except_listed}
+    keys = {_exception_key(exception) for exception in except_listed}
+    folded_keys = {_match_fold(key) for key in keys}
     kept: list[str] = []
     warnings: list[str] = []
     for word in deny_words:
         version = _LATER_DENY_VERSIONS.get(word, 0)
-        forms = _deny_forms([word])
+        # Only the words of version 16 came with the match fold, so only they
+        # are compared with it; an older word is compared as its own version
+        # did (an exception equal to it apart from accents is then a conflict,
+        # see `_exceptions`).
+        folded = version >= _ES_FR_VERSION
+        forms = _deny_forms([word], fold=folded)
+        listed = folded_keys if folded else keys
         if (
             file_version < version
             and normalize(word) not in own
-            and not keys.isdisjoint(forms)
+            and not listed.isdisjoint(forms)
         ):
             # Name the entry as the file wrote it ("billmy" for "bill my").
             entry = next(
-                e for e in except_listed if _match_fold(_exception_key(e)) in forms
+                e
+                for e in except_listed
+                if (_match_fold(_exception_key(e)) if folded else _exception_key(e))
+                in forms
             )
             added = (
                 ""
@@ -1292,7 +1305,8 @@ def _exceptions(
         elif normalize(exception) in listed_keys:
             raise reader.fail(
                 "[deny] except",
-                f"{_value_text(exception)} equals the deny word {_value_text(word)};"
+                f"{_value_text(exception)} equals the deny word {_value_text(word)}"
+                f"{_fold_note(exception, word)};"
                 " an exception cannot let its own deny word through: to let it"
                 " through, remove the deny word instead. If this file was written"
                 " by an older uiprobe, the deny word may be a default that a later"
