@@ -564,6 +564,11 @@ _SLIDER_CLASSES: Final = ("SeekBar", "RatingBar", "Slider")
 # and nowhere else: the policy, the limits, the settings file and `uiprobe init`
 # read them.
 DEFAULT_SCROLL_LISTS: Final = False
+# What a pressing crawl does once a screen cannot be read 3 times in a row (see
+# `Policy.on_unreadable_screen`): end the run (the default), restart the app,
+# or press BACK when the app owns the input focus (else restart the app).
+UNREADABLE_SCREEN_ACTIONS: Final = ("stop", "relaunch", "back")
+DEFAULT_ON_UNREADABLE_SCREEN: Final = "stop"
 DEFAULT_SCROLLS_PER_SCREEN: Final = 10
 # The size of one wheel event (``VSCROLL,-N``) and how many screens may show
 # that the wheel changed something before scrolling stops for the run.

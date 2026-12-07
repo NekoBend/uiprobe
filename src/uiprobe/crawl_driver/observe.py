@@ -68,11 +68,19 @@ class _ObserveMixin(_RunState):
                 or self.halt() is not None
             ):
                 break
+        # A failed dump is clean when uiautomator itself said it failed (or the
+        # ids were not unique) and nothing happened to the pin during these
+        # reads; a timeout always moves the epoch (`Device._call`).
+        intact = screen is None and self.device.pin_epoch == self.epoch_seen
         if screen is not None:
             self.last_screen_id = screen.screen_id
+            self.last_read = screen
+            self.failed_after = None
         self.last_foreground = foreground
         self.check_row_part_epoch()
-        observation = Observation(screen, foreground, keyboard, self.now())
+        observation = Observation(
+            screen, foreground, keyboard, self.now(), reads_intact=intact
+        )
         self.record(_Seen(observation, focus), self.epoch_seen)
         return observation
 
@@ -82,6 +90,7 @@ class _ObserveMixin(_RunState):
             action_id, self._open = self._open, None
             if screen is None:
                 self.writer.write_transition_end(action_id, dump_failed=True)
+                self.failed_after = action_id
             else:
                 # What a scroll did beyond scrolling (None for every other
                 # action and for a scroll that only scrolled).

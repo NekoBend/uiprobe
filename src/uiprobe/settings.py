@@ -93,6 +93,17 @@ unknown (see `uiprobe.guards.switchrows`). It counts only while ``skip_toggles``
 ``skip_two_target_rows`` and the tap window check are all on (a row on a screen
 whose rotation is not 0 stays refused).
 
+``[rules] on_unreadable_screen`` (`Policy.on_unreadable_screen`) says what a
+pressing crawl does when ``uiautomator dump`` fails 3 times in a row on one
+screen: ``"stop"`` (the default: the run ends with ``dump_failed_repeatedly``),
+``"relaunch"`` (restart the app) or ``"back"`` (press BACK when the app owns the
+input focus, else restart the app). It is optional in every file and a missing
+one reads ``"stop"``, which is what every run did before, so it needed no
+defaults version; ``uiprobe init`` writes it as a comment (like
+``also_target``), so a file it wrote still loads in an older uiprobe, and an
+older uiprobe refuses a file that sets it (an unknown key), which fails closed.
+Any other value is refused.
+
 ``[deny] except`` holds exception words (see `uiprobe.guards.word_matches`): a
 deny-word hit that lies completely inside one of them, where it stands as a
 whole word of a text, description or hint, does not count. The list is
@@ -179,6 +190,7 @@ from uiprobe.guards import (
     CONFIRM_WORDS,
     DEFAULT_DENY_EXCEPTIONS,
     DEFAULT_DENY_WORDS,
+    DEFAULT_ON_UNREADABLE_SCREEN,
     DEFAULT_SCROLL_AMOUNT,
     DEFAULT_SCROLL_INCIDENTS,
     DEFAULT_SCROLL_LISTS,
@@ -186,6 +198,7 @@ from uiprobe.guards import (
     IRREVERSIBLE_PHRASES,
     MAX_SCROLL_AMOUNT,
     PRESS_ROW_PART_OF_SWITCH_ROWS,
+    UNREADABLE_SCREEN_ACTIONS,
     Policy,
     _check_word,
     _confirm_form,
@@ -423,7 +436,9 @@ _TABLE_KEYS: Final[dict[str, frozenset[str]]] = {
     "deny": frozenset({"words", "except", "except_phrases", "remove"}),
     "confirm": frozenset({"words", "remove"}),
     "irreversible": frozenset({"phrases", "remove"}),
-    "rules": frozenset(_BOOL_RULES) | frozenset(_INT_RANGES["rules"]) | {"also_target"},
+    "rules": frozenset(_BOOL_RULES)
+    | frozenset(_INT_RANGES["rules"])
+    | {"also_target", "on_unreadable_screen"},
     "limits": frozenset(_INT_RANGES["limits"]),
     "keys": frozenset({"refuse", "refuse_prefixes", "remove"}),
 }
@@ -470,7 +485,9 @@ class Settings:
     `DEFAULT_SCROLL_INCIDENTS`), added with defaults version 11.
     ``press_row_part_of_switch_rows`` (default
     `PRESS_ROW_PART_OF_SWITCH_ROWS`, False), added with defaults version 15,
-    is the last field.
+    comes next, and last ``on_unreadable_screen`` (default
+    `DEFAULT_ON_UNREADABLE_SCREEN`, ``"stop"``), an optional key that needed
+    no defaults version.
     """
 
     source: Path
@@ -542,6 +559,9 @@ class Settings:
     # Added with defaults version 15: press the text part of a switch row of
     # one of two fixed shapes (off by default; `Policy` has the same field).
     press_row_part_of_switch_rows: bool = PRESS_ROW_PART_OF_SWITCH_ROWS
+    # The optional key ``[rules] on_unreadable_screen`` (no new defaults
+    # version: a missing one reads "stop", as every run did before it).
+    on_unreadable_screen: str = DEFAULT_ON_UNREADABLE_SCREEN
 
 
 def _separators() -> str:
@@ -647,6 +667,7 @@ def policy_from_settings(
         back_on_other_screens=settings.back_on_other_screens,
         scroll_lists=settings.scroll_lists,
         press_row_part_of_switch_rows=settings.press_row_part_of_switch_rows,
+        on_unreadable_screen=settings.on_unreadable_screen,
         except_phrases=settings.deny_except_phrases,
         refuse_dialog_confirm=settings.refuse_dialog_confirm,
         edges=(
@@ -812,6 +833,13 @@ def render_default_settings() -> str:
         "# on a screen whose rotation is not 0 stays refused (see docs/safety.md).",
         f"press_row_part_of_switch_rows = {_toml_bool(PRESS_ROW_PART_OF_SWITCH_ROWS)}",
         '# also_target = ["com.example.helper"]   # apps the crawl may also press in; system UI and the home app are refused, the controls of permission screens are never tapped (they get BACK when back_on_other_screens is true)',  # noqa: E501
+        "# What a pressing crawl does when uiautomator dump fails 3 times in a row",
+        '# on one screen: "stop" ends the run (the default), "relaunch" restarts the',
+        '# app, "back" presses BACK when the app owns the input focus and restarts',
+        "# the app otherwise. That BACK goes to a screen nobody could read, so the",
+        "# app may act on it (an editor that saves or sends on BACK; see",
+        "# docs/safety.md). --on-unreadable-screen overrides it for one run.",
+        '# on_unreadable_screen = "stop"',
         f"min_visible_px = {MIN_VISIBLE_PX}",
         f"edge_top_px = {API36_TOP_PX}",
         f"edge_bottom_px = {API36_BOTTOM_PX}",
@@ -1414,6 +1442,16 @@ def _runs_dir(parsed: dict[str, object], reader: _Reader) -> str | None:
     return value
 
 
+def _unreadable_rule(reader: _Reader, rules: Mapping[str, object]) -> str:
+    """``[rules] on_unreadable_screen``: optional, ``"stop"`` when missing."""
+    value = rules.get("on_unreadable_screen", DEFAULT_ON_UNREADABLE_SCREEN)
+    if not isinstance(value, str) or value not in UNREADABLE_SCREEN_ACTIONS:
+        raise reader.fail(
+            "[rules] on_unreadable_screen", 'must be "stop", "relaunch" or "back"'
+        )
+    return value
+
+
 def load_settings(path: str | os.PathLike[str]) -> Settings:
     """Read and validate the settings file `path`; return the effective values.
 
@@ -1562,6 +1600,7 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
         _package_identity,
         optional=True,  # written commented by `uiprobe init`, so never required
     )
+    unreadable = _unreadable_rule(reader, rules)
     sizes = {
         key: reader.integer(rules, "rules", key, *bounds)
         for key, bounds in _INT_RANGES["rules"].items()
@@ -1653,6 +1692,7 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
         back_on_other_screens=flags["back_on_other_screens"],
         scroll_lists=flags["scroll_lists"],
         press_row_part_of_switch_rows=flags["press_row_part_of_switch_rows"],
+        on_unreadable_screen=unreadable,
         scrolls_per_screen=limits["scrolls_per_screen"],
         scroll_amount=limits["scroll_amount"],
         scroll_incidents=limits["scroll_incidents"],

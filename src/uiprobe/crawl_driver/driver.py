@@ -73,6 +73,11 @@ class CrawlResult:
     they could be). A run with a result that is ``True`` or ``"unknown"`` has
     this ending in its summary notes, and the one switch that changed stays
     changed until someone sets it back: the crawl never presses a switch.
+    ``unreadable_screens`` counts the screens that could not be read 3 times
+    in a row and got a BACK or relaunch (``Policy.on_unreadable_screen``;
+    one refused by the gate included), ``unreadable_backs`` and
+    ``unreadable_relaunches`` how many of those were sent; all 0 with the
+    default ``"stop"``.
     """
 
     out: Path
@@ -90,6 +95,9 @@ class CrawlResult:
     other_apps: tuple[tuple[str, int], ...] = ()
     row_parts: tuple[RowPartResult, ...] = ()
     row_parts_stopped: str = ""
+    unreadable_screens: int = 0
+    unreadable_backs: int = 0
+    unreadable_relaunches: int = 0
 
 
 def _check_flag(name: str, value: object) -> None:
@@ -432,6 +440,11 @@ def _crawl_on(
         scroll_amount=limits.scroll_amount,
         scroll_incidents=limits.scroll_incidents,
         scroll_input=wheel,
+        on_unreadable_screen=(
+            None
+            if policy.on_unreadable_screen == "stop"
+            else policy.on_unreadable_screen
+        ),
         next_names=next_names,
     )
     try:
@@ -577,7 +590,8 @@ def _end(
     with contextlib.suppress(RunFolderError):
         run.write_row_parts()
     screens, actions = run.count()
-    notes = list(run.notes)
+    unreadable = run.unreadable_note()
+    notes = [*([] if unreadable is None else [unreadable]), *run.notes]
     notes.extend(row_part_notes(run.engine.row_part_results))
     repins = run.device.repins[run.repins_before :]
     notes.extend(
@@ -626,4 +640,7 @@ def _result(run: _Run, writer: RunWriter, reason: str) -> CrawlResult:
         other_apps=_ranked(run.other_apps),
         row_parts=run.engine.row_part_results,
         row_parts_stopped=run.engine.row_parts_stopped,
+        unreadable_screens=run.unreadable_screens,
+        unreadable_backs=run.unreadable_backs,
+        unreadable_relaunches=run.unreadable_relaunches,
     )

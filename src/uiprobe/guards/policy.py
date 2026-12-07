@@ -17,10 +17,12 @@ from uiprobe.guards.constants import (
     CONFIRM_WORDS,
     DEFAULT_DENY_EXCEPTIONS,
     DEFAULT_DENY_WORDS,
+    DEFAULT_ON_UNREADABLE_SCREEN,
     DEFAULT_SCROLL_LISTS,
     DIALOG_ONLY_EXACT_LABELS,
     IRREVERSIBLE_PHRASES,
     PRESS_ROW_PART_OF_SWITCH_ROWS,
+    UNREADABLE_SCREEN_ACTIONS,
     Reason,
 )
 from uiprobe.guards.switchrows import SwitchRow  # noqa: TC001 (a dataclass field)
@@ -300,6 +302,18 @@ class Policy:
     screen whose rotation is not 0 stays refused. Every other reason still applies at
     that point, and a row of any other shape stays refused.
 
+    ``on_unreadable_screen`` (default `DEFAULT_ON_UNREADABLE_SCREEN`,
+    ``"stop"``) is read by the pressing crawl only, not by `judge`: what it
+    does once 3 reads in a row could not read the screen (no ``uiautomator
+    dump`` worked, and the device was not proven again during the reads).
+    ``"stop"`` ends the run with ``dump_failed_repeatedly``, as before the
+    field existed. ``"relaunch"`` restarts the app (force-stop, then start).
+    ``"back"`` presses BACK when the app itself is in front, owns the input
+    focus and shows no keyboard (the driver checks more, see
+    `uiprobe.crawl_driver`), and restarts the app otherwise; that BACK goes to
+    a screen that nobody could read or judge, so the app may act on it. One of
+    `UNREADABLE_SCREEN_ACTIONS`.
+
     ``edges`` holds the sizes in pixels ``(top, bottom, left, right)`` that
     `judge` turns into `edge_areas` of each screen's display when ``avoid`` is
     None; None keeps the API 36 sizes. An explicit ``avoid`` wins over
@@ -317,12 +331,14 @@ class Policy:
             punctuation), or an exception word is not one word of letters and
             digits or equals a deny word, or
             ``edges`` is not four non-negative integers, or ``min_visible_px``
-            is not an integer of at least 1.
+            is not an integer of at least 1, or ``on_unreadable_screen`` is
+            not one of `UNREADABLE_SCREEN_ACTIONS`.
         TypeError: ``edges`` is not a sequence, ``deny_exceptions`` is one
             string, or ``back_on_other_screens``, ``check_tap_window`` or
             ``replay_path``, ``scroll_lists`` or
             ``press_row_part_of_switch_rows`` is not a bool, or ``also_target``
-            is not a tuple of strings.
+            is not a tuple of strings, or ``on_unreadable_screen`` is not a
+            string.
     """
 
     deny_words: tuple[str, ...] = DEFAULT_DENY_WORDS
@@ -350,6 +366,7 @@ class Policy:
     except_phrases: tuple[str, ...] = ()
     word_start: bool = True
     press_row_part_of_switch_rows: bool = PRESS_ROW_PART_OF_SWITCH_ROWS
+    on_unreadable_screen: str = DEFAULT_ON_UNREADABLE_SCREEN
 
     def __post_init__(self) -> None:
         for name, flag in (
@@ -363,6 +380,16 @@ class Policy:
             if type(flag) is not bool:
                 msg = f"{name} must be a bool"
                 raise TypeError(msg)
+        if type(self.on_unreadable_screen) is not str:
+            msg = "on_unreadable_screen must be a string"
+            raise TypeError(msg)
+        if self.on_unreadable_screen not in UNREADABLE_SCREEN_ACTIONS:
+            msg = (
+                "on_unreadable_screen must be one of"
+                f" {', '.join(UNREADABLE_SCREEN_ACTIONS)},"
+                f" not {self.on_unreadable_screen!r}"
+            )
+            raise ValueError(msg)
         if not isinstance(self.also_target, tuple | list) or not all(
             type(name) is str for name in self.also_target
         ):
@@ -448,6 +475,7 @@ class Policy:
             except_phrases=phrases,
             word_start=self.word_start,
             press_row_part_of_switch_rows=self.press_row_part_of_switch_rows,
+            on_unreadable_screen=self.on_unreadable_screen,
         )
 
 

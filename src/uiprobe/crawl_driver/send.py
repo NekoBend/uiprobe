@@ -6,7 +6,15 @@ import contextlib
 import re
 from typing import TYPE_CHECKING
 
-from uiprobe.crawl import Back, Launch, Observation, Relaunch, Scroll, Tap
+from uiprobe.crawl import (
+    MAX_DUMP_FAILURES,
+    Back,
+    Launch,
+    Observation,
+    Relaunch,
+    Scroll,
+    Tap,
+)
 from uiprobe.crawl_driver.constants import (
     _COVER_REASONS,
     _FIRST_ACTION,
@@ -112,6 +120,13 @@ class _SendMixin(_RunState):
         self._next_id += 1
         action_id = self._next_id
         screen = None if observation is None else observation.screen
+        # A BACK or relaunch decided on a screen that could not be read
+        # (Policy.on_unreadable_screen): counted and named in `ending`.
+        self.blind = (
+            isinstance(action, Back | Relaunch)
+            and observation is not None
+            and screen is None
+        )
         self.write_start(action_id, action, observation)
         if isinstance(action, Tap):
             self.engine.note_action_id(action_id)
@@ -241,7 +256,31 @@ class _SendMixin(_RunState):
             except_phrase=(
                 self.engine.except_phrase_of(action) if isinstance(action, Tap) else ""
             ),
+            unreadable_screen=self.unreadable_of(action, observation),
         )
+
+    def unreadable_of(
+        self, action: Action, observation: Observation | None
+    ) -> dict[str, str | int] | None:
+        """What the start line of a BACK or relaunch decided on a screen that
+        could not be read says about it (``unreadable_screen``), or None: the
+        failed reads, the app in front and the owner of the focused window at
+        the last read, and the action whose end line said the dump failed
+        (none when the gate's own dump of a refused tap was the first)."""
+        if (
+            not isinstance(action, Back | Relaunch)
+            or observation is None
+            or observation.screen is not None
+        ):
+            return None
+        found: dict[str, str | int] = {"failed_reads": MAX_DUMP_FAILURES}
+        if observation.foreground is not None:
+            found["foreground"] = observation.foreground
+        if self.focus is not None:
+            found["focus"] = self.focus.owner
+        if self.failed_after is not None:
+            found["after_action_id"] = self.failed_after
+        return found
 
     def read_of(self, action: Action, screen: Screen | None) -> int | None:
         """The scroll whose result screen is the screen a tap was decided on

@@ -58,6 +58,9 @@ _LimitSource = Literal["option", "file", "default"]
 _BackSource = Literal["option", "file", "default"]
 # Where scrolling lists came from (the "scroll_lists_source" values).
 _ScrollSource = Literal["option", "file", "default"]
+# Where the action on a screen that cannot be read came from (the
+# "on_unreadable_screen_source" values).
+_UnreadableSource = Literal["option", "file", "default"]
 
 
 def _cmd_crawl(args: argparse.Namespace) -> int:
@@ -182,6 +185,53 @@ def _press_scroll(
     return False, "default"
 
 
+def _press_unreadable(
+    args: argparse.Namespace, policy: Policy
+) -> tuple[str, _UnreadableSource]:
+    """What the run does on a screen that cannot be read, and why.
+
+    The option decides when given, else the settings file's
+    ``on_unreadable_screen`` (already in `policy`) when it is not the default,
+    else ``"stop"``.
+    """
+    if args.on_unreadable_screen is not None:
+        return str(args.on_unreadable_screen), "option"
+    if policy.on_unreadable_screen != "stop":
+        return policy.on_unreadable_screen, "file"
+    return "stop", "default"
+
+
+# What the plan line says for each `Policy.on_unreadable_screen`.
+_UNREADABLE_PLAN: Final = {
+    "stop": "stop the run",
+    "relaunch": "restart the app",
+    "back": "press BACK when the app owns the focus, else restart the app",
+}
+
+
+def _unreadable_plan_text(plan: dict[str, object]) -> str:
+    """The plan line about a screen that cannot be read."""
+    value = str(plan.get("on_unreadable_screen", "stop"))
+    source = plan.get("on_unreadable_screen_source")
+    origin = (
+        f"--on-unreadable-screen {value}"
+        if source == "option"
+        else "settings file"
+        if source == "file"
+        else "default"
+    )
+    text = (
+        "screen that cannot be read (3 failed dumps in a row):"
+        f" {_UNREADABLE_PLAN.get(value, value)} ({origin})"
+    )
+    if value == "back":
+        text += (
+            "; nobody can judge that BACK, so the app may act on it (see"
+            " docs/safety.md)"
+        )
+    return text
+
+
 def _back_plan_text(plan: dict[str, object]) -> str:
     """The value of the plan line about BACK on screens of other apps."""
     source = plan["back_on_other_screens_source"]
@@ -289,10 +339,12 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
         raise _UsageError(msg)
     back, back_source = _press_back(args, setup.policy)
     scroll, scroll_source = _press_scroll(args, setup.policy)
+    unreadable, unreadable_source = _press_unreadable(args, setup.policy)
     policy = replace(
         setup.policy,
         back_on_other_screens=back,
         scroll_lists=scroll,
+        on_unreadable_screen=unreadable,
         check_tap_window=not args.no_tap_window_check,
     )
     assert setup.out is not None  # noqa: S101 - _crawl_policy sets it to press
@@ -345,6 +397,8 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
         "out_source": setup.out_source,
         "back_on_other_screens": policy.back_on_other_screens,
         "back_on_other_screens_source": back_source,
+        "on_unreadable_screen": policy.on_unreadable_screen,
+        "on_unreadable_screen_source": unreadable_source,
         "check_tap_window": policy.check_tap_window,
         "screenshots": args.screenshots,
         "restart": not args.no_restart,
@@ -440,6 +494,7 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
         package=args.package,
         back=policy.back_on_other_screens,
         file_says_back=setup.policy.back_on_other_screens,
+        unreadable=policy.on_unreadable_screen,
     )
     if args.json:
         _emit(dumps(_press_json(plan, result, hints, moves), indent=2))
@@ -556,6 +611,7 @@ def _press_plan_text(plan: dict[str, object], *, settings: str) -> str:
             _press_limits_text(plan),
             _press_out_text(plan, settings),
             "BACK on screens of other apps: " + _back_plan_text(plan),
+            _unreadable_plan_text(plan),
             "check the window at each tap point: "
             + ("yes" if plan["check_tap_window"] else "no"),
             _RESTART_PLAN[bool(plan["restart"])],
@@ -719,7 +775,12 @@ def _other_apps_text(other_apps: tuple[tuple[str, int], ...]) -> str:
 
 
 def _press_hints(
-    result: CrawlResult, *, package: str, back: bool, file_says_back: bool = False
+    result: CrawlResult,
+    *,
+    package: str,
+    back: bool,
+    file_says_back: bool = False,
+    unreadable: str = "stop",
 ) -> list[str]:
     """Advice for the endings a real device runs into; only those that apply.
 
@@ -727,9 +788,12 @@ def _press_hints(
     screens of other apps. `file_says_back` is whether the settings file turns
     it on, so that a run with BACK off for this run only (by
     ``--no-back-on-other-screens``) is not told to set what is already set.
+    `unreadable` is the run's ``on_unreadable_screen``.
     """
     hints: list[str] = []
     hints.extend(row_part_notes(result.row_parts))
+    if result.unreadable_screens:
+        hints.append(_unreadable_summary(result))
     refused = dict(result.not_sent)
     if refused.get("cover_unknown"):
         unknown = result.cover_unknown or "unknown"
@@ -791,8 +855,23 @@ def _press_hints(
             " that changes every second, an animation) makes it fail, so avoid"
             f" that screen (app in front at the last read: {_printable(str(front))},"
             f" last screen read: {result.last_screen_id or 'none'})"
+            + (
+                '; [rules] on_unreadable_screen = "relaunch" or "back" goes on instead'
+                if unreadable == "stop"
+                else "; nothing was sent because the foreground could not be"
+                " read or the device had to be proven again during the reads"
+            )
         )
     return hints
+
+
+def _unreadable_summary(result: CrawlResult) -> str:
+    """The note about screens that could not be read (as in summary.txt)."""
+    return (
+        "screens that could not be read (3 failed dumps in a row):"
+        f" {result.unreadable_screens}; BACK sent {result.unreadable_backs},"
+        f" app restarted {result.unreadable_relaunches}"
+    )
 
 
 def _press_result_text(
@@ -849,5 +928,16 @@ def _press_json(
         "other_apps": [
             {"package": name, "count": count} for name, count in result.other_apps
         ],
+        **(
+            {}
+            if plan.get("on_unreadable_screen", "stop") == "stop"
+            else {
+                "unreadable_screens": {
+                    "count": result.unreadable_screens,
+                    "back": result.unreadable_backs,
+                    "relaunch": result.unreadable_relaunches,
+                }
+            }
+        ),
         "notes": hints,
     }

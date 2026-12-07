@@ -2410,6 +2410,7 @@ def test_settings_built_with_the_earlier_fields_still_work(tmp_path):
         "dialog_exact_labels",
         "word_start",
         "press_row_part_of_switch_rows",
+        "on_unreadable_screen",
     ]
 
 
@@ -2704,7 +2705,7 @@ def test_policy_replay_path_defaults_on_and_must_be_a_bool():
 
 def test_replay_path_comes_after_runs_dir_so_positional_settings_still_work(tmp_path):
     names = [f.name for f in dataclasses.fields(settings.Settings)]
-    assert names[-13:] == [
+    assert names[-14:] == [
         "runs_dir",
         "replay_path",
         "record_text",
@@ -2718,11 +2719,12 @@ def test_replay_path_comes_after_runs_dir_so_positional_settings_still_work(tmp_
         "dialog_exact_labels",
         "word_start",
         "press_row_part_of_switch_rows",
+        "on_unreadable_screen",
     ]
     loaded = load_settings(default_file(tmp_path))
     # Built by position with every field up to runs_dir, as before version 5:
     # replay_path takes its default and runs_dir keeps its place.
-    values = [getattr(loaded, name) for name in names[:-13]]
+    values = [getattr(loaded, name) for name in names[:-14]]
     by_position = settings.Settings(*values)
     assert by_position.replay_path is True
     assert by_position.record_text is True
@@ -3979,6 +3981,17 @@ ROW_PART_COMMENT = (
 )
 
 
+UNREADABLE_COMMENT = (
+    "# What a pressing crawl does when uiautomator dump fails 3 times in a row\n"
+    '# on one screen: "stop" ends the run (the default), "relaunch" restarts the\n'
+    '# app, "back" presses BACK when the app owns the input focus and restarts\n'
+    "# the app otherwise. That BACK goes to a screen nobody could read, so the\n"
+    "# app may act on it (an editor that saves or sends on BACK; see\n"
+    "# docs/safety.md). --on-unreadable-screen overrides it for one run.\n"
+    '# on_unreadable_screen = "stop"\n'
+)
+
+
 def test_the_row_part_key_is_new_in_version_15_and_off():
     assert settings.DEFAULTS_VERSION == 15
     assert settings._LATER_RULES["press_row_part_of_switch_rows"] == 15
@@ -4090,8 +4103,13 @@ def test_the_generated_file_differs_from_the_version_14_file_only_by_the_new_key
     # comment and moves defaults_version to 15; nothing else changes.
     new = render_default_settings()
     assert ROW_PART_COMMENT in new
-    restored = new.replace(ROW_PART_COMMENT, "").replace(
-        "defaults_version = 15", "defaults_version = 14"
+    # The optional key on_unreadable_screen is written as a comment only and
+    # needed no defaults version.
+    assert UNREADABLE_COMMENT in new
+    restored = (
+        new.replace(ROW_PART_COMMENT, "")
+        .replace(UNREADABLE_COMMENT, "")
+        .replace("defaults_version = 15", "defaults_version = 14")
     )
     assert restored == V14_FILE.read_text(encoding="utf-8")
 

@@ -173,6 +173,17 @@ where screen ids change are listed under the stated limits below.
 * Dump failures. An observation without a screen, or with a screen whose
   element ids are not unique (judge refuses such a hierarchy), asks for a
   re-read; 3 failed dumps in a row stop with ``dump_failed_repeatedly``.
+  ``Policy.on_unreadable_screen`` ``"relaunch"`` or ``"back"`` acts instead,
+  but only when all 3 were clean (``Observation.reads_intact``) and the
+  foreground is known: ``"relaunch"`` returns `Relaunch`, ``"back"`` returns
+  `Back` when the target itself is in front with the keyboard known to be
+  hidden, ``Policy.check_tap_window`` on and fewer than ``BACK_LIMIT`` BACKs in
+  a row (shared with BACKs on other apps' screens), else `Relaunch`. The
+  action is not navigation, has ``Transition.from_unreadable`` and no
+  ``from_screen_id``; the tap that led there is recorded once with
+  ``unreadable_next_screen`` and is never handed out again on that activity
+  (a scroll that led there blocks its container). With ``"stop"`` (the
+  default) nothing of this happens.
 * Clock. ``now`` and ``started_at`` must be numbers of seconds at least 0 and
   below 2**40, so the deadline arithmetic in floats stays exact to well under
   a millisecond; other values are refused when the `Observation` or the
@@ -382,6 +393,7 @@ from uiprobe.crawl.actions import (  # noqa: F401
     MAX_VOLATILE,
     RELAUNCH_LIMIT,
     TAP_NOT_SENT,
+    UNREADABLE_NEXT_SCREEN,
     Action,
     Back,
     Launch,
@@ -435,6 +447,7 @@ __all__ = [
     "MAX_VOLATILE",
     "RELAUNCH_LIMIT",
     "TAP_NOT_SENT",
+    "UNREADABLE_NEXT_SCREEN",
     "Action",
     "Back",
     "CrawlEngine",

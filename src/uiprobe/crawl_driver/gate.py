@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from uiprobe.crawl import Back, Launch, Observation, Scroll, Tap
@@ -216,7 +217,8 @@ class _GateMixin(_RunState):
     ) -> PackageUid | None:
         """The app's uid, read now, for a BACK decided on a screen of the app
         (None for any other action, with the tap window check off, or when it
-        cannot be read).
+        cannot be read). A BACK decided on a screen that could not be read
+        (a blind BACK, ``Policy.on_unreadable_screen``) reads the app's own.
 
         It is asked before the gate's reads of the foreground, focus and
         keyboard, so the focused window is read after it and nothing slow runs
@@ -226,13 +228,17 @@ class _GateMixin(_RunState):
         if (
             not isinstance(action, Back)
             or observation is None
-            or observation.screen is None
             or not self.policy.check_tap_window
-            or not self.on_target(observation.screen, observation.foreground)
         ):
             return None
+        if observation.screen is None:
+            package = self.package  # a blind BACK: only the app itself
+        elif self.on_target(observation.screen, observation.foreground):
+            package = self.tap_package(observation.screen)
+        else:
+            return None
         try:
-            return self.device.package_uid(self.tap_package(observation.screen))
+            return self.device.package_uid(package)
         except UiprobeError:
             return None
 
@@ -271,6 +277,71 @@ class _GateMixin(_RunState):
             return {"unreadable": "target_uid"}
         return None
 
+    def blind_back(
+        self,
+        action: Action,
+        before: Observation | None,
+        foreground: str | None,
+        focus: FocusedWindow | None,
+        fresh: PackageUid | None,
+        *,
+        unchecked: bool,
+    ) -> tuple[bool, bool, dict[str, str | int] | None]:
+        """For a BACK decided on a screen that could not be read (a blind
+        BACK, ``Policy.on_unreadable_screen``): whether `action` is one, whether
+        the app itself is in front and owns the focused window, and why that
+        window must not take it (`blind_back_window`, also kept as the
+        details of a ``focus_other`` refusal), or None.
+
+        Nothing was judged, so a blind BACK goes out only while the app itself
+        (not a package of ``Policy.also_target``) is in front and owns the
+        focused window, of user 0 and the app's uid (read again in this gate),
+        with the keyboard known to be hidden, nothing changed since the
+        observation and the pin unchanged (the gate's other checks).
+        """
+        blind = (
+            isinstance(action, Back) and before is not None and before.screen is None
+        )
+        mine = (
+            blind
+            and foreground == self.package
+            and focus is not None
+            and focus.owner == self.package
+        )
+        refused = (
+            self.blind_back_window(focus, fresh)
+            if mine and not unchecked and focus is not None
+            else None
+        )
+        if refused is not None:
+            self.gate_focus_details = refused
+        return blind, mine, refused
+
+    def blind_back_window(
+        self, focus: FocusedWindow, fresh: PackageUid | None
+    ) -> dict[str, str | int] | None:
+        """Why a blind BACK (decided on a screen that could not be read, with
+        the app in front) must not go to `focus`, the focused window that the
+        app owns, or None. Stricter than `back_window`, as no screen was read:
+        the window must be of Android user 0 (``target_user``), its owner uid
+        must have been read and equal the app's uid read at the start, and the
+        uid read again in this gate (`fresh`) must equal it too
+        (``target_uid``). With ``Policy.check_tap_window`` off the app's uid is
+        never read, so nothing proves it: ``target_uid``.
+        """
+        if focus.user != 0:
+            return {"unreadable": "target_user"}
+        app = self.app_uid
+        if (
+            not self.policy.check_tap_window
+            or app is None
+            or fresh != app
+            or focus.owner_uid is None
+            or focus.owner_uid != app.uid
+        ):
+            return {"unreadable": "target_uid"}
+        return None
+
     def refused_tap(
         self, action: Tap | Scroll, screen: Screen | None, seen: _Seen
     ) -> Observation | None:
@@ -294,7 +365,14 @@ class _GateMixin(_RunState):
         if self.device.pin_epoch != self.gate_epoch:
             return None  # the screenshot's reads saw an event
         self.epoch_seen = self.gate_epoch
-        return seen.observation
+        fresh = seen.observation.screen
+        if fresh is not None:
+            self.last_read = fresh
+            self.failed_after = None
+            return seen.observation
+        # The gate's own dump failed and nothing happened to the pin during
+        # its reads: a clean failed dump (Policy.on_unreadable_screen).
+        return replace(seen.observation, reads_intact=True)
 
     def gate(
         self, action: Action, observation: Observation | None
@@ -410,6 +488,9 @@ class _GateMixin(_RunState):
             )
             if other is not None:
                 self.gate_focus_details = other
+            blind, mine, blind_other = self.blind_back(
+                action, before, foreground, focus, fresh, unchecked=unchecked
+            )
             checks = (
                 (unchecked, NOT_SENT_FOCUS_UNKNOWN),
                 (before is None, NOT_SENT_CHANGED),  # not reached: a launch only
@@ -424,6 +505,9 @@ class _GateMixin(_RunState):
                     NOT_SENT_FOCUS_OTHER,
                 ),
                 (back and keyboard is None, NOT_SENT_KEYBOARD_UNKNOWN),
+                (blind and keyboard is True, NOT_SENT_KEYBOARD_SHOWN),
+                (blind and not mine, NOT_SENT_FOCUS_OTHER),
+                (blind_other is not None, NOT_SENT_FOCUS_OTHER),
                 (
                     before is not None
                     and (

@@ -135,6 +135,17 @@ class _RunState:
         # the reads after scrolls, with the elements, in the order written. A
         # tap decided on a screen that equals one of them says which.
         self.reads: dict[str, list[tuple[int | None, tuple[Element, ...]]]] = {}
+        # A screen that could not be read (Policy.on_unreadable_screen): the
+        # last screen that was read (its rows name the tap that led away), the
+        # action whose end line said the dump failed since then, whether the
+        # action in `send` was decided on a screen that could not be read, and
+        # the counts for the summary.
+        self.last_read: Screen | None = None
+        self.failed_after: int | None = None
+        self.blind = False
+        self.unreadable_screens = 0
+        self.unreadable_backs = 0
+        self.unreadable_relaunches = 0
 
     if TYPE_CHECKING:
         # What the other mixins define, for the type checker only (these
@@ -158,6 +169,20 @@ class _RunState:
             screen: Screen | None,
             package: str | None = None,
         ) -> str | None: ...
+        def blind_back(
+            self,
+            action: Action,
+            before: Observation | None,
+            foreground: str | None,
+            focus: FocusedWindow | None,
+            fresh: PackageUid | None,
+            *,
+            unchecked: bool,
+        ) -> tuple[bool, bool, dict[str, str | int] | None]: ...
+        def blind_back_window(
+            self, focus: FocusedWindow, fresh: PackageUid | None
+        ) -> dict[str, str | int] | None: ...
+        def unreadable_note(self) -> str | None: ...
         def refused_tap(
             self, action: Tap | Scroll, screen: Screen | None, seen: _Seen
         ) -> Observation | None: ...

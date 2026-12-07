@@ -33,9 +33,14 @@ LABEL_CHANGES: Final = "label_changes"
 # The reason recorded for a tap that next() handed out and the driver never
 # reported as sent with `CrawlEngine.tap_sent`.
 TAP_NOT_SENT: Final = "tap_not_sent"
+# The reason recorded once for a row whose tap led to a screen that could not
+# be read (``Policy.on_unreadable_screen``); the row is not pressed again on
+# any screen of that activity.
+UNREADABLE_NEXT_SCREEN: Final = "unreadable_next_screen"
 
-# BACKs in a row off target before the app is relaunched (only with
-# Policy.back_on_other_screens); relaunches in a row
+# BACKs in a row off target, or on a screen that could not be read, before the
+# app is relaunched (only with Policy.back_on_other_screens, or
+# Policy.on_unreadable_screen "back"); relaunches in a row
 # without a sent tap before the crawl stops; failed dumps in a row before
 # the crawl stops.
 BACK_LIMIT: Final = 2
@@ -131,6 +136,14 @@ class Observation:
     is a monotonic clock in seconds, on the same clock as ``started_at``, at
     least 0 and below 2**40.
 
+    ``reads_intact`` (default False) says that a failed dump failed cleanly:
+    ``uiautomator dump`` itself reported a failure (or the hierarchy had
+    element ids that are not unique) and nothing happened to the device's
+    connection during the reads (the driver sets it; a timeout always moves
+    the connection's epoch, so it is never clean). Only 3 clean failed dumps in
+    a row let ``Policy.on_unreadable_screen`` act; with the default False the
+    engine stops as it always did. It is ignored when the screen was read.
+
     Raises (on construction):
         TypeError: a field has the wrong type.
         ValueError: ``now`` is below 0, not finite, or not below 2**40.
@@ -140,6 +153,7 @@ class Observation:
     foreground: str | None
     keyboard_shown: bool | None
     now: float
+    reads_intact: bool = False
 
     def __post_init__(self) -> None:
         if self.screen is not None and not isinstance(self.screen, Screen):
@@ -154,6 +168,9 @@ class Observation:
             msg = "keyboard_shown must be a bool or None"
             raise TypeError(msg)
         _check_clock("now", self.now)
+        if not isinstance(self.reads_intact, bool):
+            msg = "reads_intact must be a bool"
+            raise TypeError(msg)
 
 
 @dataclass(frozen=True, slots=True)
@@ -277,7 +294,9 @@ class Transition:
     are set for scrolls, and ``scroll_effect`` says what a scroll did beyond
     scrolling (``changed``, ``navigation``; None when nothing).
     ``to_screen_id`` is the first screen seen afterwards, or None when that dump
-    failed (``dump_failed`` is then True).
+    failed (``dump_failed`` is then True). ``from_unreadable`` is True for a
+    BACK or relaunch decided after 3 clean failed dumps in a row
+    (``Policy.on_unreadable_screen``); its ``from_screen_id`` is None.
     When the next action is withdrawn (`CrawlEngine.withdraw`), the screen
     seen before it does not count: ``to_screen_id`` is the screen of the
     fresh observation that `next` gets after the withdrawal (a driver's own
@@ -293,12 +312,14 @@ class Transition:
     dump_failed: bool = False
     amount: int | None = None
     scroll_effect: str | None = None
+    from_unreadable: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class SkippedElement:
     """An element that was not pressed, and why (reasons of judge,
-    ``changed_before_press``, ``label_changes`` or ``tap_not_sent``). A screen
+    ``changed_before_press``, ``label_changes``, ``tap_not_sent`` or
+    ``unreadable_next_screen``). A screen
     judge does not judge (``screen_too_large``) has one row for the whole
     screen, with the screen id as its fingerprint. ``details`` are the
     `Detail` objects of judge's decision for ``deny_word``,
