@@ -144,18 +144,25 @@ def test_the_happy_path_sends_this_sequence(device, android, fake_adb):
         f"shell:uiautomator dump {dump}", f"exec:cat {dump}", f"shell:rm -f {dump}"
     ]  # fmt: skip
     looking = [*windows, *one_dump, *windows, dumpsys]  # window, dump, window, activity
-    assert services == [
-        # the guard: the app in front, then the window, a dump, the window, the activity
+    ident = (
         "shell:getprop ro.kernel.qemu; getprop ro.serialno;"
         ' getprop ro.build.fingerprint; echo "$(cat /proc/sys/kernel/random/boot_id'
-        ' 2>/dev/null)"',
+        ' 2>/dev/null)"'
+    )
+    assert services == [
+        # the pin: the device's identity is read once and kept
+        ident,
+        # the guard: the app in front, then the window, a dump, the window, the activity
         dumpsys,
         *looking,
-        # the helper: push it, run it (the text goes on its input, not here)
-        "sync:",
-        f"exec:{HELPER}",
-        # right before the key: the same reads again, then the key
+        # the device is proven again right before each step that sends
+        ident,
+        "sync:",  # the helper: push it ...
+        f"exec:{HELPER}",  # ... run it
+        ident,  # (the text goes on its input, not here)
+        # right before the key: the same reads again, the proof, then the key
         *looking,
+        ident,
         "shell:input keyevent KEYCODE_PASTE; echo uiprobe-exit:$?",
         # one command proves the device (its boot id) and removes the helper's
         # file, whatever happened, and checks that it is gone
@@ -2522,6 +2529,186 @@ def test_the_fields_own_text_is_not_part_of_the_screen_comparison(fake_adb, caps
     # the field's text is compared on its own (focus_changed), not as content
     android = swap_at_helper_start(fake_adb, (field(text="a"),), (field(text="b"),))
     late_refusal(capsys, fake_adb, android, "focus_changed", text="a")
+
+
+# --- round six: state flags, a fresh proof at each step, stdin, hint and length ---
+
+
+def radio(text: str, y: int, *, checked: bool) -> El:
+    return El((10, y, 300, y + 30), text=text, checkable=True, checked=checked, go=None)
+
+
+def test_radio_buttons_that_exchange_their_checked_states_are_a_changed_screen(
+    fake_adb, capsys
+):
+    first = (radio("Billing", 10, checked=True), radio("Shipping", 50, checked=False))
+    then = (radio("Billing", 10, checked=False), radio("Shipping", 50, checked=True))
+    android = swap_at_helper_start(fake_adb, (*first, field()), (*then, field()))
+    error = late_refusal(capsys, fake_adb, android, "screen_changed")
+    assert error["details"]["step"] == "paste"
+
+
+def tab(*, chosen: bool) -> El:
+    return El((10, 10, 100, 40), text="Tab", selected=chosen)
+
+
+def send_button(*, on: bool) -> El:
+    return El((10, 10, 100, 40), text="Send", enabled=on)
+
+
+def test_a_selected_state_that_changes_is_a_changed_screen(fake_adb, capsys):
+    android = swap_at_helper_start(
+        fake_adb, (tab(chosen=True), field()), (tab(chosen=False), field())
+    )
+    late_refusal(capsys, fake_adb, android, "screen_changed")
+
+
+def test_an_element_that_becomes_disabled_is_a_changed_screen(fake_adb, capsys):
+    android = swap_at_helper_start(
+        fake_adb, (send_button(on=True), field()), (send_button(on=False), field())
+    )
+    late_refusal(capsys, fake_adb, android, "screen_changed")
+
+
+NEW_BOOT = "11111111-2222-3333-4444-555555555555"
+
+
+def swapped_device(fake_adb) -> FakeAndroid:
+    return FakeAndroid(
+        fake_adb, SERIAL, form(query()), start="main", clipboard=True, transport_id=7
+    )
+
+
+def test_a_swap_before_the_upload_sends_no_jar_no_text_and_no_key(fake_adb, capsys):
+    android = swapped_device(fake_adb)
+    android.dump_hooks[1] = lambda: setattr(android, "boot_id", NEW_BOOT)
+    code, out, err = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 14
+    error = error_of(out)
+    assert error["details"] == {
+        "command": "type",
+        "via": "clipboard",
+        "reason": "device_changed",
+        "step": "push",
+    }
+    assert error["message"] == (
+        "the device is not the one that was proven (its boot id differs or cannot"
+        " be read); nothing more was sent"
+    )
+    assert fake_adb.pushes == []
+    assert android.helper_starts == 0
+    assert android.clipboard is None
+    assert not [i for i in android.inputs if i.kind == "key"]
+    assert BOOT not in out + err
+    assert NEW_BOOT not in out + err
+
+
+def test_a_swap_before_the_helper_gets_its_text_sends_no_text(fake_adb, capsys):
+    android = swapped_device(fake_adb)
+    android.helper_hook = lambda: setattr(android, "boot_id", NEW_BOOT)
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 14
+    assert error_of(out)["details"]["reason"] == "device_changed"
+    assert error_of(out)["details"]["step"] == "set_clip"
+    assert JAPANESE.encode() not in b"".join(fake_adb.wire)
+    assert android.clipboard in (None, "")  # the text never reached the helper
+    assert "set" not in android.clipboard_log or android.clipboard == ""
+    assert not [i for i in android.inputs if i.kind == "key"]
+    assert NEW_BOOT not in out
+
+
+def test_a_swap_before_the_key_sends_no_key(fake_adb, capsys):
+    android = swapped_device(fake_adb)
+    android.dump_hooks[2] = lambda: setattr(android, "boot_id", NEW_BOOT)
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 14
+    error = error_of(out)
+    assert error["details"]["reason"] == "device_changed"
+    assert error["details"]["step"] == "paste"
+    assert error["details"]["jar_may_remain"] is True  # nothing was unlinked there
+    assert not [i for i in android.inputs if i.kind == "key"]
+    assert no_removal(fake_adb)
+    assert NEW_BOOT not in out
+    assert BOOT not in out
+
+
+def test_an_unreadable_boot_id_stops_the_step(fake_adb, capsys):
+    android = swapped_device(fake_adb)
+    android.dump_hooks[1] = lambda: setattr(android, "boot_id", None)
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 14
+    assert error_of(out)["details"]["reason"] == "device_changed"
+    assert fake_adb.pushes == []
+
+
+def test_invalid_utf8_on_stdin_is_a_usage_error_without_context(monkeypatch):
+    from uiprobe.cli.commands import _stdin_text
+    from uiprobe.cli.parser import _UsageError
+
+    stdin_text(monkeypatch, b"ab\xff\xfecd")
+    with pytest.raises(_UsageError) as caught:
+        _stdin_text()
+    assert caught.value.__context__ is None
+    assert caught.value.__cause__ is None
+    assert "not valid UTF-8" in str(caught.value)
+
+
+@pytest.mark.usefixtures("android")
+def test_invalid_utf8_on_stdin_through_the_cli(fake_adb, capsys, monkeypatch):
+    stdin_text(monkeypatch, b"\xff")
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *STDIN_ARGV)
+    assert code == 2
+    assert "not valid UTF-8" in error_of(out)["message"]
+    assert fake_adb.requests == []
+
+
+def test_a_field_that_clears_to_its_hint_is_judged_for_both_readings(fake_adb, capsys):
+    android = FakeAndroid(
+        fake_adb, SERIAL, form(query(text="A", hint="AB")), start="main",
+        clipboard=True, transport_id=7,
+    )  # fmt: skip
+    # the field ends up showing its hint "AB" as its text
+    android.paste_transform = lambda _old, _clip: "AB"
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv(text="BCDE"))
+    assert code == 14
+    details = error_of(out)["details"]
+    assert (details["reason"], details["why"]) == ("not_verified", "hint_ambiguous")
+
+
+def test_a_clean_hint_is_not_ambiguous_after_the_paste(fake_adb):
+    android = FakeAndroid(
+        fake_adb, SERIAL, form(query(text="", hint="Search")), start="main",
+        clipboard=True, transport_id=7,
+    )  # fmt: skip
+    Device(adb_server=fake_adb.address).paste_text(JAPANESE, package=SHOP)
+    assert shown(android) == JAPANESE
+
+
+def test_a_long_text_with_a_possible_joined_normalisation_is_not_verified(
+    fake_adb, capsys
+):
+    base = "x" * 40 + "e"  # 41 characters: too long for the joined search
+    android = FakeAndroid(
+        fake_adb, SERIAL, form(query(text=base, hint="")), start="main",
+        clipboard=True, transport_id=7,
+    )  # fmt: skip
+    # the paste is a combining mark; the field shows it composed into the e
+    android.paste_transform = lambda _old, _clip: "x" * 40 + "é"
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv(text="́"))
+    assert code == 14
+    details = error_of(out)["details"]
+    assert (details["reason"], details["why"]) == ("not_verified", "normalisation")
+
+
+def test_a_long_plain_text_still_gets_a_certain_verdict(fake_adb, capsys):
+    android = FakeAndroid(
+        fake_adb, SERIAL, form(query(text="x" * 50, hint="")), start="main",
+        clipboard=True, transport_id=7,
+    )  # fmt: skip
+    android.paste_limit = 52
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv(text="abcd"))
+    assert code == 14
+    assert error_of(out)["details"]["reason"] == "text_cut"
 
 
 # --- the crawl never pastes ---

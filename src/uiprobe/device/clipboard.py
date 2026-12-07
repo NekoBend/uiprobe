@@ -280,6 +280,22 @@ def _normal_inserted(base: str, piece: str, after: str) -> bool:
 _JOINED_LIMIT: Final = 40
 
 
+def _could_compose(base: str, sent: str, after: str) -> bool:
+    """Whether a joined normalisation is still possible for texts too long to
+    search: something is not in normal form already, the paste starts with a
+    combining mark, the earlier text holds a combining mark (that could attach
+    to the paste), or a Hangul jamo is involved (jamo compose with each other).
+    """
+    if any(unicodedata.normalize("NFC", text) != text for text in (base, sent, after)):
+        return True
+    if sent and unicodedata.combining(sent[0]):
+        return True
+    if any(unicodedata.combining(char) for char in base):
+        return True
+    jamo_ranges = (("\u1100", "\u11ff"), ("\ua960", "\ua97f"), ("\ud7b0", "\ud7ff"))
+    return any(low <= char <= high for char in base + sent for low, high in jamo_ranges)
+
+
 def _normal_forms_explain(base: str, sent: str, after: str) -> bool:
     """Whether `after` is explained only by normalisation: once normalised (NFC)
     it equals `base` with the paste, or a first part of it, inserted or in
@@ -293,7 +309,7 @@ def _normal_forms_explain(base: str, sent: str, after: str) -> bool:
     otherwise.
     """
     if len(base) > _JOINED_LIMIT or len(sent) > _JOINED_LIMIT:
-        return any(_normal(text) != text for text in (base, sent, after))
+        return _could_compose(base, sent, after)
     target = _normal(after)
     for start in range(len(base) + 1):
         for end in range(start, len(base) + 1):
@@ -323,14 +339,19 @@ def _outcome_for(sent: str, base: str, after: str) -> _Outcome:
     return _Outcome("differs")
 
 
-def _judge_paste(sent: str, field_texts: Sequence[str], after: str) -> _Outcome:
+def _judge_paste(
+    sent: str, field_texts: Sequence[str], after_texts: Sequence[str]
+) -> _Outcome:
     """Judge the text of the field after the paste.
 
-    Every text the field may have held before is tried. The answer is given
-    only when they all give the same one; if they differ (a hint that cannot
-    be told from typed text) the paste is ``unverified`` (``hint_ambiguous``).
+    Every text the field may have held before is tried, against every text it
+    may hold now (a field that shows its hint as its text may be empty). The
+    answer is given only when they all give the same one; if they differ the
+    paste is ``unverified`` (``hint_ambiguous``).
     """
-    outcomes = {_outcome_for(sent, base, after) for base in field_texts}
+    outcomes = {
+        _outcome_for(sent, base, after) for base in field_texts for after in after_texts
+    }
     if len(outcomes) == 1:
         return outcomes.pop()
     return _Outcome("unverified", why="hint_ambiguous")
@@ -635,6 +656,7 @@ class _ClipboardMixin(_DeviceState):
         """
         state.step = "push"
         self._time(state)
+        self._prove_boot(state)
         state.started = True
         self._call(
             lambda pin, guard=None: self._client.push(
@@ -658,6 +680,7 @@ class _ClipboardMixin(_DeviceState):
             changing=True,
             dispatch=self._dispatch(state, state.deadline),
         )
+        self._prove_boot(state)  # right before the text goes to the helper
         state.sent = True  # from here the text may be on the clipboard
         # The helper's own timer runs from the moment it has the text, so the
         # key's time and the pin epoch it is bound to start here, not at ``ok``.
@@ -714,6 +737,7 @@ class _ClipboardMixin(_DeviceState):
         is written, so a handshake that was slow cannot let it go late.
         """
         self._epoch_unmoved(state)
+        self._prove_boot(state)  # right before the key
         now = self._clock()
         left = min(state.window_end, state.deadline) - now
         sent_by = min(state.window_end, state.dump_start + KEY_AFTER_DUMP)
@@ -742,6 +766,26 @@ class _ClipboardMixin(_DeviceState):
             raise self._doubt(
                 InputFailedError(msg, details=_details(step="paste", reason=reason))
             )
+
+    def _prove_boot(self, state: _PasteState) -> None:
+        """Read the device's identity again, through the pin, and compare it
+        with the pinned one (the boot id above all), as the pin does.
+
+        A device that is not the pinned one, or whose boot id cannot be read,
+        stops the route at this step with a fixed message, before the next
+        thing is sent. Nothing about the device is shown, the boot id included.
+        """
+        pinned = self.pinned_identity
+        try:
+            self.check_pin(emulator=pinned.emulator if pinned else False)
+        except DeviceNotFoundError:
+            msg = (
+                "the device is not the one that was proven (its boot id differs"
+                " or cannot be read); nothing more was sent"
+            )
+            raise InputFailedError(
+                msg, details=_details(step=state.step, reason="device_changed")
+            ) from None
 
     def _epoch_unmoved(self, state: _PasteState) -> None:
         """Raise unless the pin epoch is still what it was when the helper got
@@ -1018,7 +1062,11 @@ class _ClipboardMixin(_DeviceState):
             or now.identity != fresh.identity
         ):
             raise self._not_verified("field_changed", numbers, None)
-        outcome = _judge_paste(sent, fresh.texts, now.element.text)
+        shown_now = now.element.text
+        hint_now = now.element.hint
+        # a field that shows its hint as its text may be empty now
+        afters = (shown_now, "") if hint_now and shown_now == hint_now else (shown_now,)
+        outcome = _judge_paste(sent, fresh.texts, afters)
         after = len(now.element.text)
         if outcome.kind != "ok" and state.baseline_changed:
             # the field changed by itself (autofill) between the two dumps
@@ -1087,6 +1135,15 @@ def fixed_failure(error: UiprobeError) -> UiprobeError:
     return fixed
 
 
+_CONTENT_FLAGS: Final = frozenset(
+    {"checked", "selected", "disabled", "checkable", "focusable"}
+)
+"""The state flags of an element that count as visible content: ``checked``,
+``selected``, ``checkable``, ``focusable`` and ``disabled`` (not enabled).
+``focused`` is not one of them (the field itself must be focused, which
+`_focused` checks)."""
+
+
 def _window_content(
     elements: Sequence[Element], field: Element
 ) -> tuple[tuple[str, ...], ...]:
@@ -1094,9 +1151,9 @@ def _window_content(
 
     The window is the top-level element above `field` and everything under
     it. The content is the list, in document order, of every element's
-    (text, content description, hint, class, resource id, bounds). The
-    field's own text is left out (it is compared on its own, exactly as it
-    was first read).
+    (text, content description, hint, class, resource id, bounds, and the
+    flags in `_CONTENT_FLAGS`). The field's own text is left out (it is
+    compared on its own, exactly as it was first read).
     """
     by_id = {e.id: e for e in elements}
     root = field
@@ -1110,8 +1167,9 @@ def _window_content(
         inside.add(e.id)
         text = "" if e.id == field.id else e.text
         bounds = ",".join(str(v) for v in e.bounds.to_list())
+        flags = ",".join(f for f in e.flags if f in _CONTENT_FLAGS)
         content.append(
-            (text, e.content_desc, e.hint, e.class_name, e.resource_id, bounds)
+            (text, e.content_desc, e.hint, e.class_name, e.resource_id, bounds, flags)
         )
     return tuple(content)
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse  # noqa: TC003 (a runtime import in the former cli.py)
+import contextlib
 import re
 import sys
 from datetime import UTC, datetime
@@ -431,11 +432,12 @@ def _stdin_text() -> str:
             " characters"
         )
         raise _UsageError(msg)
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
+    text: str | None = None
+    with contextlib.suppress(UnicodeDecodeError):
+        text = raw.decode("utf-8")  # a failure is reported below, with no context
+    if text is None:
         msg = "the text on standard input is not valid UTF-8"
-        raise _UsageError(msg) from None
+        raise _UsageError(msg)
     if text.endswith("\r\n"):
         return text[:-2]
     return text.removesuffix("\n")
