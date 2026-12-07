@@ -1,0 +1,222 @@
+"""``[rules] on_unreadable_screen`` and ``--on-unreadable-screen``: the plan
+line, what is sent, the notes and the JSON fields of a pressing run."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+
+from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT
+from tests.fake_device import FakeAndroid
+from uiprobe import cli
+from uiprobe.cli.crawl_press import _press_hints
+from uiprobe.crawl_driver import CrawlResult
+from uiprobe.settings import SETTINGS_FILE, render_default_settings
+
+if TYPE_CHECKING:
+    from tests.fake_adb_server import FakeAdbServer
+
+FAST = ("--settle", "0", "--quiet")
+COMMENTED = '# on_unreadable_screen = "stop"\n'
+LINE = "screen that cannot be read (3 failed dumps in a row): "
+STOP_HINT = (
+    "note: uiautomator dump kept failing; a screen that never settles (a value"
+    " that changes every second, an animation) makes it fail, so avoid that"
+    f" screen (app in front at the last read: {SHOP}, last screen read: none);"
+    ' [rules] on_unreadable_screen = "relaunch" or "back" goes on instead'
+)
+
+
+@pytest.fixture
+def android(fake_adb: FakeAdbServer) -> FakeAndroid:
+    android = FakeAndroid(
+        fake_adb, SERIAL, SCREENS, start="home", transport_id=TRANSPORT
+    )
+    android.make_unreadable("browse")
+    return android
+
+
+@pytest.fixture
+def here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+def write_file(here: Path, value: str | None) -> None:
+    text = render_default_settings()
+    assert text.count(COMMENTED) == 1
+    if value is not None:
+        text = text.replace(COMMENTED, f'on_unreadable_screen = "{value}"\n')
+    (here / SETTINGS_FILE).write_text(text, encoding="utf-8", newline="\n")
+
+
+def crawl(capsys, fake_adb, *argv: str) -> tuple[int, str, str]:
+    code = cli.run(["--adb-server", fake_adb.address, "crawl", SHOP, *argv])
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+def run(capsys, fake_adb, here: Path, *extra: str) -> tuple[int, str, str]:
+    return crawl(capsys, fake_adb, "--press", *FAST, "--out", str(here / "run"), *extra)
+
+
+def plan_line(text: str) -> str:
+    [line] = [x for x in text.splitlines() if x.startswith(LINE)]
+    return line.removeprefix(LINE)
+
+
+def keys(android: FakeAndroid) -> list[str]:
+    return [i.screen for i in android.inputs if i.kind == "key"]
+
+
+# --- the default ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("file_value", [None, "stop"])
+def test_the_default_stops_and_says_how_to_go_on(
+    fake_adb, android, capsys, here, file_value
+):
+    write_file(here, file_value)
+    code, text, _err = run(capsys, fake_adb, here)
+    assert code == 0
+    assert "stopped: dump_failed_repeatedly" in text
+    assert plan_line(text) == "stop the run (default)"
+    assert keys(android) == []
+    hint = next(x for x in text.splitlines() if "uiautomator dump kept" in x)
+    assert hint.startswith(STOP_HINT.split("last screen read: ")[0])
+    assert hint.endswith(STOP_HINT.split("none)")[1])
+    start = json.loads((here / "run" / "run-start.json").read_bytes())
+    assert "on_unreadable_screen" not in start
+
+
+@pytest.mark.usefixtures("android")
+def test_the_default_json_has_the_plan_fields_and_no_counts(fake_adb, capsys, here):
+    write_file(here, None)
+    code, text, _err = run(capsys, fake_adb, here, "--json")
+    assert code == 0
+    result = json.loads(text)
+    assert result["on_unreadable_screen"] == "stop"
+    assert result["on_unreadable_screen_source"] == "default"
+    assert "unreadable_screens" not in result
+
+
+# --- the file and the option -------------------------------------------------------
+
+
+def test_the_file_value_restarts_the_app(fake_adb, android, capsys, here):
+    write_file(here, "relaunch")
+    code, text, _err = run(capsys, fake_adb, here)
+    assert code == 0
+    assert plan_line(text) == "restart the app (settings file)"
+    assert "stopped: exhausted" in text
+    assert android.stopped == [SHOP, SHOP]
+    assert (
+        "note: screens that could not be read (3 failed dumps in a row): 1;"
+        " BACK sent 0, app restarted 1"
+    ) in text.splitlines()
+    start = json.loads((here / "run" / "run-start.json").read_bytes())
+    assert start["on_unreadable_screen"] == "relaunch"
+
+
+def test_the_option_wins_over_the_file(fake_adb, android, capsys, here):
+    write_file(here, "relaunch")
+    code, text, _err = run(capsys, fake_adb, here, "--on-unreadable-screen", "back")
+    assert code == 0
+    assert plan_line(text) == (
+        "press BACK when the app owns the focus, else restart the app"
+        " (--on-unreadable-screen back); nobody can judge that BACK, so the app"
+        " may act on it (see docs/safety.md)"
+    )
+    assert keys(android)[0] == "browse"
+    assert android.stopped == [SHOP]
+
+
+def test_the_option_stop_over_a_file_that_goes_on(fake_adb, android, capsys, here):
+    write_file(here, "back")
+    code, text, _err = run(capsys, fake_adb, here, "--on-unreadable-screen", "stop")
+    assert code == 0
+    assert plan_line(text) == "stop the run (--on-unreadable-screen stop)"
+    assert "stopped: dump_failed_repeatedly" in text
+    assert keys(android) == []
+
+
+@pytest.mark.parametrize(
+    ("file_value", "argv", "value", "source"),
+    [
+        (None, [], "stop", "default"),
+        ("relaunch", [], "relaunch", "file"),
+        ("back", [], "back", "file"),
+        (None, ["--on-unreadable-screen", "back"], "back", "option"),
+        ("back", ["--on-unreadable-screen", "relaunch"], "relaunch", "option"),
+    ],
+)
+@pytest.mark.usefixtures("android")
+def test_the_json_plan_names_the_value_and_its_source(
+    fake_adb, capsys, here, file_value, argv, value, source
+):
+    write_file(here, file_value)
+    code, text, _err = run(capsys, fake_adb, here, "--json", *argv)
+    assert code == 0
+    result = json.loads(text)
+    assert result["on_unreadable_screen"] == value
+    assert result["on_unreadable_screen_source"] == source
+    if value == "stop":
+        assert "unreadable_screens" not in result
+    else:
+        assert result["unreadable_screens"] == {
+            "count": 1,
+            "back": 1 if value == "back" else 0,
+            "relaunch": 1 if value == "relaunch" else 0,
+        }
+
+
+# --- usage errors -------------------------------------------------------------------
+
+
+def test_another_value_is_refused(fake_adb, android, capsys, here):
+    write_file(here, None)
+    code, _text, err = run(capsys, fake_adb, here, "--on-unreadable-screen", "home")
+    assert code == 2
+    assert "--on-unreadable-screen" in err
+    assert fake_adb.requests == []
+    assert android.inputs == []
+
+
+def test_the_option_is_press_only(fake_adb, android, capsys, here):
+    write_file(here, None)
+    option = "--on-unreadable-screen"
+    code, _text, err = crawl(capsys, fake_adb, option, "back")
+    assert code == 2
+    assert f"{option} is used only when the crawl presses" in err
+    code, _text, err = crawl(capsys, fake_adb, "--dry-run", option, "back")
+    assert code == 2
+    assert err.endswith(
+        f"{option} is used only when the crawl presses, and --dry-run never presses\n"
+    )
+    assert android.inputs == []
+
+
+# --- the hint after dump_failed_repeatedly ------------------------------------------
+
+
+def test_the_hint_says_why_a_run_that_could_go_on_stopped():
+    result = CrawlResult(
+        Path("run"),
+        "dump_failed_repeatedly",
+        1,
+        2,
+        last_foreground=SHOP,
+        last_screen_id="s-1",
+    )
+    [hint] = [
+        h
+        for h in _press_hints(result, package=SHOP, back=False, unreadable="back")
+        if "uiautomator" in h
+    ]
+    assert hint.endswith(
+        "; nothing was sent because the foreground could not be read or the"
+        " device had to be proven again during the reads"
+    )
