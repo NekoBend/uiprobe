@@ -272,7 +272,7 @@ def test_a_checked_look_alike_beside_the_pressed_switch_is_not_attributed():
     assert note == (
         f"a switch, check box or radio button on screen {found.screen_id} changed"
         " after the row press in action 3; which one cannot be told; if it is a"
-        " setting, it stays changed until someone sets it back (the crawl never"
+        " setting, it may stay changed until someone sets it back (the crawl never"
         " presses a switch); no more row parts were pressed"
     )
 
@@ -291,6 +291,6 @@ def test_the_same_found_late_is_not_attributed_either():
     assert late.reason == "which switch changed cannot be told"
     assert row_part_notes((late,))[0].endswith(
         "after the row press in action 3 (found by a later read); which one cannot"
-        " be told; if it is a setting, it stays changed until someone sets it back"
+        " be told; if it is a setting, it may stay changed until someone sets it back"
         " (the crawl never presses a switch); no more row parts were pressed"
     )
