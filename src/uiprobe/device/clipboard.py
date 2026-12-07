@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple, NoReturn
 from uiprobe.adb import STREAM_RESET, ExecStream, quote_args
 from uiprobe.clipjar import DEVICE_JAR, pinned_jar, require_pinned
 from uiprobe.crawl_preview import check_package
-from uiprobe.device.failure import _EXIT_SUFFIX, EXIT_MARKER, _input_failure
+from uiprobe.device.failure import _EXIT_SUFFIX, _input_failure
 from uiprobe.device.keys import _key_code
 from uiprobe.device.pin import SEND_STOPPED, _monotonic
 from uiprobe.device.select import PIN_NOT_PROVEN, _Dispatch
@@ -741,6 +741,8 @@ class _ClipboardMixin(_DeviceState):
         # write of the key but the pin's own dispatch check.
         self._prove_boot(state)
         fresh = self._recheck(package, before, state)
+        # Kept as a second guard: `_recheck` already refuses a field whose text
+        # changed since the first check, so this is False whenever it is read.
         state.baseline_changed = fresh.element.text != before.element.text
         self._press_paste(state)
         state.step = "clear"
@@ -1049,9 +1051,8 @@ class _ClipboardMixin(_DeviceState):
         """Remove the helper's jar and check it is gone; say whether it is.
 
         One device-side command proves the device is the pinned one and
-        removes the file: it compares the boot id (or, when the pinned
-        identity has none, the build fingerprint, the serial number and the
-        emulator flag, as the pin does) with the pinned values and runs
+        removes the file: it compares the boot id with the pinned one (the
+        route is refused up front when no boot id can be read) and runs
         ``rm -f`` only when they are equal. It prints only fixed markers, so
         no identifier comes back. The request goes through the pin check and
         the last check on its connection. When anything fails or does not
@@ -1473,12 +1474,3 @@ def _helper_ended(step: str) -> InputFailedError:
     """The helper's stream ended, was reset or was aborted without its answer."""
     msg = "the clipboard helper ended without answering"
     return InputFailedError(msg, details=_details(step=step, reason="no_answer"))
-
-
-def _exit_status(output: str) -> int | None:
-    """The status a command printed after the exit marker, or None."""
-    lines = [line.removesuffix("\r") for line in output.split("\n") if line]
-    if not lines or not lines[-1].startswith(EXIT_MARKER):
-        return None
-    value = lines[-1][len(EXIT_MARKER) :]
-    return int(value) if value.isascii() and value.isdigit() else None

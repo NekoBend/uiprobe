@@ -369,7 +369,7 @@ What to know on the device:
 - The key `KEYCODE_PASTE` goes to the focused view; an app can handle it in its own way. The settings file's `[keys] refuse` is not read by `type`.
 - The crawl never uses this route: it sends only taps, BACK, the app's start and stop and, if you ask, wheel scrolls.
 
-Tried so far: the helper itself, started with `adb shell` and a paste key, on API 24, 36 and 37 emulators (Settings search took the Japanese text; a second paste after the clear inserted nothing). Not tried yet: the whole route through uiprobe's own adb connection on a device (the sync push, the exec input, the removal check and the re-reads are tested against a fake only), Android 25 to 35 and real phones.
+Tried so far: the whole route through uiprobe's own adb connection on emulators of API 24, 26 and 28 to 37 (the Settings search field: a first paste into the empty field and a second paste after it, both verified with exit 0 on every one of these; a paste after the clear inserted nothing; API 33 needs the activity-record fix that reads Android 13's `dumpsys` form). Not tried yet: API 25 and 27, real phones, and the Android 12+ "pasted from your clipboard" notice beyond seeing it appear on some emulators.
 
 #### Pasting by hand
 
