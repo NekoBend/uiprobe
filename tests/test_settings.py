@@ -314,6 +314,12 @@ V11_FILE = DATA / "settings_v11.toml"
 V12_FILE = DATA / "settings_v12.toml"
 # The version 12 items: the confirm words that count only as a whole label.
 V12_CONFIRM = ("on", "オン")
+# The file that `uiprobe init` wrote at defaults version 13 (rendered at
+# revision b40407a, before version 14 existed), unchanged.
+V13_FILE = DATA / "settings_v13.toml"
+# The file that `uiprobe init` wrote at defaults version 14 (rendered at
+# revision 2db2f50, before version 15 existed), unchanged.
+V14_FILE = DATA / "settings_v14.toml"
 # The version 13 items: the Chinese deny words (shared, Simplified, Traditional).
 V13_DENY = (
     *guards._ZH_SHARED_DENY_WORDS,
@@ -416,7 +422,7 @@ def test_the_defaults_round_trip(tmp_path):
     loaded = load_settings(default_file(tmp_path))
     assert loaded.source == tmp_path / SETTINGS_FILE
     assert loaded.format_version == 1
-    assert loaded.defaults_version == CURRENT == 14
+    assert loaded.defaults_version == CURRENT == 15
     assert loaded.press is False
     assert loaded.deny_words == DEFAULT_DENY_WORDS
     assert loaded.deny_exceptions == DEFAULT_DENY_EXCEPTIONS
@@ -446,7 +452,7 @@ def test_the_rendered_file_layout():
     assert text.startswith("# uiprobe settings")
     assert text.endswith("\n")
     assert "\r" not in text
-    assert "format_version = 1\ndefaults_version = 14\n" in text
+    assert "format_version = 1\ndefaults_version = 15\n" in text
     assert "press = false\n" in text
     for table in (
         "[deny]",
@@ -1122,8 +1128,8 @@ def test_numbers_at_the_limits_are_accepted(tmp_path, old, new):
     [
         ("format_version = 1", "format_version = 2", "format_version"),
         ("format_version = 1", "format_version = 0", "format_version"),
-        ("defaults_version = 14", "defaults_version = 0", "defaults_version"),
-        ("defaults_version = 14", "defaults_version = 15", "defaults_version"),
+        ("defaults_version = 15", "defaults_version = 0", "defaults_version"),
+        ("defaults_version = 15", "defaults_version = 16", "defaults_version"),
     ],
 )
 def test_versions_out_of_range_are_refused(tmp_path, old, new, key):
@@ -1921,7 +1927,7 @@ def _digit_limit() -> Iterator[None]:
 def _huge_cases() -> list[tuple[str, str, str]]:
     cases = [
         ("format_version = 1", f"format_version = {HUGE}", "format_version"),
-        ("defaults_version = 14", f"defaults_version = {HUGE}", "defaults_version"),
+        ("defaults_version = 15", f"defaults_version = {HUGE}", "defaults_version"),
     ]
     for old, key in [
         ("min_visible_px = 8", "min_visible_px"),
@@ -2217,9 +2223,10 @@ def test_the_generated_file_holds_the_version_2_values_plus_the_later_keys():
     # version 13 the prefixed English deny words).
     current = tomllib.loads(render_default_settings())
     assert current["deny"].pop("except") == []
-    assert current.pop("defaults_version") == 14
+    assert current.pop("defaults_version") == 15
     assert current["rules"].pop("back_on_other_screens") is False
     assert current["rules"].pop("scroll_lists") is False
+    assert current["rules"].pop("press_row_part_of_switch_rows") is False
     assert current["limits"].pop("scrolls_per_screen") == 10
     assert current["limits"].pop("scroll_amount") == 3
     assert current["limits"].pop("scroll_incidents") == 2
@@ -2402,6 +2409,7 @@ def test_settings_built_with_the_earlier_fields_still_work(tmp_path):
         "deny_except_phrases",
         "dialog_exact_labels",
         "word_start",
+        "press_row_part_of_switch_rows",
     ]
 
 
@@ -2458,7 +2466,7 @@ def test_a_current_file_needs_the_row_rules(tmp_path, key):
 
 def test_the_generated_file_writes_both_row_rules():
     text = render_default_settings()
-    assert "defaults_version = 14\n" in text
+    assert "defaults_version = 15\n" in text
     rules = text.split("[rules]\n")[1].split("[limits]")[0]
     assert "skip_two_target_rows = true\n" in rules
     assert "skip_rows_with_buttons = false\n" in rules
@@ -2469,9 +2477,9 @@ def test_a_newer_defaults_version_is_refused_with_its_number(tmp_path):
     # What an older uiprobe says about a file that `uiprobe init` writes now
     # (the message of the defaults_version range check names both numbers).
     text = render_default_settings().replace(
-        "defaults_version = 14", "defaults_version = 15"
+        "defaults_version = 15", "defaults_version = 16"
     )
-    refused(write(tmp_path, text), "defaults_version", "must be from 1 to 14, not 15")
+    refused(write(tmp_path, text), "defaults_version", "must be from 1 to 15, not 16")
 
 
 def test_version_3_added_no_list_defaults():
@@ -2696,7 +2704,7 @@ def test_policy_replay_path_defaults_on_and_must_be_a_bool():
 
 def test_replay_path_comes_after_runs_dir_so_positional_settings_still_work(tmp_path):
     names = [f.name for f in dataclasses.fields(settings.Settings)]
-    assert names[-12:] == [
+    assert names[-13:] == [
         "runs_dir",
         "replay_path",
         "record_text",
@@ -2709,11 +2717,12 @@ def test_replay_path_comes_after_runs_dir_so_positional_settings_still_work(tmp_
         "deny_except_phrases",
         "dialog_exact_labels",
         "word_start",
+        "press_row_part_of_switch_rows",
     ]
     loaded = load_settings(default_file(tmp_path))
     # Built by position with every field up to runs_dir, as before version 5:
     # replay_path takes its default and runs_dir keeps its place.
-    values = [getattr(loaded, name) for name in names[:-12]]
+    values = [getattr(loaded, name) for name in names[:-13]]
     by_position = settings.Settings(*values)
     assert by_position.replay_path is True
     assert by_position.record_text is True
@@ -2771,8 +2780,8 @@ def test_an_older_file_may_turn_record_text_off(tmp_path, version):
 
 def test_the_generated_file_is_the_current_version_and_writes_record_text_on_top():
     text = render_default_settings()
-    assert settings.DEFAULTS_VERSION == 14
-    assert "defaults_version = 14\n" in text
+    assert settings.DEFAULTS_VERSION == 15
+    assert "defaults_version = 15\n" in text
     top = text.split("[deny]")[0]
     assert "record_text = true\n" in top
     assert tomllib.loads(text)["record_text"] is True
@@ -2825,7 +2834,7 @@ def test_version_6_added_no_list_defaults():
             item for version, item in getattr(settings, table) if version == 6
         ] == []
     assert settings._LATER_TOP == {"record_text": 6}
-    assert settings._FIRST_EXCEPT == 15
+    assert settings._FIRST_EXCEPT == 16
 
 
 def test_record_text_is_not_a_policy_field():
@@ -2856,7 +2865,7 @@ def test_the_version_7_defaults_are_pinned():
         assert [
             item for version, item in getattr(settings, table) if version == 7
         ] == []
-    assert settings._FIRST_EXCEPT == 15
+    assert settings._FIRST_EXCEPT == 16
 
 
 def test_the_generated_file_lists_the_version_7_words(tmp_path):
@@ -2943,7 +2952,7 @@ def v8_text() -> str:
 def test_the_version_9_defaults_are_pinned():
     version_9 = tuple(item for version, item in settings._CONFIRM_WORDS if version == 9)
     assert version_9 == V9_CONFIRM
-    assert settings.DEFAULTS_VERSION == 14
+    assert settings.DEFAULTS_VERSION == 15
     for table in (
         "_DENY_WORDS",
         "_DENY_EXCEPTIONS",
@@ -2954,12 +2963,12 @@ def test_the_version_9_defaults_are_pinned():
         assert [
             item for version, item in getattr(settings, table) if version == 9
         ] == []
-    assert settings._FIRST_EXCEPT == 15
+    assert settings._FIRST_EXCEPT == 16
 
 
 def test_the_generated_file_lists_the_version_9_words(tmp_path):
     loaded = load_settings(default_file(tmp_path))
-    assert loaded.defaults_version == 14
+    assert loaded.defaults_version == 15
     for word in V9_CONFIRM:
         assert word in loaded.confirm_words
 
@@ -3023,7 +3032,7 @@ def version_text(version: int) -> str:
     return text
 
 
-@pytest.mark.parametrize("version", range(1, 15))
+@pytest.mark.parametrize("version", range(1, 16))
 def test_every_defaults_version_reads_back_on_other_screens_off(tmp_path, version):
     loaded = load_settings(write(tmp_path, version_text(version)))
     assert loaded.defaults_version == version
@@ -3032,7 +3041,7 @@ def test_every_defaults_version_reads_back_on_other_screens_off(tmp_path, versio
     assert settings.policy_from_settings(loaded).back_on_other_screens is False
 
 
-@pytest.mark.parametrize("version", range(1, 15))
+@pytest.mark.parametrize("version", range(1, 16))
 def test_every_defaults_version_may_turn_it_on(tmp_path, version):
     text = version_text(version)
     on = "back_on_other_screens = true\n"
@@ -3304,7 +3313,7 @@ def test_the_version_12_defaults_are_pinned():
     version_12 = tuple(item for version, item in settings._EXACT_LABELS)
     assert version_12 == V12_CONFIRM == DIALOG_ONLY_EXACT_LABELS
     assert {version for version, _ in settings._EXACT_LABELS} == {12}
-    assert settings.DEFAULTS_VERSION == 14
+    assert settings.DEFAULTS_VERSION == 15
     for table in (
         "_DENY_WORDS",
         "_DENY_EXCEPTIONS",
@@ -3316,7 +3325,7 @@ def test_the_version_12_defaults_are_pinned():
         assert [
             item for version, item in getattr(settings, table) if version == 12
         ] == []
-    assert settings._FIRST_EXCEPT == 15
+    assert settings._FIRST_EXCEPT == 16
 
 
 def test_the_default_policy_has_the_labels_but_not_as_confirm_words():
@@ -3329,11 +3338,11 @@ def test_the_default_policy_has_the_labels_but_not_as_confirm_words():
 
 def test_the_generated_file_lists_the_version_12_words(tmp_path):
     text = render_default_settings()
-    assert "defaults_version = 14\n" in text
+    assert "defaults_version = 15\n" in text
     assert '    "on",\n' in text
     assert '    "オン",\n' in text
     loaded = load_settings(write(tmp_path, text))
-    assert loaded.defaults_version == 14
+    assert loaded.defaults_version == 15
     assert loaded.dialog_exact_labels == V12_CONFIRM
     assert loaded.confirm_words == CONFIRM_WORDS
     policy = settings.policy_from_settings(loaded)
@@ -3435,7 +3444,7 @@ def test_the_version_13_defaults_are_pinned():
         "_REFUSE_PREFIXES",
     ):
         assert [i for v, i in getattr(settings, table) if v == 13] == []
-    assert settings._FIRST_EXCEPT == 15
+    assert settings._FIRST_EXCEPT == 16
 
 
 def test_the_generated_file_lists_the_version_13_words(tmp_path):
@@ -3443,7 +3452,7 @@ def test_the_generated_file_lists_the_version_13_words(tmp_path):
     for word in ("关闭", "關閉", "删除", "刪除"):
         assert f'    "{word}",\n' in text
     loaded = load_settings(write(tmp_path, text))
-    assert loaded.defaults_version == 14
+    assert loaded.defaults_version == 15
     assert loaded.deny_words == DEFAULT_DENY_WORDS
     assert loaded.warnings == ()
 
@@ -3742,7 +3751,7 @@ def test_the_version_14_defaults_are_pinned():
     version_14 = tuple(item for version, item in settings._DENY_WORDS if version == 14)
     assert version_14 == V14_DENY
     assert len(V14_DENY) == 38 + 3 == len(set(V14_DENY))
-    assert settings.DEFAULTS_VERSION == 14
+    assert settings.DEFAULTS_VERSION == 15
     for table in (
         "_DENY_EXCEPTIONS",
         "_CONFIRM_WORDS",
@@ -3758,14 +3767,14 @@ def test_the_version_14_defaults_are_pinned():
     assert {word for version, word in settings._DENY_WORDS if version == 7} == set(
         V7_DENY
     )
-    assert settings._FIRST_EXCEPT == 15
+    assert settings._FIRST_EXCEPT == 16
 
 
 def test_the_generated_file_lists_the_version_14_words_before_the_chinese_ones(
     tmp_path,
 ):
     loaded = load_settings(default_file(tmp_path))
-    assert loaded.defaults_version == CURRENT == 14
+    assert loaded.defaults_version == CURRENT == 15
     assert loaded.deny_words[-141:-100] == V14_DENY
     assert loaded.deny_words == DEFAULT_DENY_WORDS
     assert loaded.word_start is True
@@ -3826,7 +3835,7 @@ def test_a_version_13_file_keeps_a_removed_version_14_word_out(tmp_path):
 
 
 def test_a_version_14_file_without_a_version_14_word_does_not_get_it_back(tmp_path):
-    text = render_default_settings().replace('    "recall",\n', "", 1)
+    text = version_text(14).replace('    "recall",\n', "", 1)
     assert '"recall"' not in text
     loaded = load_settings(write(tmp_path, text))
     assert "recall" not in loaded.deny_words
@@ -3861,7 +3870,7 @@ def test_policy_still_refuses_an_exception_equal_to_a_deny_word():
 
 
 def test_a_version_14_file_may_not_except_a_version_14_word(tmp_path):
-    text = render_default_settings().replace("except = []", 'except = ["recall"]', 1)
+    text = version_text(14).replace("except = []", 'except = ["recall"]', 1)
     refused(write(tmp_path, text), "[deny] except", "equals the deny word 'recall'")
 
 
@@ -3954,3 +3963,193 @@ def test_the_older_file_warning_names_the_entry_as_written(tmp_path):
         " to the deny list, drop it from [deny] except",
     )
     assert "bill my" not in loaded.deny_words
+
+
+# -- press_row_part_of_switch_rows (defaults version 15) -----------------------------
+
+ROW_PART_COMMENT = (
+    "# With true, a pressing crawl may press the TEXT part of a settings row\n"
+    "# that has a separate switch (Samsung One UI and AOSP rows of two fixed\n"
+    "# shapes), never the switch, and stops pressing such rows for the run when\n"
+    "# a switch changed or cannot be told. A switch that still moves under the\n"
+    "# press stays changed until someone sets it back. It counts only while\n"
+    "# skip_toggles, skip_two_target_rows and the tap window check are on; a row\n"
+    "# on a screen whose rotation is not 0 stays refused (see docs/safety.md).\n"
+    "press_row_part_of_switch_rows = false\n"
+)
+
+
+def test_the_row_part_key_is_new_in_version_15_and_off():
+    assert settings.DEFAULTS_VERSION == 15
+    assert settings._LATER_RULES["press_row_part_of_switch_rows"] == 15
+    assert settings._LATER_RULE_VALUES["press_row_part_of_switch_rows"] is False
+    assert guards.PRESS_ROW_PART_OF_SWITCH_ROWS is False
+    assert guards.Policy().press_row_part_of_switch_rows is False
+    fields = settings.Settings.__dataclass_fields__
+    assert fields["press_row_part_of_switch_rows"].default is False
+    # no list item came with it, and the first exception word is the next version
+    for table in (
+        "_DENY_WORDS",
+        "_DENY_EXCEPTIONS",
+        "_CONFIRM_WORDS",
+        "_IRREVERSIBLE_PHRASES",
+        "_REFUSE_KEYS",
+        "_REFUSE_PREFIXES",
+        "_EXACT_LABELS",
+    ):
+        assert [
+            item for version, item in getattr(settings, table) if version == 15
+        ] == []
+    assert settings._FIRST_EXCEPT == 16
+
+
+def test_the_generated_file_writes_the_row_part_key_off_in_the_rules_table():
+    text = render_default_settings()
+    assert "defaults_version = 15\n" in text
+    rules = text.split("[rules]\n")[1].split("[limits]")[0]
+    assert ROW_PART_COMMENT in rules
+    assert tomllib.loads(text)["rules"]["press_row_part_of_switch_rows"] is False
+
+
+@pytest.mark.parametrize("version", range(1, 15))
+def test_an_older_file_loads_the_row_part_rule_off(tmp_path, version):
+    loaded = load_settings(write(tmp_path, version_text(version)))
+    assert loaded.defaults_version == version
+    assert loaded.press_row_part_of_switch_rows is False
+    assert loaded.warnings == ()
+    policy = settings.policy_from_settings(loaded)
+    assert policy.press_row_part_of_switch_rows is False
+
+
+@pytest.mark.parametrize("version", range(1, 15))
+def test_an_older_file_may_turn_the_row_part_rule_on(tmp_path, version):
+    text = version_text(version)
+    assert "press_row_part_of_switch_rows" not in text
+    text = text.replace(
+        "[rules]\n", "[rules]\npress_row_part_of_switch_rows = true\n", 1
+    )
+    loaded = load_settings(write(tmp_path, text))
+    assert loaded.press_row_part_of_switch_rows is True
+    assert settings.policy_from_settings(loaded).press_row_part_of_switch_rows is True
+
+
+def test_the_version_12_file_reads_the_row_part_key_as_false(tmp_path):
+    text = V12_FILE.read_text(encoding="utf-8")
+    assert "defaults_version = 12\n" in text
+    assert "press_row_part_of_switch_rows" not in text
+    loaded = load_settings(write(tmp_path, text))
+    assert loaded.defaults_version == 12
+    (tmp_path / "now").mkdir()
+    current = load_settings(default_file(tmp_path / "now"))
+    assert (
+        dataclasses.replace(
+            loaded, source=current.source, defaults_version=CURRENT, word_start=True
+        )
+        == current
+    )
+
+
+def test_a_current_file_needs_the_row_part_key(tmp_path):
+    text = render_default_settings().replace(
+        "press_row_part_of_switch_rows = false\n", ""
+    )
+    refused(
+        write(tmp_path, text), "[rules] press_row_part_of_switch_rows", "is missing"
+    )
+
+
+@pytest.mark.parametrize("value", ["1", '"true"', "0", "[]"])
+def test_the_row_part_key_must_be_a_bool(tmp_path, value):
+    text = render_default_settings().replace(
+        "press_row_part_of_switch_rows = false",
+        f"press_row_part_of_switch_rows = {value}",
+    )
+    refused(
+        write(tmp_path, text),
+        "[rules] press_row_part_of_switch_rows",
+        "must be true or false",
+    )
+
+
+def test_the_row_part_key_reaches_the_policy_and_the_copy_keeps_it(tmp_path):
+    on = dataclasses.replace(
+        load_settings(default_file(tmp_path)), press_row_part_of_switch_rows=True
+    )
+    policy = settings.policy_from_settings(on)
+    assert policy.press_row_part_of_switch_rows is True
+    assert policy.with_deny_words(["zzz"]).press_row_part_of_switch_rows is True
+    assert (
+        guards.Policy().with_deny_words(["zzz"]).press_row_part_of_switch_rows is False
+    )
+    with pytest.raises(TypeError, match="press_row_part_of_switch_rows must be a bool"):
+        guards.Policy(press_row_part_of_switch_rows=1)  # ty: ignore[invalid-argument-type]
+
+
+def test_the_generated_file_differs_from_the_version_14_file_only_by_the_new_key():
+    # The generator writes every key, so version 15 adds the key (false) with its
+    # comment and moves defaults_version to 15; nothing else changes.
+    new = render_default_settings()
+    assert ROW_PART_COMMENT in new
+    restored = new.replace(ROW_PART_COMMENT, "").replace(
+        "defaults_version = 15", "defaults_version = 14"
+    )
+    assert restored == V14_FILE.read_text(encoding="utf-8")
+
+
+def test_a_version_6_disconnect_exception_credits_the_version_that_added_the_word(
+    tmp_path,
+):
+    text = version_text(6).replace("except = []", 'except = ["disconnect"]', 1)
+    refused(
+        write(tmp_path, text),
+        "[deny] except",
+        "current: 15; for example version 7 added forget and disconnect",
+    )
+
+
+def test_the_version_14_file_reads_the_row_part_key_as_false(tmp_path):
+    text = V14_FILE.read_text(encoding="utf-8")
+    assert "defaults_version = 14\n" in text
+    assert "press_row_part_of_switch_rows" not in text
+    loaded = load_settings(write(tmp_path, text))
+    assert loaded.defaults_version == 14
+    assert loaded.press_row_part_of_switch_rows is False
+    assert loaded.warnings == ()
+    # as on main: word-start matching and the 41 words of version 14
+    assert loaded.word_start is True
+    assert loaded.deny_words == DEFAULT_DENY_WORDS
+
+
+def test_the_version_13_file_reads_the_row_part_key_as_false(tmp_path):
+    text = V13_FILE.read_text(encoding="utf-8")
+    assert "defaults_version = 13\n" in text
+    assert "press_row_part_of_switch_rows" not in text
+    loaded = load_settings(write(tmp_path, text))
+    assert loaded.defaults_version == 13
+    assert loaded.press_row_part_of_switch_rows is False
+    # as on main: substring matching kept, the 41 words of version 14 added
+    assert loaded.word_start is False
+    assert loaded.warnings == ()
+    assert set(loaded.deny_words) == set(DEFAULT_DENY_WORDS)
+
+
+def test_the_new_key_changes_no_decision_of_a_version_14_or_13_file(tmp_path):
+    from tests.guards.helpers import el, reasons, run
+
+    old = settings.policy_from_settings(
+        load_settings(write(tmp_path, V13_FILE.read_text(encoding="utf-8")))
+    )
+    (tmp_path / "n").mkdir()
+    new = settings.policy_from_settings(
+        load_settings(write(tmp_path / "n", V14_FILE.read_text(encoding="utf-8")))
+    )
+    assert (
+        old.press_row_part_of_switch_rows is new.press_row_part_of_switch_rows is False
+    )
+    for label in ("Automatically", "Recorder", "Reject", "Design up", "Quickpay"):
+        assert reasons(run([el("e2", text=label)], policy=old), "e2") == (
+            "deny_word",
+        ), label
+    for label in ("Automatically", "Recorder", "Reject", "Design up"):
+        assert reasons(run([el("e2", text=label)], policy=new), "e2") == (), label
+    assert reasons(run([el("e2", text="Quickpay")], policy=new), "e2") == ("deny_word",)

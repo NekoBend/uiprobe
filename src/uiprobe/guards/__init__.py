@@ -198,6 +198,22 @@ Six crawl rules, each a separate check that a
   it is reported with one of these class names. A ``ProgressBar`` is not
   refused (it shows a value and takes no input).
 
+A switch row of one of two fixed shapes may be pressed at its text part when
+``Policy.press_row_part_of_switch_rows`` is on (default
+`PRESS_ROW_PART_OF_SWITCH_ROWS`, False) and ``skip_toggles``,
+``skip_two_target_rows`` and the tap window check are on too (a row on a screen
+whose rotation is not 0 stays refused): Samsung's row with ``:id/widget_frame``,
+``:id/switch_divider_normal`` and ``:id/switch_widget``, and AOSP's row with
+``:id/two_target_divider`` and ``:id/switchWidget``, exact structure and
+geometry in `uiprobe.guards.switchrows`. The row is then not refused for
+``toggle`` or ``two_target_row``, but only at its press point in the text part
+(halfway between the row's left edge and the divider, at the row's vertical
+centre, at least 24 pixels left of the divider and 30% of the row's width left
+of the switch, in no checkable and no divider, the row the deepest clickable
+element there); `Decision.point` is that point and `Decision.switch_row` is
+set. Every other rule applies at that point unchanged. A row of any other
+shape is refused as without the rule.
+
 Neither row rule sees a row with no structural sign: a saved Wi-Fi network
 row whose press reconnects, with no divider and no button inside, is still
 pressed.
@@ -443,6 +459,7 @@ from uiprobe.guards.constants import (  # noqa: F401
     MAX_ELEMENTS,
     MAX_SCROLL_AMOUNT,
     PERMISSION_PACKAGES,
+    PRESS_ROW_PART_OF_SWITCH_ROWS,
     REASONS,
     SCROLL_CONTAINER_CLASSES,
     SCROLL_POINT_CLASSES,
@@ -494,6 +511,7 @@ from uiprobe.guards.scroll import (
     scroll_target,
     scrolled_container_on,
 )
+from uiprobe.guards.switchrows import SwitchRow, find_switch_row, is_divider  # noqa: F401
 from uiprobe.guards.tree import (  # noqa: F401
     _CELLS_X,
     _CELLS_Y,
@@ -580,6 +598,7 @@ __all__ = [
     "MAX_ELEMENTS",
     "MAX_SCROLL_AMOUNT",
     "PERMISSION_PACKAGES",
+    "PRESS_ROW_PART_OF_SWITCH_ROWS",
     "REASONS",
     "SCROLL_CONTAINER_CLASSES",
     "SCROLL_POINT_CLASSES",
@@ -588,6 +607,7 @@ __all__ = [
     "Judgement",
     "Policy",
     "Reason",
+    "SwitchRow",
     "api36_fallback_areas",
     "changed_by_wheel",
     "container_key",

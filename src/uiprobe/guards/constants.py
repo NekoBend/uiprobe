@@ -529,6 +529,29 @@ _CHECKABLE: Final = "checkable"
 # The resource id suffix of the divider AOSP Settings draws between the two
 # targets of a two-target row (the row and its gear).
 _TWO_TARGET_DIVIDER: Final = ":id/two_target_divider"
+# The row-part rule (see `uiprobe.guards.switchrows`) knows two shapes of a row
+# with a text part and a switch of its own. The ids are fixed here, not a
+# setting: Samsung One UI Settings and AOSP Settings.
+_SWITCH_DIVIDER_NORMAL: Final = ":id/switch_divider_normal"
+_SWITCH_WIDGET: Final = ":id/switch_widget"
+_AOSP_SWITCH_WIDGET: Final = ":id/switchWidget"
+_WIDGET_FRAME: Final = ":id/widget_frame"
+_TITLE_ID: Final = ":id/title"
+_SWITCH_CLASS: Final = "android.widget.Switch"
+_SWITCH_DIVIDERS: Final = (_SWITCH_DIVIDER_NORMAL, _TWO_TARGET_DIVIDER)
+_SCROLLABLE: Final = "scrollable"
+# The text part of the row (its left edge to the divider's left edge) is at
+# least this share of the row's width, in percent, and this many pixels wide.
+_ROW_PART_MIN_SHARE_PERCENT: Final = 40
+_ROW_PART_MIN_PX: Final = 48
+# The press point lies at least this many pixels left of the divider, and at
+# least this share of the row's width, in percent, left of the switch (the
+# smallest measured on real rows was 40.3%).
+_ROW_PART_POINT_GAP_PX: Final = 24
+_ROW_PART_MIN_SWITCH_GAP_PERCENT: Final = 30
+# The default of `Policy.press_row_part_of_switch_rows` and of the settings key
+# `[rules] press_row_part_of_switch_rows`: the one place to change it.
+PRESS_ROW_PART_OF_SWITCH_ROWS: Final = False
 # The signs of a toolbar's up button (see the ``navigate_up`` rule).
 _UP_CLASSES: Final = ("ImageButton", "ImageView")
 _TOOLBAR_CLASS: Final = "Toolbar"
