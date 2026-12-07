@@ -23,6 +23,8 @@ from uiprobe.guards.words import (
     _is_builtin_word,
     _is_separator,
     _join,
+    _match_fold_char,
+    _raw_form_triple,
     _stands_alone,
     _tight_separators,
     _visible_starts,
@@ -79,10 +81,13 @@ _BUILTIN_EXCEPTION_KEYS: Final = frozenset(
 )
 
 
-# A traced form: the form, the index in the text of the character each form
-# character comes from, and whether that character begins a word (the
-# word-start rule, `_visible_starts`; only the joined form's flags are used).
-_TracedForm = tuple[str, list[int], list[bool]]
+# A traced form: the form; for each form character the index in the text of
+# the character it comes from, with the span of indexes it stands for once
+# widened over the combining accents next to it that the match fold dropped
+# (``(source, low, high)``, see `_fold_accents`); and whether that character
+# begins a word (the word-start rule, `_visible_starts`; only the joined
+# form's flags are used).
+_TracedForm = tuple[str, list[tuple[int, int, int]], list[bool]]
 
 
 def _fold_traced(
@@ -103,8 +108,9 @@ def _fold_traced(
 
 
 def _traced_forms(text: str) -> list[_TracedForm] | None:
-    """Return the three forms of an NFKC text, each with the index in `text`
-    of the character that every form character comes from and whether it
+    """Return the three forms of an NFKC text, with the match fold applied,
+    each with the index in `text` of the character that every form character
+    comes from (and its widened span, see `_TracedForm`) and whether it
     begins a word.
 
     The forms are built character by character the way `_form_triple` builds
@@ -125,30 +131,72 @@ def _traced_forms(text: str) -> list[_TracedForm] | None:
     plain = _fold_traced(visible)
     spaced = _fold_traced(separated)
     joined = [item for item in spaced if item[0] != " "]
-    traced = [
-        (
-            "".join(char for char, _, _ in items),
-            [index for _, index, _ in items],
-            [start for _, _, start in items],
-        )
-        for items in (plain, spaced, joined)
-    ]
+    # Checked before the match fold, so that the fold cannot make two forms
+    # that differ look alike (the trace would then be trusted where it is not).
+    raw = tuple(
+        "".join(char for char, _, _ in items) for items in (plain, spaced, joined)
+    )
+    if raw != _raw_form_triple(text):
+        return None
+    traced = [_fold_accents(items) for items in (plain, spaced, joined)]
     if tuple(form for form, _, _ in traced) != _form_triple(text):
         return None
     return traced
 
 
+def _fold_accents(items: Sequence[tuple[str, int, bool]]) -> _TracedForm:
+    """Apply the match fold (`uiprobe.guards.words._match_fold`) to a traced
+    form given as ``(char, source, start)`` items.
+
+    Each output character keeps the source and the start flag of the
+    character it comes from (only its first output character keeps the
+    flag). A character that folds to nothing (a combining accent) widens the
+    span of the output characters on both sides of it to its own source.
+    The widened span is used for a deny word whose unfolded form starts or
+    ends with such an accent (`_Word.edge_accent`): its hit then still holds
+    the characters it held before the fold, and cannot shrink into an
+    exception run that the unfolded hit reached out of. Any other hit holds
+    the same first and last source as before the fold.
+    """
+    chars: list[str] = []
+    spans: list[list[int]] = []
+    starts: list[bool] = []
+    pending: int | None = None
+    for char, source, start in items:
+        out = _match_fold_char(char)
+        if not out:
+            if spans:
+                spans[-1][2] = max(spans[-1][2], source)
+            pending = source if pending is None else pending
+            continue
+        low = source if pending is None else min(pending, source)
+        pending = None
+        for position, folded in enumerate(out):
+            chars.append(folded)
+            spans.append([source, low, source])
+            starts.append(start and position == 0)
+    return (
+        "".join(chars),
+        [(source, low, high) for source, low, high in spans],
+        starts,
+    )
+
+
 def _hit_outside(
     form: str,
-    sources: list[int],
+    sources: list[tuple[int, int, int]],
     word_form: str,
     runs: list[tuple[int, int]],
     starts: list[bool] | None = None,
+    *,
+    wide: bool = False,
 ) -> bool:
     """True when an occurrence of `word_form` in `form` is outside every run.
 
     With `starts` (the word starts of `form`), only an occurrence that begins
-    a word is looked at.
+    a word is looked at. `sources` holds the source and the widened span of
+    each character of `form` (see `_TracedForm`); with `wide` the widened
+    spans are used.
 
     `runs` are disjoint and in text order, and the sources of later
     occurrences do not start earlier (the traced forms keep text order), so
@@ -163,7 +211,12 @@ def _hit_outside(
             start = form.find(word_form, start + 1)
             continue
         span = sources[start : start + len(word_form)]
-        low, high = min(span), max(span)
+        if wide:
+            low = min(first for _, first, _ in span)
+            high = max(last for _, _, last in span)
+        else:
+            low = min(source for source, _, _ in span)
+            high = max(source for source, _, _ in span)
         while index < len(runs) and runs[index][1] <= low:
             index += 1
         if index == len(runs) or not runs[index][0] <= low or high >= runs[index][1]:
@@ -192,7 +245,14 @@ def _hit_counts(
     must also begin a word (see `_word_hit`), by the flags of its form."""
     use_starts = at_start and word.at_start
     return any(
-        _hit_outside(form, sources, word_form, runs, starts if use_starts else None)
+        _hit_outside(
+            form,
+            sources,
+            word_form,
+            runs,
+            starts if use_starts else None,
+            wide=word.edge_accent,
+        )
         for form, sources, starts in traced
         for word_form in word.forms
         if word_form
@@ -408,7 +468,12 @@ def _original_forms(value: str) -> list[_TracedForm] | None:
     if forms is None:
         return None
     return [
-        (form, [origin[i] for i in sources], starts) for form, sources, starts in forms
+        (
+            form,
+            [(origin[i], origin[low], origin[high]) for i, low, high in sources],
+            starts,
+        )
+        for form, sources, starts in forms
     ]
 
 

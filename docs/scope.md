@@ -61,7 +61,7 @@ Where it presses:
 
 What it does not press:
 
-- By default, anything with a deny word (`[deny] words`) in its text, description, hint or resource id. The built-in list has Japanese and English words for buying, paying, sending, deleting, signing in and out, turning things off and more. `[deny] except` and `[deny] except_phrases` let words and named rows through; both are empty by default.
+- By default, anything with a deny word (`[deny] words`) in its text, description, hint or resource id. The built-in list has Japanese, English, Chinese, Spanish and French words for buying, paying, sending, deleting, signing in and out, turning things off and more. `[deny] except` and `[deny] except_phrases` let words and named rows through; both are empty by default.
 - Confirm buttons (`[confirm] words`: "OK", "Yes", "Allow", ...) when a deny word is anywhere on the screen, and the positive button of a dialog (`refuse_dialog_confirm`, default `true`).
 - Every element of a screen that holds an irreversibility phrase (`[irreversible] phrases`: "cannot be undone", `元に戻せません`, ...), while `refuse_irreversible_screens` is `true` (the default).
 - By default, switches, checkboxes and radio buttons and rows that hold one (`skip_toggles`), and sliders and rows that hold one (`skip_sliders`), because a tap changes a value.

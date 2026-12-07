@@ -25,6 +25,7 @@ from uiprobe.guards.constants import (
 )
 from uiprobe.guards.switchrows import SwitchRow  # noqa: TC001 (a dataclass field)
 from uiprobe.guards.words import (
+    _check_deny_word,
     _check_no_conflict,
     _check_word,
     _confirm_form,
@@ -373,7 +374,9 @@ class Policy:
             # system UI, the fixed home apps); a refused entry cannot be built.
             # The target itself is checked where the target is known.
             check_also_target(None, self.also_target)
-        for word in (*self.deny_words, *self.confirm_words, *self.irreversible_phrases):
+        for word in (*self.deny_words, *self.irreversible_phrases):
+            _check_deny_word(word)
+        for word in self.confirm_words:
             _check_word(word)
         _check_except_phrases(self.except_phrases)
         _exception_keys(self.deny_exceptions)
@@ -409,7 +412,7 @@ class Policy:
         if isinstance(extra, str):
             msg = "extra deny words must be a collection of words, not one string"
             raise TypeError(msg)
-        added = tuple(_check_word(word) for word in extra)
+        added = tuple(_check_deny_word(word) for word in extra)
         merged = tuple(dict.fromkeys((*self.deny_words, *added)))
         added_forms = _deny_forms(added)
         exceptions = tuple(

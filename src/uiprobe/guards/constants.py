@@ -395,6 +395,127 @@ _ZH_HANT_DENY_WORDS: Final[tuple[str, ...]] = (
     "帳號",
 )
 
+# Spanish and French deny words, added in defaults version 16 (see
+# docs/crawl.md). Always on, no language switch. They are Latin words, so they
+# follow the word-start rule (`_visible_starts`): "enviar" does not find
+# "Reenviar", which is listed on its own. Deny matching ignores accents and
+# reads curly apostrophes as plain ones (`_match_fold`), so "regístrate" also
+# matches "REGISTRATE". A few are stems that catch the inflected forms
+# ("suscri", "achet", "abonn", "inscri"). Known over-blocks, accepted: "aceptar"
+# is also the Spanish OK button and "descartar" also Dismiss; "subir" also
+# matches "Subir volumen", "acceder" any "access", "commande" "Commandes
+# vocales", "abonn" "Abonnés" (followers), "importer" "Importer des contacts",
+# "relancer" a Retry, "supprimer" every Delete, Remove, Forget and Discard, and
+# "llamada" and "appel" call logs. Account and Empty are phrases, because the
+# bare words would refuse "Ten en cuenta", "Compte à rebours" and resource ids
+# such as "...provider" and "divider"; "vider" is a confirm word instead.
+_ES_DENY_WORDS: Final[tuple[str, ...]] = (
+    "compra",
+    "pagar",
+    "pago",
+    "pedido",
+    "suscri",
+    "registrarse",
+    "regístrate",
+    "enviar",
+    "publicar",
+    "compartir",
+    "eliminar",
+    "borrar",
+    "quitar",
+    "cerrar sesión",
+    "dar de baja",
+    "darse de baja",
+    "restablecer",
+    "informar",
+    "notificar",
+    "denunciar",
+    "bloquear",
+    "llamar",
+    "llamada",
+    "reenviar",
+    "retirar",
+    "donar",
+    "invitar",
+    "subir",
+    "responder",
+    "aceptar",
+    "acepto",
+    "instalar",
+    "desinstalar",
+    "descartar",
+    "prueba gratuita",
+    "reiniciar",
+    "deshacer",
+    "desactivar",
+    "inhabilitar",
+    "forzar",
+    "iniciar sesión",
+    "acceder",
+    "olvidar",
+    "desconectar",
+    "desvincular",
+    "desemparejar",
+    "apagar",
+    "revocar",
+    "expulsar",
+    "desmontar",
+    "carrito",
+    "cesta",
+    "mi cuenta",
+    "crear cuenta",
+)
+
+_FR_DENY_WORDS: Final[tuple[str, ...]] = (
+    "achat",
+    "achet",
+    "paiement",
+    "commande",
+    "abonn",
+    "inscri",
+    "envoyer",
+    "publier",
+    "partager",
+    "supprimer",
+    "effacer",
+    "retirer",
+    "déconnexion",
+    "désabonner",
+    "réinitialiser",
+    "signaler",
+    "bloquer",
+    "appel",
+    "renvoyer",
+    "transférer",
+    "virement",
+    "faire un don",
+    "importer",
+    "téléverser",
+    "répondre",
+    "désinstaller",
+    "vider la corbeille",
+    "vider le cache",
+    "vider le stockage",
+    "vider les données",
+    "vider le panier",
+    "essai gratuit",
+    "redémarrer",
+    "relancer",
+    "désactiver",
+    "forcer",
+    "se connecter",
+    "oublier",
+    "déconnecter",
+    "dissocier",
+    "éteindre",
+    "révoquer",
+    "éjecter",
+    "démonter",
+    "panier",
+    "mon compte",
+    "créer un compte",
+)
+
 DEFAULT_DENY_WORDS: Final[tuple[str, ...]] = (
     _BASE_DENY_WORDS
     + _EXTRA_DENY_WORDS
@@ -406,6 +527,8 @@ DEFAULT_DENY_WORDS: Final[tuple[str, ...]] = (
     + _ZH_SHARED_DENY_WORDS
     + _ZH_HANS_DENY_WORDS
     + _ZH_HANT_DENY_WORDS
+    + _ES_DENY_WORDS
+    + _FR_DENY_WORDS
 )
 
 # Built-in exception words (see `word_matches`): none, so the defaults decide
@@ -467,6 +590,33 @@ DIALOG_ONLY_EXACT_LABELS: Final[tuple[str, ...]] = (
     "オン",
 )
 
+# Confirm words added in defaults version 16: Spanish, French and Simplified
+# Chinese ("同意" is already listed above). A word that ends in a Latin letter
+# needs a boundary after it ("sí" does not match "Sílaba"); one that ends in a
+# Chinese character needs none, like the Japanese words, because the CJK
+# ideographs are in `_JAPANESE_RANGES` ("确定" matches "确定删除"). "vider" stands
+# for the French Clear and Empty buttons ("Vider le cache"), which are no deny
+# word on their own (see `_FR_DENY_WORDS`).
+_LATER_CONFIRM_WORDS: Final[tuple[str, ...]] = (
+    "sí",
+    "confirmar",
+    "continuar",
+    "permitir",
+    "aplicar",
+    "listo",
+    "oui",
+    "confirmer",
+    "continuer",
+    "autoriser",
+    "appliquer",
+    "terminé",
+    "vider",
+    "确定",
+    "确认",
+    "继续",
+    "允许",
+)
+
 # Labels of buttons that confirm what the screen asks for.
 CONFIRM_WORDS: Final[tuple[str, ...]] = (
     "OK",
@@ -490,6 +640,7 @@ CONFIRM_WORDS: Final[tuple[str, ...]] = (
     "apply",
     "done",
     *DIALOG_ONLY_CONFIRM_WORDS,
+    *_LATER_CONFIRM_WORDS,
 )
 
 # The resource id of the positive button of a platform dialog, ``button1``
@@ -661,3 +812,8 @@ _HALF_WIDTH_VOICED: Final = frozenset("\uff9e\uff9f")
 _APOSTROPHES: Final = str.maketrans(
     {"\u2018": "'", "\u2019": "'", "\u201b": "'", "\u02bc": "'", "\u2032": "'"}
 )
+# The combining marks that deny matching drops (`_match_fold`): the block
+# Combining Diacritical Marks, which holds the accents of Latin text. Kana
+# voiced sound marks (U+3099, U+309A) and the marks of other scripts are
+# outside it, so Japanese, Chinese and other scripts match as before.
+_ACCENT_MARKS: Final = (0x0300, 0x036F)
