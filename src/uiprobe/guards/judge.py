@@ -502,18 +502,23 @@ class _Judge:
         word and whose subtree holds the element, or ``_NONE``.
 
         The scope is the subtree of the highest clickable element at or above
-        it. The joined text of every clickable element in that subtree is
-        matched, the root first, then in document order; the first one with a
-        hit is returned. (A hit in a subtree's joined text need not be in the
-        ancestor's: a longer exception word, or a character composed across
-        the joint, can form there. This is done with or without exception
-        words, so that dropping one never matches less.)
+        it. Without exception words its joined text is enough, as in defaults
+        version 15 (the readings of `_joined_word` only add hits to that
+        version's). With exception words that does not hold (a longer
+        exception word can form in the ancestor's text), so the joined text of
+        every clickable element in that subtree is matched as well, the root
+        first, then in document order; the first one with a hit is returned.
+        The exception words of the reading without the fold are those of
+        version 15 (`Policy.deny_exceptions`), so this is done whenever that
+        version did it.
         """
         root = self.top[i]
         if root == -1:
             return _NONE
         if self.joined_hit(root) is not None:
             return root
+        if not self.matcher.excuses:
+            return _NONE
         if root not in self._joined_below:
             self._joined_below[root] = next(
                 (

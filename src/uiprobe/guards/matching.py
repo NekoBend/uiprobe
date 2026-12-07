@@ -561,6 +561,20 @@ class _Matcher:
     def match_joined(self, parts: Sequence[str]) -> str | None:
         """Return the first deny word that counts in the joined text of the
         field values `parts` (see `_Joined`), or None."""
+        if not self.excuses:
+            # Without exception words a hit in either reading counts: match
+            # each reading's text as one value (cached, like any field).
+            seen: set[str] = set()
+            for separators in ([" "] * len(parts), _tight_separators(parts)):
+                separators[0] = ""
+                text, _ = _join(parts, separators)
+                if text in seen:
+                    continue
+                seen.add(text)
+                word = self.match_text(text, excuse=False)
+                if word is not None:
+                    return word
+            return None
         joined = _Joined(parts, self._excuser, self._folds, self._folded_excuser)
         return next(
             (

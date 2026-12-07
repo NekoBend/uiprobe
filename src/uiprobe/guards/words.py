@@ -305,6 +305,13 @@ def _check_folds(word: str) -> None:
         raise ValueError(msg)
 
 
+# Words that passed `_check_deny_word` (every `Policy` checks the same few
+# hundred default words again). Bounded, so that words a caller makes up
+# cannot grow it without end.
+_CHECKED_DENY_WORDS: set[str] = set()
+_MAX_CHECKED_DENY_WORDS: Final = 4096
+
+
 def _check_deny_word(word: str) -> str:
     """Check a deny word or an irreversibility phrase (`_check_word` and
     `_check_folds`).
@@ -313,8 +320,12 @@ def _check_deny_word(word: str) -> str:
         ValueError: The word is empty after normalization or holds nothing
             but combining accents and spaces.
     """
+    if type(word) is str and word in _CHECKED_DENY_WORDS:
+        return word
     _check_word(word)
     _check_folds(word)
+    if type(word) is str and len(_CHECKED_DENY_WORDS) < _MAX_CHECKED_DENY_WORDS:
+        _CHECKED_DENY_WORDS.add(word)
     return word
 
 
@@ -670,6 +681,9 @@ def _check_no_conflict(
     Raises:
         ValueError: An exception word equals a deny word (any of its forms).
     """
+    exceptions = tuple(exceptions)
+    if not exceptions:
+        return
     deny_forms = _deny_forms(deny_words, fold=fold)
     for exception in exceptions:
         word = _exception_conflict(exception, deny_forms, fold=fold)
