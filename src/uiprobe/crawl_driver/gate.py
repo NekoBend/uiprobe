@@ -372,7 +372,9 @@ class _GateMixin(_RunState):
             return seen.observation
         # The gate's own dump failed and nothing happened to the pin during
         # its reads: a clean failed dump (Policy.on_unreadable_screen).
-        return replace(seen.observation, reads_intact=True)
+        if not self.dump_clean:
+            return seen.observation  # a timeout: never clean
+        return replace(seen.observation, reads_intact=True, epoch=self.gate_epoch)
 
     def gate(
         self, action: Action, observation: Observation | None

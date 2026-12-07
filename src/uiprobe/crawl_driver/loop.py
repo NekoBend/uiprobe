@@ -246,12 +246,6 @@ class _LoopMixin(_RunState):
             # Taken back by the engine: the crawl goes on from a fresh read.
             self.withdrawn = False
             return INTERRUPTED if self._stop_seen else None
-        if blind:
-            self.unreadable_screens += 1
-            if refused is None and isinstance(action, Back):
-                self.unreadable_backs += 1
-            elif refused is None:
-                self.unreadable_relaunches += 1
         if refused == _HALF_RELAUNCH:
             return STOP_NOT_SENT  # the summary already says what happened
         if refused in (NOT_SENT_STOPPED, NOT_SENT_TIME_LIMIT, NOT_SENT_START):

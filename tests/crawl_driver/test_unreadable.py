@@ -24,6 +24,7 @@ from tests.crawl_driver.helpers import (
     run,
 )
 from uiprobe.crawl import Back, Limits, Observation
+from uiprobe.crawl_driver import crawl as crawl_run
 from uiprobe.crawl_tree import read_tree
 from uiprobe.errors import AdbError, DumpError
 from uiprobe.guards import Policy
@@ -240,11 +241,14 @@ def _dump_with(device: Device, monkeypatch, error, *, move: bool) -> None:
 
 
 @pytest.mark.parametrize("policy", [RELAUNCH, BACK])
+@pytest.mark.parametrize("move", [True, False], ids=["epoch_moved", "epoch_kept"])
 def test_a_dump_timeout_keeps_the_stop(
-    tmp_path, device, android, clock, monkeypatch, policy
+    tmp_path, device, android, clock, monkeypatch, policy, move
 ):
+    # A timeout always moves the epoch on a real device; even one that did not
+    # is never counted as clean.
     timeout = DumpError("uiautomator dump timed out", details={"reason": "timeout"})
-    _dump_with(device, monkeypatch, timeout, move=True)
+    _dump_with(device, monkeypatch, timeout, move=move)
     out = tmp_path / "run"
     result = run(device, clock, out, policy=policy)
     assert result.stop_reason == "dump_failed_repeatedly"
@@ -479,3 +483,149 @@ def test_the_limits_of_the_run_still_hold(tmp_path, device, android):
     )
     assert result.stop_reason == "max_actions"
     assert _keys(android) == []
+
+
+# -- the streak is bound to the pin epoch and the app in front -------------------------
+
+
+def _count_failed_dumps(device, monkeypatch) -> dict[str, int]:
+    """Count the dumps that failed (a failed dump is ``None`` to the driver)."""
+    real = device.dump
+    counts = {"failed": 0}
+
+    def dump():
+        try:
+            return real()
+        except DumpError:
+            counts["failed"] += 1
+            raise
+
+    monkeypatch.setattr(device, "dump", dump)
+    return counts
+
+
+@pytest.mark.parametrize("policy", [RELAUNCH, BACK])
+def test_failed_reads_at_epochs_0_0_1_send_nothing(
+    tmp_path, device, android, clock, monkeypatch, policy
+):
+    # The device is proven again between the second and the third failed
+    # read (the pin check moves the epoch before the third read begins): the
+    # third read is clean at its own epoch, and the run stops as before.
+    android.make_unreadable("browse")
+    counts = _count_failed_dumps(device, monkeypatch)
+    real_check = device.check_pin
+    moved = {"done": False}
+
+    def check_pin(*args, **kwargs):
+        if counts["failed"] == 2 and not moved["done"]:
+            moved["done"] = True
+            device._epoch += 1  # an event on the pin, proven the same device
+        return real_check(*args, **kwargs)
+
+    monkeypatch.setattr(device, "check_pin", check_pin)
+    out = tmp_path / "run"
+    result = run(device, clock, out, policy=policy)
+    assert moved["done"]
+    assert result.stop_reason == "dump_failed_repeatedly"
+    assert _keys(android) == []
+    assert android.stopped == [SHOP]
+    assert result.unreadable_screens == 0
+
+
+@pytest.mark.parametrize("policy", [RELAUNCH, BACK])
+@pytest.mark.parametrize("front", ["com.example.other", None])
+@pytest.mark.parametrize("which", [1, 2, 3])
+def test_a_changed_or_unknown_app_in_front_on_one_read_keeps_the_stop(
+    tmp_path, device, android, clock, monkeypatch, policy, front, which
+):
+    android.make_unreadable("browse")
+    counts = _count_failed_dumps(device, monkeypatch)
+    real = device.foreground
+
+    def foreground():
+        # the foreground is read right after the dump of each observation
+        if counts["failed"] == which and android.screen.name == "browse":
+            return front
+        return real()
+
+    monkeypatch.setattr(device, "foreground", foreground)
+    result = run(device, clock, tmp_path / "run", policy=policy)
+    assert result.stop_reason == "dump_failed_repeatedly"
+    assert _keys(android) == []
+    assert android.stopped == [SHOP]
+
+
+# -- the BACK itself: counted and the watch ended before the pause ---------------------
+
+
+def test_ctrl_c_in_the_pause_after_a_blind_back_still_counts_it(
+    tmp_path, device, android
+):
+    android.make_unreadable("browse")
+    clock = Clock()
+
+    def sleep(seconds):
+        if any(i.kind == "key" for i in android.inputs):
+            raise KeyboardInterrupt
+        clock.sleep(seconds)
+
+    out = tmp_path / "run"
+    with pytest.raises(KeyboardInterrupt):
+        crawl_run(
+            device,
+            SHOP,
+            out,
+            policy=BACK,
+            limits=Limits(),
+            settle=0.5,
+            clock=clock.monotonic,
+            sleep=sleep,
+        )
+    assert _keys(android) == ["browse"]
+    assert _summary_notes(out)[0] == (
+        "screens that could not be read (3 failed dumps in a row): 1;"
+        " BACK sent 1, app restarted 0"
+    )
+
+
+def test_an_open_switch_row_watch_ends_when_the_blind_back_is_sent(
+    tmp_path, device, android, clock, monkeypatch
+):
+    from uiprobe.crawl import CrawlEngine
+
+    android.make_unreadable("browse")
+    order: list[str] = []
+    real = CrawlEngine.interrupt_row_parts
+
+    def interrupt(self, reason):
+        order.append(f"interrupt: {reason}")
+        return real(self, reason)
+
+    monkeypatch.setattr(CrawlEngine, "interrupt_row_parts", interrupt)
+
+    def sleep(seconds):
+        if any(i.kind == "key" for i in android.inputs):
+            order.append("pause")
+        clock.sleep(seconds)
+
+    crawl_run(
+        device,
+        SHOP,
+        tmp_path / "run",
+        policy=BACK,
+        limits=Limits(),
+        settle=0.5,
+        clock=clock.monotonic,
+        sleep=sleep,
+    )
+    assert order[0] == "interrupt: a screen could not be read"
+    assert order[1] == "pause"  # before the pause and before any read after it
+
+
+def test_a_recovery_drops_the_scroll_a_read_would_be_written_under(
+    tmp_path, device, android, clock
+):
+    driver, observation = _blind(tmp_path, device, android, clock)
+    driver.scrolled = 5  # a scroll whose result screen was never read
+    driver.send(Back(), observation)
+    assert driver.scrolled is None

@@ -24,9 +24,15 @@ class _ObserveMixin(_RunState):
     """Reading the screen and recording the transitions."""
 
     def dump(self) -> Screen | None:
+        """The screen, or None for a failed dump; `dump_clean` then says
+        whether the failure may count toward Policy.on_unreadable_screen (not
+        a timeout)."""
+        self.dump_clean = True
         try:
             screen: Screen | None = self.device.dump()
-        except DumpError:
+        except DumpError as error:
+            # A timeout says nothing about the screen: never a clean failure.
+            self.dump_clean = error.details.get("reason") != "timeout"
             return None
         if screen is not None and not _ids_unique(screen):
             # The engine counts a screen whose element ids are not unique as
@@ -71,7 +77,11 @@ class _ObserveMixin(_RunState):
         # A failed dump is clean when uiautomator itself said it failed (or the
         # ids were not unique) and nothing happened to the pin during these
         # reads; a timeout always moves the epoch (`Device._call`).
-        intact = screen is None and self.device.pin_epoch == self.epoch_seen
+        intact = (
+            screen is None
+            and self.dump_clean
+            and self.device.pin_epoch == self.epoch_seen
+        )
         if screen is not None:
             self.last_screen_id = screen.screen_id
             self.last_read = screen
@@ -79,7 +89,12 @@ class _ObserveMixin(_RunState):
         self.last_foreground = foreground
         self.check_row_part_epoch()
         observation = Observation(
-            screen, foreground, keyboard, self.now(), reads_intact=intact
+            screen,
+            foreground,
+            keyboard,
+            self.now(),
+            reads_intact=intact,
+            epoch=self.epoch_seen if intact else None,
         )
         self.record(_Seen(observation, focus), self.epoch_seen)
         return observation

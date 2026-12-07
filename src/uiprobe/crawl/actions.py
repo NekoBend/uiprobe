@@ -139,10 +139,12 @@ class Observation:
     ``reads_intact`` (default False) says that a failed dump failed cleanly:
     ``uiautomator dump`` itself reported a failure (or the hierarchy had
     element ids that are not unique) and nothing happened to the device's
-    connection during the reads (the driver sets it; a timeout always moves
-    the connection's epoch, so it is never clean). Only 3 clean failed dumps in
-    a row let ``Policy.on_unreadable_screen`` act; with the default False the
-    engine stops as it always did. It is ignored when the screen was read.
+    connection during the reads (the driver sets it; a timeout is never
+    clean). ``epoch`` (default None) is the pin epoch sampled before the reads
+    began and unchanged after them. Only 3 clean failed dumps in a row with the
+    same ``epoch`` and the target app itself as ``foreground`` let
+    ``Policy.on_unreadable_screen`` act; with the defaults the engine stops as
+    it always did. Both are ignored when the screen was read.
 
     Raises (on construction):
         TypeError: a field has the wrong type.
@@ -154,6 +156,7 @@ class Observation:
     keyboard_shown: bool | None
     now: float
     reads_intact: bool = False
+    epoch: int | None = None
 
     def __post_init__(self) -> None:
         if self.screen is not None and not isinstance(self.screen, Screen):
@@ -170,6 +173,11 @@ class Observation:
         _check_clock("now", self.now)
         if not isinstance(self.reads_intact, bool):
             msg = "reads_intact must be a bool"
+            raise TypeError(msg)
+        if self.epoch is not None and (
+            isinstance(self.epoch, bool) or not isinstance(self.epoch, int)
+        ):
+            msg = "epoch must be an int or None"
             raise TypeError(msg)
 
 

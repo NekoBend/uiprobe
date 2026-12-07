@@ -74,8 +74,9 @@ a screen that could not be read (``Policy.on_unreadable_screen`` ``"back"``,
 a blind BACK) also needs the keyboard hidden, the foreground and the focused
 window's owner both the app itself, and that window of user 0 with its owner
 uid read and equal to the app's uid read at the start and again in the gate
-(`_Run.blind_back`); the observation it was chosen on must have been read
-without an event on the pin (``Observation.reads_intact``). The table of
+(`_Run.blind_back`); the 3 observations it was chosen on must have been read
+without an event on the pin, at one epoch (``Observation.reads_intact`` and
+``Observation.epoch``). The table of
 checks per action is in docs/python.md. After the decision nothing else runs
 before the input. An action refused as ``device_reconnected`` (by the gate,
 or because the device had to be proven again right before the input) is taken

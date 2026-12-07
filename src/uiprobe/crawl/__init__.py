@@ -174,15 +174,18 @@ where screen ids change are listed under the stated limits below.
   element ids are not unique (judge refuses such a hierarchy), asks for a
   re-read; 3 failed dumps in a row stop with ``dump_failed_repeatedly``.
   ``Policy.on_unreadable_screen`` ``"relaunch"`` or ``"back"`` acts instead,
-  but only when all 3 were clean (``Observation.reads_intact``) and the
-  foreground is known: ``"relaunch"`` returns `Relaunch`, ``"back"`` returns
-  `Back` when the target itself is in front with the keyboard known to be
-  hidden, ``Policy.check_tap_window`` on and fewer than ``BACK_LIMIT`` BACKs in
-  a row (shared with BACKs on other apps' screens), else `Relaunch`. The
-  action is not navigation, has ``Transition.from_unreadable`` and no
+  but only when the 3 are one clean streak (``Observation.reads_intact``, the
+  same ``Observation.epoch``, the target itself as foreground in each):
+  ``"relaunch"`` returns `Relaunch`, ``"back"`` returns `Back` when the
+  keyboard is known to be hidden, ``Policy.check_tap_window`` is on, fewer
+  than ``BACK_LIMIT`` BACKs were sent in a row (shared with BACKs on other
+  apps' screens) and fewer than ``BACK_LIMIT`` such BACKs since the last
+  readable target screen (a relaunch does not reset it), else `Relaunch`.
+  The action is not navigation, has ``Transition.from_unreadable`` and no
   ``from_screen_id``; the tap that led there is recorded once with
-  ``unreadable_next_screen`` and is never handed out again on that activity
-  (a scroll that led there blocks its container). With ``"stop"`` (the
+  ``unreadable_next_screen`` and its fingerprint is never handed out again
+  (a scroll that led there blocks its container); `CrawlEngine.withdraw`
+  keeps that mark and does not bring the streak back. With ``"stop"`` (the
   default) nothing of this happens.
 * Clock. ``now`` and ``started_at`` must be numbers of seconds at least 0 and
   below 2**40, so the deadline arithmetic in floats stays exact to well under

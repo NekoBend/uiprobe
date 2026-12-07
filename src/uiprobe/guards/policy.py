@@ -310,7 +310,9 @@ class Policy:
     field existed. ``"relaunch"`` restarts the app (force-stop, then start).
     ``"back"`` presses BACK when the app itself is in front, owns the input
     focus and shows no keyboard (the driver checks more, see
-    `uiprobe.crawl_driver`), and restarts the app otherwise; that BACK goes to
+    `uiprobe.crawl_driver`), and restarts the app otherwise; both act only
+    when the 3 failed reads were clean, at one pin epoch and with the app
+    itself in front; that BACK goes to
     a screen that nobody could read or judge, so the app may act on it. One of
     `UNREADABLE_SCREEN_ACTIONS`.
 

@@ -143,6 +143,8 @@ class _RunState:
         self.last_read: Screen | None = None
         self.failed_after: int | None = None
         self.blind = False
+        # Whether the last failed dump may count as clean (not a timeout).
+        self.dump_clean = True
         self.unreadable_screens = 0
         self.unreadable_backs = 0
         self.unreadable_relaunches = 0
@@ -183,6 +185,9 @@ class _RunState:
             self, focus: FocusedWindow, fresh: PackageUid | None
         ) -> dict[str, str | int] | None: ...
         def unreadable_note(self) -> str | None: ...
+        def note_blind(
+            self, action: Action, observation: Observation | None
+        ) -> None: ...
         def refused_tap(
             self, action: Tap | Scroll, screen: Screen | None, seen: _Seen
         ) -> Observation | None: ...

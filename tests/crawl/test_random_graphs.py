@@ -351,6 +351,7 @@ class _UnreadablePhone(Phone):
                 keyboard_shown=False,
                 now=self.clock,
                 reads_intact=True,
+                epoch=0,
             )
         return super().observe(dump_ok=dump_ok)
 
@@ -359,6 +360,7 @@ def test_random_graphs_with_unreadable_screens_terminate_and_keep_the_rules() ->
     from dataclasses import replace
 
     rng = random.Random(20261207)  # noqa: S311
+    recoveries = 0
     for _ in range(300):
         nodes = random_graph(rng)
         names = [n.name for n in nodes]
@@ -371,8 +373,12 @@ def test_random_graphs_with_unreadable_screens_terminate_and_keep_the_rules() ->
         action = eng.start()
         phone.send(action)
         failures = 0
+        blind = 0  # BACKs on screens nobody read since a readable app screen
         for _ in range(3000):
             observation = phone.observe()
+            screen = observation.screen
+            if screen is not None and screen.package == observation.foreground == PKG:
+                blind = 0
             action = eng.next(observation)
             if isinstance(action, Stop):
                 break
@@ -388,6 +394,8 @@ def test_random_graphs_with_unreadable_screens_terminate_and_keep_the_rules() ->
                 if isinstance(action, Back):
                     assert mode == "back"
                     assert observation.foreground == PKG
+                    blind += 1
+                    assert blind <= 2  # relaunches in between included
             failures = 0
             if isinstance(action, Tap):
                 check_tap(action, observation, policy)
@@ -401,3 +409,5 @@ def test_random_graphs_with_unreadable_screens_terminate_and_keep_the_rules() ->
         assert eng.actions_sent <= limits.actions
         if mode == "stop":
             assert not any(t.from_unreadable for t in eng.records.transitions)
+        recoveries += sum(t.from_unreadable for t in eng.records.transitions)
+    assert recoveries  # the rule was exercised
