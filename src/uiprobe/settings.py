@@ -835,7 +835,7 @@ def render_default_settings() -> str:
         "# that has a separate switch (Samsung One UI and AOSP rows of two fixed",
         "# shapes), never the switch, and stops pressing such rows for the run when",
         "# a switch changed or cannot be told. A switch that still moves under the",
-        "# press stays changed until someone sets it back. It counts only while",
+        "# press may stay changed until someone sets it back. It counts only while",
         "# skip_toggles, skip_two_target_rows and the tap window check are on; a row",
         "# on a screen whose rotation is not 0 stays refused (see docs/safety.md).",
         f"press_row_part_of_switch_rows = {_toml_bool(PRESS_ROW_PART_OF_SWITCH_ROWS)}",

@@ -254,7 +254,7 @@ What the crawl watches (best effort: it notices a change where its reads allow i
 
 Known gaps, where a change can go unnoticed: a switch moving under the point at the instant of the tap is flipped; identity can be lost (renamed or swapped rows); a popup of the same app in another window is not told apart from the app window; a change after a scroll or a reconnect may not be compared; and a switch without a `checked` attribute may be read as unchanged. See [The text part of a switch row](safety.md#the-text-part-of-a-switch-row).
 
-The crawl never presses a switch and never switches one back. A switch that changed stays changed until someone sets it back.
+The crawl never presses a switch and never switches one back. A switch that changed may stay changed until someone sets it back.
 
 Checked on a real device. The press points were tried by hand on a Galaxy Z Flip8 with Android 17, on three rows: "Eye comfort shield", "Edge panels" and the "Sleeping" schedule of Do not disturb. For each, the preview with the setting on listed the row with its press point in the text part (left of the switch), the tap at that point opened the row's page (for "Edge panels", a page of another app), and every switch on the page read the same afterwards, after BACK, at 2 and at 4 seconds. The preview listed these rows only with the setting on. The crawl itself (the re-check before the send, the tap window check and the switch watch) has not yet been run on a real device.
 
