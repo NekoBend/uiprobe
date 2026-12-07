@@ -265,18 +265,55 @@ def test_a_field_with_text_gets_the_text_added(fake_adb):
     assert shown(android) == "abc日本"
 
 
-def test_a_field_whose_text_is_its_hint_is_not_verified(android, fake_adb, capsys):
-    # The text equals the hint: it may be the hint of an empty field or typed
-    # text, and the dump cannot tell; the paste worked in this fake, but the
-    # check does not guess.
+def test_a_field_whose_text_is_its_hint_is_replaced_by_the_paste(android, fake_adb):
+    # The text equals the hint: the placeholder shown as text. After the paste
+    # the field shows exactly the pasted text, so the paste replaced it.
     android._screens["main"] = form(query(text="Search"))[0]
-    error = failure(capsys, fake_adb)
-    assert error["details"]["reason"] == "not_verified"
-    assert error["details"]["why"] == "hint_ambiguous"
+    Device(adb_server=fake_adb.address).paste_text(JAPANESE, package=SHOP)
     assert shown(android) == JAPANESE
 
 
-def test_an_older_dump_without_hints_is_not_verified(fake_adb, capsys):
+def test_a_placeholder_followed_by_the_paste_is_not_verified(android, fake_adb, capsys):
+    android._screens["main"] = form(query(text="Search"))[0]
+    android.paste_transform = lambda _old, clip: "Search" + clip
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 14
+    details = error_of(out)["details"]
+    assert (details["reason"], details["why"]) == ("not_verified", "hint_ambiguous")
+
+
+def test_a_placeholder_replaced_by_another_text_is_not_a_success(
+    android, fake_adb, capsys
+):
+    android._screens["main"] = form(query(text="Search"))[0]
+    android.paste_transform = lambda _old, _clip: "something else"
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 14
+    assert error_of(out)["details"]["reason"] in {"text_differs", "not_verified"}
+    assert JAPANESE not in out
+
+
+def test_a_selected_field_is_not_judged_as_a_replaced_placeholder(fake_adb, capsys):
+    android = FakeAndroid(
+        fake_adb,
+        SERIAL,
+        form(
+            El(
+                (10, 100, 300, 160), text="Search", hint="Search", rid=FIELD, cls=EDIT,
+                focusable=True, focused=True, selected=True,
+            )
+        ),
+        start="main",
+        clipboard=True,
+        transport_id=7,
+    )  # fmt: skip
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 14
+    assert shown(android) == JAPANESE
+    assert error_of(out)["details"]["reason"] in {"not_verified", "text_differs"}
+
+
+def test_an_older_dump_with_a_placeholder_is_replaced_by_the_paste(fake_adb):
     android = FakeAndroid(
         fake_adb, SERIAL, form(query(text="", hint="Search")), start="main",
         api=24, clipboard=True, transport_id=7,
@@ -284,9 +321,7 @@ def test_an_older_dump_without_hints_is_not_verified(fake_adb, capsys):
     android.hint_as_text = True
     assert b' hint="' not in android.render_xml()
     assert b'text="Search"' in android.render_xml()
-    error = failure(capsys, fake_adb)
-    assert error["details"]["reason"] == "not_verified"
-    assert error["details"]["why"] == "hint_ambiguous"
+    Device(adb_server=fake_adb.address).paste_text(JAPANESE, package=SHOP)
     assert shown(android) == JAPANESE
 
 
@@ -2892,15 +2927,32 @@ def test_a_field_with_another_attribute_is_not_the_same_after(difference):
     assert not _same_after(before, other)
 
 
-def test_the_api36_dumps_still_cannot_tell_a_placeholder_from_text():
-    from uiprobe.device.clipboard import _judge_paste
+def test_the_api36_first_paste_replaced_the_placeholder():
+    from uiprobe.device.clipboard import _placeholder_replaced, _same_after
 
     before = field_from("api36_before.xml", hints=True)
     after = field_from("api36_after.xml", hints=True)
     assert before.element.text == before.element.hint  # the placeholder as text
     sent = after.element.text
-    outcome = _judge_paste(sent, before.texts, (sent,))
-    assert (outcome.kind, outcome.why) == ("unverified", "hint_ambiguous")
+    assert _same_after(before, after)
+    assert _placeholder_replaced(before, after, sent)
+    # the placeholder followed by the paste, or another text, is not that
+    assert not _placeholder_replaced(
+        before,
+        replace(after, element=replace(after.element, text="Search settings" + sent)),
+        sent,
+    )
+    assert not _placeholder_replaced(before, after, "something else")
+
+
+def test_the_api28_first_paste_replaced_the_placeholder():
+    from uiprobe.device.clipboard import _placeholder_replaced, _same_after
+
+    before = field_from("api28_before.xml", hints=False)
+    after = field_from("api28_after_pasted_once.xml", hints=False)
+    assert _same_after(before, after)
+    assert _placeholder_replaced(before, after, after.element.text)
+    assert not _placeholder_replaced(before, after, "something else")
 
 
 def test_the_hintless_dump_of_a_second_paste_is_verified_by_its_plain_sum():
@@ -2949,15 +3001,6 @@ def test_a_hintless_dump_never_judges_a_cut_or_a_difference(fake_adb, capsys):
     assert code == 14
     details = error_of(out)["details"]
     assert (details["reason"], details["why"]) == ("not_verified", "hint_ambiguous")
-
-
-def test_a_hintless_first_paste_into_a_placeholder_is_not_verified(fake_adb, capsys):
-    android = old_android(fake_adb, text="", hint="Search")
-    android.hint_as_text = True
-    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
-    assert code == 14
-    assert error_of(out)["details"]["why"] == "hint_ambiguous"
-    assert shown(android) == JAPANESE
 
 
 def test_the_clear_button_that_narrows_the_field_does_not_fail_the_check(fake_adb):

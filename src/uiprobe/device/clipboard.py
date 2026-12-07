@@ -1138,6 +1138,8 @@ class _ClipboardMixin(_DeviceState):
         # attributes are compared here.
         if not _same_after(fresh, now):
             raise self._not_verified("field_changed", numbers, None)
+        if _placeholder_replaced(fresh, now, sent):
+            return
         if not fresh.hints_listed:
             # No element of this dump has a hint attribute (before Android 13
             # or so): a hint cannot be told from typed text, so only the plain
@@ -1255,6 +1257,27 @@ def _window_content(
             (text, e.content_desc, e.hint, e.class_name, e.resource_id, bounds, flags)
         )
     return tuple(content)
+
+
+def _placeholder_replaced(fresh: _Field, now: _Field, sent: str) -> bool:
+    """Whether the paste replaced the placeholder of an empty field.
+
+    Before the key the field showed a text that is its placeholder: the text
+    equals its listed hint or, on a dump without any hint attribute, it is
+    simply the text shown in the first check and the pre-key dump. After the
+    paste the field shows exactly the pasted text, so the placeholder is gone
+    and the paste stands in its place. Accepted limit: a field whose real text
+    equals its placeholder, fully selected, is judged as empty; when either
+    dump marks the field as selected, nothing is judged here.
+    """
+    before = fresh.element.text
+    if not before or before == sent or now.element.text != sent:
+        return False
+    if "selected" in fresh.element.flags or "selected" in now.element.flags:
+        return False
+    if fresh.hints_listed:
+        return fresh.element.hint != "" and before == fresh.element.hint
+    return True
 
 
 def _overlap(a: Element, b: Element) -> bool:
