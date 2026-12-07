@@ -674,6 +674,8 @@ class FakeAndroid:
         # An empty field with a hint shows the hint as its text, and the dump
         # has no ``hint`` attribute (captured shape of older Android).
         self.hint_as_text = False
+        # Run when the helper has read its text (before it sets the clipboard).
+        self.text_hook: Callable[[], None] | None = None
         # Attribute names left out of every node of the dump (a quirky device).
         self.omit_attributes: set[str] = set()
         # Run right after the paste key put the text in (a counter changes).
@@ -898,6 +900,9 @@ class FakeAndroid:
         if fault == "noisy":
             stream.send(b"WARNING: linker: something\r\nsecond line\n")
         line = stream.read_line()
+        text_hook = self.text_hook
+        if text_hook is not None:
+            text_hook()  # something happens as the text arrives
         if fault == "error_at_start":
             stream.send(b"error: java.lang.NoSuchMethodException\n")
             return

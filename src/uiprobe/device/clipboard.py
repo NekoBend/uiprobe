@@ -280,20 +280,41 @@ def _normal_inserted(base: str, piece: str, after: str) -> bool:
 _JOINED_LIMIT: Final = 40
 
 
+_WINDOW: Final = 4
+
+
 def _could_compose(base: str, sent: str, after: str) -> bool:
     """Whether a joined normalisation is still possible for texts too long to
-    search: something is not in normal form already, the paste starts with a
-    combining mark, the earlier text holds a combining mark (that could attach
-    to the paste), or a Hangul jamo is involved (jamo compose with each other).
+    search one by one.
+
+    When something is not in normal form already, it cannot be ruled out. When
+    all three are, a join can only differ from its normal form near its
+    joints, so the candidates are tried near the places where `after` stops
+    being `base` at the front and at the back, with a few characters of slack:
+    each candidate (an earlier text with the paste, or a first part of it,
+    inserted or in place of a selected part) is compared with `after` after
+    both are normalised (NFC), whatever the characters are.
     """
     if any(unicodedata.normalize("NFC", text) != text for text in (base, sent, after)):
         return True
-    if sent and unicodedata.combining(sent[0]):
-        return True
-    if any(unicodedata.combining(char) for char in base):
-        return True
-    jamo_ranges = (("\u1100", "\u11ff"), ("\ua960", "\ua97f"), ("\ud7b0", "\ud7ff"))
-    return any(low <= char <= high for char in base + sent for low, high in jamo_ranges)
+    front = 0
+    while front < min(len(base), len(after)) and base[front] == after[front]:
+        front += 1
+    back = 0
+    while back < min(len(base), len(after)) and base[-1 - back] == after[-1 - back]:
+        back += 1
+    target = _normal(after)
+    for start in range(max(0, front - _WINDOW), min(len(base), front + _WINDOW) + 1):
+        low = max(start, len(base) - back - _WINDOW)
+        for end in range(low, min(len(base), len(base) - back + _WINDOW) + 1):
+            raw = len(after) - start - (len(base) - end)
+            for kept in range(max(0, raw - _WINDOW), min(len(sent), raw + _WINDOW) + 1):
+                if end == start and kept == 0:
+                    continue
+                joined = base[:start] + sent[:kept] + base[end:]
+                if joined != after and _normal(joined) == target:
+                    return True
+    return False
 
 
 def _normal_forms_explain(base: str, sent: str, after: str) -> bool:
@@ -496,6 +517,7 @@ class _ClipboardMixin(_DeviceState):
             self._route(plain, wanted, jar, state)
         except UiprobeError as error:
             failure = self._sanitised(error, state)
+            self._scrub_pin()
         except KeyboardInterrupt as interrupt:
             if not state.started:
                 raise
@@ -681,6 +703,7 @@ class _ClipboardMixin(_DeviceState):
             dispatch=self._dispatch(state, state.deadline),
         )
         self._prove_boot(state)  # right before the text goes to the helper
+        self._time(state)  # a slow proof must not carry the text past the limit
         state.sent = True  # from here the text may be on the clipboard
         # The helper's own timer runs from the moment it has the text, so the
         # key's time and the pin epoch it is bound to start here, not at ``ok``.
@@ -690,6 +713,10 @@ class _ClipboardMixin(_DeviceState):
         self._helper_said(stream, "ok", "set_clip", HELPER_START_TIMEOUT, state)
         state.step = "paste"
         self._epoch_unmoved(state)
+        # The device is proven before the pre-key dump, so that nothing slow
+        # (no device read) lies between the end of the final comparison and the
+        # write of the key but the pin's own dispatch check.
+        self._prove_boot(state)
         fresh = self._recheck(package, before, state)
         state.baseline_changed = fresh.element.text != before.element.text
         self._press_paste(state)
@@ -736,8 +763,8 @@ class _ClipboardMixin(_DeviceState):
         The time is checked again on the connection, right before the request
         is written, so a handshake that was slow cannot let it go late.
         """
+        self._time(state)
         self._epoch_unmoved(state)
-        self._prove_boot(state)  # right before the key
         now = self._clock()
         left = min(state.window_end, state.deadline) - now
         sent_by = min(state.window_end, state.dump_start + KEY_AFTER_DUMP)
@@ -895,6 +922,20 @@ class _ClipboardMixin(_DeviceState):
         raise InputFailedError(
             msg, details=_details(step=step, reason="unexpected_output")
         )
+
+    def _scrub_pin(self) -> None:
+        """Keep a failed pin without the identifiers in its message.
+
+        The pin keeps the message and details of its failure and raises them
+        for every later request of this `Device`; they hold the device's serial
+        and transport number. After a paste they are replaced by fixed words,
+        so that a later read through the same object shows neither.
+        """
+        if self._broken is not None:
+            self._broken = (
+                "the device is not the one that was proven",
+                {"reason": "device_changed"},
+            )
 
     def _sanitised(self, error: UiprobeError, state: _PasteState) -> UiprobeError:
         """The error to raise for `error`: a fixed message, details from the

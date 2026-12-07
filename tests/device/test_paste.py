@@ -160,9 +160,10 @@ def test_the_happy_path_sends_this_sequence(device, android, fake_adb):
         "sync:",  # the helper: push it ...
         f"exec:{HELPER}",  # ... run it
         ident,  # (the text goes on its input, not here)
-        # right before the key: the same reads again, the proof, then the key
-        *looking,
+        # right before the key: the proof FIRST, then the final capture and
+        # comparison (window, dump, window, activity), then the key at once
         ident,
+        *looking,
         "shell:input keyevent KEYCODE_PASTE; echo uiprobe-exit:$?",
         # one command proves the device (its boot id) and removes the helper's
         # file, whatever happened, and checks that it is gone
@@ -2619,7 +2620,7 @@ def test_a_swap_before_the_helper_gets_its_text_sends_no_text(fake_adb, capsys):
 
 def test_a_swap_before_the_key_sends_no_key(fake_adb, capsys):
     android = swapped_device(fake_adb)
-    android.dump_hooks[2] = lambda: setattr(android, "boot_id", NEW_BOOT)
+    android.text_hook = lambda: setattr(android, "boot_id", NEW_BOOT)
     code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
     assert code == 14
     error = error_of(out)
@@ -2709,6 +2710,105 @@ def test_a_long_plain_text_still_gets_a_certain_verdict(fake_adb, capsys):
     code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv(text="abcd"))
     assert code == 14
     assert error_of(out)["details"]["reason"] == "text_cut"
+
+
+# --- round seven: the order before the key, the pin's words, long compositions ---
+
+
+@pytest.mark.usefixtures("android")
+def test_nothing_but_the_key_follows_the_final_comparison(device, fake_adb):
+    device.paste_text(JAPANESE, package=SHOP)
+    services = [r for r in fake_adb.requests if r.split(":")[0] in {"shell", "exec"}]
+    key = services.index("shell:input keyevent KEYCODE_PASTE; echo uiprobe-exit:$?")
+    # right before the key: the activity read that ends the final capture
+    assert services[key - 1] == "shell:dumpsys window"
+    # the proof (an identity read) comes before the final dump, not after it
+    final_dump = max(
+        i for i, r in enumerate(services[:key]) if r.startswith("shell:uiautomator")
+    )
+    proofs = [i for i, r in enumerate(services[:key]) if r.startswith("shell:getprop")]
+    assert proofs[-1] < final_dump
+
+
+def test_a_slow_proof_cannot_carry_the_text_past_the_route_limit(
+    device, android, fake_adb, monkeypatch
+):
+    now = fake_clock(device, monkeypatch)
+    real = type(device)._prove_boot
+
+    def prove(self, state):
+        real(self, state)
+        if state.step == "set_clip":
+            now[0] += 61.0  # the proof before the text took 61 seconds
+
+    monkeypatch.setattr(type(device), "_prove_boot", prove)
+    with pytest.raises(UiprobeError) as caught:
+        device.paste_text(JAPANESE, package=SHOP)
+    assert caught.value.details["reason"] == "deadline"
+    assert caught.value.details["step"] == "set_clip"
+    assert JAPANESE.encode() not in b"".join(fake_adb.wire)
+    assert android.clipboard in (None, "")
+
+
+def test_a_slow_proof_before_the_key_sends_no_key(device, android, monkeypatch):
+    now = fake_clock(device, monkeypatch)
+    real = type(device)._prove_boot
+
+    def prove(self, state):
+        real(self, state)
+        if state.step == "paste":
+            now[0] += 61.0
+
+    monkeypatch.setattr(type(device), "_prove_boot", prove)
+    with pytest.raises(UiprobeError) as caught:
+        device.paste_text(JAPANESE, package=SHOP)
+    assert caught.value.details["reason"] == "deadline"
+    assert not [i for i in android.inputs if i.kind == "key"]
+
+
+def test_a_failed_pin_after_a_swap_shows_no_identifier_to_a_later_read(fake_adb):
+    from uiprobe.errors import DeviceNotFoundError
+
+    android = swapped_device(fake_adb)
+    android.dump_hooks[1] = lambda: setattr(android, "boot_id", NEW_BOOT)
+    device = Device(adb_server=fake_adb.address)
+    with pytest.raises(UiprobeError):
+        device.paste_text(JAPANESE, package=SHOP)
+    with pytest.raises(DeviceNotFoundError) as later:
+        device.foreground()  # a later read through the same object
+    shown_text = json.dumps(later.value.to_dict()) + str(later.value)
+    assert SERIAL not in shown_text
+    assert NEW_BOOT not in shown_text
+    assert BOOT not in shown_text
+    assert "transport" not in shown_text
+
+
+def test_a_composition_of_class_zero_marks_is_not_a_text_difference(fake_adb, capsys):
+    # Bengali U+09C7 + U+09BE compose into U+09CB; neither is a combining mark
+    # with a class, and the text is longer than the exhaustive search takes
+    base = "x" * 39 + "a" + "া"
+    android = FakeAndroid(
+        fake_adb, SERIAL, form(query(text=base, hint="")), start="main",
+        clipboard=True, transport_id=7,
+    )  # fmt: skip
+    android.paste_transform = lambda _old, _clip: "x" * 39 + "ো"
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv(text="ে"))
+    assert code == 14
+    details = error_of(out)["details"]
+    assert (details["reason"], details["why"]) == ("not_verified", "normalisation")
+
+
+def test_the_joined_search_finds_a_composition_near_the_front_and_the_back():
+    from uiprobe.device.clipboard import _could_compose
+
+    long = "y" * 60
+    # at the end of the earlier text
+    assert _could_compose(long + "e", "́", long + "é")
+    # in the middle: a selected character replaced by a mark that composes
+    assert _could_compose(long + "a" + "া" + long, "ে", long + "ো" + long)
+    # nothing composes: a plain cut or difference is not ruled out as normalisation
+    assert not _could_compose(long, "abcd", long + "ab")
+    assert not _could_compose(long, "abcd", long + "xy")
 
 
 # --- the crawl never pastes ---
