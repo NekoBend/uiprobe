@@ -167,7 +167,7 @@ def test_the_notes_and_json_name_a_change_and_an_unknown_result():
     hints = crawl_press._press_hints(done, package=SHOP, back=False)
     joined = "\n".join(hints)
     assert "the switch of the row pressed in action 4" in joined
-    assert "stays changed until someone sets it back" in joined
+    assert "may stay changed until someone sets it back" in joined
     assert "whether the switch of the row pressed in action 9" in joined
     assert "Wi-Fi" not in joined  # no row title in the notes
     plan: dict[str, object] = {"press_row_part_of_switch_rows": "active"}
@@ -234,13 +234,13 @@ def test_a_change_of_another_switch_is_noted_as_another_switch():
     assert (
         "a switch, check box or radio button other than the one of the row"
         " pressed in action 4 on screen s-0123456789ab changed after that press;"
-        " if it is a setting, it stays changed until someone sets it back (the"
+        " if it is a setting, it may stay changed until someone sets it back (the"
         " crawl never presses a switch); no more row parts were pressed"
     ) in joined
     assert (
         "a switch, check box or radio button other than the one of the row"
         " pressed in action 6 on screen s-0123456789ab changed after that press"
-        " (found by a later read); if it is a setting, it stays changed"
+        " (found by a later read); if it is a setting, it may stay changed"
     ) in joined
     assert "the switch of the row pressed" not in joined
     assert "Wi-Fi" not in joined
@@ -262,7 +262,7 @@ def test_a_change_that_cannot_be_attributed_is_noted_as_such():
     assert (
         "a switch, check box or radio button on screen s-0123456789ab changed"
         " after the row press in action 4; which one cannot be told; if it is a"
-        " setting, it stays changed until someone sets it back (the crawl never"
+        " setting, it may stay changed until someone sets it back (the crawl never"
         " presses a switch); no more row parts were pressed"
     ) in joined
     assert (
