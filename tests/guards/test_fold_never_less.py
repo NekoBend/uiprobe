@@ -199,3 +199,27 @@ def test_a_phrase_that_lets_nothing_through_still_counts_towards_the_cap() -> No
     assert all(
         d.reasons == ("deny_word",) for d in got.decisions if d.element.id != "r0"
     )
+
+
+def test_a_phrase_is_vetoed_by_the_hits_of_each_reading_not_by_substrings() -> None:
+    # With the phrase alone, "call" is found in the name only with the fold
+    # ("Cáll"); "call" inside "Autocall" is no hit for the word-start matcher.
+    # Version 15 allows this button (no hit); the branch refuses it.
+    policy = Policy(except_phrases=("Autocall Cáll",))
+    d = decision(run([el("e2", text="Autocall Cáll")], policy=policy), "e2")
+    assert d.reasons == ("deny_word",)
+    assert d.except_phrase == ""
+
+
+def test_both_apostrophe_spellings_of_a_phrase_do_not_excuse_the_curly_row() -> None:
+    # The deny word has a straight apostrophe: only the folded reading finds it
+    # in the curly row, so that phrase is vetoed; the straight row passes.
+    policy = Policy(
+        deny_words=("forcer l'arrêt",),
+        except_phrases=("Forcer l'arrêt", "Forcer l\u2019arrêt"),
+    )
+    curly = decision(run([el("e2", text="Forcer l\u2019arrêt")], policy=policy), "e2")
+    assert curly.reasons == ("deny_word",)
+    straight = decision(run([el("e2", text="Forcer l'arrêt")], policy=policy), "e2")
+    assert straight.reasons == ()
+    assert straight.except_phrase == "Forcer l'arrêt"

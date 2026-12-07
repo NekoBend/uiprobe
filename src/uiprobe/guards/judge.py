@@ -1073,31 +1073,55 @@ class _Judge:
                 return False
         return True
 
-    def phrase_excuses(self, phrase: str) -> bool:
-        """False for an exception phrase that may not let a row through,
+    def phrase_excuses(self, name: int) -> bool:
+        """False for an exception phrase that may not let its row through,
         although rows named like it count towards the cap on phrase rows
-        (`MAX_PHRASE_CANDIDATES`) as in defaults version 15: the phrase holds a
-        word added with ``--deny`` (`Policy.added_deny_words`) in either
-        reading, or a deny word that it holds only with the match fold
-        (``Café`` with the word ``cafe``). Holding is a plain substring test
-        (`_forms_match`), so it may say so more often than the matching does.
-        A phrase that holds a deny word without the fold (``Quick Share`` and
-        ``share``) is what phrases are for."""
-        cached = self._phrase_ok.get(phrase)
+        (`MAX_PHRASE_CANDIDATES`) as in defaults version 15. `name` is the row's
+        name element (`phrase_name`). The phrase is refused when:
+
+        * it holds a word added with ``--deny`` (`Policy.added_deny_words`):
+          the word is inside it with the match fold (a plain substring test,
+          `_forms_match`), or either reading's matcher finds the word in the
+          name; or
+        * the matcher of the reading with the fold finds a deny word in the
+          name and the one without the fold does not (``Café`` with the word
+          ``cafe``, ``Autocall Cáll`` with ``call``).
+
+        A phrase whose name holds a deny word without the fold (``Quick Share``
+        and ``share``) is what phrases are for."""
+        text = self.elements[name].text
+        cached = self._phrase_ok.get(text)
         if cached is None:
-            raw = _forms(phrase, fold=False)
-            folded = _forms(phrase)
             added = {normalize(word) for word in self.policy.added_deny_words}
-            cached = not any(
-                _forms_match(_forms(word), folded)
-                and (
-                    normalize(word) in added
-                    or not _forms_match(_forms(word, fold=False), raw)
-                )
+            cached = self._phrase_ok[text] = not any(
+                self._vetoes(word, text, added=normalize(word) in added)
                 for word in self.policy.deny_words
             )
-            self._phrase_ok[phrase] = cached
         return cached
+
+    def _vetoes(self, word: str, text: str, *, added: bool) -> bool:
+        """True when the deny word `word` (`added` with ``--deny``) keeps a
+        phrase named `text` from letting its row through (see
+        `phrase_excuses`)."""
+
+        def found(*, fold: bool) -> bool:
+            matcher = _Matcher(
+                [word],
+                self.policy.folded_deny_exceptions
+                if fold
+                else self.policy.deny_exceptions,
+                word_start=self.policy.word_start,
+                folds=(fold,),
+            )
+            return matcher.match_text(text) is not None
+
+        if added:
+            return (
+                _forms_match(_forms(word), _forms(text))
+                or found(fold=False)
+                or found(fold=True)
+            )
+        return found(fold=True) and not found(fold=False)
 
     def phrase_words_agree(self, i: int, name: int) -> bool:
         """True when the deny words found in the row `i` are exactly the ones
@@ -1364,7 +1388,7 @@ def _apply_phrases(
         item
         for item in found
         if decisions[item[0]].reasons == ("deny_word",)
-        and state.phrase_excuses(item[2])
+        and state.phrase_excuses(item[3])
         and state.phrase_words_agree(item[1], item[3])
     ]
     if not found:
