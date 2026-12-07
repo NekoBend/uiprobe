@@ -7,13 +7,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from uiprobe.crawl import Back, Launch, Observation, Relaunch, Scroll, Tap, _Prints
+from uiprobe.crawl.actions import ANOTHER_SWITCH_CHANGED, SWITCH_CHANGE_CANNOT_BE_TOLD
 from uiprobe.crawl_driver.constants import _FIRST_APP_UID, _MAX_SECONDS, INTERRUPTED
 from uiprobe.errors import DeviceNotFoundError, LaunchFailedError, UiprobeError
 from uiprobe.guards import Policy, judge
 from uiprobe.model import Bounds, Element
 
 if TYPE_CHECKING:
-    from uiprobe.crawl import Action, SkippedElement
+    from uiprobe.crawl import Action, RowPartResult, SkippedElement
     from uiprobe.device import FocusedWindow
     from uiprobe.inputwindows import InputWindow
     from uiprobe.model import Screen
@@ -141,7 +142,55 @@ def _plain_policy(policy: Policy) -> Policy:
         scroll_lists=_flag("scroll_lists", policy.scroll_lists),
         except_phrases=_words("except_phrases", policy.except_phrases),
         word_start=_flag("word_start", policy.word_start),
+        press_row_part_of_switch_rows=_flag(
+            "press_row_part_of_switch_rows", policy.press_row_part_of_switch_rows
+        ),
     )
+
+
+def row_part_notes(results: tuple[RowPartResult, ...]) -> list[str]:
+    """The summary notes for the row-part results that stopped the feature: a
+    switch that changed (the row's own, or another one of its screen), and a
+    result that is unknown (nothing else is noted;
+    no row title is named, so ``record_text`` off stays true)."""
+    notes: list[str] = []
+    for found in results:
+        where = (
+            f"the row pressed in action {found.action_id} on screen {found.screen_id}"
+        )
+        if found.toggled is True:
+            late = " (found by a later read)" if found.late else ""
+            if found.reason == ANOTHER_SWITCH_CHANGED:
+                notes.append(
+                    "a switch, check box or radio button other than the one of"
+                    f" {where} changed after that press{late}; if it is a"
+                    " setting, it stays changed until someone sets it back (the"
+                    " crawl never presses a switch); no more row parts were"
+                    " pressed"
+                )
+                continue
+            if found.reason == SWITCH_CHANGE_CANNOT_BE_TOLD:
+                notes.append(
+                    "a switch, check box or radio button on screen"
+                    f" {found.screen_id} changed after the row press in action"
+                    f" {found.action_id}{late}; which one cannot be told; if it"
+                    " is a setting, it stays changed until someone sets it back"
+                    " (the crawl never presses a switch); no more row parts were"
+                    " pressed"
+                )
+                continue
+            notes.append(
+                f"the switch of {where} changed{late}; it stays changed until"
+                " someone sets it back (the crawl never presses a switch); no more"
+                " row parts were pressed"
+            )
+        elif found.toggled == "unknown":
+            notes.append(
+                f"whether the switch of {where} changed is unknown ({found.reason});"
+                " if it did, it stays changed until someone sets it back; no more"
+                " row parts were pressed"
+            )
+    return notes
 
 
 @dataclass(frozen=True, slots=True)

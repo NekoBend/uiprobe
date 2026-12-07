@@ -358,7 +358,8 @@ class _GateMixin(_RunState):
                     action.point,
                     (before, focus),
                     screen,
-                    focused_only=isinstance(action, Scroll),
+                    focused_only=isinstance(action, Scroll)
+                    or (isinstance(action, Tap) and self.engine.is_row_part(action)),
                 )
                 if self.policy.check_tap_window
                 else None

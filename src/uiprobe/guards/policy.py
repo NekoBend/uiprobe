@@ -20,8 +20,10 @@ from uiprobe.guards.constants import (
     DEFAULT_SCROLL_LISTS,
     DIALOG_ONLY_EXACT_LABELS,
     IRREVERSIBLE_PHRASES,
+    PRESS_ROW_PART_OF_SWITCH_ROWS,
     Reason,
 )
+from uiprobe.guards.switchrows import SwitchRow  # noqa: TC001 (a dataclass field)
 from uiprobe.guards.words import (
     _check_no_conflict,
     _check_word,
@@ -288,6 +290,16 @@ class Policy:
     the wheel is turned and what it is never turned over). False gives the
     crawl that sends no wheel input and reads no usage.
 
+    ``press_row_part_of_switch_rows`` (default `PRESS_ROW_PART_OF_SWITCH_ROWS`,
+    False) lets `judge` pass a switch row of one of two fixed shapes (see
+    `uiprobe.guards.switchrows`) for ``toggle`` and ``two_target_row`` at a
+    press point in the row's text part, away from its switch; the crawl also
+    watches whether such a press changed the switch and stops pressing row
+    parts when it did or cannot tell. It counts only while ``skip_toggles``,
+    ``skip_two_target_rows`` and ``check_tap_window`` are all True; a row on a
+    screen whose rotation is not 0 stays refused. Every other reason still applies at
+    that point, and a row of any other shape stays refused.
+
     ``edges`` holds the sizes in pixels ``(top, bottom, left, right)`` that
     `judge` turns into `edge_areas` of each screen's display when ``avoid`` is
     None; None keeps the API 36 sizes. An explicit ``avoid`` wins over
@@ -308,7 +320,8 @@ class Policy:
             is not an integer of at least 1.
         TypeError: ``edges`` is not a sequence, ``deny_exceptions`` is one
             string, or ``back_on_other_screens``, ``check_tap_window`` or
-            ``replay_path`` or ``scroll_lists`` is not a bool, or ``also_target``
+            ``replay_path``, ``scroll_lists`` or
+            ``press_row_part_of_switch_rows`` is not a bool, or ``also_target``
             is not a tuple of strings.
     """
 
@@ -336,6 +349,7 @@ class Policy:
     dialog_exact_labels: tuple[str, ...] = DIALOG_ONLY_EXACT_LABELS
     except_phrases: tuple[str, ...] = ()
     word_start: bool = True
+    press_row_part_of_switch_rows: bool = PRESS_ROW_PART_OF_SWITCH_ROWS
 
     def __post_init__(self) -> None:
         for name, flag in (
@@ -344,6 +358,7 @@ class Policy:
             ("replay_path", self.replay_path),
             ("scroll_lists", self.scroll_lists),
             ("word_start", self.word_start),
+            ("press_row_part_of_switch_rows", self.press_row_part_of_switch_rows),
         ):
             if type(flag) is not bool:
                 msg = f"{name} must be a bool"
@@ -432,7 +447,15 @@ class Policy:
             scroll_lists=self.scroll_lists,
             except_phrases=phrases,
             word_start=self.word_start,
+            press_row_part_of_switch_rows=self.press_row_part_of_switch_rows,
         )
+
+
+def _check_flag(name: str, value: object) -> None:
+    """Raise `TypeError` unless ``value`` is a bool (not an int)."""
+    if type(value) is not bool:
+        msg = f"{name} must be a bool"
+        raise TypeError(msg)
 
 
 def _check_except_phrases(phrases: object) -> None:
@@ -563,7 +586,11 @@ class Decision:
     order of `REASONS`; empty means the element may be pressed.
     ``except_phrase`` is the phrase of ``Policy.except_phrases`` (as written)
     that let this element through a deny word; it is ``""`` otherwise, always
-    with no phrases in the policy.
+    with no phrases in the policy. ``switch_row`` is set when the element is a
+    recognised switch row (only with ``Policy.press_row_part_of_switch_rows``,
+    ``skip_toggles``, ``skip_two_target_rows`` and ``check_tap_window``, and on
+    a screen whose rotation is 0; see `uiprobe.guards.switchrows`): ``point``
+    is then its press point in the text part.
     """
 
     element: Element
@@ -571,6 +598,7 @@ class Decision:
     reasons: tuple[Reason, ...] = ()
     details: tuple[Detail, ...] = ()
     except_phrase: str = ""
+    switch_row: SwitchRow | None = None
 
     @property
     def pressable(self) -> bool:

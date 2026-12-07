@@ -34,6 +34,7 @@ from uiprobe.guards.policy import (
     edge_areas,
 )
 from uiprobe.guards.scroll import _is_decoration, elements_at
+from uiprobe.guards.switchrows import SwitchRow, find_switch_row, is_divider
 from uiprobe.guards.tree import (
     _CONFIRM,
     _DENY,
@@ -143,6 +144,10 @@ class _Judge:
         self._irreversible: Detail | Literal[False] | None = False
         self._summarize()
         self._joined_hit: dict[int, str | None] = {}
+        # The switch row each candidate is, found once per candidate (only with
+        # `Policy.press_row_part_of_switch_rows`, see `switch_row`).
+        self._switch_rows: dict[int, SwitchRow | None] = {}
+        self._row_inputs: tuple[list[int], list[int]] | None = None
         # Per clickable root: the first clickable element below it whose own
         # joined text holds a deny word (only used with exception words).
         self._joined_below: dict[int, int] = {}
@@ -159,6 +164,57 @@ class _Judge:
         parts = (screen._clip(e) for e in self.elements)  # noqa: SLF001
         rects = [(i, rect) for i, rect in enumerate(parts) if rect is not None]
         self.grid = _Grid(screen.display, rects)
+
+    def switch_row(self, i: int) -> SwitchRow | None:
+        """Return the switch row that candidate ``i`` is, or None. Always None
+        unless the rule is on and ``skip_toggles``, ``skip_two_target_rows`` and
+        the tap window check are on and the screen's rotation is 0 (a row on a
+        screen whose rotation is not 0 stays refused, judged per screen, not per
+        run; see `uiprobe.guards.switchrows`)."""
+        policy = self.policy
+        if not (
+            policy.press_row_part_of_switch_rows
+            and policy.skip_toggles
+            and policy.skip_two_target_rows
+            and policy.check_tap_window
+            and self.screen.rotation == 0
+        ):
+            return None
+        if i not in self._switch_rows:
+            found = None
+            if self.visible[i] is not None and self.sub_checkable[i] != _NONE:
+                if self._row_inputs is None:
+                    self._row_inputs = (
+                        [
+                            j
+                            for j, e in enumerate(self.elements)
+                            if _CHECKABLE in e.flags
+                        ],
+                        [
+                            j
+                            for j, e in enumerate(self.elements)
+                            if is_divider(e.resource_id)
+                        ],
+                    )
+                checkables, dividers = self._row_inputs
+                found = find_switch_row(
+                    self.tree,
+                    i,
+                    self.screen.display,
+                    checkables=checkables,
+                    dividers=dividers,
+                )
+            self._switch_rows[i] = found
+        return self._switch_rows[i]
+
+    def _press_point(self, i: int) -> tuple[tuple[int, int] | None, SwitchRow | None]:
+        """The press point of candidate ``i`` (the centre of its visible part, or
+        the point in the text part of a switch row) and the switch row."""
+        row = self.switch_row(i)
+        if row is not None:
+            return row.point, row
+        visible = self.visible[i]
+        return (None if visible is None else visible.center), None
 
     def _visible_part(self, element: Element) -> Bounds | None:
         """Return the part of `element` on the display, or None for a sliver."""
@@ -739,7 +795,7 @@ class _Judge:
         """Judge one candidate."""
         element = self.elements[i]
         visible = self.visible[i]
-        point = None if visible is None else visible.center
+        point, switch_row = self._press_point(i)
         own = self.contribution(i)
         found = own if point is None else _merge(own, self.point_aggregate(point))
         reasons: list[Reason] = []
@@ -778,7 +834,7 @@ class _Judge:
             other("password_field", _PASSWORD_AT)
         if not self.policy.tap_unlabeled and not self.sub_labeled[i]:
             reasons.append("unlabeled")
-        self._crawl_rules(i, point, reasons, details)
+        self._crawl_rules(i, point, reasons, details, switch_row=switch_row)
         self._word_rules(found, reasons, details)
         if found[_CONFIRM] != _NONE:
             self._confirm_reasons(i, own, found, reasons, details)
@@ -787,7 +843,9 @@ class _Judge:
         self._positive_button_reason(i, point, reasons, details)
         if point is not None and any(_contains(area, point) for area in self._avoid):
             reasons.append("screen_edge")
-        return Decision(element, point, tuple(reasons), tuple(details))
+        return Decision(
+            element, point, tuple(reasons), tuple(details), switch_row=switch_row
+        )
 
     def _crawl_rules(
         self,
@@ -795,21 +853,33 @@ class _Judge:
         point: tuple[int, int] | None,
         reasons: list[Reason],
         details: list[Detail],
+        *,
+        switch_row: SwitchRow | None = None,
     ) -> None:
         """Add the ``number_only``, ``toggle``, row, ``navigate_up`` and
         ``slider`` reasons, each its own check (of the two row reasons, only
-        ``two_target_row`` when both match)."""
+        ``two_target_row`` when both match). A recognised switch row (whose
+        point is in its text part) is not refused for ``toggle`` or
+        ``two_target_row``."""
         if self.policy.skip_number_only:
             label = self._number_label(i)
             if _is_number_only(label):
                 reasons.append("number_only")
                 note = _clean(label)
                 details.append(Detail("number_only", note=note, word=note))
-        if self.policy.skip_toggles and self.sub_checkable[i] != _NONE:
+        if (
+            self.policy.skip_toggles
+            and self.sub_checkable[i] != _NONE
+            and switch_row is None
+        ):
             reasons.append("toggle")
             checkable = self.elements[self.tree.pre[self.sub_checkable[i]]]
             details.append(Detail("toggle", element_id=checkable.id))
-        if self.policy.skip_two_target_rows and self.below_divider[i] != _NONE:
+        if (
+            self.policy.skip_two_target_rows
+            and self.below_divider[i] != _NONE
+            and switch_row is None
+        ):
             reasons.append("two_target_row")
             divider = self.elements[self.tree.pre[self.below_divider[i]]]
             details.append(Detail("two_target_row", element_id=divider.id))
@@ -1337,11 +1407,23 @@ def judge(
     * ``toggle``: the element or a descendant has the ``checkable`` flag
       (unless ``skip_toggles`` is False). The detail's ``element_id`` is the
       first checkable element in document order. A row that holds a switch is
-      refused even when pressing the row opens a sub-screen.
+      refused even when pressing the row opens a sub-screen, except a switch
+      row of the two fixed shapes of `uiprobe.guards.switchrows` pressed at its
+      text part (see below).
     * ``two_target_row``: a descendant of the element has a resource id
       ending in ``:id/two_target_divider`` (unless ``skip_two_target_rows`` is
       False). The detail's ``element_id`` is the first such element in
-      document order. The elements inside the row are judged on their own.
+      document order. The elements inside the row are judged on their own. A
+      switch row of the fixed AOSP shape is not refused for it either (see
+      below).
+    * A switch row (``Policy.press_row_part_of_switch_rows``, with
+      ``skip_toggles``, ``skip_two_target_rows`` and the tap window check on, on
+      a screen whose rotation is 0; on a rotated screen the row stays
+      refused): when the element has one of the two shapes of
+      `uiprobe.guards.switchrows`, its press point is
+      the point in the text part, ``toggle`` and ``two_target_row`` are not
+      given and ``Decision.switch_row`` is set; all the other reasons are
+      judged at that point. With the rule off nothing differs.
     * ``row_with_button``: the element has a clickable descendant (only when
       ``skip_rows_with_buttons`` is True, and not given when
       ``two_target_row`` is). The detail's ``element_id`` is the first
@@ -1429,6 +1511,8 @@ def judge(
         # A row an exception phrase lets through is still unsafe for the wheel:
         # the phrase lets a tap through, nothing else.
         unsafe |= frozenset(d.element.id for d in decisions if d.except_phrase)
+    # The wheel never goes to a switch row, whatever the setting says.
+    unsafe |= frozenset(d.element.id for d in decisions if d.switch_row is not None)
     return Judgement(
         decisions,
         dialog=state.dialog,

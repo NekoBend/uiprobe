@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 class _RunState:
     """Where every mixin of `_Run` finds the state of one crawl."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0915 - one field per piece of state
         self,
         device: Device,
         package: str,
@@ -122,6 +122,11 @@ class _RunState:
         # Why a wait for the device was stopped (a not_sent reason), once known.
         self.wait_stop: str | None = None
         self._skips_written = 0
+        # How many of the engine's row-part results are written already.
+        self._row_parts_written = 0
+        # The pin epoch at the last look for a move of the transport, so that a
+        # row-part watch open across one is "unknown".
+        self._row_part_epoch = device.pin_epoch
         # The action id of a scroll that was sent and whose result screen has
         # not been read yet (the screen read after it is also written to
         # ``screens/scroll-<id>.json``).
@@ -196,6 +201,8 @@ class _RunState:
         def write_skips(
             self, *screens: Screen | None, tap: Tap | None = None
         ) -> None: ...
+        def write_row_parts(self) -> None: ...
+        def check_row_part_epoch(self) -> None: ...
         def run(self) -> str: ...
         def run_loop(self) -> str: ...
         def first_launch(self) -> str | None: ...
