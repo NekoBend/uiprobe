@@ -77,7 +77,9 @@ def test_a_dropped_exception_keeps_the_reading_joined_without_spaces() -> None:
     # row "か" + U+3099 (two texts) must still read "が".
     policy = Policy(deny_words=("が",), deny_exceptions=("café",))
     added = policy.with_deny_words(["cafe"])
-    assert added.deny_exceptions == ()
+    # Kept for the reading without the fold, as version 15 kept it.
+    assert added.deny_exceptions == ("caf\u00e9",)
+    assert added.folded_deny_exceptions == ()
     row = [
         el("e2", cls=ROW, bounds=(0, 100, 320, 200)),
         el(
@@ -138,3 +140,62 @@ def test_chinese_text_with_a_combining_mark_matches_more() -> None:
     # An accent mark (U+0300 to U+036F) is dropped wherever it is: a Chinese
     # word split by one is found too (refuses more, as the fold may).
     assert word_matches("删\u0332除", "删除")
+
+
+# -- --deny words that collide with exceptions only after the fold ---------------------
+
+
+def test_an_exception_kept_by_version_15_still_serves_the_unfolded_reading() -> None:
+    # Version 15 keeps the exception "payé" with --deny paye (they differ) and
+    # the phrase "Payé", and refuses the button for `pay` in the joined text.
+    policy = Policy(
+        deny_exceptions=("pay\u00e9",), except_phrases=("Pay\u00e9",)
+    ).with_deny_words(["paye"])
+    assert policy.deny_exceptions == ("pay\u00e9",)
+    assert policy.folded_deny_exceptions == ()
+    assert policy.except_phrases == ("Pay\u00e9",)
+    d = decision(
+        run([el("e2", text="Pay\u00e9", desc="Pay\u00e9")], policy=policy), "e2"
+    )
+    assert d.reasons == ("deny_word",)
+    assert d.except_phrase == ""
+
+
+def test_a_phrase_holding_a_deny_option_word_lets_nothing_through() -> None:
+    policy = Policy(except_phrases=("Caf\u00e9",)).with_deny_words(["cafe"])
+    assert policy.except_phrases == ("Caf\u00e9",)
+    d = decision(run(_named_row("Caf\u00e9", ""), policy=policy), "e2")
+    assert d.reasons == ("deny_word",)
+    assert d.except_phrase == ""
+
+
+def test_a_phrase_holding_a_deny_word_only_after_the_fold_lets_nothing_through() -> (
+    None
+):
+    policy = Policy(deny_words=("cafe",), except_phrases=("Caf\u00e9",))
+    d = decision(run(_named_row("Caf\u00e9", ""), policy=policy), "e2")
+    assert d.reasons == ("deny_word",)
+    assert d.except_phrase == ""
+    # A phrase that holds the word as written is what phrases are for.
+    plain = Policy(deny_words=("cafe",), except_phrases=("Cafe",))
+    d = decision(run(_named_row("Cafe", ""), policy=plain), "e2")
+    assert d.reasons == ()
+    assert d.except_phrase == "Cafe"
+
+
+def test_a_phrase_that_lets_nothing_through_still_counts_towards_the_cap() -> None:
+    # "Café" holds the --deny word "cafe" only after the fold: version 15 kept
+    # the phrase, so its eight rows plus "Quick Share" exceed the cap of eight.
+    policy = Policy(except_phrases=("Quick Share", "Caf\u00e9")).with_deny_words(
+        ["cafe"]
+    )
+    got = run(_phrase_rows(["Quick Share", *["Caf\u00e9"] * 8]), policy=policy)
+    assert decision(got, "r0").reasons == ("deny_word",)
+    assert decision(got, "r0").except_phrase == ""
+    assert all(d.reasons == ("deny_word",) for d in got.decisions)
+    # With seven "Café" rows the cap holds and "Quick Share" is let through.
+    got = run(_phrase_rows(["Quick Share", *["Caf\u00e9"] * 7]), policy=policy)
+    assert decision(got, "r0").except_phrase == "Quick Share"
+    assert all(
+        d.reasons == ("deny_word",) for d in got.decisions if d.element.id != "r0"
+    )

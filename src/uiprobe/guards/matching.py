@@ -380,14 +380,19 @@ class _Joined:
         parts: Sequence[str],
         excuser: _Excuser,
         folds: tuple[bool, ...] = _READINGS,
+        folded_excuser: _Excuser | None = None,
     ) -> None:
         self._parts = tuple(parts)
-        self._excuser = excuser
+        # The exception words of each reading (without and with the fold).
+        self._excusers = (
+            excuser,
+            excuser if folded_excuser is None else folded_excuser,
+        )
         self._folds = folds
         # The exception spans, as (part, start, end, builtin) in the part's own
         # text; found on the first hit, so a text without hits costs nothing
         # more than the matching without exceptions.
-        self._spans: list[tuple[int, int, int, bool]] | None = None
+        self._spans: dict[bool, list[tuple[int, int, int, bool]]] = {}
         # Per reading: its forms, where each part starts in it, and its traced
         # forms (built only when a hit there needs an exception span).
         self._readings: list[tuple[str, tuple[_Field, _Field], list[int]]] = []
@@ -401,19 +406,20 @@ class _Joined:
             seen.add(text)
             self._readings.append((text, _field_pair(text), starts))
 
-    def _exception_spans(self) -> list[tuple[int, int, int, bool]]:
-        if self._spans is None:
+    def _exception_spans(self, *, fold: bool) -> list[tuple[int, int, int, bool]]:
+        if fold not in self._spans:
+            excuser = self._excusers[1 if fold else 0]
             parts = self._parts
             raw, raw_starts = _join(parts, [""] * len(parts))
             spans: list[tuple[int, int, int, bool]] = []
             for index, part in enumerate(parts):
-                for start, end, builtin in self._excuser.part_runs(part):
+                for start, end, builtin in excuser.part_runs(part):
                     offset = raw_starts[index]
                     bounds = (offset, offset + len(part))
                     if _alone_in_join(raw, offset + start, offset + end, bounds):
                         spans.append((index, start, end, builtin))
-            self._spans = spans
-        return self._spans
+            self._spans[fold] = spans
+        return self._spans[fold]
 
     def counts(self, words: _WordPair, *, builtin: bool, at_start: bool = True) -> bool:
         """Return True when a hit of the word counts in either reading."""
@@ -423,7 +429,7 @@ class _Joined:
                     continue
                 usable = [
                     (starts[i] + a, starts[i] + b)
-                    for i, a, b, own in self._exception_spans()
+                    for i, a, b, own in self._exception_spans(fold=fold)
                     if builtin or not own
                 ]
                 if not usable:
@@ -525,12 +531,21 @@ class _Matcher:
         *,
         word_start: bool = True,
         folds: tuple[bool, ...] = _READINGS,
+        folded_exceptions: Iterable[str] | None = None,
     ) -> None:
         self._words = tuple(
             (word, _word_pair(word), _is_builtin_word(word)) for word in words
         )
         self._folds = folds
+        exceptions = tuple(_check_collection(exceptions))
         self._excuser = _Excuser(_exception_keys(exceptions))
+        # The exception words of the reading with the fold; by default the
+        # same (`Policy.folded_deny_exceptions` may leave some out).
+        self._folded_excuser = (
+            self._excuser
+            if folded_exceptions is None
+            else _Excuser(_exception_keys(tuple(_check_collection(folded_exceptions))))
+        )
         # With `word_start` False (the irreversibility phrases) no word is held
         # to the word-start rule.
         self._word_start = word_start
@@ -541,12 +556,12 @@ class _Matcher:
     @property
     def excuses(self) -> bool:
         """True when there are exception words."""
-        return bool(self._excuser.keys)
+        return bool(self._excuser.keys) or bool(self._folded_excuser.keys)
 
     def match_joined(self, parts: Sequence[str]) -> str | None:
         """Return the first deny word that counts in the joined text of the
         field values `parts` (see `_Joined`), or None."""
-        joined = _Joined(parts, self._excuser, self._folds)
+        joined = _Joined(parts, self._excuser, self._folds, self._folded_excuser)
         return next(
             (
                 word
@@ -582,7 +597,7 @@ class _Matcher:
         same effect.
         """
         at_start = at_start and self._word_start
-        excuse = excuse and bool(self._excuser.keys)
+        excuse = excuse and self.excuses
         cache = self._caches.setdefault((excuse, at_start), {})
         if value in cache:
             return cache[value]
@@ -595,7 +610,7 @@ class _Matcher:
                     _word_hit(word, field, at_start=at_start)
                     and (
                         not excuse
-                        or self._excuser.counts(
+                        or (self._folded_excuser if fold else self._excuser).counts(
                             value, word, builtin=builtin, at_start=at_start, fold=fold
                         )
                     )

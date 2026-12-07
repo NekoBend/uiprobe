@@ -661,15 +661,18 @@ def _exception_keys(exceptions: Iterable[str]) -> frozenset[str]:
     return frozenset(_exception_key(word) for word in _check_collection(exceptions))
 
 
-def _check_no_conflict(exceptions: Iterable[str], deny_words: Iterable[str]) -> None:
-    """Raise when an exception word equals a deny word (see `Policy`).
+def _check_no_conflict(
+    exceptions: Iterable[str], deny_words: Iterable[str], *, fold: bool = True
+) -> None:
+    """Raise when an exception word equals a deny word (see `Policy`); with
+    `fold` False, only when it equals one without the match fold.
 
     Raises:
         ValueError: An exception word equals a deny word (any of its forms).
     """
-    deny_forms = _deny_forms(deny_words)
+    deny_forms = _deny_forms(deny_words, fold=fold)
     for exception in exceptions:
-        word = _exception_conflict(exception, deny_forms)
+        word = _exception_conflict(exception, deny_forms, fold=fold)
         if word is not None:
             msg = (
                 f"exception word {exception!r} equals the deny word {word!r}"
@@ -702,16 +705,20 @@ def _fold_note(exception: str, word: str) -> str:
     return " apart from accents or apostrophes"
 
 
-def _exception_conflict(exception: str, deny_forms: dict[str, str]) -> str | None:
+def _exception_conflict(
+    exception: str, deny_forms: dict[str, str], *, fold: bool = True
+) -> str | None:
     """Return the deny word that the exception word equals, or None.
 
-    `deny_forms` comes from `_deny_forms`. Equal means that one of the deny
-    word's forms is the exception's key with the match fold applied (the
-    forms are folded), so that every whole-word hit of that deny word would be
-    excused: ``registrate`` equals ``regístrate`` too, because the deny word
-    also matches "Registrate", where the exception would excuse it.
+    `deny_forms` comes from `_deny_forms` (with the same `fold`). Equal means
+    that one of the deny word's forms is the exception's key with the match
+    fold applied (the forms are folded), so that every whole-word hit of that
+    deny word would be excused: ``registrate`` equals ``regístrate`` too,
+    because the deny word also matches "Registrate", where the exception would
+    excuse it. With `fold` False the key is compared as it is.
     """
-    return deny_forms.get(_match_fold(_exception_key(exception)))
+    key = _exception_key(exception)
+    return deny_forms.get(_match_fold(key) if fold else key)
 
 
 def _has_content(value: str) -> bool:

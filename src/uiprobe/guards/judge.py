@@ -60,6 +60,8 @@ from uiprobe.guards.tree import (
 from uiprobe.guards.words import (
     _clean,
     _confirm_form,
+    _forms,
+    _forms_match,
     _has_content,
     _is_japanese_letter,
     _is_mark,
@@ -91,7 +93,10 @@ class _Judge:
         self.tree = _Tree(screen)
         self.elements = screen.elements
         self.matcher = _Matcher(
-            policy.deny_words, policy.deny_exceptions, word_start=policy.word_start
+            policy.deny_words,
+            policy.deny_exceptions,
+            word_start=policy.word_start,
+            folded_exceptions=policy.folded_deny_exceptions,
         )
         self.confirm = frozenset(_confirm_form(w) for w in policy.confirm_words)
         # The words that count only as the whole label of a button on a dialog
@@ -120,6 +125,9 @@ class _Judge:
             else target_package
         )
         self._confirm_forms: dict[str, str] = {}
+        # Whether each exception phrase may let a row through
+        # (`phrase_excuses`).
+        self._phrase_ok: dict[str, bool] = {}
         self.visible = [self._visible_part(e) for e in self.elements]
         self.clickable = [_CLICKABLE in e.flags for e in self.elements]
         self.meaningful = [e.is_meaningful for e in self.elements]
@@ -1065,6 +1073,32 @@ class _Judge:
                 return False
         return True
 
+    def phrase_excuses(self, phrase: str) -> bool:
+        """False for an exception phrase that may not let a row through,
+        although rows named like it count towards the cap on phrase rows
+        (`MAX_PHRASE_CANDIDATES`) as in defaults version 15: the phrase holds a
+        word added with ``--deny`` (`Policy.added_deny_words`) in either
+        reading, or a deny word that it holds only with the match fold
+        (``Café`` with the word ``cafe``). Holding is a plain substring test
+        (`_forms_match`), so it may say so more often than the matching does.
+        A phrase that holds a deny word without the fold (``Quick Share`` and
+        ``share``) is what phrases are for."""
+        cached = self._phrase_ok.get(phrase)
+        if cached is None:
+            raw = _forms(phrase, fold=False)
+            folded = _forms(phrase)
+            added = {normalize(word) for word in self.policy.added_deny_words}
+            cached = not any(
+                _forms_match(_forms(word), folded)
+                and (
+                    normalize(word) in added
+                    or not _forms_match(_forms(word, fold=False), raw)
+                )
+                for word in self.policy.deny_words
+            )
+            self._phrase_ok[phrase] = cached
+        return cached
+
     def phrase_words_agree(self, i: int, name: int) -> bool:
         """True when the deny words found in the row `i` are exactly the ones
         found in the name text alone (same matcher, exceptions and readings), so
@@ -1079,7 +1113,9 @@ class _Judge:
             for fold in (False, True):
                 matcher = _Matcher(
                     [word],
-                    self.policy.deny_exceptions,
+                    self.policy.folded_deny_exceptions
+                    if fold
+                    else self.policy.deny_exceptions,
                     word_start=self.policy.word_start,
                     folds=(fold,),
                 )
@@ -1328,6 +1364,7 @@ def _apply_phrases(
         item
         for item in found
         if decisions[item[0]].reasons == ("deny_word",)
+        and state.phrase_excuses(item[2])
         and state.phrase_words_agree(item[1], item[3])
     ]
     if not found:

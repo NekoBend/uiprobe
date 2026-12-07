@@ -4163,7 +4163,7 @@ def test_the_new_key_changes_no_decision_of_a_version_14_or_13_file(tmp_path):
 # -- Spanish and French deny words, new confirm words (defaults version 16) ----------
 
 # The file that `uiprobe init` wrote at defaults version 15 (rendered at
-# revision 2f79661, before version 16 existed), unchanged.
+# revision 334ac9b, the last before version 16), unchanged.
 V15_FILE = DATA / "settings_v15.toml"
 # The version 16 items, pinned apart from the code.
 V16_DENY_ES = (
@@ -4537,3 +4537,33 @@ def test_a_lone_accent_and_an_apostrophe_pair_are_refused_at_load(tmp_path):
     )
     text = text.replace("except = []", f'except = ["x{chr(0x2BC)}y"]', 1)
     refused(write(tmp_path, text), "[deny] except", 'equals the deny word "x\'y"')
+
+
+def _with_pay_exceptions(text: str) -> str:
+    """`text` with ``[deny] except = ["payé"]`` and ``except_phrases =
+    ["Payé"]`` (both optional in every version)."""
+    head, sep, tail = text.partition("[deny]\n")
+    assert sep
+    if "\nexcept = []\n" in tail.split("\n[", 1)[0]:
+        tail = tail.replace("\nexcept = []\n", '\nexcept = ["pay\u00e9"]\n', 1)
+        lines = 'except_phrases = ["Pay\u00e9"]\n'
+    else:
+        lines = 'except = ["pay\u00e9"]\nexcept_phrases = ["Pay\u00e9"]\n'
+    return head + sep + lines + tail
+
+
+@pytest.mark.parametrize("version", range(1, CURRENT + 1))
+def test_a_deny_option_equal_to_an_exception_apart_from_accents_keeps_the_refusal(
+    tmp_path, version
+):
+    # Version 15 refuses the button "Payé" here (`pay` in the joined text of
+    # its text and description), with the exception "payé" and the phrase
+    # "Payé" both kept for --deny paye; the folded reading must not excuse it.
+    loaded = load_settings(write(tmp_path, _with_pay_exceptions(version_text(version))))
+    assert loaded.deny_exceptions == ("pay\u00e9",)
+    assert loaded.deny_except_phrases == ("Pay\u00e9",)
+    policy = settings.policy_from_settings(loaded, extra_deny=["paye"])
+    assert policy.deny_exceptions == ("pay\u00e9",)
+    assert policy.except_phrases == ("Pay\u00e9",)
+    found = run([el("e2", text="Pay\u00e9", desc="Pay\u00e9")], policy=policy)
+    assert reasons(found, "e2") == ("deny_word",)
