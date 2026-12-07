@@ -9,7 +9,9 @@ against a small app without any adb, emulator or network.
 
 Formats: the XML attributes and the ``wm size`` and ``mFocusedApp`` /
 ``ResumedActivity`` lines follow real captures from API 24-32 and 36 emulators;
-API 33-35 are modeled on API 36.
+API 33-35 are modeled on API 36, except that the activity record in the
+``mFocusedApp`` and ``ResumedActivity`` lines has the form an API 33 emulator
+printed at API 33 (the task after the record's closing brace).
 The keyboard is visible only through ``dumpsys input_method`` and its
 ``mInputShown=true|false`` value, which flips on every captured API (captured
 from API 24-32 and 36 emulators). Its shape follows the API:
@@ -1395,8 +1397,11 @@ class FakeAndroid:
         ).encode()
 
     def _record(self) -> str:
+        """The activity record; an API 33 emulator closes it before the task
+        and prints one more brace after it (``...SearchActivity} t9}``)."""
         screen = self.screen
-        return f"ActivityRecord{{{_hex(screen.name)} u0 {screen.component} t12}}"
+        head = f"ActivityRecord{{{_hex(screen.name)} u0 {screen.component}"
+        return f"{head}}} t12}}" if self.api == 33 else f"{head} t12}}"
 
     def _dumpsys_displays(self) -> str:
         """``dumpsys window displays`` as API 24 prints it; ``cur=`` is the display.
