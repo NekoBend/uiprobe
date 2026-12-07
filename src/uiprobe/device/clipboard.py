@@ -121,12 +121,14 @@ class PasteInterrupted(KeyboardInterrupt):
 
 
 class _Where(NamedTuple):
-    """Where the focused field is: the window with focus, the activity and the
-    chain of classes and ids from the root to the field."""
+    """Where the focused field is: the window with focus, the activity, the
+    chain of classes and ids from the root to the field, and the labels of
+    its nearest labelled neighbours (see `_neighbours`)."""
 
     window: tuple[object, ...]
     activity: tuple[str, str] | None
     chain: tuple[tuple[str, str], ...]
+    neighbours: tuple[tuple[str, str] | None, tuple[str, str] | None] = (None, None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,9 +141,21 @@ class _Field:
 
     @property
     def identity(self) -> tuple[object, ...]:
-        """What tells this field from another one in the same app."""
+        """What tells this field from another one, without its text.
+
+        The class, resource id, package, bounds, hint and password flag. The
+        text is compared on its own, before the key (it changes by the paste);
+        the window, activity, parent chain and neighbours are in `where`.
+        """
         e = self.element
-        return (e.class_name, e.resource_id, e.package, *e.bounds.to_list())
+        return (
+            e.class_name,
+            e.resource_id,
+            e.package,
+            *e.bounds.to_list(),
+            e.hint,
+            "password" in e.flags,
+        )
 
     @property
     def texts(self) -> tuple[str, ...]:
@@ -502,7 +516,15 @@ class _ClipboardMixin(_DeviceState):
         activity = self._trusted_component()
         if first != second:
             raise _refusal("focus_changed", package, late=late)
-        where = _Where(tuple(second or ()), activity, _chain(elements, found))
+        twins = _twins(elements, found)
+        if twins:
+            raise _refusal("field_not_unique", package, late=late, count=twins + 1)
+        where = _Where(
+            tuple(second or ()),
+            activity,
+            _chain(elements, found),
+            _neighbours(elements, found),
+        )
         return _Field(found, hints_listed, where)
 
     def _read_elements(self) -> tuple[list[Element], bool]:
@@ -608,10 +630,15 @@ class _ClipboardMixin(_DeviceState):
                 "other_app_in_front",
                 "password_field",
                 "focus_changed",
+                "field_not_unique",
             }:
                 raise
             raise _refusal("focus_changed", package, late=True) from None
-        if now.where != before.where or now.identity != before.identity:
+        if (
+            now.where != before.where
+            or now.identity != before.identity
+            or now.element.text != before.element.text  # exactly as first read
+        ):
             raise _refusal("focus_changed", package, late=True)
         return now
 
@@ -969,6 +996,76 @@ def _chain(elements: Sequence[Element], field: Element) -> tuple[tuple[str, str]
     return tuple(reversed(chain))
 
 
+def _is_label(element: Element) -> bool:
+    return bool(element.text.strip() or element.content_desc.strip())
+
+
+def _neighbours(
+    elements: Sequence[Element], field: Element
+) -> tuple[tuple[str, str] | None, tuple[str, str] | None]:
+    """The labels of the nearest labelled neighbours of `field`.
+
+    The elements are in document order (the dump's order). A neighbour is an
+    element that is a sibling of `field` or a sibling of one of its ancestors
+    (its parent is the field's parent or one of its ancestors), is not itself
+    an ancestor of `field`, and has a text or a content description that is not
+    blank. The previous neighbour is the nearest such element before `field`
+    in document order, the next one the nearest after it. Each is given as
+    ``(text, content_desc)``, or None when there is none. Elements of other
+    windows (no parent in the chain) never count.
+    """
+    by_id = {e.id: e for e in elements}
+    above: set[str] = set()
+    parent = field.parent
+    while parent is not None:
+        above.add(parent)
+        parent = by_id[parent].parent if parent in by_id else None
+    previous = following = None
+    seen = False
+    for element in elements:
+        if element.id == field.id:
+            seen = True
+            continue
+        if element.parent not in above or element.id in above or not _is_label(element):
+            continue
+        label = (element.text, element.content_desc)
+        if seen:
+            following = label
+            break
+        previous = label
+    return previous, following
+
+
+def _twins(elements: Sequence[Element], field: Element) -> int:
+    """How many other fields look the same as `field` in everything the dump shows.
+
+    Another focusable element of the same class with the same resource id,
+    hint, text, password flag, chain of parents and neighbouring labels
+    (bounds do not count: two fields are never in one place).
+    """
+
+    def signature(e: Element) -> tuple[object, ...]:
+        return (
+            e.class_name,
+            e.resource_id,
+            e.hint,
+            e.text,
+            "password" in e.flags,
+            _chain(elements, e),
+            _neighbours(elements, e),
+        )
+
+    mine = signature(field)
+    return sum(
+        1
+        for e in elements
+        if e.id != field.id
+        and e.class_name == field.class_name
+        and "focusable" in e.flags
+        and signature(e) == mine
+    )
+
+
 def _owns(window: FocusedWindow | None, package: str) -> bool:
     """Whether the window with input focus belongs to `package` (Android user 0)."""
     return window is not None and window.owner == package and window.user == 0
@@ -980,6 +1077,9 @@ _REFUSALS: Final = {
     "several_focused_fields": "several elements have input focus in the dump",
     "password_field": "the focused field is a password field",
     "focus_changed": "the focused field is not the one that was checked",
+    "field_not_unique": (
+        "another field of the screen is the same in everything the dump shows"
+    ),
 }
 
 
