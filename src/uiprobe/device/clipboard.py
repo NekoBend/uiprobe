@@ -37,6 +37,10 @@ if TYPE_CHECKING:
 
     from uiprobe.device.focus import FocusedWindow
 
+OAT_DIRECTORY: Final = "/data/local/tmp/oat"
+"""Where ART may leave the compiled copies of the jar (``<abi>/uiprobe-clip.odex``,
+``.vdex`` and ``.art``) on some Android versions."""
+
 HELPER_COMMAND: Final = f"CLASSPATH={DEVICE_JAR} app_process / uiprobe.ClipHelper"
 """The exec command that runs the helper; the text goes to its input."""
 
@@ -166,6 +170,23 @@ class _Field:
             e.resource_id,
             e.package,
             *e.bounds.to_list(),
+            e.hint,
+            e.content_desc,
+            "password" in e.flags,
+        )
+
+    @property
+    def identity_inside(self) -> tuple[object, ...]:
+        """The field's identity without its bounds.
+
+        After the paste the field's bounds can change (a clear button appears
+        and the field narrows); the rest of what tells it apart stays.
+        """
+        e = self.element
+        return (
+            e.class_name,
+            e.resource_id,
+            e.package,
             e.hint,
             e.content_desc,
             "password" in e.flags,
@@ -1038,7 +1059,11 @@ class _ClipboardMixin(_DeviceState):
         except UiprobeError:
             return False
         lines = {line.removesuffix("\r") for line in output.split("\n")}
-        return "uiprobe-rm:0" in lines and "uiprobe-jar:gone" in lines
+        return (
+            "uiprobe-rm:0" in lines
+            and "uiprobe-jar:gone" in lines
+            and "uiprobe-oat:gone" in lines
+        )
 
     def _cleanup_command(self) -> str | None:
         """The one command that proves the device and removes the jar.
@@ -1058,10 +1083,25 @@ class _ClipboardMixin(_DeviceState):
             f"{shlex.quote(pinned.boot_id)} ]"
         )
         path = DEVICE_JAR
+        oat = OAT_DIRECTORY
+        # The compiled copies of the jar that app_process may leave: only the
+        # three files by name, in each abi folder; a folder is removed only
+        # when it is empty then (rmdir, never a recursive removal).
+        compiled = (
+            f'left=0; for d in {oat}/*; do [ -d "$d" ] || continue;'
+            " for n in odex vdex art; do"
+            ' rm -f "$d/uiprobe-clip.$n";'
+            ' if [ -e "$d/uiprobe-clip.$n" ]; then left=1; fi; done;'
+            ' rmdir "$d" 2>/dev/null; done;'
+            f" rmdir {oat} 2>/dev/null;"
+            " if [ $left = 0 ]; then echo uiprobe-oat:gone;"
+            " else echo uiprobe-oat:present; fi;"
+        )
         return (
             f"if {same}; then rm -f {path}; echo uiprobe-rm:$?;"
             f" if [ -e {path} ]; then echo uiprobe-jar:present;"
             " else echo uiprobe-jar:gone; fi;"
+            f" {compiled}"
             " else echo uiprobe-identity:mismatch; fi"
         )
 
@@ -1096,13 +1136,15 @@ class _ClipboardMixin(_DeviceState):
         # because of the paste (a character counter, a validation message), so
         # only the window, activity, parent chain and the field's own
         # attributes are compared here.
-        quiet = (None, None)
-        if (
-            now.where._replace(neighbours=quiet)
-            != fresh.where._replace(neighbours=quiet)
-            or now.identity != fresh.identity
-        ):
+        if not _same_after(fresh, now):
             raise self._not_verified("field_changed", numbers, None)
+        if not fresh.hints_listed:
+            # No element of this dump has a hint attribute (before Android 13
+            # or so): a hint cannot be told from typed text, so only the plain
+            # case is a success, and nothing else is judged.
+            if _inserted(fresh.element.text, sent, now.element.text):
+                return
+            raise self._not_verified("hint_ambiguous", numbers, len(now.element.text))
         shown_now = now.element.text
         hint_now = now.element.hint
         # a field that shows its hint as its text may be empty now
@@ -1213,6 +1255,37 @@ def _window_content(
             (text, e.content_desc, e.hint, e.class_name, e.resource_id, bounds, flags)
         )
     return tuple(content)
+
+
+def _overlap(a: Element, b: Element) -> bool:
+    """Whether the bounds of the two elements share some area."""
+    return (
+        a.bounds.left < b.bounds.right
+        and b.bounds.left < a.bounds.right
+        and a.bounds.top < b.bounds.bottom
+        and b.bounds.top < a.bounds.bottom
+    )
+
+
+def _same_after(fresh: _Field, now: _Field) -> bool:
+    """Whether `now`, read after the paste, is the field `fresh` was before it.
+
+    The window, activity and parent chain, and the field's class, resource id,
+    package, hint, content description and password flag must be the same. The
+    bounds may change (a clear button appears and the field narrows) but must
+    still overlap the earlier ones. The neighbouring labels are not compared
+    here: they were compared before the key, and after it a label can change
+    because of the paste (a counter) or a neighbour in the field's own
+    container can appear (the clear button). Two fields that look the same
+    cannot be told apart without the bounds: the read refuses a field that is
+    not unique before this is asked.
+    """
+    quiet = (None, None)
+    return (
+        now.where._replace(neighbours=quiet) == fresh.where._replace(neighbours=quiet)
+        and now.identity_inside == fresh.identity_inside
+        and _overlap(fresh.element, now.element)
+    )
 
 
 def _chain(elements: Sequence[Element], field: Element) -> tuple[tuple[str, str], ...]:

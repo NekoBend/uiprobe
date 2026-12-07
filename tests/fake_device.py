@@ -437,6 +437,15 @@ class FakeAndroid:
         rf"; then rm -f {re.escape(DEVICE_JAR)}; echo uiprobe-rm:\$\?;"
         rf" if \[ -e {re.escape(DEVICE_JAR)} \]; then echo uiprobe-jar:present;"
         r" else echo uiprobe-jar:gone; fi;"
+        # the compiled copies: three file names, rmdir, never a recursive removal
+        r' left=0; for d in /data/local/tmp/oat/\*; do \[ -d "\$d" \] \|\| continue;'
+        r" for n in odex vdex art; do"
+        r' rm -f "\$d/uiprobe-clip\.\$n";'
+        r' if \[ -e "\$d/uiprobe-clip\.\$n" \]; then left=1; fi; done;'
+        r' rmdir "\$d" 2>/dev/null; done;'
+        r" rmdir /data/local/tmp/oat 2>/dev/null;"
+        r" if \[ \$left = 0 \]; then echo uiprobe-oat:gone;"
+        r" else echo uiprobe-oat:present; fi;"
         r" else echo uiprobe-identity:mismatch; fi\Z"
     )
     CLIPBOARD_SHELL_ALLOWED = (
@@ -668,6 +677,11 @@ class FakeAndroid:
         # not delete its own file: the jar stays.
         self.jar_rm_denied = False
         self.helper_keeps_jar = False
+        # Files under /data/local/tmp/oat (``abi/name``): the helper leaves its
+        # compiled copies there when ``helper_leaves_oat`` (API 26 and 28 did).
+        self.oat: set[str] = set()
+        self.helper_leaves_oat = False
+        self.oat_rm_denied = False
         # The device behind the clean-up command is not the pinned one (it took
         # the serial and the number between the proof and the request).
         self.cleanup_sees_another_device = False
@@ -884,6 +898,8 @@ class FakeAndroid:
             hook()  # something happens on the screen as the helper starts
         with self._lock:
             self.helper_starts += 1
+            if self.helper_leaves_oat:
+                self.oat |= {"x86_64/uiprobe-clip.odex", "x86_64/uiprobe-clip.vdex"}
             keeps = self.helper_keeps_jar
             present = (
                 self._files.get(DEVICE_JAR)
@@ -1003,6 +1019,7 @@ class FakeAndroid:
             same = boot is not None and shlex.split(boot[1])[0] == (self.boot_id or "")
             if not same or self.cleanup_sees_another_device:
                 return b"uiprobe-identity:mismatch\n"
+            oat = self._oat_markers()
             if self.jar_rm_denied:
                 denied = b"rm: " + DEVICE_JAR.encode() + b": Permission denied\n"
                 present = DEVICE_JAR in self._files
@@ -1010,9 +1027,22 @@ class FakeAndroid:
                     denied
                     + b"uiprobe-rm:1\n"
                     + (b"uiprobe-jar:present\n" if present else b"uiprobe-jar:gone\n")
+                    + oat
                 )
             self._files.pop(DEVICE_JAR, None)
-            return b"uiprobe-rm:0\nuiprobe-jar:gone\n"
+            return b"uiprobe-rm:0\nuiprobe-jar:gone\n" + oat
+
+    def _oat_markers(self) -> bytes:
+        """Remove the compiled copies of the jar by name; say what is left.
+
+        Only files named ``uiprobe-clip.odex``, ``.vdex`` and ``.art`` go; any
+        other file in ``oat`` stays (the real command's rule).
+        """
+        names = {"uiprobe-clip.odex", "uiprobe-clip.vdex", "uiprobe-clip.art"}
+        if not self.oat_rm_denied:
+            self.oat = {f for f in self.oat if f.rsplit("/", 1)[-1] not in names}
+        left = any(f.rsplit("/", 1)[-1] in names for f in self.oat)
+        return b"uiprobe-oat:present\n" if left else b"uiprobe-oat:gone\n"
 
     def _identity(self) -> bytes:
         """The answer to `IDENTITY_COMMAND`: three properties, the boot id."""

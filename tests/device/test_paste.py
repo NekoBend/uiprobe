@@ -13,6 +13,7 @@ import re
 import sys
 import threading
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -33,6 +34,14 @@ CLEANUP = (
     f" then rm -f {DEVICE_JAR}; echo uiprobe-rm:$?;"
     f" if [ -e {DEVICE_JAR} ]; then echo uiprobe-jar:present;"
     " else echo uiprobe-jar:gone; fi;"
+    ' left=0; for d in /data/local/tmp/oat/*; do [ -d "$d" ] || continue;'
+    " for n in odex vdex art; do"
+    ' rm -f "$d/uiprobe-clip.$n";'
+    ' if [ -e "$d/uiprobe-clip.$n" ]; then left=1; fi; done;'
+    ' rmdir "$d" 2>/dev/null; done;'
+    " rmdir /data/local/tmp/oat 2>/dev/null;"
+    " if [ $left = 0 ]; then echo uiprobe-oat:gone;"
+    " else echo uiprobe-oat:present; fi;"
     " else echo uiprobe-identity:mismatch; fi"
 )
 JAR_NOTE = f"the helper jar may remain on the device at {DEVICE_JAR}"
@@ -200,7 +209,9 @@ def test_the_pushed_file_is_the_pinned_jar_and_it_is_gone_afterwards(
 @pytest.mark.usefixtures("android")
 def test_dalvik_cache_is_left_alone(device, fake_adb):
     device.paste_text(JAPANESE, package=SHOP)
-    assert not [c for _, _, c in fake_adb.commands if "dalvik" in c or "oat" in c]
+    others = [c for _, _, c in fake_adb.commands if c != CLEANUP]
+    assert not [c for c in others if "dalvik" in c or "oat" in c]
+    assert "dalvik" not in CLEANUP  # the clean-up never touches that folder
 
 
 def test_the_cli_prints_a_line_without_the_text(android, fake_adb, capsys):
@@ -2809,6 +2820,192 @@ def test_the_joined_search_finds_a_composition_near_the_front_and_the_back():
     # nothing composes: a plain cut or difference is not ruled out as normalisation
     assert not _could_compose(long, "abcd", long + "ab")
     assert not _could_compose(long, "abcd", long + "xy")
+
+
+# --- round eight: real emulator dumps, hint-less dumps, the compiled files ---
+
+DATA = Path(__file__).resolve().parent.parent / "data" / "clipboard"
+
+
+def field_from(name: str, *, hints: bool):
+    """A `_Field` read from a dump of an emulator trial (structure kept, the text
+    is the test text)."""
+    from uiprobe.device.clipboard import (
+        _chain,
+        _Field,
+        _neighbours,
+        _Where,
+        _window_content,
+    )
+    from uiprobe.model import parse_uiautomator_dump
+
+    elements = parse_uiautomator_dump((DATA / name).read_bytes()).elements
+    found = next(e for e in elements if "focused" in e.flags)
+    where = _Where(
+        ("w",), ("pkg", "act"), _chain(elements, found), _neighbours(elements, found)
+    )
+    return _Field(found, hints, where, _window_content(elements, found))
+
+
+def test_the_clear_button_that_narrows_the_field_is_the_same_field():
+    from uiprobe.device.clipboard import _same_after
+
+    before = field_from("api36_before.xml", hints=True)
+    after = field_from("api36_after.xml", hints=True)
+    assert before.element.bounds.to_list() == [48, 24, 320, 96]
+    assert after.element.bounds.to_list() == [48, 24, 264, 96]
+    assert before.identity != after.identity  # the old comparison said "changed"
+    assert _same_after(before, after)
+
+
+def test_the_api28_clear_button_is_the_same_field_too():
+    from uiprobe.device.clipboard import _same_after
+
+    before = field_from("api28_before.xml", hints=False)
+    after = field_from("api28_after_pasted_once.xml", hints=False)
+    assert before.element.bounds.to_list() != after.element.bounds.to_list()
+    assert _same_after(before, after)
+
+
+def test_a_field_elsewhere_with_the_same_attributes_is_not_the_same_after():
+    from uiprobe.device.clipboard import _same_after
+
+    before = field_from("api36_before.xml", hints=True)
+    after = field_from("api36_after.xml", hints=True)
+    far = replace(after.element, bounds=replace(after.element.bounds, left=0, right=1))
+    moved = replace(
+        after, element=replace(far, bounds=replace(far.bounds, top=500, bottom=600))
+    )
+    assert not _same_after(before, moved)  # no overlap with the earlier place
+
+
+@pytest.mark.parametrize(
+    "difference",
+    [{"hint": "Other"}, {"content_desc": "Other"}, {"resource_id": "x:id/other"}],
+)
+def test_a_field_with_another_attribute_is_not_the_same_after(difference):
+    from uiprobe.device.clipboard import _same_after
+
+    before = field_from("api36_before.xml", hints=True)
+    after = field_from("api36_after.xml", hints=True)
+    other = replace(after, element=replace(after.element, **difference))
+    assert not _same_after(before, other)
+
+
+def test_the_api36_dumps_still_cannot_tell_a_placeholder_from_text():
+    from uiprobe.device.clipboard import _judge_paste
+
+    before = field_from("api36_before.xml", hints=True)
+    after = field_from("api36_after.xml", hints=True)
+    assert before.element.text == before.element.hint  # the placeholder as text
+    sent = after.element.text
+    outcome = _judge_paste(sent, before.texts, (sent,))
+    assert (outcome.kind, outcome.why) == ("unverified", "hint_ambiguous")
+
+
+def test_the_hintless_dump_of_a_second_paste_is_verified_by_its_plain_sum():
+    from uiprobe.device.clipboard import _inserted
+
+    before = field_from("api28_after_pasted_once.xml", hints=False)
+    after = field_from("api28_after_second.xml", hints=False)
+    sent = after.element.text.removeprefix(before.element.text)
+    assert len(sent) == 12
+    assert _inserted(before.element.text, sent, after.element.text)
+
+
+def test_the_hintless_dump_of_a_first_paste_is_not_a_plain_sum():
+    from uiprobe.device.clipboard import _inserted
+
+    before = field_from("api28_before.xml", hints=False)
+    after = field_from("api28_after_pasted_once.xml", hints=False)
+    assert before.element.text == "Search…"  # the placeholder shown as text
+    assert not _inserted(before.element.text, after.element.text, after.element.text)
+
+
+def old_android(fake_adb, **field_args) -> FakeAndroid:
+    return FakeAndroid(
+        fake_adb, SERIAL, form(query(**field_args)), start="main", api=28,
+        clipboard=True, transport_id=7,
+    )  # fmt: skip
+
+
+def test_a_hintless_dump_verifies_the_text_added_to_a_known_text(fake_adb):
+    android = old_android(fake_adb, text="abc", hint="")
+    assert b' hint="' not in android.render_xml()
+    Device(adb_server=fake_adb.address).paste_text(JAPANESE, package=SHOP)
+    assert shown(android) == "abc" + JAPANESE
+
+
+def test_a_hintless_dump_verifies_an_empty_field_with_only_the_pasted_text(fake_adb):
+    android = old_android(fake_adb, text="", hint="")
+    Device(adb_server=fake_adb.address).paste_text(JAPANESE, package=SHOP)
+    assert shown(android) == JAPANESE
+
+
+def test_a_hintless_dump_never_judges_a_cut_or_a_difference(fake_adb, capsys):
+    android = old_android(fake_adb, text="abc", hint="")
+    android.paste_limit = 5
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 14
+    details = error_of(out)["details"]
+    assert (details["reason"], details["why"]) == ("not_verified", "hint_ambiguous")
+
+
+def test_a_hintless_first_paste_into_a_placeholder_is_not_verified(fake_adb, capsys):
+    android = old_android(fake_adb, text="", hint="Search")
+    android.hint_as_text = True
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 14
+    assert error_of(out)["details"]["why"] == "hint_ambiguous"
+    assert shown(android) == JAPANESE
+
+
+def test_the_clear_button_that_narrows_the_field_does_not_fail_the_check(fake_adb):
+    android = FakeAndroid(
+        fake_adb, SERIAL, form(query()), start="main", clipboard=True, transport_id=7
+    )
+
+    def appear() -> None:
+        screen = android._screens["main"]
+        narrowed = tuple(
+            replace(e, bounds=(10, 100, 240, 160)) if e.cls == EDIT else e
+            for e in screen.elements
+        )
+        button = El(
+            (240, 100, 300, 160), desc="Clear text", cls="android.widget.ImageButton"
+        )
+        android._screens["main"] = replace(screen, elements=(*narrowed, button))
+
+    android.after_paste = appear
+    Device(adb_server=fake_adb.address).paste_text(JAPANESE, package=SHOP)
+    assert shown(android) == JAPANESE
+
+
+def test_the_compiled_copies_of_the_jar_are_removed_by_name(device, android):
+    android.helper_leaves_oat = True
+    android.oat.add("x86_64/other.odex")  # not ours: it must stay
+    assert device.paste_text(JAPANESE, package=SHOP).jar_removed is True
+    assert android.oat == {"x86_64/other.odex"}
+
+
+def test_compiled_copies_that_stay_are_reported_as_a_remaining_jar(
+    android, fake_adb, capsys
+):
+    android.helper_leaves_oat = True
+    android.oat_rm_denied = True
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 0
+    assert json.loads(out)["warnings"] == [JAR_NOTE]
+
+
+def test_the_cleanup_command_names_three_files_and_never_removes_a_tree():
+    assert "rm -r" not in CLEANUP
+    assert "rm -f -r" not in CLEANUP
+    assert "uiprobe-clip.$n" in CLEANUP
+    assert "for n in odex vdex art" in CLEANUP
+    assert 'rmdir "$d"' in CLEANUP
+    assert "rmdir /data/local/tmp/oat" in CLEANUP
+    assert "dalvik" not in CLEANUP
 
 
 # --- the crawl never pastes ---
