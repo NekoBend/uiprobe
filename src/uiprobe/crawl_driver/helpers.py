@@ -176,7 +176,7 @@ def row_part_notes(results: tuple[RowPartResult, ...]) -> list[str]:
                 notes.append(
                     "a switch, check box or radio button other than the one of"
                     f" {where} changed after that press{late}; if it is a"
-                    " setting, it stays changed until someone sets it back (the"
+                    " setting, it may stay changed until someone sets it back (the"
                     " crawl never presses a switch); no more row parts were"
                     " pressed"
                 )
@@ -186,20 +186,20 @@ def row_part_notes(results: tuple[RowPartResult, ...]) -> list[str]:
                     "a switch, check box or radio button on screen"
                     f" {found.screen_id} changed after the row press in action"
                     f" {found.action_id}{late}; which one cannot be told; if it"
-                    " is a setting, it stays changed until someone sets it back"
+                    " is a setting, it may stay changed until someone sets it back"
                     " (the crawl never presses a switch); no more row parts were"
                     " pressed"
                 )
                 continue
             notes.append(
-                f"the switch of {where} changed{late}; it stays changed until"
+                f"the switch of {where} changed{late}; it may stay changed until"
                 " someone sets it back (the crawl never presses a switch); no more"
                 " row parts were pressed"
             )
         elif found.toggled == "unknown":
             notes.append(
                 f"whether the switch of {where} changed is unknown ({found.reason});"
-                " if it did, it stays changed until someone sets it back; no more"
+                " if it did, it may stay changed until someone sets it back; no more"
                 " row parts were pressed"
             )
     return notes

@@ -71,7 +71,7 @@ class CrawlResult:
     `RowPartResult` per result, a change found late included, and
     ``row_parts_stopped`` says why no more row parts were pressed (``""`` while
     they could be). A run with a result that is ``True`` or ``"unknown"`` has
-    this ending in its summary notes, and the one switch that changed stays
+    this ending in its summary notes, and the switch that changed may stay
     changed until someone sets it back: the crawl never presses a switch.
     ``unreadable_screens`` counts the screens that could not be read 3 times
     in a row and got a BACK or relaunch (``Policy.on_unreadable_screen``;

@@ -362,7 +362,7 @@ def test_a_change_is_written_with_the_writers_id_and_noted_in_the_summary(tmp_pa
     ]
     summary = (tmp_path / "run" / "summary.txt").read_text(encoding="utf-8")
     assert "the switch of the row pressed in action 2" in summary
-    assert "stays changed until someone sets it back" in summary
+    assert "may stay changed until someone sets it back" in summary
     assert "Wi-Fi" not in summary.split("\n\n")[0]  # no title in the notes
 
 
@@ -505,7 +505,7 @@ def test_a_change_of_another_switch_is_recorded_and_noted_as_such(tmp_path):
     assert (
         "a switch, check box or radio button other than the one of the row pressed "
         f"in action 2 on screen {screen.screen_id} changed after that press; if it "
-        "is a setting, it stays changed until someone sets it back (the crawl "
+        "is a setting, it may stay changed until someone sets it back (the crawl "
         "never presses a switch); no more row parts were pressed"
     ) in summary
     assert "the switch of the row pressed" not in summary
