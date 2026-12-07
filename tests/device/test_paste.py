@@ -34,11 +34,15 @@ CLEANUP = (
     f" then rm -f {DEVICE_JAR}; echo uiprobe-rm:$?;"
     f" if [ -e {DEVICE_JAR} ]; then echo uiprobe-jar:present;"
     " else echo uiprobe-jar:gone; fi;"
-    " left=0; if [ -d /data/local/tmp/oat ] && [ ! -L /data/local/tmp/oat ];"
-    " then if [ ! -r /data/local/tmp/oat ] || [ ! -x /data/local/tmp/oat ];"
-    " then left=1; else for d in /data/local/tmp/oat/*; do"
-    ' if [ -d "$d" ] && [ ! -L "$d" ]; then'
-    ' if [ ! -r "$d" ] || [ ! -x "$d" ]; then left=1; else'
+    " left=0; if [ -L /data/local/tmp/oat ]; then left=1;"
+    " elif [ -d /data/local/tmp/oat ]; then"
+    " if [ ! -r /data/local/tmp/oat ] || [ ! -x /data/local/tmp/oat ]"
+    " || ! ls /data/local/tmp/oat >/dev/null 2>&1; then left=1; else"
+    " for d in /data/local/tmp/oat/*; do"
+    ' if [ -L "$d" ]; then left=1;'
+    ' elif [ -d "$d" ]; then'
+    ' if [ ! -r "$d" ] || [ ! -x "$d" ] || ! ls "$d" >/dev/null 2>&1;'
+    " then left=1; else"
     " for n in odex vdex art; do"
     ' rm -f "$d/uiprobe-clip.$n" || left=1;'
     ' if [ -e "$d/uiprobe-clip.$n" ]; then left=1; fi; done;'
@@ -3050,7 +3054,8 @@ def test_the_cleanup_command_names_three_files_and_never_removes_a_tree():
     assert "uiprobe-clip.$n" in CLEANUP
     assert "for n in odex vdex art" in CLEANUP
     assert "rmdir" not in CLEANUP  # no folder is removed
-    assert '[ ! -L "$d" ]' in CLEANUP  # real folders only, no links
+    assert '[ -L "$d" ]' in CLEANUP  # links are checked
+
     assert "|| left=1" in CLEANUP  # a failed unlink counts as present
     assert "dalvik" not in CLEANUP
 
@@ -3146,8 +3151,8 @@ def test_a_hintless_paste_that_leaves_a_text_the_field_showed_is_not_verified(
 
 def test_the_cleanup_leaves_every_folder_and_follows_no_link():
     assert "rmdir" not in CLEANUP
-    assert "[ ! -L /data/local/tmp/oat ]" in CLEANUP
-    assert CLEANUP.count("! -L") == 2
+    assert "[ -L /data/local/tmp/oat ]" in CLEANUP
+    assert CLEANUP.count("-L ") == 2
     assert "|| left=1" in CLEANUP
     assert "-e " in CLEANUP
 
@@ -3172,6 +3177,24 @@ def test_an_unlistable_oat_folder_is_part_of_an_error_too(android, fake_adb, cap
 def test_the_cleanup_command_checks_that_a_folder_can_be_read_and_searched():
     assert CLEANUP.count("[ ! -r ") == 2  # the oat folder and each abi folder
     assert CLEANUP.count("[ ! -x ") == 2
+    assert CLEANUP.count("ls ") == 2  # the listing is checked
+    assert ">/dev/null 2>&1" in CLEANUP
+
+
+def test_links_are_checked_before_they_are_taken_for_folders():
+    # -L must come before -d, or a link to a folder would be followed
+    oat = CLEANUP.index("[ -L /data/local/tmp/oat ]")
+    assert oat < CLEANUP.index("[ -d /data/local/tmp/oat ]")
+    entry = CLEANUP.index('[ -L "$d" ]')
+    assert entry < CLEANUP.index('[ -d "$d" ]')
+    assert "! -L" not in CLEANUP  # no "real folder" test that a link could pass first
+
+
+def test_a_linked_oat_folder_is_reported_as_present(android, fake_adb, capsys):
+    android.oat_linked = True
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 0
+    assert json.loads(out)["warnings"] == [JAR_NOTE]
 
 
 # --- the crawl never pastes ---

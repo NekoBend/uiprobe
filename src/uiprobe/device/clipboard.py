@@ -1090,14 +1090,18 @@ class _ClipboardMixin(_DeviceState):
         # three files by name, in each real (not linked) abi folder directly
         # under a real oat folder. No folder is removed (an empty one stays:
         # uiprobe cannot tell that it made it), and nothing is removed
-        # recursively. A folder that cannot be listed or searched, a failed
-        # `rm`, or a file still there, counts as present.
+        # recursively. A link (the oat folder itself or any entry under it is
+        # checked with -L before -d), a folder that cannot be read, searched
+        # or listed, a failed `rm`, or a file still there, counts as present.
         compiled = (
-            f"left=0; if [ -d {oat} ] && [ ! -L {oat} ]; then"
-            f" if [ ! -r {oat} ] || [ ! -x {oat} ]; then left=1; else"
+            f"left=0; if [ -L {oat} ]; then left=1; elif [ -d {oat} ]; then"
+            f" if [ ! -r {oat} ] || [ ! -x {oat} ] || ! ls {oat} >/dev/null 2>&1;"
+            " then left=1; else"
             f" for d in {oat}/*; do"
-            ' if [ -d "$d" ] && [ ! -L "$d" ]; then'
-            ' if [ ! -r "$d" ] || [ ! -x "$d" ]; then left=1; else'
+            ' if [ -L "$d" ]; then left=1;'
+            ' elif [ -d "$d" ]; then'
+            ' if [ ! -r "$d" ] || [ ! -x "$d" ] || ! ls "$d" >/dev/null 2>&1;'
+            " then left=1; else"
             " for n in odex vdex art; do"
             ' rm -f "$d/uiprobe-clip.$n" || left=1;'
             ' if [ -e "$d/uiprobe-clip.$n" ]; then left=1; fi; done;'

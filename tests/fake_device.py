@@ -437,13 +437,17 @@ class FakeAndroid:
         rf"; then rm -f {re.escape(DEVICE_JAR)}; echo uiprobe-rm:\$\?;"
         rf" if \[ -e {re.escape(DEVICE_JAR)} \]; then echo uiprobe-jar:present;"
         r" else echo uiprobe-jar:gone; fi;"
-        # the compiled copies: three file names, real folders only, no removal
-        # of any folder
-        r" left=0; if \[ -d /data/local/tmp/oat \] && \[ ! -L /data/local/tmp/oat \];"
-        r" then if \[ ! -r /data/local/tmp/oat \] \|\| \[ ! -x /data/local/tmp/oat \];"
-        r" then left=1; else for d in /data/local/tmp/oat/\*; do"
-        r' if \[ -d "\$d" \] && \[ ! -L "\$d" \]; then'
-        r' if \[ ! -r "\$d" \] \|\| \[ ! -x "\$d" \]; then left=1; else'
+        # the compiled copies: three file names, links first, real folders only,
+        # listing checked, no removal of any folder
+        r" left=0; if \[ -L /data/local/tmp/oat \]; then left=1;"
+        r" elif \[ -d /data/local/tmp/oat \]; then"
+        r" if \[ ! -r /data/local/tmp/oat \] \|\| \[ ! -x /data/local/tmp/oat \]"
+        r" \|\| ! ls /data/local/tmp/oat >/dev/null 2>&1; then left=1; else"
+        r" for d in /data/local/tmp/oat/\*; do"
+        r' if \[ -L "\$d" \]; then left=1;'
+        r' elif \[ -d "\$d" \]; then'
+        r' if \[ ! -r "\$d" \] \|\| \[ ! -x "\$d" \] \|\| ! ls "\$d" >/dev/null 2>&1;'
+        r" then left=1; else"
         r" for n in odex vdex art; do"
         r' rm -f "\$d/uiprobe-clip\.\$n" \|\| left=1;'
         r' if \[ -e "\$d/uiprobe-clip\.\$n" \]; then left=1; fi; done;'
@@ -688,6 +692,8 @@ class FakeAndroid:
         self.oat_rm_denied = False
         # The oat folder (or an abi folder) cannot be listed or searched.
         self.oat_unlistable = False
+        # The oat folder, or an entry under it, is a symbolic link.
+        self.oat_linked = False
         # The device behind the clean-up command is not the pinned one (it took
         # the serial and the number between the proof and the request).
         self.cleanup_sees_another_device = False
@@ -1045,7 +1051,7 @@ class FakeAndroid:
         other file in ``oat`` stays (the real command's rule).
         """
         names = {"uiprobe-clip.odex", "uiprobe-clip.vdex", "uiprobe-clip.art"}
-        if self.oat_unlistable:
+        if self.oat_unlistable or self.oat_linked:
             return b"uiprobe-oat:present\n"  # nothing could be listed or removed
         if not self.oat_rm_denied:
             self.oat = {f for f in self.oat if f.rsplit("/", 1)[-1] not in names}
