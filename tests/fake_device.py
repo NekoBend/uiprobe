@@ -433,9 +433,23 @@ class FakeAndroid:
     )
     # Admitted only by a device made with ``clipboard=True``: the removal of
     # the helper's jar, and the helper itself (an ``exec:`` command that talks).
+    _CLEANUP_TAIL = (
+        rf"; then rm -f {re.escape(DEVICE_JAR)}; echo uiprobe-rm:\$\?;"
+        rf" if \[ -e {re.escape(DEVICE_JAR)} \]; then echo uiprobe-jar:present;"
+        r" else echo uiprobe-jar:gone; fi;"
+        r" else echo uiprobe-identity:mismatch; fi\Z"
+    )
     CLIPBOARD_SHELL_ALLOWED = (
-        re.compile(rf"^rm -f {re.escape(DEVICE_JAR)}; echo uiprobe-exit:\$\?\Z"),
-        re.compile(rf"^\[ -e {re.escape(DEVICE_JAR)} \]; echo uiprobe-exit:\$\?\Z"),
+        # the one command that proves the device and removes the jar
+        re.compile(
+            r'^if \[ "\$\(cat /proc/sys/kernel/random/boot_id 2>/dev/null\)" = '
+            r"[0-9a-f-]{36} \]" + _CLEANUP_TAIL
+        ),
+        re.compile(
+            r'^if \[ "\$\(getprop ro\.build\.fingerprint\)" = \S* \]'
+            r' && \[ "\$\(getprop ro\.serialno\)" = \S* \]'
+            r' && \[ "\$\(getprop ro\.kernel\.qemu\)" (?:=|!=) 1 \]' + _CLEANUP_TAIL
+        ),
     )
     CLIPBOARD_EXEC_ALLOWED = (
         re.compile(
@@ -659,9 +673,14 @@ class FakeAndroid:
         # not delete its own file: the jar stays.
         self.jar_rm_denied = False
         self.helper_keeps_jar = False
+        # The device behind the clean-up command is not the pinned one (it took
+        # the serial and the number between the proof and the request).
+        self.cleanup_sees_another_device = False
         # An empty field with a hint shows the hint as its text, and the dump
         # has no ``hint`` attribute (captured shape of older Android).
         self.hint_as_text = False
+        # Run right after the paste key put the text in (a counter changes).
+        self.after_paste: Callable[[], None] | None = None
         # Run when the helper starts (after the guard, before the key).
         self.helper_hook: Callable[[], None] | None = None
         # Dump attempt (1-based) -> a function run right after that dump.
@@ -930,6 +949,8 @@ class FakeAndroid:
             changed = replace(element, text=new, focused=element.focused and kept)
             elements = (*base.elements[:index], changed, *base.elements[index + 1 :])
             self._screens[base.name] = replace(base, elements=elements)
+            if self.after_paste is not None:
+                self.after_paste()
             if self.paste_then_show is not None:
                 self.stack.append(self.paste_then_show)
 
@@ -952,12 +973,11 @@ class FakeAndroid:
 
     def _shell(self, command: str) -> bytes | Reset:
         """Run a command; in the marker form, answer with the marker line too."""
+        if command.startswith("if [ ") and DEVICE_JAR in command:
+            return self._cleanup_command(command)
         if not command.endswith(INPUT_MARKER_SUFFIX):
             return self._run(command)
         inner = command.removesuffix(INPUT_MARKER_SUFFIX)
-        jar = self._jar_command(inner)
-        if jar is not None:
-            return jar
         result = self._run(inner)
         if isinstance(result, Reset):
             with self._lock:
@@ -974,21 +994,38 @@ class FakeAndroid:
                 out += b"uiprobe-exit:%d\n" % self._input_status
         return out
 
-    def _jar_command(self, inner: str) -> bytes | None:
-        """``rm -f`` of the jar and the test for it, with their exit statuses."""
+    def _cleanup_command(self, command: str) -> bytes:
+        """The clean-up command: compare the identity, then ``rm -f`` and test."""
+        boot = re.search(r'boot_id 2>/dev/null\)" = (\S+) \]', command)
         with self._lock:
-            if inner == f"rm -f {DEVICE_JAR}":
-                if self.jar_rm_denied:
-                    return (
-                        b"rm: "
-                        + DEVICE_JAR.encode()
-                        + b": Permission denied\nuiprobe-exit:1\n"
+            if boot is not None:
+                same = shlex.split(boot[1])[0] == (self.boot_id or "")
+            else:
+                found = {
+                    name: re.search(rf'{name}\)" = (\S*) \]', command)
+                    for name in ("ro.build.fingerprint", "ro.serialno")
+                }
+                same = all(
+                    m is not None
+                    and shlex.split(m[1] or "''")[0:1]
+                    in (
+                        [self.props.get(name, "")],
+                        [] if not self.props.get(name, "") else [None],
                     )
-                self._files.pop(DEVICE_JAR, None)
-                return b"uiprobe-exit:0\n"
-            if inner == f"[ -e {DEVICE_JAR} ]":
-                return b"uiprobe-exit:%d\n" % (0 if DEVICE_JAR in self._files else 1)
-        return None
+                    for name, m in found.items()
+                )
+            if not same or self.cleanup_sees_another_device:
+                return b"uiprobe-identity:mismatch\n"
+            if self.jar_rm_denied:
+                denied = b"rm: " + DEVICE_JAR.encode() + b": Permission denied\n"
+                present = DEVICE_JAR in self._files
+                return (
+                    denied
+                    + b"uiprobe-rm:1\n"
+                    + (b"uiprobe-jar:present\n" if present else b"uiprobe-jar:gone\n")
+                )
+            self._files.pop(DEVICE_JAR, None)
+            return b"uiprobe-rm:0\nuiprobe-jar:gone\n"
 
     def _identity(self) -> bytes:
         """The answer to `IDENTITY_COMMAND`: three properties, the boot id."""

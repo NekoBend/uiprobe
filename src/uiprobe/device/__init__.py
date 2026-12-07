@@ -49,6 +49,7 @@ from uiprobe.device.clipboard import (  # noqa: F401
     HELPER_COMMAND,
     HELPER_START_TIMEOUT,
     JAR_MAY_REMAIN,
+    KEY_AFTER_DUMP,
     KNOWN_HELPER_ERRORS,
     MAX_HELPER_NOISE,
     PASTE_KEY,

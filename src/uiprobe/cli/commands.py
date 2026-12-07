@@ -513,7 +513,8 @@ def _report_type(
         }
         if args.via is not None:
             payload["via"] = args.via
-        payload["device"] = {"serial": device.serial}
+        if args.via is None:  # the clipboard route prints no identifier
+            payload["device"] = {"serial": device.serial}
         payload["captured_at"] = (
             datetime.now(UTC).astimezone().isoformat(timespec="seconds")
         )
