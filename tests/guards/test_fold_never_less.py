@@ -223,3 +223,29 @@ def test_both_apostrophe_spellings_of_a_phrase_do_not_excuse_the_curly_row() -> 
     straight = decision(run([el("e2", text="Forcer l'arrêt")], policy=policy), "e2")
     assert straight.reasons == ()
     assert straight.except_phrase == "Forcer l'arrêt"
+
+
+def test_every_clickable_row_inside_a_row_is_checked_without_exceptions() -> None:
+    # --deny café drops the exception "café" (equal as written), so there are
+    # no exception words. The inner row reads U+1100 + U+1161 = "가"; the outer
+    # row adds U+11A8 and reads "각", which does not hold "가". The inner row
+    # must still be checked, and both rows refused.
+    policy = Policy(deny_words=("\uac00",), deny_exceptions=("caf\u00e9",))
+    policy = policy.with_deny_words(["caf\u00e9"])
+    assert policy.deny_exceptions == ()
+    outer = el("e2", cls=ROW, bounds=(0, 100, 320, 200))
+    inner = el("e3", parent="e2", cls=ROW, text="\u1100", bounds=(0, 100, 200, 200))
+    vowel = el(
+        "e4", parent="e3", cls=TEXT, flags=(), text="\u1161", bounds=(0, 100, 200, 200)
+    )
+    final = el(
+        "e5",
+        parent="e2",
+        cls=TEXT,
+        flags=(),
+        text="\u11a8",
+        bounds=(200, 100, 320, 200),
+    )
+    found = run([outer, inner, vowel, final], policy=policy)
+    assert "deny_word" in reasons(found, "e3")
+    assert "deny_word" in reasons(found, "e2")
