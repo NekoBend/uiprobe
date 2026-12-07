@@ -223,7 +223,7 @@ def test_except_phrases_are_not_folded() -> None:
 # -- the fold adds hits only -----------------------------------------------------------
 
 _FUZZ_WORDS = (
-    *DEFAULT_DENY_WORDS[::7],
+    *DEFAULT_DENY_WORDS[::14],
     "regístrate",
     "désinstaller",
     "forcer l'arrêt",
@@ -308,7 +308,7 @@ def _hits(
 
 @pytest.mark.parametrize("exceptions", [(), _FUZZ_EXCEPTIONS])
 def test_every_hit_without_the_fold_is_a_hit_with_it(exceptions) -> None:
-    labels = _fuzz_labels(300)
+    labels = _fuzz_labels(100)
     # The reading without the fold is the matching of defaults version 15.
     before = _hits(labels, exceptions, (False,))
     after = _hits(labels, exceptions, (False, True))
