@@ -42,6 +42,25 @@ from uiprobe.device.apps import (  # noqa: F401
     START_MIN_WAIT,
     _AppsMixin,
 )
+from uiprobe.device.clipboard import (  # noqa: F401
+    CLEANUP_CLEAR_TIMEOUT,
+    EDIT_TEXT,
+    HELPER_CLEAR_TIMEOUT,
+    HELPER_COMMAND,
+    HELPER_START_TIMEOUT,
+    JAR_MAY_REMAIN,
+    KEY_AFTER_DUMP,
+    KNOWN_HELPER_ERRORS,
+    MAX_HELPER_NOISE,
+    PASTE_KEY,
+    PASTE_WINDOW,
+    ROUTE_LIMIT,
+    PasteInterrupted,
+    PasteResult,
+    _ClipboardMixin,
+    _judge_paste,
+    fixed_failure,
+)
 from uiprobe.device.failure import (  # noqa: F401
     _EXIT_SUFFIX,
     _EXIT_VALUE,
@@ -67,7 +86,10 @@ from uiprobe.device.focus import (  # noqa: F401
     _INPUT_SHOWN_SHAPES,
     _MAX_DUMPSYS_LINE,
     _RECORD,
+    _RECORD_API33,
     _RESUMED_EXACT,
+    _RESUMED_EXACT_API33,
+    _RESUMED_EXACT_SHAPES,
     _RESUMED_FIELD,
     _RESUMED_SOURCE,
     _TASK_SUFFIX,
@@ -83,6 +105,7 @@ from uiprobe.device.focus import (  # noqa: F401
     FocusedWindow,
     _display_zero_focused,
     _dump_lines,
+    _match_shape,
     _names_a_display,
     _names_other_display,
     _read_current_focus,
@@ -211,9 +234,12 @@ from uiprobe.device.select import (  # noqa: F401
 )
 from uiprobe.device.text import (  # noqa: F401
     _TYPING_STOPPED_BECAUSE,
+    CLIPBOARD_TEXT_LIMIT,
     TYPE_PIECE_SIZE,
     TextNotTypedError,
+    _check_clipboard_text,
     _check_text,
+    _clipboard_text,
     _piece_failure,
     _plain_text,
     _single_quoted,
@@ -255,6 +281,7 @@ from uiprobe.windowdiag import (  # noqa: F401
 )
 
 __all__ = [
+    "CLIPBOARD_TEXT_LIMIT",
     "DEVICE_WIDE_KEYS",
     "DEVICE_WIDE_KEY_PREFIXES",
     "FIXED_DEVICE_KEYS",
@@ -262,6 +289,8 @@ __all__ = [
     "TYPE_PIECE_SIZE",
     "Device",
     "DeviceDetails",
+    "PasteInterrupted",
+    "PasteResult",
     "RefusedKeys",
     "TextNotTypedError",
     "device_details",
@@ -270,7 +299,9 @@ __all__ = [
 ]
 
 
-class Device(_PinMixin, _ReadsMixin, _ForegroundMixin, _InputMixin, _AppsMixin):
+class Device(
+    _PinMixin, _ReadsMixin, _ForegroundMixin, _InputMixin, _ClipboardMixin, _AppsMixin
+):
     """One connected Android device.
 
     The device is chosen when the object is created (see `select_device`), so

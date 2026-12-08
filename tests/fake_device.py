@@ -9,7 +9,9 @@ against a small app without any adb, emulator or network.
 
 Formats: the XML attributes and the ``wm size`` and ``mFocusedApp`` /
 ``ResumedActivity`` lines follow real captures from API 24-32 and 36 emulators;
-API 33-35 are modeled on API 36.
+API 33-35 are modeled on API 36, except that the activity record in the
+``mFocusedApp`` and ``ResumedActivity`` lines has the form an API 33 emulator
+printed at API 33 (the task after the record's closing brace).
 The keyboard is visible only through ``dumpsys input_method`` and its
 ``mInputShown=true|false`` value, which flips on every captured API (captured
 from API 24-32 and 36 emulators). Its shape follows the API:
@@ -46,12 +48,13 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from tests.fake_adb_server import Reset
+from uiprobe.clipjar import DEVICE_JAR
 from uiprobe.device import IDENTITY_COMMAND
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
 
-    from tests.fake_adb_server import FakeAdbServer, Matcher, Response
+    from tests.fake_adb_server import FakeAdbServer, Matcher, Response, Stream
 
 KEYBOARD_PACKAGE = "com.google.android.inputmethod.latin"
 PERMISSION_PACKAGE = "com.google.android.permissioncontroller"
@@ -430,6 +433,43 @@ class FakeAndroid:
         re.compile(r"^screencap -p\Z"),
         re.compile(r"^screencap -p -d [0-9]+\Z"),
     )
+    # Admitted only by a device made with ``clipboard=True``: the removal of
+    # the helper's jar, and the helper itself (an ``exec:`` command that talks).
+    _CLEANUP_TAIL = (
+        rf"; then rm -f {re.escape(DEVICE_JAR)}; echo uiprobe-rm:\$\?;"
+        rf" if \[ -e {re.escape(DEVICE_JAR)} \]; then echo uiprobe-jar:present;"
+        r" else echo uiprobe-jar:gone; fi;"
+        # the compiled copies: three file names, links first, real folders only,
+        # listing checked, no removal of any folder
+        r" left=0; if \[ -L /data/local/tmp/oat \]; then left=1;"
+        r" elif \[ -d /data/local/tmp/oat \]; then"
+        r" if \[ ! -r /data/local/tmp/oat \] \|\| \[ ! -x /data/local/tmp/oat \]"
+        r" \|\| ! ls /data/local/tmp/oat >/dev/null 2>&1; then left=1; else"
+        r" for d in /data/local/tmp/oat/\*; do"
+        r' if \[ -L "\$d" \]; then left=1;'
+        r' elif \[ -d "\$d" \]; then'
+        r' if \[ ! -r "\$d" \] \|\| \[ ! -x "\$d" \] \|\| ! ls "\$d" >/dev/null 2>&1;'
+        r" then left=1; else"
+        r" for n in odex vdex art; do"
+        r' rm -f "\$d/uiprobe-clip\.\$n" \|\| left=1;'
+        r' if \[ -e "\$d/uiprobe-clip\.\$n" \]; then left=1; fi; done;'
+        r" fi; fi; done; fi; fi;"
+        r" if \[ \$left = 0 \]; then echo uiprobe-oat:gone;"
+        r" else echo uiprobe-oat:present; fi;"
+        r" else echo uiprobe-identity:mismatch; fi\Z"
+    )
+    CLIPBOARD_SHELL_ALLOWED = (
+        # the one command that proves the device and removes the jar
+        re.compile(
+            r'^if \[ "\$\(cat /proc/sys/kernel/random/boot_id 2>/dev/null\)" = '
+            r"[0-9a-f-]{36} \]" + _CLEANUP_TAIL
+        ),
+    )
+    CLIPBOARD_EXEC_ALLOWED = (
+        re.compile(
+            rf"^CLASSPATH={re.escape(DEVICE_JAR)} app_process / uiprobe\.ClipHelper\Z"
+        ),
+    )
 
     @property
     def screens(self) -> Mapping[str, Screen]:
@@ -531,9 +571,13 @@ class FakeAndroid:
                 *self.SHELL_ALLOWED,
                 *(self.SWIPE_ALLOWED if self.general_swipes else ()),
                 *(self.WHEEL_ALLOWED if self.wheel else ()),
+                *(self.CLIPBOARD_SHELL_ALLOWED if self.clipboard_enabled else ()),
                 *patterns,
             ),
-            "exec": self.EXEC_ALLOWED,
+            "exec": (
+                *self.EXEC_ALLOWED,
+                *(self.CLIPBOARD_EXEC_ALLOWED if self.clipboard_enabled else ()),
+            ),
         }
 
     def __init__(  # noqa: PLR0915 - one setting per line
@@ -554,6 +598,7 @@ class FakeAndroid:
         extra_packages: Collection[str] = (),
         general_swipes: bool = False,
         wheel: bool = False,
+        clipboard: bool = False,
     ) -> None:
         """Create the device and register it with `server`.
 
@@ -583,6 +628,12 @@ class FakeAndroid:
             wheel: The device lists the wheel scroll in the usage of `input`
                 and admits the crawl's wheel input (`WHEEL_ALLOWED`); a wheel
                 turn at a point inside a screen's list moves the list.
+            clipboard: The device takes the clipboard helper (`uiprobe.clipjar`):
+                a file pushed through ``sync:``, the helper run with
+                ``exec:``, ``rm -f`` of its jar, and a paste key that puts the
+                clipboard into the focused EditText of the screen showing. See
+                `helper_fault`, `helper_timeout`, `paste_limit` and
+                `paste_transform` for what a test can change.
 
         Raises:
             ValueError: A component is malformed, a screen name is declared
@@ -609,6 +660,58 @@ class FakeAndroid:
                         self._require(target, f"screen {screen.name!r} leads to")
         # What `input` prints with no arguments is a test's to change.
         self.general_swipes, self.wheel = general_swipes, wheel
+        self.clipboard_enabled = clipboard
+        # The clipboard text (None: never set), and what happened to it.
+        self.clipboard: str | None = None
+        self.clipboard_log: list[str] = []
+        # Files pushed through sync: (path, mode, data), in order.
+        self.pushed: list[tuple[str, int, bytes]] = []
+        self.helper_starts = 0
+        # None, or how the helper misbehaves: "error_at_start" (prints an error
+        # instead of ok), "error_at_clear" (ok, then an error instead of
+        # clearing), "silent" (reads the text, then says nothing), "no_file"
+        # (the jar is not there: a Java error trace), "noisy" (prints lines
+        # that are not its words before them).
+        self.helper_fault: str | None = None
+        # Seconds the helper waits for the clearing byte (15 on a device).
+        self.helper_timeout = 5.0
+        # The paste key inserts at most this many characters in total.
+        self.paste_limit: int | None = None
+        # Replaces the new text of the field: ``f(old_text, clipboard)``.
+        self.paste_transform: Callable[[str, str], str] | None = None
+        # Move the focus to no element when the paste key is pressed.
+        self.paste_drops_focus = False
+        # Bring this screen to the front when the paste key is pressed.
+        self.paste_then_show: str | None = None
+        # ``rm -f`` of the jar fails (permission denied), and the helper does
+        # not delete its own file: the jar stays.
+        self.jar_rm_denied = False
+        self.helper_keeps_jar = False
+        # Files under /data/local/tmp/oat (``abi/name``): the helper leaves its
+        # compiled copies there when ``helper_leaves_oat`` (API 26 and 28 did).
+        self.oat: set[str] = set()
+        self.helper_leaves_oat = False
+        self.oat_rm_denied = False
+        # The oat folder (or an abi folder) cannot be listed or searched.
+        self.oat_unlistable = False
+        # The oat folder, or an entry under it, is a symbolic link.
+        self.oat_linked = False
+        # The device behind the clean-up command is not the pinned one (it took
+        # the serial and the number between the proof and the request).
+        self.cleanup_sees_another_device = False
+        # An empty field with a hint shows the hint as its text, and the dump
+        # has no ``hint`` attribute (captured shape of older Android).
+        self.hint_as_text = False
+        # Run when the helper has read its text (before it sets the clipboard).
+        self.text_hook: Callable[[], None] | None = None
+        # Attribute names left out of every node of the dump (a quirky device).
+        self.omit_attributes: set[str] = set()
+        # Run right after the paste key put the text in (a counter changes).
+        self.after_paste: Callable[[], None] | None = None
+        # Run when the helper starts (after the guard, before the key).
+        self.helper_hook: Callable[[], None] | None = None
+        # Dump attempt (1-based) -> a function run right after that dump.
+        self.dump_hooks: dict[int, Callable[[], None]] = {}
         self.input_usage = self.USAGE_WHEEL if wheel else self.USAGE_OLD
         self.stack, self.offsets = [start], {}
         self.inputs: list[Input] = []
@@ -666,6 +769,13 @@ class FakeAndroid:
             server.add_device(serial, transport_id=transport_id)
         server.on_shell(serial, re.compile(""), self._shell)
         server.on_exec(serial, re.compile(""), self._shell)
+        if clipboard:
+            server.allow_sync(serial, self._receive_file)
+            server.on_stream(
+                serial,
+                re.compile(r"^CLASSPATH=" + re.escape(DEVICE_JAR) + r" app_process"),
+                self._clip_helper,
+            )
         if strict:
             server.allow_only(rules, serial=serial)
         else:
@@ -787,6 +897,98 @@ class FakeAndroid:
         self._server.on_shell(self.serial, matcher, response, first=True)
         self._server.on_exec(self.serial, matcher, response, first=True)
 
+    # --- the clipboard helper ---
+
+    def _receive_file(self, path: str, mode: int, data: bytes) -> None:
+        """Keep a file sent through ``sync:``."""
+        with self._lock:
+            self._files[path] = data
+            self.pushed.append((path, mode, data))
+
+    def _clip_helper(self, stream: Stream) -> None:  # noqa: PLR0911 - one return per fault
+        """The helper as the device runs it: text in, ok, wait, clear, cleared."""
+        hook = self.helper_hook
+        if hook is not None:
+            hook()  # something happens on the screen as the helper starts
+        with self._lock:
+            self.helper_starts += 1
+            if self.helper_leaves_oat:
+                self.oat |= {"x86_64/uiprobe-clip.odex", "x86_64/uiprobe-clip.vdex"}
+            keeps = self.helper_keeps_jar
+            present = (
+                self._files.get(DEVICE_JAR)
+                if keeps
+                else self._files.pop(DEVICE_JAR, None)  # the helper deletes itself
+            ) is not None
+            fault = self.helper_fault
+            timeout = self.helper_timeout
+        if not present or fault == "no_file":
+            stream.send(
+                b"Error: java.lang.ClassNotFoundException: uiprobe.ClipHelper\n"
+            )
+            return
+        if fault == "noisy":
+            stream.send(b"WARNING: linker: something\r\nsecond line\n")
+        line = stream.read_line()
+        text_hook = self.text_hook
+        if text_hook is not None:
+            text_hook()  # something happens as the text arrives
+        if fault == "error_at_start":
+            stream.send(b"error: java.lang.NoSuchMethodException\n")
+            return
+        if fault == "rst":
+            stream.abort()  # the connection is reset, with the text unread
+            return
+        if fault == "reset":
+            return  # the connection ends without a word
+        if fault == "error_unknown_class":
+            stream.send(b"error: com.example.WeirdException\n")
+            return
+        with self._lock:
+            self.clipboard = (line or b"").decode("utf-8")
+            self.clipboard_log.append("set")
+        if fault == "silent":
+            stream.wait_byte(timeout)
+            return
+        stream.send(b"ok\n")
+        stream.wait_byte(timeout)
+        if fault == "error_at_clear":
+            stream.send(b"error: java.lang.SecurityException\n")
+            return
+        with self._lock:
+            self.clipboard = ""
+            self.clipboard_log.append("cleared")
+        stream.send(b"cleared\n")
+
+    def _paste(self) -> None:
+        """The paste key: put the clipboard at the end of the focused EditText."""
+        with self._lock:
+            self.clipboard_log.append("paste")
+            clip = self.clipboard
+            base = self.screens[self.stack[-1]]
+            focused = [
+                (i, e)
+                for i, e in enumerate(base.elements)
+                if e.focused and e.cls == "android.widget.EditText"
+            ]
+            if not clip or len(focused) != 1:
+                return
+            index, element = focused[0]
+            old = "" if element.text == element.hint else element.text
+            new = old + clip
+            if self.paste_limit is not None:
+                new = new[: self.paste_limit]
+            if self.paste_transform is not None:
+                new = self.paste_transform(old, clip)
+            kept = not self.paste_drops_focus
+            changed = replace(element, text=new, focused=element.focused and kept)
+            elements = (*base.elements[:index], changed, *base.elements[index + 1 :])
+            self._screens[base.name] = replace(base, elements=elements)
+            if self.after_paste is not None:
+                self.after_paste()
+            if self.paste_then_show is not None:
+                self.stack.append(self.paste_then_show)
+
     # --- commands ---
 
     def _words(self, command: str) -> list[str]:
@@ -806,6 +1008,8 @@ class FakeAndroid:
 
     def _shell(self, command: str) -> bytes | Reset:
         """Run a command; in the marker form, answer with the marker line too."""
+        if command.startswith("if [ ") and DEVICE_JAR in command:
+            return self._cleanup_command(command)
         if not command.endswith(INPUT_MARKER_SUFFIX):
             return self._run(command)
         inner = command.removesuffix(INPUT_MARKER_SUFFIX)
@@ -824,6 +1028,40 @@ class FakeAndroid:
             if self._input_marker:
                 out += b"uiprobe-exit:%d\n" % self._input_status
         return out
+
+    def _cleanup_command(self, command: str) -> bytes:
+        """The clean-up command: compare the identity, then ``rm -f`` and test."""
+        boot = re.search(r'boot_id 2>/dev/null\)" = (\S+) \]', command)
+        with self._lock:
+            same = boot is not None and shlex.split(boot[1])[0] == (self.boot_id or "")
+            if not same or self.cleanup_sees_another_device:
+                return b"uiprobe-identity:mismatch\n"
+            oat = self._oat_markers()
+            if self.jar_rm_denied:
+                denied = b"rm: " + DEVICE_JAR.encode() + b": Permission denied\n"
+                present = DEVICE_JAR in self._files
+                return (
+                    denied
+                    + b"uiprobe-rm:1\n"
+                    + (b"uiprobe-jar:present\n" if present else b"uiprobe-jar:gone\n")
+                    + oat
+                )
+            self._files.pop(DEVICE_JAR, None)
+            return b"uiprobe-rm:0\nuiprobe-jar:gone\n" + oat
+
+    def _oat_markers(self) -> bytes:
+        """Remove the compiled copies of the jar by name; say what is left.
+
+        Only files named ``uiprobe-clip.odex``, ``.vdex`` and ``.art`` go; any
+        other file in ``oat`` stays (the real command's rule).
+        """
+        names = {"uiprobe-clip.odex", "uiprobe-clip.vdex", "uiprobe-clip.art"}
+        if self.oat_unlistable or self.oat_linked:
+            return b"uiprobe-oat:present\n"  # nothing could be listed or removed
+        if not self.oat_rm_denied:
+            self.oat = {f for f in self.oat if f.rsplit("/", 1)[-1] not in names}
+        left = any(f.rsplit("/", 1)[-1] in names for f in self.oat)
+        return b"uiprobe-oat:present\n" if left else b"uiprobe-oat:gone\n"
 
     def _identity(self) -> bytes:
         """The answer to `IDENTITY_COMMAND`: three properties, the boot id."""
@@ -958,6 +1196,8 @@ class FakeAndroid:
             self._files[path] = self.render_xml()
         if attempt in self.faults.after_dump:
             self.show(self.faults.after_dump[attempt])
+        if attempt in self.dump_hooks:
+            self.dump_hooks[attempt]()
         return (DUMP_FAILED if failed else DUMP_OK.format(path)).encode()
 
     def _input(self, args: list[str]) -> None:
@@ -993,6 +1233,8 @@ class FakeAndroid:
                 self.inputs.append(Input("key", tuple(keys), screen))
                 if keys in (["KEYCODE_BACK"], ["4"]):
                     self._back()
+                elif keys == ["KEYCODE_PASTE"]:
+                    self._paste()
             case ["text", _]:
                 self.inputs.append(Input("text", tuple(args), screen))
             case _:
@@ -1082,13 +1324,19 @@ class FakeAndroid:
 
     # --- rendering ---
 
+    def _shown_text(self, el: El) -> str:
+        """The text the dump prints: an empty field may show its hint."""
+        if self.hint_as_text and el.hint and not el.text:
+            return el.hint
+        return el.text
+
     def _node(
         self, index: int, order: int, el: El, package: str, children: str = ""
     ) -> str:
         left, top, right, bottom = el.bounds
         pairs = [
             ("index", str(index)),
-            ("text", el.text),
+            ("text", self._shown_text(el)),
             ("resource-id", el.rid),
             ("class", el.cls),
             ("package", package),
@@ -1107,6 +1355,7 @@ class FakeAndroid:
         ]
         if self.extra_attributes:
             pairs += [("drawing-order", str(order)), ("hint", el.hint)]
+        pairs = [(k, v) for k, v in pairs if k not in self.omit_attributes]
         attrs = " ".join(f'{key}="{_escape(value)}"' for key, value in pairs)
         return f"<node {attrs}>{children}</node>" if children else f"<node {attrs} />"
 
@@ -1148,8 +1397,11 @@ class FakeAndroid:
         ).encode()
 
     def _record(self) -> str:
+        """The activity record; an API 33 emulator closes it before the task
+        and prints one more brace after it (``...SearchActivity} t9}``)."""
         screen = self.screen
-        return f"ActivityRecord{{{_hex(screen.name)} u0 {screen.component} t12}}"
+        head = f"ActivityRecord{{{_hex(screen.name)} u0 {screen.component}"
+        return f"{head}}} t12}}" if self.api == 33 else f"{head} t12}}"
 
     def _dumpsys_displays(self) -> str:
         """``dumpsys window displays`` as API 24 prints it; ``cur=`` is the display.

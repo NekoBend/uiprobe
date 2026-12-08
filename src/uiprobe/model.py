@@ -161,6 +161,9 @@ class Element:
     # equality, the JSON form and every fingerprint, so that nothing a tap is
     # checked against changes: only the crawl's wheel point reads it.
     editable: bool = dataclasses.field(default=False, compare=False)
+    # True only when the dump says ``password="false"`` in so many words (a
+    # missing attribute is not a statement). Out of equality like `editable`.
+    password_false: bool = dataclasses.field(default=False, compare=False)
 
     def to_dict(self) -> dict[str, object]:
         """Return the JSON form; empty optional values are omitted."""
@@ -897,6 +900,7 @@ def _element(node: ET.Element, element_id: str, parent: str | None) -> Element:
         package=node.get("package", ""),
         flags=_flags(node),
         editable=node.get("editable") == "true",
+        password_false=node.get("password") == "false",
     )
 
 
