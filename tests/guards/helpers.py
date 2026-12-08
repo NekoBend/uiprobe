@@ -445,6 +445,25 @@ EXPECTED_CONFIRM = [
         "オンにする",
         "有効にする",
     ],
+    *[
+        "sí",
+        "confirmar",
+        "continuar",
+        "permitir",
+        "aplicar",
+        "listo",
+        "oui",
+        "confirmer",
+        "continuer",
+        "autoriser",
+        "appliquer",
+        "terminé",
+        "vider",
+        "确定",
+        "确认",
+        "继续",
+        "允许",
+    ],
 ]
 
 

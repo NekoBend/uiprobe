@@ -352,6 +352,15 @@ def test_crawl_empty_deny_word(fake_adb, capsys, word):
     assert message == f"--deny word is empty after normalization: {word!r}"
 
 
+@pytest.mark.parametrize("word", ["\u0301", "\u00b4"])
+@pytest.mark.usefixtures("android")
+def test_crawl_deny_word_of_accents_only(fake_adb, capsys, word):
+    # Defaults version 16 matches without accents too, so a word made only of
+    # combining accents would have nothing left to match: it is refused.
+    message = crawl_usage_error(capsys, fake_adb, SHOP, "--dry-run", "--deny", word)
+    assert message.startswith("--deny word has nothing left once accents are removed")
+
+
 @pytest.mark.usefixtures("android")
 def test_crawl_usage_error_text_is_escaped(fake_adb, capsys, tmp_path):
     path = tmp_path / "gone\u202e.toml"
