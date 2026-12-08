@@ -7,6 +7,7 @@ address is the default one, runs ``adb start-server`` once.
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import ipaddress
 import os
@@ -37,6 +38,7 @@ __all__ = [
     "DEFAULT_SERVER",
     "AdbClient",
     "DeviceInfo",
+    "ExecStream",
     "ServerAddress",
     "find_adb",
     "parse_devices_l",
@@ -51,6 +53,15 @@ START_SERVER_TIMEOUT: Final = 30.0
 START_RETRY_SECONDS: Final = 5.0
 START_RETRY_INTERVAL: Final = 0.1
 MAX_INT_DIGITS: Final = 9
+# The most data the sync service takes in one DATA message.
+SYNC_CHUNK: Final = 64 * 1024
+# The longest remote path `AdbClient.push` takes, in UTF-8 bytes: the sync
+# service reads ``path,mode`` into a buffer of 1024 bytes.
+MAX_REMOTE_PATH: Final = 1000
+# The most an ``exec:`` stream may print in one line before it is cut off.
+MAX_STREAM_LINE: Final = 4096
+# details["reason"] of an `ExecStream` whose connection was reset or aborted.
+STREAM_RESET: Final = "stream_reset"
 
 _HEX4 = re.compile(rb"[0-9a-fA-F]{4}")
 # A token such as ``model:Pixel`` or ``some_future_key:x`` starts the fields
@@ -598,6 +609,111 @@ def _transport_error(serial: str, message: str) -> UiprobeError:
     return _fail(f"host:transport:{serial}", message)
 
 
+class ExecStream:
+    """An open ``exec:`` service that can be written to and read from.
+
+    The bytes sent become the command's standard input; what it prints (output
+    and errors together, as the raw ``exec:`` service has no terminal) is read
+    back. Input stays open until `close`: the command never sees an end of
+    input before that. Use it as a context manager.
+    """
+
+    def __init__(self, sock: socket.socket, request: str, timeout: float) -> None:
+        self._sock = sock
+        self._request = request
+        self._timeout = timeout
+        self._pending = b""
+
+    def __enter__(self) -> ExecStream:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def send(self, data: bytes) -> None:
+        """Send `data` to the command's input.
+
+        Raises:
+            AdbError: The connection broke.
+        """
+        try:
+            self._sock.sendall(data)
+        except OSError as exc:
+            msg = f"sending to the adb server failed: {exc}"
+            raise AdbError(msg, details=self._broken(exc)) from exc
+
+    def _broken(self, exc: OSError) -> dict[str, object]:
+        """The details of a failed read or write of the stream.
+
+        A connection that was reset, aborted or closed by the other side (the
+        command ended and the connection went with it) has ``reason``
+        ``stream_reset``. How the host reports that differs: a closed
+        connection with unread data is an end of input on one system and a
+        reset on another (Windows), so both are the same here. Any other
+        error has no reason.
+        """
+        details: dict[str, object] = {"request": self._request}
+        if isinstance(
+            exc, ConnectionResetError | ConnectionAbortedError | BrokenPipeError
+        ):
+            details["reason"] = STREAM_RESET
+        return details
+
+    def read_line(self, timeout: float | None = None) -> bytes | None:
+        """Read one line of output, without its line feed (or CR before it).
+
+        Returns None when the output has ended and nothing is left; the last
+        line without a line feed is returned as it is. `timeout` is the
+        most time the call may take (seconds; partial reads do not extend
+        it), by default the client's.
+
+        Raises:
+            AdbError: The silence lasted longer than the timeout, the line is
+                longer than `MAX_STREAM_LINE` bytes, or the connection broke.
+        """
+        wait = self._timeout if timeout is None else timeout
+        old = self._sock.gettimeout()
+        try:
+            return self._line(time.perf_counter() + wait)
+        finally:
+            self._sock.settimeout(old)
+
+    def _line(self, until: float) -> bytes | None:
+        """Read one line before the absolute time `until` (partial reads do not
+        extend it)."""
+        while True:
+            end = self._pending.find(b"\n")
+            if end >= 0 and end <= MAX_STREAM_LINE:
+                line, self._pending = self._pending[:end], self._pending[end + 1 :]
+                return line.removesuffix(b"\r")
+            if end >= 0 or len(self._pending) > MAX_STREAM_LINE:
+                msg = f"output from the device has a line over {MAX_STREAM_LINE} bytes"
+                raise AdbError(msg, details={"request": self._request})
+            try:
+                left = until - time.perf_counter()
+                if left <= 0:
+                    msg = "timed out"
+                    raise TimeoutError(msg)
+                self._sock.settimeout(left)
+                chunk = _recv(self._sock, 4096)
+            except TimeoutError as exc:
+                message = "timed out reading output from the adb server"
+                raise _timeout_error(
+                    message, self._sock, self._request, stage="output"
+                ) from exc
+            except OSError as exc:
+                msg = f"connection to the adb server failed: {exc}"
+                raise AdbError(msg, details=self._broken(exc)) from exc
+            if not chunk:
+                rest, self._pending = self._pending, b""
+                return rest.removesuffix(b"\r") if rest else None
+            self._pending += chunk
+
+    def close(self) -> None:
+        """Close the connection: the command's input ends."""
+        self._sock.close()
+
+
 class AdbClient:
     """Talks to the adb server at one address.
 
@@ -691,12 +807,137 @@ class AdbClient:
         """
         return self._device_service(serial, f"exec:{command}", timeout, transport_id)
 
+    def open_exec(
+        self,
+        serial: str,
+        command: str,
+        *,
+        timeout: float | None = None,
+        transport_id: int | None = None,
+        _before_send: Callable[[], None] | None = None,
+    ) -> ExecStream:
+        """Start `command` with the ``exec:`` service and keep it open.
+
+        Unlike `exec_out` this returns at once with an `ExecStream`, through
+        which input can be sent and output read while the command runs. The
+        caller must close it. `timeout` is the silence `ExecStream.read_line`
+        allows by default (the client's timeout when None); `transport_id` and
+        `_before_send` are as for `shell`.
+        """
+        service = f"exec:{command}"
+        sock = self._open_service(serial, service, transport_id, _before_send)
+        return ExecStream(sock, service, self._timeout if timeout is None else timeout)
+
+    def push(
+        self,
+        serial: str,
+        remote_path: str,
+        data: bytes,
+        *,
+        mode: int = 0o100600,
+        mtime: int = 0,
+        transport_id: int | None = None,
+        _before_send: Callable[[], None] | None = None,
+    ) -> None:
+        """Write `data` to the file `remote_path` on the device (``sync:`` SEND).
+
+        `mode` is the file's full mode (type and permissions); the default is
+        a regular file only its owner can read and write. An existing file is
+        replaced by the device's own sync service. `transport_id` and
+        `_before_send` are as for `shell`; `_before_send` runs right before
+        the sync service is requested.
+
+        Raises:
+            AdbError: The device refused the file (the message is the
+                device's), or the protocol broke.
+        """
+        request = "sync:"
+        if (
+            not remote_path.startswith("/")
+            or any(char in remote_path for char in ",\n\0")
+            or len(remote_path.encode("utf-8")) > MAX_REMOTE_PATH
+        ):
+            shown = ascii(remote_path[:80])
+            msg = (
+                f"not a device file path: {shown} (it must start with /, have no"
+                f" comma, line feed or NUL, and be at most {MAX_REMOTE_PATH} bytes)"
+            )
+            raise ValueError(msg)
+        spec = f"{remote_path},{mode:d}".encode()
+        with self._open_service(serial, request, transport_id, _before_send) as sock:
+            frames = [b"SEND" + len(spec).to_bytes(4, "little") + spec]
+            for start in range(0, len(data), SYNC_CHUNK):
+                piece = data[start : start + SYNC_CHUNK]
+                frames.append(b"DATA" + len(piece).to_bytes(4, "little") + piece)
+            frames.append(b"DONE" + (mtime & 0xFFFFFFFF).to_bytes(4, "little"))
+            try:
+                sock.sendall(b"".join(frames))
+            except OSError as exc:
+                msg = f"sending to the adb server failed: {exc}"
+                raise AdbError(msg, details={"request": request}) from exc
+            status = _read_exact(sock, 8, request)
+            if status[:4] == b"OKAY":
+                if status[4:] != bytes(4):
+                    msg = "adb server sent a sync reply with a length other than 0"
+                    raise AdbError(msg, details={"request": request})
+                with contextlib.suppress(OSError):
+                    sock.sendall(b"QUIT" + bytes(4))
+                return
+            if status[:4] == b"FAIL":
+                size = int.from_bytes(status[4:], "little")
+                if size > 4096:
+                    msg = "adb server sent an invalid sync failure"
+                    raise AdbError(msg, details={"request": request})
+                message = _read_exact(sock, size, request).decode("utf-8", "replace")
+                raise AdbError(
+                    f"the device refused the file: {message}",
+                    details={"request": request, "message": message},
+                )
+            msg = "adb server sent an unknown sync status"
+            raise AdbError(msg, details={"request": request, "status": status.hex()})
+
     def _host_query(self, request: str) -> bytes:
         with self._connect() as sock:
             message = _send_request(sock, request)
             if message is not None:
                 raise _fail(request, message)
             return _read_length_prefixed(sock, request)
+
+    @staticmethod
+    def _transport_selector(serial: str, transport_id: int | None) -> str:
+        if transport_id is None:
+            return f"host:transport:{serial}"
+        if isinstance(transport_id, bool) or not isinstance(transport_id, int):
+            msg = f"transport_id must be an int, not {type(transport_id).__name__}"
+            raise TypeError(msg)
+        return f"host:transport-id:{transport_id:d}"
+
+    def _open_service(
+        self,
+        serial: str,
+        service: str,
+        transport_id: int | None,
+        before_send: Callable[[], None] | None,
+    ) -> socket.socket:
+        """Select the device, request `service` and return the open connection.
+
+        The caller closes it. Nothing is left open when this raises.
+        """
+        selector = self._transport_selector(serial, transport_id)
+        sock = self._connect()
+        try:
+            message = _send_request(sock, selector)
+            if message is not None:
+                raise _transport_error(serial, message)
+            if before_send is not None:
+                before_send()  # the last check, on the selected connection
+            message = _send_request(sock, service)
+            if message is not None:
+                raise _fail(service, message)
+        except BaseException:
+            sock.close()
+            raise
+        return sock
 
     def _device_service(
         self,
@@ -708,13 +949,7 @@ class AdbClient:
         *,
         no_start: bool = False,
     ) -> bytes:
-        if transport_id is None:
-            selector = f"host:transport:{serial}"
-        elif isinstance(transport_id, bool) or not isinstance(transport_id, int):
-            msg = f"transport_id must be an int, not {type(transport_id).__name__}"
-            raise TypeError(msg)
-        else:
-            selector = f"host:transport-id:{transport_id:d}"
+        selector = self._transport_selector(serial, transport_id)
         with self._connect(no_start=no_start) as sock:
             message = _send_request(sock, selector)
             if message is not None:

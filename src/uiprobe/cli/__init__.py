@@ -181,6 +181,7 @@ from uiprobe.device import (
     Device,
     DeviceDetails,
     DisplaySizeUnknownError,
+    PasteInterrupted,
     RefusedKeys,
     TextNotTypedError,
     _key_code,
@@ -366,6 +367,8 @@ def _interrupt_failure(exc: KeyboardInterrupt, *, as_json: bool) -> int:
         msg = f"interrupted; {shown} was created and may be incomplete"
         details: dict[str, object] = {"path": exc.path, "created": True}
         return _fail(INTERRUPTED, msg, as_json=as_json, details=details)
+    if isinstance(exc, PasteInterrupted):
+        return _fail(INTERRUPTED, exc.message, as_json=as_json, details=exc.details)
     return _fail(INTERRUPTED, "interrupted", as_json=as_json)
 
 

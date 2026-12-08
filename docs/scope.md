@@ -99,7 +99,7 @@ The guards are word lists and structure checks on what `uiautomator` reports. Th
 
 ## Not supported
 
-- Typing anything but printable ASCII (0x20 to 0x7E). `type` refuses other characters before anything is sent: non-ASCII text, a newline or tab (use `key enter`), other control characters and empty text.
+- Typing anything but printable ASCII (0x20 to 0x7E) with plain `type`. It refuses other characters before anything is sent: non-ASCII text, a newline or tab (use `key enter`), other control characters and empty text. Non-ASCII text goes through `type --via clipboard`, which overwrites the device clipboard (see [Non-ASCII text](commands.md#non-ascii-text-such-as-japanese)); a newline or tab is refused there too.
 - Crawling an app on a rotated display (landscape): every tap is refused while the check is on.
 - A foldable's cover screen: while it has the focus, the foreground app is unknown and nothing is pressed.
 - Operating an app by typing, long presses or swipes in a crawl. Other ways of operating the app are planned.
