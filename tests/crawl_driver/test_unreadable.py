@@ -123,13 +123,14 @@ def test_relaunch_restarts_the_app_and_never_presses_the_row_again(
     assert read_tree(out).warnings == []
 
 
-def test_relaunch_ends_at_the_relaunch_limit_on_an_app_that_stays_unreadable(
+def test_relaunch_ends_at_the_cap_on_an_app_that_stays_unreadable(
     tmp_path, device, android, clock
 ):
     android.make_unreadable("main")
     out = tmp_path / "run"
     result = run(device, clock, out, policy=RELAUNCH)
-    assert result.stop_reason == "relaunch_limit"
+    assert result.stop_reason == "dump_failed_repeatedly"
+    assert result.unreadable_cap_reached
     assert android.stopped == [SHOP] * 4  # the first launch and 3 relaunches
     assert [i for i in android.inputs if i.kind in ("tap", "key")] == []
     relaunches = [s for s in _starts(out) if s["action"]["kind"] == "relaunch"]
@@ -141,9 +142,6 @@ def test_relaunch_ends_at_the_relaunch_limit_on_an_app_that_stays_unreadable(
         3,
     ]
     assert read_tree(out).warnings == []
-
-
-# -- back ---------------------------------------------------------------------------
 
 
 def test_a_refused_recovery_relaunch_ends_the_run_with_its_note(
@@ -644,3 +642,53 @@ def test_only_relaunch_reads_the_focus_before_each_dump(
     else:
         assert direct == 0
         assert pairs.count(("check_pin", "focused_window")) > 0
+
+
+# -- the counts: the screen when decided, the restart when its start is answered ---
+
+
+def test_ctrl_c_in_the_gate_of_a_recovery_still_counts_the_screen(
+    tmp_path, device, android, clock, monkeypatch
+):
+    android.make_unreadable("browse")
+    counts = _count_failed_dumps(device, monkeypatch)
+    real = device.foreground
+    calls = {"after": 0}
+
+    def foreground():
+        if counts["failed"] == 3:
+            calls["after"] += 1
+            if calls["after"] > 1:  # the relaunch's gate, after the 3rd read
+                raise KeyboardInterrupt
+        return real()
+
+    monkeypatch.setattr(device, "foreground", foreground)
+    out = tmp_path / "run"
+    with pytest.raises(KeyboardInterrupt):
+        run(device, clock, out, policy=RELAUNCH)
+    assert android.stopped == [SHOP]
+    assert _summary_notes(out)[0] == (
+        "screens that could not be read (3 failed dumps in a row): 1; app restarted 0"
+    )
+
+
+def test_an_interrupt_after_the_start_was_answered_still_counts_the_restart(
+    tmp_path, device, android, clock, monkeypatch
+):
+    android.make_unreadable("browse")
+    real = device.foreground
+
+    def foreground():
+        # the wait for the app in front after the recovery's start
+        if len(android.stopped) == 2 and device._starts_answered == 2:
+            raise KeyboardInterrupt
+        return real()
+
+    monkeypatch.setattr(device, "foreground", foreground)
+    out = tmp_path / "run"
+    with pytest.raises(KeyboardInterrupt):
+        run(device, clock, out, policy=RELAUNCH)
+    assert android.stopped == [SHOP, SHOP]
+    assert _summary_notes(out)[0] == (
+        "screens that could not be read (3 failed dumps in a row): 1; app restarted 1"
+    )

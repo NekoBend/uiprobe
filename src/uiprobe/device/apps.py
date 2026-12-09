@@ -337,6 +337,7 @@ class _AppsMixin(_DeviceState):
         other = self._start(
             package, activity, limit, force_stopped=restart, dispatch=dispatch
         )
+        self._starts_answered += 1
         details: dict[str, object] = {"package": package}
         deadline = self._clock() + limit
         while True:

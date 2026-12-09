@@ -856,6 +856,12 @@ def _press_hints(
 def _dump_failed_suffix(result: CrawlResult, unreadable: str) -> str:
     """The end of the hint after ``dump_failed_repeatedly``: why the run did
     not go on (`unreadable` is the run's ``on_unreadable_screen``)."""
+    if result.unreadable_cap_reached:
+        return (
+            "; the app was already restarted 3 times in this run for screens"
+            " that could not be read (on_unreadable_screen), the most a run"
+            " does, so this time the run stopped"
+        )
     if "malformed" in result.failed_dumps:
         return (
             "; the dump came back as XML the parser refused (a malformed"

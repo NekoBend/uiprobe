@@ -41,8 +41,20 @@ STOP = Policy()
 RELAUNCH = Policy(on_unreadable_screen="relaunch")
 
 
-def failed(*, now=0.0, fg=PKG, keyboard=False, intact=True, epoch=0):
-    """A failed dump: no screen, the foreground, keyboard and epoch as given."""
+_WINDOW = f"{PKG}/.Main"
+
+
+def failed(
+    *,
+    now=0.0,
+    fg=PKG,
+    keyboard=False,
+    intact=True,
+    epoch=0,
+    window: str | None = _WINDOW,
+):
+    """A failed dump: no screen, the foreground, keyboard, epoch and focused
+    window as given (by default one window of the app)."""
     return Observation(
         None,
         fg,
@@ -50,6 +62,7 @@ def failed(*, now=0.0, fg=PKG, keyboard=False, intact=True, epoch=0):
         now=now,
         reads_intact=intact,
         epoch=epoch if intact else None,
+        window=window if intact else None,
     )
 
 
@@ -164,11 +177,14 @@ def test_relaunch_restarts_the_app_after_three_clean_failed_dumps():
     assert relaunch.from_screen_id is None
 
 
-def test_relaunch_stops_at_the_relaunch_limit_when_the_app_stays_unreadable():
+def test_relaunch_stops_when_the_app_stays_unreadable():
     eng, _ = after_tap(RELAUNCH)
     for _ in range(MAX_RELAUNCHES):
         assert streak(eng) == Relaunch()
-    assert streak(eng) == Stop(RELAUNCH_LIMIT)
+    # the 4th: both the relaunch limit and the cap of the run say no; the cap
+    # is asked first, so the run stops as without the setting
+    assert streak(eng) == Stop(DUMP_FAILED_REPEATEDLY)
+    assert eng.recovery_cap_reached
 
 
 @pytest.mark.parametrize("policy", [RELAUNCH])
@@ -653,3 +669,159 @@ def test_a_tap_whose_receiver_became_the_marked_child_is_refused_at_its_recheck(
     fresh = _with_later(_rerendered(), child=(100, 305, 220, 335))
     assert not eng.recheck(tap, Observation(fresh, PKG, keyboard_shown=False, now=5.1))
     assert eng.actions_sent == 3  # the launch, the first tap, the relaunch
+
+
+# -- every receiver at the point, the list as itself, the cap, the window ------------
+
+
+def _front_and_behind(*, shift=0, wrap=False):
+    """A row with a deeper button inside it and a front button drawn over both
+    (a later sibling of the row): a tap at (160, 80) may reach any of them.
+    `shift` moves the front button down; `wrap` puts it in a new layout."""
+    from uiprobe.model import Bounds, Element
+
+    base = _parent_and_child()
+    front_parent = "w1" if wrap else "e1"
+    elements = list(base.elements)
+    if wrap:
+        elements.append(
+            Element(
+                "w1",
+                "e1",
+                "android.widget.LinearLayout",
+                Bounds(0, 0, 320, 640),
+                package=PKG,
+            )
+        )
+    elements.append(
+        Element(
+            "e9",
+            front_parent,
+            "android.widget.Button",
+            Bounds(150, 60 + shift, 240, 100 + shift),
+            text="Front",
+            resource_id=f"{PKG}:id/front",
+            package=PKG,
+            flags=("clickable",),
+        )
+    )
+    return replace(base, elements=tuple(elements))
+
+
+@pytest.mark.parametrize("wrap", [False, True], ids=["moved", "moved_and_wrapped"])
+def test_every_element_that_may_have_received_the_tap_is_marked(wrap):
+    eng = started(policy=RELAUNCH)
+    screen = _front_and_behind()
+    observation = Observation(screen, PKG, keyboard_shown=False, now=0.0)
+    first = eng.next(observation)
+    assert isinstance(first, Tap)
+    assert first.point == (195, 80)  # the front button; the row is covered
+    assert eng.recheck(first, observation)
+    eng.tap_sent(first)
+    assert streak(eng, now=1.0) == Relaunch()
+    # every clickable element whose bounds held (195, 80) is marked, front
+    # and behind: the front button, the row and the button inside the row
+    from uiprobe.crawl import fingerprint_of
+
+    held = [
+        e
+        for e in screen.elements
+        if "clickable" in e.flags
+        and e.bounds.left <= 195 <= e.bounds.right
+        and e.bounds.top <= 80 <= e.bounds.bottom
+    ]
+    assert {e.id for e in held} == {"e2", "e3", "e9"}
+    assert {fingerprint_of(screen, e) for e in held} <= eng._unreadable_next
+    assert len(eng._unreadable_labels) == 3
+    # after the restart the front button sits 100 px lower (and, wrapped, has
+    # another fingerprint: its label key is the same); it is not pressed
+    moved = _front_and_behind(shift=100, wrap=wrap)
+    pressed = _taps(eng, Observation(moved, PKG, keyboard_shown=False, now=5.0))
+    assert (195, 180) not in [t.point for t in pressed]
+    assert pressed == []
+
+
+def test_a_read_without_a_window_never_counts():
+    eng, _ = after_tap(RELAUNCH)
+    assert streak(eng, window=None) == Stop(DUMP_FAILED_REPEATEDLY)
+
+
+def test_the_recovery_cap_holds_for_the_whole_run_also_after_a_scroll():
+    from tests.crawl.test_scroll import list_screen, policy_on
+
+    eng = started(policy=policy_on(on_unreadable_screen="relaunch"))
+    for _ in range(3):
+        assert streak(eng) == Relaunch()  # the app never shows a screen
+    # then it does: a list, which is scrolled (a sent scroll resets the count
+    # of relaunches in a row, as on main)
+    read = Observation(list_screen([]), PKG, keyboard_shown=False, now=1.0)
+    scroll = eng.next(read)
+    assert isinstance(scroll, Scroll)
+    assert eng.recheck(scroll, read)
+    eng.scroll_sent(scroll)
+    # a fourth screen that cannot be read: the run stops as without the setting
+    assert streak(eng, now=2.0) == Stop(DUMP_FAILED_REPEATEDLY)
+    assert eng.recovery_cap_reached
+    assert sum(t.from_unreadable for t in eng.records.transitions) == 3
+
+
+def test_ordinary_relaunches_keep_their_own_budget():
+    eng, _ = after_tap(RELAUNCH)
+    assert streak(eng) == Relaunch()  # one recovery
+    assert not eng.recovery_cap_reached
+    # screens of another app still get the 3 relaunches in a row of main
+    landing = on_screen(["Open", "Other"], now=1.0)
+    tap = eng.next(landing)
+    assert isinstance(tap, Tap)
+    assert eng.recheck(tap, landing)
+    eng.tap_sent(tap)
+    actions = [eng.next(off_screen(now=2.0 + n)) for n in range(4)]
+    assert actions == [Relaunch(), Relaunch(), Relaunch(), Stop(RELAUNCH_LIMIT)]
+
+
+def _wrapped_list(labels, *, activity=True):
+    """`list_screen` with a new layout around the list, and maybe no activity
+    read."""
+    from tests.crawl.test_scroll import list_screen
+    from uiprobe.model import Bounds, Element
+
+    screen = list_screen(labels)
+    elements = [replace(e, parent="w1") if e.id == "e2" else e for e in screen.elements]
+    elements.insert(
+        1,
+        Element(
+            "w1",
+            "e1",
+            "android.widget.LinearLayout",
+            Bounds(0, 0, 320, 640),
+            package=PKG,
+        ),
+    )
+    return replace(
+        screen,
+        elements=tuple(elements),
+        activity=screen.activity if activity else None,
+    )
+
+
+@pytest.mark.parametrize("change", ["wrapper", "no_activity", "both"])
+def test_the_list_that_led_there_is_not_scrolled_again_in_another_shape(change):
+    from tests.crawl.test_scroll import list_screen, policy_on
+
+    eng = started(policy=policy_on(on_unreadable_screen="relaunch"))
+    first = Observation(list_screen(["Row 01"]), PKG, keyboard_shown=False, now=0.0)
+    scroll = _until_not_a_tap(eng, first)
+    assert isinstance(scroll, Scroll)
+    assert eng.recheck(scroll, first)
+    eng.scroll_sent(scroll)
+    assert streak(eng, now=1.0) == Relaunch()
+    if change == "wrapper":
+        again = _wrapped_list(["Row 01"])
+    elif change == "no_activity":
+        again = replace(list_screen(["Row 01"]), activity=None)
+    else:
+        again = _wrapped_list(["Row 01"], activity=False)
+    after = _until_not_a_tap(
+        eng, Observation(again, PKG, keyboard_shown=False, now=5.0)
+    )
+    assert not isinstance(after, Scroll)

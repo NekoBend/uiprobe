@@ -43,6 +43,10 @@ UNREADABLE_NEXT_SCREEN: Final = "unreadable_next_screen"
 # without a sent tap before the crawl stops; failed dumps in a row before
 # the crawl stops.
 BACK_LIMIT: Final = 2
+# Relaunches decided on screens that could not be read
+# (``Policy.on_unreadable_screen``) in a whole run, never reset; past them the
+# run stops with ``dump_failed_repeatedly``.
+MAX_RECOVERIES: Final = 3
 # Failed replays of one goal screen before the goal is dropped.
 MAX_REPLAY_FAILURES: Final = 2
 MAX_RELAUNCHES: Final = 3

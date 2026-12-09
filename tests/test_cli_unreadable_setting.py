@@ -263,3 +263,20 @@ def test_a_run_on_malformed_xml_says_so_in_its_hint(
         " hierarchy), and on_unreadable_screen never acts on that"
     )
     assert android.stopped == [SHOP]
+
+
+def test_the_hint_says_when_the_cap_of_the_run_was_reached(
+    fake_adb, android, capsys, here
+):
+    android.make_unreadable("main")  # the app never shows a readable screen
+    write_file(here, "relaunch")
+    code, text, _err = run(capsys, fake_adb, here)
+    assert code == 0
+    assert "stopped: dump_failed_repeatedly" in text
+    hint = next(x for x in text.splitlines() if "uiautomator dump kept" in x)
+    assert hint.endswith(
+        "; the app was already restarted 3 times in this run for screens that"
+        " could not be read (on_unreadable_screen), the most a run does, so this"
+        " time the run stopped"
+    )
+    assert android.stopped == [SHOP] * 4

@@ -19,6 +19,7 @@ from uiprobe.crawl.actions import (
     MAX_ACTIONS,
     MAX_DUMP_FAILURES,
     MAX_DURATION,
+    MAX_RECOVERIES,
     MAX_REFUSALS,
     MAX_RELAUNCHES,
     MAX_REPLAY_FAILURES,
@@ -88,9 +89,10 @@ class _Pending:
     # The package and activity (None when not read) of the screen a tap was
     # approved on.
     place: tuple[str, str | None] | None = None
-    # The fingerprint of the element that received the tap (the deepest
-    # clickable element at its point on the screen it was approved on).
-    receiver: str | None = None
+    # Every clickable element whose bounds held the tap's point on the screen
+    # it was approved on (each one that may have received it, front and
+    # behind): its fingerprint, its label key and its bounds.
+    receivers: tuple[_Mark, ...] = ()
     amount: int | None = None
     # The screen read right before a scroll was sent, to see what it changed.
     scroll_pre: Screen | None = None
@@ -233,7 +235,7 @@ class _State:
     replay_ids: set[int]
     approved_bounds: tuple[int, ...] | None
     approved_place: tuple[str, str | None] | None
-    approved_receiver: str | None
+    approved_receivers: tuple[_Mark, ...]
     scrolls: dict[str, int]
     family_scrolls: dict[str, int]
     lists_scrolls: dict[str, int]
@@ -251,36 +253,63 @@ class _State:
     failed_after: _Pending | None
     unreadable_next: set[str]
     unreadable_areas: set[tuple[str, str | None, tuple[int, ...]]]
+    unreadable_labels: set[tuple[object, ...]]
+    unreadable_lists: set[tuple[object, ...]]
+    recoveries: int
+    recovery_capped: bool
 
 
-def _receiver_of(screen: Screen, point: tuple[int, int]) -> str | None:
-    """The fingerprint of the element that receives a tap at `point`: the
-    deepest clickable element whose bounds hold the point (the last one in
-    document order among equals), or None."""
-    parents = {e.id: e.parent for e in screen.elements}
+# A mark of an element that may have received a tap that led to a screen that
+# could not be read: its fingerprint, its label key and its bounds.
+_Mark = tuple[str, tuple[object, ...], tuple[int, ...]]
 
-    def depth(ident: str | None) -> int:
-        count = 0
-        seen: set[str] = set()
-        while ident is not None and ident in parents and ident not in seen:
-            seen.add(ident)
-            ident = parents[ident]
-            count += 1
-        return count
 
+def _holds(element: Element, point: tuple[int, int]) -> bool:
+    """Whether the element's bounds hold `point` (edges included)."""
+    b = element.bounds
     x, y = point
-    best: tuple[int, int] | None = None
-    chosen: Element | None = None
-    for index, element in enumerate(screen.elements):
-        b = element.bounds
-        if "clickable" not in element.flags or not (
-            b.left <= x <= b.right and b.top <= y <= b.bottom
-        ):
-            continue
-        rank = (depth(element.id), index)
-        if best is None or rank > best:
-            best, chosen = rank, element
-    return None if chosen is None else _Prints(screen).of(chosen)
+    return b.left <= x <= b.right and b.top <= y <= b.bottom
+
+
+def _label_key(prints: _Prints, element: Element) -> tuple[object, ...]:
+    """An element as its class, resource id and labels (its own and its
+    descendants' text, description and hint): what stays when a wrapper is
+    added above it or it moves, unlike its fingerprint and bounds."""
+    return (element.class_name, element.resource_id, prints.labels(element))
+
+
+def _receivers_at(screen: Screen, point: tuple[int, int]) -> tuple[_Mark, ...]:
+    """Every clickable element whose bounds hold `point`, front and behind:
+    each one may be the one that receives a tap there."""
+    prints = _Prints(screen)
+    return tuple(
+        (prints.of(e), _label_key(prints, e), tuple(e.bounds.to_list()))
+        for e in screen.elements
+        if "clickable" in e.flags and _holds(e, point)
+    )
+
+
+def _list_identity(screen: Screen, container: str) -> tuple[object, ...] | None:
+    """A scrolled list as itself, not by its place in the tree, its screen id
+    or its activity: the container's class and resource id and the labels of
+    its first visible row (its first direct child that overlaps it), so a
+    wrapper added around it or a row added below the first keeps it the same;
+    None when the container is gone."""
+    box = next((e for e in screen.elements if e.id == container), None)
+    if box is None:
+        return None
+    prints = _Prints(screen)
+    b = box.bounds
+    rows = [
+        prints.labels(e)
+        for e in screen.elements
+        if e.parent == container
+        and e.bounds.left < b.right
+        and e.bounds.right > b.left
+        and e.bounds.top < b.bottom
+        and e.bounds.bottom > b.top
+    ][:1]
+    return (box.class_name, box.resource_id, tuple(rows))
 
 
 class _BadgeFree:
@@ -412,7 +441,7 @@ class CrawlEngine:
         self._replay_ids: set[int] = set()
         self._approved_bounds: tuple[int, ...] | None = None
         self._approved_place: tuple[str, str | None] | None = None
-        self._approved_receiver: str | None = None
+        self._approved_receivers: tuple[_Mark, ...] = ()
         self._init_scrolling()
         # The watches, results and stop of the row-part presses. Not part of
         # `_State`: `withdraw` never takes a result or the stop back.
@@ -477,6 +506,13 @@ class CrawlEngine:
     def start_screen_id(self) -> str | None:
         """The id of the start screen, None until a target screen was seen."""
         return self._start_id
+
+    @property
+    def recovery_cap_reached(self) -> bool:
+        """Whether the run stopped with ``dump_failed_repeatedly`` because
+        ``Policy.on_unreadable_screen`` had restarted the app `MAX_RECOVERIES`
+        times already."""
+        return self._recovery_capped
 
     @property
     def stopped(self) -> Stop | None:
@@ -611,6 +647,8 @@ class CrawlEngine:
         # the app, not about the connection.
         marks = set(self._unreadable_next)
         areas = set(self._unreadable_areas)
+        labels = set(self._unreadable_labels)
+        lists = set(self._unreadable_lists)
         blocked = set(self._scroll_blocked)
         marked = {
             key: item
@@ -621,6 +659,8 @@ class CrawlEngine:
         self._returned = None
         self._unreadable_next |= marks
         self._unreadable_areas |= areas
+        self._unreadable_labels |= labels
+        self._unreadable_lists |= lists
         if recovery:
             # A scroll that led to the screen stays blocked.
             self._scroll_blocked |= blocked
@@ -673,7 +713,7 @@ class CrawlEngine:
             replay_ids=set(self._replay_ids),
             approved_bounds=self._approved_bounds,
             approved_place=self._approved_place,
-            approved_receiver=self._approved_receiver,
+            approved_receivers=self._approved_receivers,
             scrolls=dict(self._scrolls),
             family_scrolls=dict(self._family_scrolls),
             lists_scrolls=dict(self._lists_scrolls),
@@ -693,6 +733,10 @@ class CrawlEngine:
             else replace(self._failed_after),
             unreadable_next=set(self._unreadable_next),
             unreadable_areas=set(self._unreadable_areas),
+            unreadable_labels=set(self._unreadable_labels),
+            unreadable_lists=set(self._unreadable_lists),
+            recoveries=self._recoveries,
+            recovery_capped=self._recovery_capped,
         )
 
     def _restore(self, state: _State) -> None:  # noqa: PLR0915 - one line per field
@@ -734,7 +778,7 @@ class CrawlEngine:
         self._replay_ids = set(state.replay_ids)
         self._approved_bounds = state.approved_bounds
         self._approved_place = state.approved_place
-        self._approved_receiver = state.approved_receiver
+        self._approved_receivers = state.approved_receivers
         self._scrolls = dict(state.scrolls)
         self._family_scrolls = dict(state.family_scrolls)
         self._lists_scrolls = dict(state.lists_scrolls)
@@ -754,6 +798,10 @@ class CrawlEngine:
         )
         self._unreadable_next = set(state.unreadable_next)
         self._unreadable_areas = set(state.unreadable_areas)
+        self._unreadable_labels = set(state.unreadable_labels)
+        self._unreadable_lists = set(state.unreadable_lists)
+        self._recoveries = state.recoveries
+        self._recovery_capped = state.recovery_capped
 
     def _decide(self, observation: Observation) -> Action:
         """The body of `next`, after its checks."""
@@ -860,8 +908,8 @@ class CrawlEngine:
             self._approved_place = (
                 None if fresh is None else (fresh.package, fresh.activity)
             )
-            self._approved_receiver = (
-                None if fresh is None else _receiver_of(fresh, tap.point)
+            self._approved_receivers = (
+                () if fresh is None else _receivers_at(fresh, tap.point)
             )
             return True
         self._mark_tried(tap.screen_id, tap.fingerprint, planned.bare)
@@ -919,11 +967,11 @@ class CrawlEngine:
             element_id=tap.element_id,
             bounds=self._approved_bounds,
             place=self._approved_place,
-            receiver=self._approved_receiver,
+            receivers=self._approved_receivers,
         )
         self._approved_bounds = None
         self._approved_place = None
-        self._approved_receiver = None
+        self._approved_receivers = ()
         self._relaunches = 0
         self._refused = 0
         self._label_run = 0
@@ -1011,7 +1059,7 @@ class CrawlEngine:
         self._approved = None
         self._approved_bounds = None
         self._approved_place = None
-        self._approved_receiver = None
+        self._approved_receivers = ()
         if unsent is not None and unsent is self._replay_tap:
             self._abandon_replay()
         self._replay_tap = None
@@ -1055,6 +1103,10 @@ class CrawlEngine:
             # read was not clean, the pin's epoch or the app in front changed,
             # the app in front was unknown or not the app itself, a recovery
             # was withdrawn): nothing is sent.
+            return self._finish(DUMP_FAILED_REPEATEDLY)
+        if self._recoveries >= MAX_RECOVERIES:
+            # The cap for the whole run: stop as without the setting.
+            self._recovery_capped = True
             return self._finish(DUMP_FAILED_REPEATEDLY)
         return self._unreadable_action()
 
@@ -1466,6 +1518,14 @@ class CrawlEngine:
         # reaches the same receiver (a parent and its child, overlapping
         # elements), so it is not sent either.
         self._unreadable_areas: set[tuple[str, str | None, tuple[int, ...]]] = set()
+        # The label keys of those elements (see `_label_key`), and the scrolled
+        # lists that led to such a screen, as themselves (`_list_identity`).
+        self._unreadable_labels: set[tuple[object, ...]] = set()
+        self._unreadable_lists: set[tuple[object, ...]] = set()
+        # Relaunches decided on such screens in the whole run (never reset),
+        # and whether the run stopped because there were MAX_RECOVERIES.
+        self._recoveries = 0
+        self._recovery_capped = False
 
     def _count_clean(self, observation: Observation) -> None:
         """Count a failed read toward the clean streak, or end the streak.
@@ -1478,7 +1538,12 @@ class CrawlEngine:
         streak.
         """
         epoch, front = observation.epoch, observation.foreground
-        if not observation.reads_intact or epoch is None or front != self._package:
+        if (
+            not observation.reads_intact
+            or epoch is None
+            or observation.window is None
+            or front != self._package
+        ):
             self._clean_failures = 0
             self._streak = None
             return
@@ -1496,7 +1561,10 @@ class CrawlEngine:
         self._failures = 0
         self._clean_failures = 0
         self._streak = None
-        return self._relaunch(None, unreadable=True)
+        action = self._relaunch(None, unreadable=True)
+        if isinstance(action, Relaunch):
+            self._recoveries += 1
+        return action
 
     def _mark_unreadable_next(self) -> None:
         """Keep the tap (or scroll) that led to the unreadable screen from being
@@ -1507,9 +1575,14 @@ class CrawlEngine:
             return
         if pending.kind == "tap" and pending.fingerprint is not None:
             self._unreadable_next.add(pending.fingerprint)
-            if pending.receiver is not None:
-                # The element that received the tap, wherever it moves.
-                self._unreadable_next.add(pending.receiver)
+            # Every element that may have received the tap, wherever it moves,
+            # by its fingerprint, its labels and its rectangle.
+            for fingerprint, labels, bounds in pending.receivers:
+                self._unreadable_next.add(fingerprint)
+                self._unreadable_labels.add(labels)
+                if pending.place is not None:
+                    package, activity = pending.place
+                    self._unreadable_areas.add((package, activity, bounds))
             if pending.place is not None and pending.bounds is not None:
                 package, activity = pending.place
                 self._unreadable_areas.add((package, activity, pending.bounds))
@@ -1518,6 +1591,14 @@ class CrawlEngine:
             )
         elif pending.kind == "scroll" and pending.scroll_key is not None:
             self._scroll_blocked.add(pending.scroll_key)
+            pre, container = pending.scroll_pre, pending.scroll_container
+            identity = (
+                None
+                if pre is None or container is None
+                else _list_identity(pre, container)
+            )
+            if identity is not None:
+                self._unreadable_lists.add(identity)
 
     def _led_to_unreadable(self, fingerprint: str) -> bool:
         """Whether the row's tap led to a screen that could not be read."""
@@ -1526,12 +1607,18 @@ class CrawlEngine:
     def _reaches_unreadable(
         self, screen: Screen, point: tuple[int, int] | None
     ) -> bool:
-        """Whether the element that would receive a tap at `point` of `screen`
-        (the deepest clickable element there) is one a tap that led to a
-        screen that could not be read reached, by its fingerprint."""
-        if point is None or not self._unreadable_next:
+        """Whether any element whose bounds hold `point` of `screen` carries a
+        mark of an element that may have received a tap that led to a screen
+        that could not be read: its fingerprint or its label key."""
+        if point is None or not (self._unreadable_next or self._unreadable_labels):
             return False
-        return _receiver_of(screen, point) in self._unreadable_next
+        prints = _Prints(screen)
+        return any(
+            prints.of(e) in self._unreadable_next
+            or _label_key(prints, e) in self._unreadable_labels
+            for e in screen.elements
+            if _holds(e, point)
+        )
 
     def _in_unreadable_area(
         self, screen: Screen, point: tuple[int, int] | None
@@ -1768,6 +1855,11 @@ class CrawlEngine:
         if target is None:
             return None
         container, point = target
+        if (
+            self._unreadable_lists
+            and _list_identity(screen, container) in self._unreadable_lists
+        ):
+            return None  # a scroll of this list led to an unreadable screen
         box = next(e for e in screen.elements if e.id == container)
         key = container_key(screen, box)
         lists = lists_key(screen)

@@ -155,8 +155,6 @@ class _SendMixin(_RunState):
                 # read.
                 self.withdraw(action)
                 return reason, None
-            # decided on a screen that could not be read and refused
-            self.unreadable_screens += self.recovery
             if seen is not None and isinstance(action, Tap | Scroll):
                 return reason, self.refused_tap(action, screen, seen)
             return reason, None
@@ -168,9 +166,7 @@ class _SendMixin(_RunState):
             if isinstance(action, Relaunch) or (
                 isinstance(action, Launch) and self.restart
             ):
-                half = self.relaunch(action_id, action)
-                self.restarted(action, half)
-                return half, None
+                return self.relaunch(action_id, action), None
             refused = self.send_input(action, action_id)
         except Exception as error:
             # A launch or relaunch that failed ends the run; its end line says
@@ -179,49 +175,32 @@ class _SendMixin(_RunState):
                 self.end_failed(action_id, error)
             raise
         if refused is not None:
-            # not sent: counted unless the engine took it back
-            self.unreadable_screens += self.recovery and not self.withdrawn
             return refused, None
         self.sent(action, action_id, screen, seen)
         return None, None
 
-    def restarted(self, action: Action, half: str | None) -> None:
-        """After a relaunch decided on a screen that could not be read returned
-        (`half`: why the start was not sent, or None): unless the engine took
-        it back, the screen is counted (when its force-stop did not go out,
-        see `forced_stop`) and so is a restart that was sent. An ordinary
-        relaunch counts nothing here."""
-        if not isinstance(action, Relaunch) or not self.recovery or self.withdrawn:
-            return
-        if not self.recovery_counted:
-            self.unreadable_screens += 1  # decided, and nothing was sent
-            self.recovery_counted = True
-        self.unreadable_relaunches += half is None
-
     def forced_stop(self, action: Launch | Relaunch) -> None:
         """The force-stop of a relaunch decided on a screen that could not be
-        read went out: an open switch-row watch ends now, and the screen is
-        counted now, so an interrupt before the start does not lose either.
-        An ordinary relaunch and the first launch are left as they were."""
-        if not isinstance(action, Relaunch) or not self.recovery:
-            return
-        self.engine.interrupt_row_parts("the app was started again")
-        self.unreadable_screens += 1
-        self.recovery_counted = True
+        read went out: an open switch-row watch ends now. An ordinary relaunch
+        and the first launch are left as they were."""
+        if isinstance(action, Relaunch) and self.recovery:
+            self.engine.interrupt_row_parts("the app was started again")
 
     def note_recovery(self, action: Action, observation: Observation | None) -> None:
         """Note whether `action` is a relaunch decided on a screen that could
-        not be read (Policy.on_unreadable_screen), counted in `send`,
-        `forced_stop` and `restarted` and named in `ending`. Then the screen a
-        scroll led to was never read, so no later read is that scroll's
-        result."""
+        not be read (Policy.on_unreadable_screen). Its screen is counted now,
+        when it was decided (`withdraw` takes the count back with the
+        relaunch), its start when the device answered it (`launch`), and
+        `ending` names it in a refusal. The screen a scroll led to was never
+        read, so no later read is that scroll's result."""
         self.recovery = (
             isinstance(action, Relaunch)
             and observation is not None
             and observation.screen is None
         )
-        self.recovery_counted = False
+        self.recovery_counted = self.recovery
         if self.recovery:
+            self.unreadable_screens += 1
             self.scrolled = None
 
     def sent(
@@ -405,6 +384,7 @@ class _SendMixin(_RunState):
         if component is None:  # every gate of a start reads it first
             msg = "no launcher activity was read for this start"
             raise RuntimeError(msg)
+        answered = self.device._starts_answered  # noqa: SLF001 - internal
         try:
             self.device._launch_component(  # noqa: SLF001 - internal to uiprobe
                 self.package, component, _send_by=self.send_by, _epoch=self.approved
@@ -420,6 +400,11 @@ class _SendMixin(_RunState):
             else:
                 raise
             self.notes.append(f"{self.package} was not in front after launch ({seen})")
+        finally:
+            # A start the device answered is counted, also when the wait for
+            # the app in front after it ends with an error or an interrupt.
+            if self.recovery and self.device._starts_answered > answered:  # noqa: SLF001
+                self.unreadable_relaunches += 1
 
     def relaunch(self, action_id: int, action: Launch | Relaunch) -> str | None:
         """Force-stop the app, then, unless told to stop meanwhile, start it.

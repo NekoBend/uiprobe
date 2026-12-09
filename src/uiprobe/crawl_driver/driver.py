@@ -80,6 +80,9 @@ class CrawlResult:
     with the default ``"stop"``. ``failed_dumps`` names the kinds of the failed dumps
     since a screen was last read (``ids``, ``malformed``, ``missing``,
     ``timeout``), sorted; empty when the last read worked.
+    ``unreadable_cap_reached`` is True when the run stopped with
+    ``dump_failed_repeatedly`` because it had already restarted the app
+    `MAX_RECOVERIES` times for screens that could not be read.
     """
 
     out: Path
@@ -100,6 +103,7 @@ class CrawlResult:
     unreadable_screens: int = 0
     unreadable_relaunches: int = 0
     failed_dumps: tuple[str, ...] = ()
+    unreadable_cap_reached: bool = False
 
 
 def _check_flag(name: str, value: object) -> None:
@@ -645,4 +649,5 @@ def _result(run: _Run, writer: RunWriter, reason: str) -> CrawlResult:
         unreadable_screens=run.unreadable_screens,
         unreadable_relaunches=run.unreadable_relaunches,
         failed_dumps=tuple(sorted(run.failed_dumps)),
+        unreadable_cap_reached=run.engine.recovery_cap_reached,
     )

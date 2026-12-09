@@ -227,6 +227,11 @@ class _LoopMixin(_RunState):
         """Have the engine take back `action`, which was not sent."""
         self.engine.withdraw(action)
         self.withdrawn = True
+        if self.recovery_counted:
+            # The relaunch on a screen that could not be read is taken back,
+            # and so is its count.
+            self.unreadable_screens -= 1
+            self.recovery_counted = False
         # Skip rows written for the undone call stay written; the writer
         # drops repeats when the engine reports them again.
         self._skips_written = min(self._skips_written, len(self.engine.records.skipped))
