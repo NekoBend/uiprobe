@@ -1,10 +1,10 @@
 """The engine on a screen that cannot be read (``Policy.on_unreadable_screen``).
 
 Three failed dumps in a row that are one clean streak (each read clean,
-`Observation.reads_intact`, at the same `Observation.epoch`, with the app
-itself in front) let "relaunch" restart the app and "back" press BACK when the
-keyboard is known to be hidden (else restart). "stop", the default, ends the
-run as it always did, and so does every other streak.
+`Observation.reads_intact`, at the same `Observation.epoch` and
+`Observation.window`, with the app itself in front) let "relaunch" restart the
+app. "stop", the default, ends the run as it always did, and so does every
+other streak. "back" is not a value.
 """
 
 from __future__ import annotations
@@ -22,17 +22,12 @@ from tests.crawl.helpers import (
     press,
     started,
 )
-from tests.switch_row_screens import PKG as ROW_PKG
-from tests.switch_row_screens import page
 from uiprobe.crawl import (
-    BACK_LIMIT,
     DUMP_FAILED_REPEATEDLY,
     MAX_RELAUNCHES,
     RELAUNCH_LIMIT,
     UNREADABLE_NEXT_SCREEN,
     Back,
-    CrawlEngine,
-    Limits,
     Observation,
     Relaunch,
     Reread,
@@ -44,7 +39,6 @@ from uiprobe.guards import Policy
 
 STOP = Policy()
 RELAUNCH = Policy(on_unreadable_screen="relaunch")
-BACK = Policy(on_unreadable_screen="back")
 
 
 def failed(*, now=0.0, fg=PKG, keyboard=False, intact=True, epoch=0):
@@ -90,14 +84,15 @@ def after_tap(policy, labels=("Open", "Other")):
 
 def test_the_default_is_stop_and_other_values_are_refused():
     assert Policy().on_unreadable_screen == "stop"
-    for value in ("stop", "relaunch", "back"):
+    for value in ("stop", "relaunch"):
         assert Policy(on_unreadable_screen=value).on_unreadable_screen == value
-    with pytest.raises(ValueError, match="on_unreadable_screen"):
-        Policy(on_unreadable_screen="home")
+    for value in ("home", "back"):
+        with pytest.raises(ValueError, match="on_unreadable_screen"):
+            Policy(on_unreadable_screen=value)
     with pytest.raises(TypeError, match="on_unreadable_screen"):
         Policy(on_unreadable_screen=None)  # ty: ignore[invalid-argument-type]
     # a copy with added deny words keeps it
-    assert BACK.with_deny_words(["x"]).on_unreadable_screen == "back"
+    assert RELAUNCH.with_deny_words(["x"]).on_unreadable_screen == "relaunch"
 
 
 def test_an_observation_says_whether_its_failed_dump_was_clean():
@@ -117,14 +112,14 @@ def test_stop_ends_the_run_after_three_failed_dumps_as_before(intact):
     assert all(not t.from_unreadable for t in eng.records.transitions)
 
 
-@pytest.mark.parametrize("policy", [RELAUNCH, BACK])
+@pytest.mark.parametrize("policy", [RELAUNCH])
 def test_without_the_flag_every_mode_stops_as_before(policy):
     # a caller of the public engine that never sets reads_intact sees no change
     eng, _ = after_tap(policy)
     assert streak(eng, intact=False) == Stop(DUMP_FAILED_REPEATEDLY)
 
 
-@pytest.mark.parametrize("policy", [STOP, RELAUNCH, BACK])
+@pytest.mark.parametrize("policy", [STOP, RELAUNCH])
 def test_the_same_run_with_and_without_the_setting_is_identical_until_a_streak(
     policy,
 ):
@@ -176,7 +171,7 @@ def test_relaunch_stops_at_the_relaunch_limit_when_the_app_stays_unreadable():
     assert streak(eng) == Stop(RELAUNCH_LIMIT)
 
 
-@pytest.mark.parametrize("policy", [RELAUNCH, BACK])
+@pytest.mark.parametrize("policy", [RELAUNCH])
 @pytest.mark.parametrize("front", [OTHER, LAUNCHER, "com.example.helper"])
 def test_another_app_in_front_keeps_the_stop(policy, front):
     # only the app itself in front counts, a package of also_target included
@@ -194,45 +189,13 @@ def test_each_landing_gets_its_own_three_reads():
 # -- back -------------------------------------------------------------------------
 
 
-def test_back_presses_back_when_the_app_is_in_front_without_a_keyboard():
-    eng, _ = after_tap(BACK)
-    assert streak(eng) == Back()
-    eng.next(on_screen(["Open", "Other"], now=5.0))
-    back = eng.records.transitions[-1]
-    assert (back.kind, back.from_screen_id, back.from_unreadable) == (
-        "back",
-        None,
-        True,
-    )
-    # a BACK on a screen nobody read is not navigation: the path is unchanged
-    assert eng.depth == 1
-
-
-@pytest.mark.parametrize("case", ["keyboard_shown", "keyboard_unknown", "no_window"])
-def test_back_falls_back_to_a_relaunch_when_a_blind_back_cannot_be_decided(case):
-    policy = BACK
-    kw: dict[str, object] = {}
-    if case == "keyboard_shown":
-        kw["keyboard"] = True
-    elif case == "keyboard_unknown":
-        kw["keyboard"] = None
-    else:
-        # without the tap window check the app's uid is never read, so the
-        # window that would take the BACK cannot be proven to be the app's
-        policy = replace(BACK, check_tap_window=False)
-    eng, _ = after_tap(policy)
-    assert streak(eng, **kw) == Relaunch()
-    eng.next(on_screen(["Open", "Other"], now=5.0))
-    assert eng.records.transitions[-1].from_unreadable
-
-
-@pytest.mark.parametrize("policy", [RELAUNCH, BACK])
+@pytest.mark.parametrize("policy", [RELAUNCH])
 def test_an_unknown_foreground_keeps_the_stop(policy):
     eng, _ = after_tap(policy)
     assert streak(eng, fg=None) == Stop(DUMP_FAILED_REPEATEDLY)
 
 
-@pytest.mark.parametrize("policy", [RELAUNCH, BACK])
+@pytest.mark.parametrize("policy", [RELAUNCH])
 @pytest.mark.parametrize("unclean", [0, 1, 2])
 def test_one_unclean_failure_among_the_three_keeps_the_stop(policy, unclean):
     eng, _ = after_tap(policy)
@@ -242,7 +205,7 @@ def test_one_unclean_failure_among_the_three_keeps_the_stop(policy, unclean):
     assert eng.next(reads[2]) == Stop(DUMP_FAILED_REPEATEDLY)
 
 
-@pytest.mark.parametrize("policy", [RELAUNCH, BACK])
+@pytest.mark.parametrize("policy", [RELAUNCH])
 @pytest.mark.parametrize(
     "reads",
     [
@@ -272,7 +235,7 @@ def test_the_epoch_of_a_streak_is_any_int_the_driver_gives():
 
 
 def test_a_readable_screen_in_between_starts_the_count_again():
-    eng, _ = after_tap(BACK)
+    eng, _ = after_tap(RELAUNCH)
     assert isinstance(eng.next(failed()), Reread)
     assert isinstance(eng.next(failed()), Reread)
     action = eng.next(on_screen(["Inner"], name="inner"))
@@ -281,53 +244,11 @@ def test_a_readable_screen_in_between_starts_the_count_again():
     eng.tap_sent(action)
     assert isinstance(eng.next(failed()), Reread)
     assert isinstance(eng.next(failed()), Reread)
-    assert eng.next(failed()) == Back()
-
-
-def test_at_most_two_blind_backs_and_three_relaunches_without_a_readable_screen():
-    eng, _ = after_tap(BACK)
-    actions = [streak(eng) for _ in range(BACK_LIMIT + MAX_RELAUNCHES + 1)]
-    # a relaunch does not reset the count of BACKs on screens nobody read
-    assert actions == [
-        *[Back()] * BACK_LIMIT,
-        *[Relaunch()] * MAX_RELAUNCHES,
-        Stop(RELAUNCH_LIMIT),
-    ]
-    # the launch, the tap, then 2 BACKs and 3 relaunches
-    assert eng.records.actions_sent == 2 + BACK_LIMIT + MAX_RELAUNCHES
-
-
-def test_the_blind_back_shares_the_back_count_with_backs_on_other_apps():
-    policy = replace(BACK, back_on_other_screens=True)
-    eng, _ = after_tap(policy)
-    # the tap led to another app: one BACK there
-    assert eng.next(off_screen(package=LAUNCHER)) == Back()
-    # then the app's own screen cannot be read: one more BACK reaches the limit
-    assert streak(eng) == Back()
-    assert streak(eng) == Relaunch()
-
-
-def test_only_a_readable_target_screen_resets_the_blind_back_count():
-    eng, _ = after_tap(BACK)
-    assert streak(eng) == Back()
-    assert streak(eng) == Back()
-    assert streak(eng) == Relaunch()
-    # a screen of another app is no readable target screen
-    assert eng.next(off_screen(now=1.0)) == Relaunch()
-    assert streak(eng) == Relaunch()
-    eng, _ = after_tap(BACK)
-    assert streak(eng) == Back()
-    assert streak(eng) == Back()
-    tap = eng.next(on_screen(["Open", "Other"], now=1.0))
-    assert isinstance(tap, Tap)
-    assert eng.recheck(tap, on_screen(["Open", "Other"], now=1.0))
-    eng.tap_sent(tap)
-    assert streak(eng) == Back()
-    assert streak(eng) == Back()
+    assert eng.next(failed()) == Relaunch()
 
 
 def test_the_limits_come_first():
-    eng = started(policy=BACK)
+    eng = started(policy=RELAUNCH)
     press(eng, on_screen(["Open", "Other"]))
     deadline = 30 * 60.0
     assert isinstance(eng.next(failed()), Reread)
@@ -414,7 +335,7 @@ def _marks(eng):
     ]
 
 
-@pytest.mark.parametrize("policy", [RELAUNCH, BACK])
+@pytest.mark.parametrize("policy", [RELAUNCH])
 def test_a_withdrawn_recovery_keeps_the_mark_and_does_not_count_again(policy):
     eng, tap = after_tap(policy)
     action = streak(eng)
@@ -469,31 +390,6 @@ def test_after_a_withdrawn_recovery_the_row_is_not_replayed():
 
 
 # -- the switch-row watch -------------------------------------------------------------
-
-
-def test_a_blind_back_ends_an_open_row_part_watch_as_unknown():
-    policy = Policy(press_row_part_of_switch_rows=True, on_unreadable_screen="back")
-    screen = page(("samsung", "Wi-Fi", False))
-    eng = CrawlEngine(ROW_PKG, policy, Limits(), started_at=0.0)
-    eng.start()
-
-    def read(now):
-        return Observation(screen, ROW_PKG, keyboard_shown=False, now=now)
-
-    tap = eng.next(read(0.0))
-    assert isinstance(tap, Tap)
-    assert eng.is_row_part(tap)
-    assert eng.recheck(tap, read(0.1))
-    eng.tap_sent(tap)
-    action = streak(eng, now=0.5, fg=ROW_PKG)
-    assert action == Back()
-    # the landing of that BACK is the same page, unchanged: without the rule
-    # it would count as proof that the switch did not change
-    eng.next(read(2.0))
-    eng.next(read(4.0))
-    (found,) = eng.row_part_results
-    assert (found.toggled, found.reason) == ("unknown", "a screen could not be read")
-    assert eng.row_parts_stopped
 
 
 # -- a shared receiver, and the scroll block, survive a withdrawn recovery ------------
@@ -578,12 +474,8 @@ def test_a_tap_that_reaches_the_same_receiver_is_not_sent_again(withdrawn, extra
     # the other element at (160, 80) is not pressed: it reaches the same view
     assert all(t.point != (160, 80) for t in pressed)
     assert all(t.fingerprint != first.fingerprint for t in pressed)
-    if extra_row and withdrawn:
+    if extra_row:
         assert [t.point for t in pressed] == [(160, 320)]
-    elif extra_row:
-        # after the relaunch the app is not on its start screen: the place of
-        # this screen is not known, so it counts as at the depth limit
-        assert pressed == []
 
 
 def _until_not_a_tap(eng, observation):
@@ -617,22 +509,6 @@ def test_the_scroll_that_led_there_is_not_repeated(withdrawn):
     # pressed, and the wheel is not turned on that list again
     after = _until_not_a_tap(eng, read(["Row 01", "Row 02"], 5.0))
     assert not isinstance(after, Scroll)
-
-
-def test_a_readable_screen_of_a_listed_package_does_not_refill_the_blind_backs():
-    helper = "com.example.helper"
-    eng, _ = after_tap(replace(BACK, also_target=(helper,)))
-    assert streak(eng) == Back()
-    assert streak(eng) == Back()
-    listed = on_screen(["Elsewhere"], name="helper", package=helper, now=1.0)
-    listed = Observation(listed.screen, helper, keyboard_shown=False, now=1.0)
-    action = eng.next(listed)  # a readable target screen, not the app's own
-    assert not isinstance(action, Stop)
-    if isinstance(action, Tap):
-        assert eng.recheck(action, listed)
-        eng.tap_sent(action)
-    # the app's own screen is unreadable again: no third BACK
-    assert streak(eng) == Relaunch()
 
 
 # -- the element that received the tap, the window of a streak, the depth -----------
@@ -672,7 +548,7 @@ def test_the_element_that_received_the_tap_is_not_tapped_after_it_moved(withdraw
     assert pressed == []  # the parent and the child are both marked
 
 
-@pytest.mark.parametrize("policy", [RELAUNCH, BACK])
+@pytest.mark.parametrize("policy", [RELAUNCH])
 def test_a_streak_ends_when_the_window_changes(policy):
     eng, _ = after_tap(policy)
 
@@ -692,19 +568,6 @@ def test_a_streak_ends_when_the_window_changes(policy):
     assert eng.next(read("Detail")) == Stop(DUMP_FAILED_REPEATEDLY)
 
 
-def test_a_landing_whose_place_is_unknown_is_not_pressed_beyond_the_depth():
-    # --depth 2: the app starts with an overlay nobody can read over its
-    # second page; the BACK dismisses it and shows that page, which must not
-    # become the root (it would be pressed one level too deep)
-    eng = started(Limits(depth=2), policy=BACK)
-    assert streak(eng, now=1.0) == Back()
-    page = on_screen(["Deeper"], name="page2", now=2.0)
-    action = eng.next(page)
-    assert not isinstance(action, Tap)
-    assert eng.depth == 2  # at the limit, not the root
-    assert eng.start_screen_id is None
-
-
 def test_a_recovery_relaunch_that_lands_on_the_start_screen_makes_it_the_root():
     eng, tap = after_tap(RELAUNCH)
     assert streak(eng) == Relaunch()
@@ -713,12 +576,80 @@ def test_a_recovery_relaunch_that_lands_on_the_start_screen_makes_it_the_root():
     assert eng.depth == 1
 
 
-def test_a_known_depth_is_used_for_a_landing_after_a_recovery():
-    eng = started(Limits(depth=4), policy=RELAUNCH)
-    press(eng, on_screen(["Open", "Other"]))
-    sub = on_screen(["A", "B"], name="sub", now=1.0)
-    press(eng, sub)  # sub is known at depth 2
-    assert streak(eng, now=2.0) == Relaunch()
-    action = eng.next(on_screen(["A", "B"], name="sub", now=3.0))
-    assert isinstance(action, Tap)  # depth 2 of 4: B is pressed
-    assert eng.depth == 2
+def _rerendered(*, child_at=165, parent_text="Opened"):
+    """`_parent_and_child` after a re-render: the parent got another label (so
+    another fingerprint) and moved down, and the child moved with it."""
+    from uiprobe.model import Bounds
+
+    screen = _parent_and_child()
+    elements = []
+    for e in screen.elements:
+        if e.id == "e2":
+            e = replace(e, text=parent_text, bounds=Bounds(40, 160, 280, 200))
+        elif e.id == "e3":
+            e = replace(e, bounds=Bounds(100, child_at, 220, child_at + 30))
+        elements.append(e)
+    return replace(screen, elements=tuple(elements))
+
+
+def _recovered():
+    """An engine whose tap on the parent at (160, 80), received by the child,
+    led to a screen that could not be read; the app was restarted."""
+    eng = started(policy=RELAUNCH)
+    screen = _parent_and_child()
+    observation = Observation(screen, PKG, keyboard_shown=False, now=0.0)
+    first = eng.next(observation)
+    assert isinstance(first, Tap)
+    assert eng.recheck(first, observation)
+    eng.tap_sent(first)
+    assert streak(eng, now=1.0) == Relaunch()
+    return eng, first
+
+
+def test_a_renamed_parent_whose_point_reaches_the_marked_child_is_not_planned():
+    eng, _ = _recovered()
+    again = _rerendered()
+    # the renamed parent is a new row, and its point (160, 180) lies outside
+    # the old rectangle, but the element there is the marked child
+    pressed = _taps(eng, Observation(again, PKG, keyboard_shown=False, now=5.0))
+    assert all(t.point != (160, 180) for t in pressed)
+    assert pressed == []
+    marks = [s for s in eng.records.skipped if s.reasons == (UNREADABLE_NEXT_SCREEN,)]
+    assert len(marks) == 2  # the first tap's row, and the renamed parent
+
+
+def _with_later(screen, child=None):
+    """`screen` with a "Later" button at (40, 300, 280, 340) and, when given,
+    the child moved to the rectangle `child` (still the parent's child)."""
+    from uiprobe.model import Bounds, Element
+
+    elements = [
+        replace(e, bounds=Bounds(*child)) if child and e.id == "e3" else e
+        for e in screen.elements
+    ]
+    elements.append(
+        Element(
+            "e4",
+            "e1",
+            "android.widget.Button",
+            Bounds(40, 300, 280, 340),
+            text="Later",
+            resource_id=f"{PKG}:id/later",
+            package=PKG,
+            flags=("clickable",),
+        )
+    )
+    return replace(screen, elements=tuple(elements))
+
+
+def test_a_tap_whose_receiver_became_the_marked_child_is_refused_at_its_recheck():
+    eng, _ = _recovered()
+    planned_on = _with_later(_rerendered())
+    observation = Observation(planned_on, PKG, keyboard_shown=False, now=5.0)
+    tap = eng.next(observation)
+    assert isinstance(tap, Tap)
+    assert tap.point == (160, 320)  # Later; the renamed parent was refused
+    # the re-check reads the marked child moved under Later's point
+    fresh = _with_later(_rerendered(), child=(100, 305, 220, 335))
+    assert not eng.recheck(tap, Observation(fresh, PKG, keyboard_shown=False, now=5.1))
+    assert eng.actions_sent == 3  # the launch, the first tap, the relaunch

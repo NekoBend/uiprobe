@@ -318,8 +318,8 @@ def _unreadable_field(
 ) -> dict[str, object]:
     """The checked ``unreadable_screen`` of a start line (see
     `RunWriter.write_transition_start`)."""
-    if kind not in ("back", "relaunch"):
-        msg = "unreadable_screen needs the kind back or relaunch"
+    if kind != "relaunch":
+        msg = "unreadable_screen needs the kind relaunch"
         raise ValueError(msg)
     if "from_screen_id" in line or "off_target" in line:
         msg = "unreadable_screen goes without from_screen_id and off_target"
@@ -589,8 +589,8 @@ class RunWriter:
         `deny_except_phrases` (``Policy.except_phrases``) is written as
         ``deny_except_phrases``, a list, only when it is not empty.
         `on_unreadable_screen` (``Policy.on_unreadable_screen``), when given,
-        is written as ``on_unreadable_screen``: ``"stop"``, ``"relaunch"`` or
-        ``"back"``. The crawl gives it only when it is not ``"stop"``, so a run
+        is written as ``on_unreadable_screen``: ``"stop"`` or ``"relaunch"``.
+        The crawl gives it only when it is not ``"stop"``, so a run
         folder without the key ended its runs on a screen that could not be
         read, as every run did before the setting existed.
 
@@ -808,12 +808,12 @@ class RunWriter:
         that let a tap through a deny word: the line then has ``except_phrase``.
         It needs the kind ``tap`` and is left out when empty.
 
-        `unreadable_screen` is given for a BACK or relaunch decided on a screen
-        that could not be read (``Policy.on_unreadable_screen``): written as
+        `unreadable_screen` is given for a relaunch decided on a screen that
+        could not be read (``Policy.on_unreadable_screen``): written as
         ``unreadable_screen`` with ``failed_reads`` (an int of at least 1) and,
         when known, ``foreground`` and ``focus`` (packages) and
         ``after_action_id`` (the action whose end line said the dump failed).
-        It needs the kind ``back`` or ``relaunch`` and no `from_screen_id` or
+        It needs the kind ``relaunch`` and no `from_screen_id` or
         `off_target_package`.
 
         Raises:

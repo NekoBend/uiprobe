@@ -40,7 +40,7 @@ def test_init_writes_the_key_only_as_a_comment_and_a_missing_key_reads_stop(tmp_
     assert policy_from_settings(loaded).on_unreadable_screen == "stop"
 
 
-@pytest.mark.parametrize("value", ["stop", "relaunch", "back"])
+@pytest.mark.parametrize("value", ["stop", "relaunch"])
 def test_each_value_is_read_into_the_policy(tmp_path, value):
     path = edited(tmp_path, COMMENTED, f'on_unreadable_screen = "{value}"\n')
     loaded = load_settings(path)
@@ -53,17 +53,19 @@ def test_each_value_is_read_into_the_policy(tmp_path, value):
     )
 
 
-@pytest.mark.parametrize("value", ['"home"', '"Back"', '""', "true", "1", '["back"]'])
+@pytest.mark.parametrize(
+    "value", ['"back"', '"home"', '"Relaunch"', '""', "true", "1", '["relaunch"]']
+)
 def test_any_other_value_is_refused(tmp_path, value):
     path = edited(tmp_path, COMMENTED, f"on_unreadable_screen = {value}\n")
     with pytest.raises(SettingsError, match="on_unreadable_screen") as caught:
         load_settings(path)
-    assert 'must be "stop", "relaunch" or "back"' in str(caught.value)
+    assert 'must be "stop" or "relaunch"' in str(caught.value)
 
 
 def test_the_key_is_not_known_outside_rules(tmp_path):
     text = render_default_settings().replace(
-        "[limits]\n", '[limits]\non_unreadable_screen = "back"\n'
+        "[limits]\n", '[limits]\non_unreadable_screen = "relaunch"\n'
     )
     path = tmp_path / "uiprobe.toml"
     path.write_text(text, encoding="utf-8", newline="\n")
@@ -91,13 +93,13 @@ def test_run_start_names_the_value_only_when_given(tmp_path):
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
     _writer(tmp_path / "a")
-    _writer(tmp_path / "b", on_unreadable_screen="back")
+    _writer(tmp_path / "b", on_unreadable_screen="relaunch")
     plain = json.loads((tmp_path / "a" / "run" / "run-start.json").read_bytes())
     given = json.loads((tmp_path / "b" / "run" / "run-start.json").read_bytes())
     assert "on_unreadable_screen" not in plain
-    assert given["on_unreadable_screen"] == "back"
+    assert given["on_unreadable_screen"] == "relaunch"
     with pytest.raises(ValueError, match="on_unreadable_screen"):
-        _writer(tmp_path, on_unreadable_screen="home")
+        _writer(tmp_path, on_unreadable_screen="back")
 
 
 @pytest.mark.parametrize(
@@ -105,9 +107,10 @@ def test_run_start_names_the_value_only_when_given(tmp_path):
     [
         ("tap", "s-1", {"failed_reads": 3}),
         ("launch", None, {"failed_reads": 3}),
-        ("back", "s-1", {"failed_reads": 3}),
-        ("back", None, {"failed_reads": 0}),
-        ("back", None, {"foreground": "com.example.shop"}),
+        ("relaunch", "s-1", {"failed_reads": 3}),
+        ("back", None, {"failed_reads": 3}),
+        ("relaunch", None, {"failed_reads": 0}),
+        ("relaunch", None, {"foreground": "com.example.shop"}),
         ("relaunch", None, {"failed_reads": 3, "screen": "x"}),
     ],
 )

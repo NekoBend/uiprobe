@@ -120,7 +120,7 @@ class _SendMixin(_RunState):
         self._next_id += 1
         action_id = self._next_id
         screen = None if observation is None else observation.screen
-        self.note_blind(action, observation)
+        self.note_recovery(action, observation)
         self.write_start(action_id, action, observation)
         if isinstance(action, Tap):
             self.engine.note_action_id(action_id)
@@ -156,7 +156,7 @@ class _SendMixin(_RunState):
                 self.withdraw(action)
                 return reason, None
             # decided on a screen that could not be read and refused
-            self.unreadable_screens += self.blind
+            self.unreadable_screens += self.recovery
             if seen is not None and isinstance(action, Tap | Scroll):
                 return reason, self.refused_tap(action, screen, seen)
             return reason, None
@@ -180,7 +180,7 @@ class _SendMixin(_RunState):
             raise
         if refused is not None:
             # not sent: counted unless the engine took it back
-            self.unreadable_screens += self.blind and not self.withdrawn
+            self.unreadable_screens += self.recovery and not self.withdrawn
             return refused, None
         self.sent(action, action_id, screen, seen)
         return None, None
@@ -191,11 +191,11 @@ class _SendMixin(_RunState):
         it back, the screen is counted (when its force-stop did not go out,
         see `forced_stop`) and so is a restart that was sent. An ordinary
         relaunch counts nothing here."""
-        if not isinstance(action, Relaunch) or not self.blind or self.withdrawn:
+        if not isinstance(action, Relaunch) or not self.recovery or self.withdrawn:
             return
-        if not self.blind_counted:
+        if not self.recovery_counted:
             self.unreadable_screens += 1  # decided, and nothing was sent
-            self.blind_counted = True
+            self.recovery_counted = True
         self.unreadable_relaunches += half is None
 
     def forced_stop(self, action: Launch | Relaunch) -> None:
@@ -203,24 +203,25 @@ class _SendMixin(_RunState):
         read went out: an open switch-row watch ends now, and the screen is
         counted now, so an interrupt before the start does not lose either.
         An ordinary relaunch and the first launch are left as they were."""
-        if not isinstance(action, Relaunch) or not self.blind:
+        if not isinstance(action, Relaunch) or not self.recovery:
             return
         self.engine.interrupt_row_parts("the app was started again")
         self.unreadable_screens += 1
-        self.blind_counted = True
+        self.recovery_counted = True
 
-    def note_blind(self, action: Action, observation: Observation | None) -> None:
-        """Note whether `action` is a BACK or relaunch decided on a screen that
-        could not be read (Policy.on_unreadable_screen), counted in `send` and
-        `sent` and named in `ending`. Then the screen a scroll led to was never
-        read, so no later read is that scroll's result."""
-        self.blind = (
-            isinstance(action, Back | Relaunch)
+    def note_recovery(self, action: Action, observation: Observation | None) -> None:
+        """Note whether `action` is a relaunch decided on a screen that could
+        not be read (Policy.on_unreadable_screen), counted in `send`,
+        `forced_stop` and `restarted` and named in `ending`. Then the screen a
+        scroll led to was never read, so no later read is that scroll's
+        result."""
+        self.recovery = (
+            isinstance(action, Relaunch)
             and observation is not None
             and observation.screen is None
         )
-        self.blind_counted = False
-        if self.blind:
+        self.recovery_counted = False
+        if self.recovery:
             self.scrolled = None
 
     def sent(
@@ -238,12 +239,6 @@ class _SendMixin(_RunState):
         elif isinstance(action, Scroll):
             self.engine.scroll_sent(action)
             self.scrolled = action_id
-        elif isinstance(action, Back) and self.blind:
-            # Counted before the pause, which Ctrl+C can end. What this BACK
-            # did to a switch row cannot be told: an open watch ends now.
-            self.unreadable_screens += 1
-            self.unreadable_backs += 1
-            self.engine.interrupt_row_parts("a screen could not be read")
         if isinstance(action, Tap | Scroll | Back):
             self.pause()
 
@@ -306,13 +301,13 @@ class _SendMixin(_RunState):
     def unreadable_of(
         self, action: Action, observation: Observation | None
     ) -> dict[str, str | int] | None:
-        """What the start line of a BACK or relaunch decided on a screen that
+        """What the start line of a relaunch decided on a screen that
         could not be read says about it (``unreadable_screen``), or None: the
         failed reads, the app in front and the owner of the focused window at
         the last read, and the action whose end line said the dump failed
         (none when the gate's own dump of a refused tap was the first)."""
         if (
-            not isinstance(action, Back | Relaunch)
+            not isinstance(action, Relaunch)
             or observation is None
             or observation.screen is not None
         ):

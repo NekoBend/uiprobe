@@ -77,6 +77,11 @@ class _ObserveMixin(_RunState):
         foreground read are not crossed by an event (or the dump failed,
         which the engine counts toward its limit). A failed dump is handed
         on as it is, and `stop` or the time limit end the rereading.
+
+        With ``Policy.on_unreadable_screen`` ``"relaunch"`` the focused window
+        is also read before the dump: a failed dump counts as clean only when
+        it is the same window before and after (with ``"stop"``, the default,
+        nothing more is read).
         """
         # A step boundary: `stop` and the run's end are looked at when an
         # observation begins (as before each send); a read in progress then
@@ -87,6 +92,11 @@ class _ObserveMixin(_RunState):
         while True:
             self.device.check_pin(emulator=self.emulator)
             self.epoch_seen = self.device.pin_epoch
+            focus_before = (
+                self.device.focused_window()
+                if self.policy.on_unreadable_screen != "stop"
+                else None
+            )
             screen = self.dump()
             foreground = self.device.foreground()
             if screen is None or self.device.pin_epoch == self.epoch_seen:
@@ -107,6 +117,7 @@ class _ObserveMixin(_RunState):
             and self.dump_clean
             and self.device.pin_epoch == self.epoch_seen
             and focus is not None
+            and focus_before == focus
         )
         if screen is not None:
             self.last_screen_id = screen.screen_id

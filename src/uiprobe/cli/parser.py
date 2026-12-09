@@ -676,10 +676,7 @@ def _add_press_options(crawl: argparse.ArgumentParser) -> None:
         help=(
             "when pressing: what to do when uiautomator dump fails 3 times in a"
             " row on one screen, for this run, whatever the settings file says:"
-            " stop the run (stop, the default), restart the app (relaunch), or"
-            " press BACK when the app owns the input focus and restart the app"
-            " otherwise (back; that BACK goes to a screen nobody could read, and"
-            " it is not --back-on-other-screens, which is about other apps)"
+            " stop the run (stop, the default) or restart the app (relaunch)"
         ),
     )
     crawl.add_argument(

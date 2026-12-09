@@ -1,6 +1,6 @@
 """The pressing crawl on a screen that cannot be read
-(``Policy.on_unreadable_screen``): what it sends, what its gate refuses for a
-BACK on such a screen (a blind BACK), and what it records.
+(``Policy.on_unreadable_screen``): when it restarts the app, when it stops as
+before, and what it records.
 
 Every device is the strict fake; ``FakeAndroid.make_unreadable`` makes every
 dump of a screen fail as ``uiautomator dump`` reports a failure.
@@ -8,27 +8,24 @@ dump of a screen fail as ``uiautomator dump`` reports a failure.
 
 from __future__ import annotations
 
+import itertools
 import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from tests.crawl_driver.helpers import (
-    SHADE,
     SHOP,
     Clock,
     _gate_run,
-    _not_sent_reason,
     end_lines,
     lines,
     run,
 )
-from uiprobe.crawl import Back, Limits, Observation
-from uiprobe.crawl_driver import crawl as crawl_run
+from uiprobe.crawl import Limits, Observation, Relaunch
 from uiprobe.crawl_tree import read_tree
 from uiprobe.errors import AdbError, DumpError
 from uiprobe.guards import Policy
-from uiprobe.packageuid import PackageUid
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -37,7 +34,6 @@ if TYPE_CHECKING:
     from uiprobe.device import Device
 
 RELAUNCH = Policy(on_unreadable_screen="relaunch")
-BACK = Policy(on_unreadable_screen="back")
 
 
 def _starts(out: Path) -> list[dict[str, Any]]:
@@ -77,7 +73,7 @@ def test_by_default_an_unreadable_screen_ends_the_run_as_before(
     start = json.loads((out / "run-start.json").read_text(encoding="utf-8"))
     assert "on_unreadable_screen" not in start
     assert all("unreadable_screen" not in s for s in _starts(out))
-    assert (result.unreadable_screens, result.unreadable_backs) == (0, 0)
+    assert (result.unreadable_screens, result.unreadable_relaunches) == (0, 0)
     assert not [n for n in _summary_notes(out) if "could not be read" in n]
     skipped = (out / "skipped.jsonl").read_text(encoding="utf-8")
     assert "unreadable_next_screen" not in skipped
@@ -118,14 +114,9 @@ def test_relaunch_restarts_the_app_and_never_presses_the_row_again(
     marked = [r for r in rows if r["reasons"] == ["unreadable_next_screen"]]
     assert len(marked) == 1
     assert marked[0]["element"]["text"] == "Browse"
-    assert (
-        result.unreadable_screens,
-        result.unreadable_backs,
-        result.unreadable_relaunches,
-    ) == (1, 0, 1)
+    assert (result.unreadable_screens, result.unreadable_relaunches) == (1, 1)
     assert _summary_notes(out)[0] == (
-        "screens that could not be read (3 failed dumps in a row): 1;"
-        " BACK sent 0, app restarted 1"
+        "screens that could not be read (3 failed dumps in a row): 1; app restarted 1"
     )
     start = json.loads((out / "run-start.json").read_text(encoding="utf-8"))
     assert start["on_unreadable_screen"] == "relaunch"
@@ -155,67 +146,30 @@ def test_relaunch_ends_at_the_relaunch_limit_on_an_app_that_stays_unreadable(
 # -- back ---------------------------------------------------------------------------
 
 
-def test_back_presses_back_on_the_apps_unreadable_screen_and_pauses_after_it(
-    tmp_path, device, android, clock
-):
-    android.make_unreadable("browse")
-    out = tmp_path / "run"
-    result = run(device, clock, out, policy=BACK, settle=0.5)
-    assert result.stop_reason == "exhausted"
-    assert _keys(android)[0] == "browse"  # the blind BACK, on the unreadable one
-    assert android.stopped == [SHOP]  # nothing was restarted
-    starts = _starts(out)
-    back = next(s for s in starts if "unreadable_screen" in s)
-    assert back["action"] == {"kind": "back"}
-    assert "from_screen_id" not in back
-    assert back["unreadable_screen"]["foreground"] == SHOP
-    ends = {e["action_id"]: e for e in end_lines(out)}
-    assert ends[back["action_id"]]["dump_failed"] is False  # landed on main
-    # one pause per tap and BACK, the blind BACK included
-    sent = [i for i in android.inputs if i.kind in ("tap", "key")]
-    assert sum(clock.pauses) == pytest.approx(0.5 * len(sent))  # 0.1 steps
-    assert (result.unreadable_backs, result.unreadable_relaunches) == (1, 0)
-    assert _summary_notes(out)[0] == (
-        "screens that could not be read (3 failed dumps in a row): 1;"
-        " BACK sent 1, app restarted 0"
-    )
-    assert read_tree(out).warnings == []
-
-
-def test_back_restarts_the_app_when_the_tap_window_check_is_off(
-    tmp_path, device, android, clock
-):
-    android.make_unreadable("browse")
-    out = tmp_path / "run"
-    policy = Policy(on_unreadable_screen="back", check_tap_window=False)
-    result = run(device, clock, out, policy=policy)
-    assert "browse" not in _keys(android)
-    assert result.unreadable_relaunches == 1
-
-
-def test_a_refused_blind_back_ends_the_run_with_its_note(
+def test_a_refused_recovery_relaunch_ends_the_run_with_its_note(
     tmp_path, device, android, clock, monkeypatch
 ):
     android.make_unreadable("browse")
-    original = device.tap
+    counts = _count_failed_dumps(device, monkeypatch)
+    real = device.foreground
+    calls = {"after": 0}
 
-    def tap_then_shade(point, _send_by=None, _epoch=None):
-        result = original(point, _send_by=_send_by, _epoch=_epoch)
-        if android.screen.name == "browse":
-            android.focus_window = (SHADE.title, SHADE.owner)
-        return result
+    def foreground():
+        if counts["failed"] == 3:
+            calls["after"] += 1
+            if calls["after"] > 1:  # the relaunch's gate, after the 3rd read
+                return "com.example.other"
+        return real()
 
-    monkeypatch.setattr(device, "tap", tap_then_shade)
+    monkeypatch.setattr(device, "foreground", foreground)
     out = tmp_path / "run"
-    result = run(device, clock, out, policy=BACK)
+    result = run(device, clock, out, policy=RELAUNCH)
     assert result.stop_reason == "not_sent"
-    assert _keys(android) == []
-    assert dict(result.not_sent) == {"focus_other": 1}
-    notes = _summary_notes(out)
-    assert notes == [
-        "screens that could not be read (3 failed dumps in a row): 1;"
-        " BACK sent 0, app restarted 0",
-        "back on a screen that could not be read was not sent: focus_other",
+    assert android.stopped == [SHOP]  # nothing more was force-stopped
+    assert dict(result.not_sent) == {"changed_before_send": 1}
+    assert _summary_notes(out) == [
+        "screens that could not be read (3 failed dumps in a row): 1; app restarted 0",
+        "relaunch on a screen that could not be read was not sent: changed_before_send",
     ]
     assert read_tree(out).warnings == []
 
@@ -240,7 +194,7 @@ def _dump_with(device: Device, monkeypatch, error, *, move: bool) -> None:
     monkeypatch.setattr(device, "dump", dump)
 
 
-@pytest.mark.parametrize("policy", [RELAUNCH, BACK])
+@pytest.mark.parametrize("policy", [RELAUNCH])
 @pytest.mark.parametrize("move", [True, False], ids=["epoch_moved", "epoch_kept"])
 def test_a_dump_timeout_keeps_the_stop(
     tmp_path, device, android, clock, monkeypatch, policy, move
@@ -257,7 +211,7 @@ def test_a_dump_timeout_keeps_the_stop(
     assert result.unreadable_screens == 0
 
 
-@pytest.mark.parametrize("policy", [RELAUNCH, BACK])
+@pytest.mark.parametrize("policy", [RELAUNCH])
 def test_an_adb_error_in_the_dump_ends_with_an_error_and_sends_nothing(
     tmp_path, device, android, clock, monkeypatch, policy
 ):
@@ -272,7 +226,7 @@ def test_an_adb_error_in_the_dump_ends_with_an_error_and_sends_nothing(
 def test_a_failed_dump_with_an_epoch_move_is_not_clean(
     tmp_path, device, android, clock, monkeypatch
 ):
-    driver, _, _ = _gate_run(tmp_path, device, clock, policy=BACK)
+    driver, _, _ = _gate_run(tmp_path, device, clock, policy=RELAUNCH)
     android.make_unreadable("main")
     assert driver.observe().reads_intact is True
 
@@ -294,17 +248,14 @@ def test_an_unknown_foreground_keeps_the_stop(
         return None if android.screen.name == "browse" else real()
 
     monkeypatch.setattr(device, "foreground", foreground)
-    result = run(device, clock, tmp_path / "run", policy=BACK)
+    result = run(device, clock, tmp_path / "run", policy=RELAUNCH)
     assert result.stop_reason == "dump_failed_repeatedly"
     assert _keys(android) == []
 
 
-# -- the gate of a blind BACK: every refusal sends nothing ---------------------------
-
-
-def _blind(tmp_path, device, android, clock, *, policy=BACK):
+def _unreadable_read(tmp_path, device, android, clock):
     """A run after its launch with main unreadable, and the failed read."""
-    driver, _, _ = _gate_run(tmp_path, device, clock, policy=policy)
+    driver, _, _ = _gate_run(tmp_path, device, clock, policy=RELAUNCH)
     android.make_unreadable("main")
     observation = driver.observe()
     assert observation.screen is None
@@ -312,160 +263,12 @@ def _blind(tmp_path, device, android, clock, *, policy=BACK):
     return driver, observation
 
 
-def _end(tmp_path) -> dict[str, object]:
-    return lines(tmp_path / "run" / "transitions.jsonl")[-1]
-
-
-def test_a_blind_back_goes_out_when_every_check_holds(tmp_path, device, android, clock):
-    driver, observation = _blind(tmp_path, device, android, clock)
-    driver.send(Back(), observation)
-    assert _keys(android) == ["main"]
-    assert _not_sent_reason(tmp_path) is None
-
-
-def test_a_blind_back_needs_the_tap_window_check_on_several_displays(
-    tmp_path, device, android, clock
-):
-    from tests.device.test_display_focus import SECOND_DISPLAY
-
-    policy = Policy(on_unreadable_screen="back", check_tap_window=False)
-    driver, observation = _blind(tmp_path, device, android, clock, policy=policy)
-    android.extra_dumpsys["window"] = SECOND_DISPLAY
-    driver.send(Back(), observation)
-    assert _keys(android) == []
-    assert _not_sent_reason(tmp_path) == "focus_unknown"
-
-
-@pytest.mark.parametrize(
-    ("name", "reason"),
-    [
-        ("foreground", "foreground_unknown"),
-        ("focused_window", "focus_unknown"),
-        ("keyboard_shown", "keyboard_unknown"),
-    ],
-)
-def test_a_blind_back_is_not_sent_when_a_read_fails(
-    tmp_path, device, android, clock, monkeypatch, name, reason
-):
-    driver, observation = _blind(tmp_path, device, android, clock)
-    monkeypatch.setattr(device, name, lambda: None)
-    driver.send(Back(), observation)
-    assert _keys(android) == []
-    assert _not_sent_reason(tmp_path) == reason
-
-
-def test_a_blind_back_is_not_sent_while_the_keyboard_is_shown(
-    tmp_path, device, android, clock, monkeypatch
-):
-    driver, observation = _blind(tmp_path, device, android, clock)
-    monkeypatch.setattr(device, "keyboard_shown", lambda: True)
-    driver.send(Back(), observation)
-    assert _keys(android) == []
-    assert _not_sent_reason(tmp_path) == "keyboard_shown"
-
-
-def test_a_blind_back_is_not_sent_when_another_window_has_the_focus(
-    tmp_path, device, android, clock
-):
-    driver, observation = _blind(tmp_path, device, android, clock)
-    android.focus_window = (SHADE.title, SHADE.owner)
-    driver.send(Back(), observation)
-    assert _keys(android) == []
-    assert _not_sent_reason(tmp_path) == "focus_other"
-
-
-def test_a_blind_back_is_not_sent_when_another_app_is_in_front(
-    tmp_path, device, android, clock, monkeypatch
-):
-    driver, observation = _blind(tmp_path, device, android, clock)
-    monkeypatch.setattr(device, "foreground", lambda: "com.example.other")
-    driver.send(Back(), observation)
-    assert _keys(android) == []
-    assert _not_sent_reason(tmp_path) == "focus_other"
-
-
-def test_a_blind_back_is_not_sent_to_a_package_of_also_target(
-    tmp_path, device, android, clock
-):
-    # Decided with the app in front, the focus then belongs to a listed
-    # package: only the app itself takes a blind BACK.
-    driver, observation = _blind(tmp_path, device, android, clock)
-    android.focus_window = ("com.example.other/.One", "com.example.other")
-    driver.send(Back(), observation)
-    assert _keys(android) == []
-    assert _not_sent_reason(tmp_path) == "focus_other"
-
-
-@pytest.mark.parametrize(
-    ("setup", "detail"),
-    [
-        ("user_10", "target_user"),
-        ("other_uid", "target_uid"),
-        ("owner_uid_unread", "target_uid"),
-        ("uid_changed", "target_uid"),
-        ("uid_unread_at_start", "target_uid"),
-    ],
-)
-def test_a_blind_back_needs_user_0_and_the_apps_uid_read_again(
-    tmp_path, device, android, clock, monkeypatch, setup, detail
-):
-    driver, observation = _blind(tmp_path, device, android, clock)
-    real = device.focused_window()
-    assert real is not None
-    if setup == "user_10":
-        android.focus_user = 10
-    elif setup == "other_uid":
-        android.focus_owner_uid = android.uid_of(SHOP) + 1
-    elif setup == "owner_uid_unread":
-        # a navigation BACK accepts this; a blind BACK does not
-        monkeypatch.setattr(
-            device, "focused_window", lambda: real._replace(owner_uid=None)
-        )
-    elif setup == "uid_changed":
-        assert driver.app_uid is not None
-        changed = PackageUid(driver.app_uid.uid + 1, driver.app_uid.shared)
-        monkeypatch.setattr(device, "package_uid", lambda _package: changed)
-    else:
-        driver.app_uid = None
-    # the observation's own focus is the one the gate reads, so only these
-    # checks can refuse
-    driver.focus = device.focused_window()
-    driver.send(Back(), observation)
-    assert _keys(android) == []
-    assert _not_sent_reason(tmp_path) == "focus_other"
-    assert _end(tmp_path)["details"] == {"unreadable": detail}
-
-
-def test_a_blind_back_is_not_sent_when_the_window_changed_since_the_read(
-    tmp_path, device, android, clock
-):
-    driver, observation = _blind(tmp_path, device, android, clock)
-    android.show("detail")  # another window of the app, also unread
-    driver.send(Back(), observation)
-    assert _keys(android) == []
-    assert _not_sent_reason(tmp_path) == "changed_before_send"
-
-
-def test_a_blind_back_is_withdrawn_when_the_pin_moved_since_the_read(
-    tmp_path, device, android, clock, monkeypatch
-):
-    driver, observation = _blind(tmp_path, device, android, clock)
-    taken: list[object] = []
-    monkeypatch.setattr(driver, "withdraw", taken.append)
-    device._epoch += 1  # an event on the pin after the observation
-    action = Back()
-    driver.send(action, observation)
-    assert _keys(android) == []
-    assert _not_sent_reason(tmp_path) == "device_reconnected"
-    assert taken == [action]
-
-
 def test_the_observation_of_a_refused_taps_failed_gate_dump_is_clean(
     tmp_path, device, android, clock
 ):
     from uiprobe.crawl import Tap
 
-    driver, engine, observation = _gate_run(tmp_path, device, clock, policy=BACK)
+    driver, engine, observation = _gate_run(tmp_path, device, clock, policy=RELAUNCH)
     tap = engine.next(observation)
     assert isinstance(tap, Tap)
     android.make_unreadable("main")
@@ -479,7 +282,7 @@ def test_the_observation_of_a_refused_taps_failed_gate_dump_is_clean(
 def test_the_limits_of_the_run_still_hold(tmp_path, device, android):
     android.make_unreadable("browse")
     result = run(
-        device, Clock(), tmp_path / "run", policy=BACK, limits=Limits(actions=2)
+        device, Clock(), tmp_path / "run", policy=RELAUNCH, limits=Limits(actions=2)
     )
     assert result.stop_reason == "max_actions"
     assert _keys(android) == []
@@ -504,7 +307,7 @@ def _count_failed_dumps(device, monkeypatch) -> dict[str, int]:
     return counts
 
 
-@pytest.mark.parametrize("policy", [RELAUNCH, BACK])
+@pytest.mark.parametrize("policy", [RELAUNCH])
 def test_failed_reads_at_epochs_0_0_1_send_nothing(
     tmp_path, device, android, clock, monkeypatch, policy
 ):
@@ -532,7 +335,7 @@ def test_failed_reads_at_epochs_0_0_1_send_nothing(
     assert result.unreadable_screens == 0
 
 
-@pytest.mark.parametrize("policy", [RELAUNCH, BACK])
+@pytest.mark.parametrize("policy", [RELAUNCH])
 @pytest.mark.parametrize("front", ["com.example.other", None])
 @pytest.mark.parametrize("which", [1, 2, 3])
 def test_a_changed_or_unknown_app_in_front_on_one_read_keeps_the_stop(
@@ -555,79 +358,12 @@ def test_a_changed_or_unknown_app_in_front_on_one_read_keeps_the_stop(
     assert android.stopped == [SHOP]
 
 
-# -- the BACK itself: counted and the watch ended before the pause ---------------------
-
-
-def test_ctrl_c_in_the_pause_after_a_blind_back_still_counts_it(
-    tmp_path, device, android
-):
-    android.make_unreadable("browse")
-    clock = Clock()
-
-    def sleep(seconds):
-        if any(i.kind == "key" for i in android.inputs):
-            raise KeyboardInterrupt
-        clock.sleep(seconds)
-
-    out = tmp_path / "run"
-    with pytest.raises(KeyboardInterrupt):
-        crawl_run(
-            device,
-            SHOP,
-            out,
-            policy=BACK,
-            limits=Limits(),
-            settle=0.5,
-            clock=clock.monotonic,
-            sleep=sleep,
-        )
-    assert _keys(android) == ["browse"]
-    assert _summary_notes(out)[0] == (
-        "screens that could not be read (3 failed dumps in a row): 1;"
-        " BACK sent 1, app restarted 0"
-    )
-
-
-def test_an_open_switch_row_watch_ends_when_the_blind_back_is_sent(
-    tmp_path, device, android, clock, monkeypatch
-):
-    from uiprobe.crawl import CrawlEngine
-
-    android.make_unreadable("browse")
-    order: list[str] = []
-    real = CrawlEngine.interrupt_row_parts
-
-    def interrupt(self, reason):
-        order.append(f"interrupt: {reason}")
-        return real(self, reason)
-
-    monkeypatch.setattr(CrawlEngine, "interrupt_row_parts", interrupt)
-
-    def sleep(seconds):
-        if any(i.kind == "key" for i in android.inputs):
-            order.append("pause")
-        clock.sleep(seconds)
-
-    crawl_run(
-        device,
-        SHOP,
-        tmp_path / "run",
-        policy=BACK,
-        limits=Limits(),
-        settle=0.5,
-        clock=clock.monotonic,
-        sleep=sleep,
-    )
-    assert order[0] == "interrupt: a screen could not be read"
-    assert order[1] == "pause"  # before the pause and before any read after it
-
-
 def test_a_recovery_drops_the_scroll_a_read_would_be_written_under(
     tmp_path, device, android, clock
 ):
-    driver, observation = _blind(tmp_path, device, android, clock)
+    driver, observation = _unreadable_read(tmp_path, device, android, clock)
     driver.scrolled = 5  # a scroll whose result screen was never read
-    driver.send(Back(), observation)
+    driver.send(Relaunch(), observation)
     assert driver.scrolled is None
 
 
@@ -745,26 +481,26 @@ def test_an_open_switch_row_watch_ends_at_the_force_stop_of_a_recovery_only(
         assert not [step for step in order if step.startswith("interrupt")]
 
 
-def test_a_blind_back_taken_back_at_dispatch_is_not_counted(
+def test_a_recovery_taken_back_at_dispatch_is_not_counted(
     tmp_path, device, android, clock, monkeypatch
 ):
     from uiprobe.device import PIN_NOT_PROVEN
     from uiprobe.errors import DeviceNotFoundError
 
     android.make_unreadable("browse")
-    real = device.key
+    real = device.stop_app
     calls = {"n": 0}
 
-    def key(*args, **kwargs):
+    def stop_app(*args, **kwargs):
         calls["n"] += 1
-        if calls["n"] == 1:
+        if calls["n"] == 2:  # the recovery's force-stop
             raise DeviceNotFoundError("again", details={"reason": PIN_NOT_PROVEN})
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(device, "key", key)
-    result = run(device, clock, tmp_path / "run", policy=BACK)
-    assert calls["n"] == 1
-    assert _keys(android) == []
+    monkeypatch.setattr(device, "stop_app", stop_app)
+    result = run(device, clock, tmp_path / "run", policy=RELAUNCH)
+    assert calls["n"] == 2
+    assert android.stopped == [SHOP]
     # taken back: the reads before it do not count again, and nothing was
     # counted for it
     assert result.stop_reason == "dump_failed_repeatedly"
@@ -774,7 +510,7 @@ def test_a_blind_back_taken_back_at_dispatch_is_not_counted(
 # -- the streak is bound to the window; the restart's records --------------------------
 
 
-@pytest.mark.parametrize("policy", [RELAUNCH, BACK])
+@pytest.mark.parametrize("policy", [RELAUNCH])
 def test_two_failures_in_browse_and_one_in_detail_send_nothing(
     tmp_path, device, android, clock, monkeypatch, policy
 ):
@@ -832,8 +568,7 @@ def test_a_restart_that_expired_at_dispatch_is_not_recorded_as_one(
     assert interrupts == []
     assert result.unreadable_relaunches == 0
     assert _summary_notes(out)[0] == (
-        "screens that could not be read (3 failed dumps in a row): 1;"
-        " BACK sent 0, app restarted 0"
+        "screens that could not be read (3 failed dumps in a row): 1; app restarted 0"
     )
 
 
@@ -854,6 +589,58 @@ def test_ctrl_c_between_the_force_stop_and_the_start_still_counts_the_screen(
         run(device, clock, out, policy=RELAUNCH)
     assert android.stopped == [SHOP, SHOP]
     assert _summary_notes(out)[0] == (
-        "screens that could not be read (3 failed dumps in a row): 1;"
-        " BACK sent 0, app restarted 0"
+        "screens that could not be read (3 failed dumps in a row): 1; app restarted 0"
     )
+
+
+def test_a_window_switch_right_after_the_first_failed_dump_resets_the_streak(
+    tmp_path, device, android, clock, monkeypatch
+):
+    # Browse could not be read, and Detail came up between that dump and the
+    # read of the focused window: the window before the dump and the one after
+    # differ, so that read is not clean, and two failed reads on Detail are
+    # not three.
+    android.make_unreadable("browse", "detail")
+    real = device.dump
+    counts = {"failed": 0}
+
+    def dump():
+        try:
+            return real()
+        except DumpError:
+            counts["failed"] += 1
+            if counts["failed"] == 1:
+                android.show("detail")
+            raise
+
+    monkeypatch.setattr(device, "dump", dump)
+    result = run(device, clock, tmp_path / "run", policy=RELAUNCH)
+    assert counts["failed"] == 3
+    assert result.stop_reason == "dump_failed_repeatedly"
+    assert android.stopped == [SHOP]
+    assert result.unreadable_screens == 0
+
+
+@pytest.mark.parametrize("policy", [Policy(), RELAUNCH], ids=["stop", "relaunch"])
+def test_only_relaunch_reads_the_focus_before_each_dump(
+    tmp_path, device, clock, monkeypatch, policy
+):
+    # The default reads what main read: in an observation the dump follows
+    # the pin check directly. With "relaunch" the focused window comes between.
+    order: list[str] = []
+    for name in ("check_pin", "dump", "focused_window"):
+        real = getattr(device, name)
+
+        def spy(*args, _real=real, _name=name, **kwargs):
+            order.append(_name)
+            return _real(*args, **kwargs)
+
+        monkeypatch.setattr(device, name, spy)
+    run(device, clock, tmp_path / "run", policy=policy, limits=Limits(actions=3))
+    pairs = list(itertools.pairwise(order))
+    direct = pairs.count(("check_pin", "dump"))
+    if policy.on_unreadable_screen == "stop":
+        assert direct > 0
+    else:
+        assert direct == 0
+        assert pairs.count(("check_pin", "focused_window")) > 0

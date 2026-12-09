@@ -352,6 +352,7 @@ class _UnreadablePhone(Phone):
                 now=self.clock,
                 reads_intact=True,
                 epoch=0,
+                window=node.name,
             )
         return super().observe(dump_ok=dump_ok)
 
@@ -365,7 +366,7 @@ def test_random_graphs_with_unreadable_screens_terminate_and_keep_the_rules() ->
         nodes = random_graph(rng)
         names = [n.name for n in nodes]
         unreadable = {n for n in names if rng.random() < 0.3}
-        mode = rng.choice(["stop", "relaunch", "back"])
+        mode = rng.choice(["stop", "relaunch"])
         policy = replace(POLICY, on_unreadable_screen=mode)
         limits = Limits(depth=rng.randint(1, 6), actions=rng.randint(1, 80))
         phone = _UnreadablePhone(nodes, unreadable)
@@ -373,12 +374,8 @@ def test_random_graphs_with_unreadable_screens_terminate_and_keep_the_rules() ->
         action = eng.start()
         phone.send(action)
         failures = 0
-        blind = 0  # BACKs on screens nobody read since a readable app screen
         for _ in range(3000):
             observation = phone.observe()
-            screen = observation.screen
-            if screen is not None and screen.package == observation.foreground == PKG:
-                blind = 0
             action = eng.next(observation)
             if isinstance(action, Stop):
                 break
@@ -388,14 +385,10 @@ def test_random_graphs_with_unreadable_screens_terminate_and_keep_the_rules() ->
                 continue
             if observation.screen is None:
                 # decided on a screen that could not be read: never in "stop",
-                # never a tap, and BACK only with the app itself in front
+                # and only a relaunch, with the app itself in front
                 assert mode != "stop"
-                assert isinstance(action, Back | Relaunch)
-                if isinstance(action, Back):
-                    assert mode == "back"
-                    assert observation.foreground == PKG
-                    blind += 1
-                    assert blind <= 2  # relaunches in between included
+                assert isinstance(action, Relaunch)
+                assert observation.foreground == PKG
             failures = 0
             if isinstance(action, Tap):
                 check_tap(action, observation, policy)

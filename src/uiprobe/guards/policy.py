@@ -309,13 +309,9 @@ class Policy:
     does once 3 reads in a row could not read the screen (no ``uiautomator
     dump`` worked, and the device was not proven again during the reads).
     ``"stop"`` ends the run with ``dump_failed_repeatedly``, as before the
-    field existed. ``"relaunch"`` restarts the app (force-stop, then start).
-    ``"back"`` presses BACK when the app itself is in front, owns the input
-    focus and shows no keyboard (the driver checks more, see
-    `uiprobe.crawl_driver`), and restarts the app otherwise; both act only
-    when the 3 failed reads were clean, at one pin epoch and with the app
-    itself in front; that BACK goes to
-    a screen that nobody could read or judge, so the app may act on it. One of
+    field existed. ``"relaunch"`` restarts the app (force-stop, then start),
+    only when the 3 failed reads were clean, at one pin epoch, with one
+    focused window and with the app itself in front. One of
     `UNREADABLE_SCREEN_ACTIONS`.
 
     ``edges`` holds the sizes in pixels ``(top, bottom, left, right)`` that

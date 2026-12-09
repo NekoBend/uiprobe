@@ -241,7 +241,7 @@ class _LoopMixin(_RunState):
         counted it, so rather than go on from a wrong count the run ends
         (alpha: the safe side).
         """
-        blind, self.blind = self.blind, False
+        recovery, self.recovery = self.recovery, False
         if self.withdrawn:
             # Taken back by the engine: the crawl goes on from a fresh read.
             self.withdrawn = False
@@ -252,7 +252,7 @@ class _LoopMixin(_RunState):
             return INTERRUPTED if self._stop_seen else MAX_DURATION
         if refused is not None and isinstance(action, Back | Relaunch):
             what = _kind(action)
-            if blind:
+            if recovery:
                 what += " on a screen that could not be read"
             self.notes.append(f"{what} was not sent: {refused}")
             return STOP_NOT_SENT
@@ -265,8 +265,8 @@ class _LoopMixin(_RunState):
             return None
         return (
             f"screens that could not be read ({MAX_DUMP_FAILURES} failed dumps in a"
-            f" row): {self.unreadable_screens}; BACK sent {self.unreadable_backs},"
-            f" app restarted {self.unreadable_relaunches}"
+            f" row): {self.unreadable_screens}; app restarted"
+            f" {self.unreadable_relaunches}"
         )
 
     def waiting_stopped(self) -> bool:

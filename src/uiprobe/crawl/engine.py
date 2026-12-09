@@ -99,7 +99,7 @@ class _Pending:
     # What the scroll did beyond scrolling, once seen (see `scroll_effect`).
     effect: str | None = None
     effect_seen: bool = False
-    # A BACK or relaunch decided after 3 clean failed dumps in a row
+    # A relaunch decided after 3 clean failed dumps in a row
     # (Policy.on_unreadable_screen).
     unreadable: bool = False
 
@@ -249,7 +249,6 @@ class _State:
     clean_failures: int
     streak: tuple[int, str, str | None] | None
     failed_after: _Pending | None
-    blind_backs: int
     unreadable_next: set[str]
     unreadable_areas: set[tuple[str, str | None, tuple[int, ...]]]
 
@@ -605,9 +604,7 @@ class CrawlEngine:
         self._rowparts.interrupt("the device was proven again")
         pending = self._pending
         recovery = (
-            isinstance(action, Back | Relaunch)
-            and pending is not None
-            and pending.unreadable
+            isinstance(action, Relaunch) and pending is not None and pending.unreadable
         )
         # The marks of rows that led to a screen that could not be read, and
         # their skip records, outlive a withdrawal: they say something about
@@ -694,7 +691,6 @@ class CrawlEngine:
             failed_after=None
             if self._failed_after is None
             else replace(self._failed_after),
-            blind_backs=self._blind_backs,
             unreadable_next=set(self._unreadable_next),
             unreadable_areas=set(self._unreadable_areas),
         )
@@ -756,7 +752,6 @@ class CrawlEngine:
         self._failed_after = (
             None if state.failed_after is None else replace(state.failed_after)
         )
-        self._blind_backs = state.blind_backs
         self._unreadable_next = set(state.unreadable_next)
         self._unreadable_areas = set(state.unreadable_areas)
 
@@ -790,15 +785,12 @@ class CrawlEngine:
                     on_target=on_target,
                     foreground_unknown=observation.foreground is None,
                 ),
-                primary=on_target
-                and screen is not None
-                and screen.package == self._package,
             )
         limit = self._limit_reached(observation.now)
         if limit is not None:
             return self._finish(limit)
         if screen is None or sid is None:
-            return self._after_failed_dump(observation)
+            return self._after_failed_dump()
         if not on_target:
             return self._off_target(sid)
         return self._on_target(screen, sid, observation, was_keyboard_back)
@@ -845,6 +837,19 @@ class CrawlEngine:
             # Only the marks this proposal added go; marks that were there
             # before it (a replay tap was tried earlier) stay.
             self._unmark_tried(tap.screen_id, tap.fingerprint, planned)
+            return False
+        fresh = observation.screen
+        if fresh is not None and (
+            self._reaches_unreadable(fresh, tap.point)
+            or self._in_unreadable_area(fresh, tap.point)
+        ):
+            # On the fresh read the tap would reach the element a tap that
+            # led to a screen that could not be read reached (a re-render may
+            # have moved it under another, renamed element): not sent.
+            self._mark_tried(tap.screen_id, tap.fingerprint, planned.bare)
+            self._add_skip(tap.screen_id, tap.fingerprint, (UNREADABLE_NEXT_SCREEN,))
+            if planned.replay:
+                self._abandon_replay()
             return False
         if self._press_allowed(planned, observation) and self._arm_row_part(
             planned, observation
@@ -1039,7 +1044,7 @@ class CrawlEngine:
             return MAX_DURATION
         return None
 
-    def _after_failed_dump(self, observation: Observation) -> Action:
+    def _after_failed_dump(self) -> Action:
         if self._failures < MAX_DUMP_FAILURES:
             return Reread()
         if (
@@ -1051,7 +1056,7 @@ class CrawlEngine:
             # the app in front was unknown or not the app itself, a recovery
             # was withdrawn): nothing is sent.
             return self._finish(DUMP_FAILED_REPEATEDLY)
-        return self._unreadable_action(observation)
+        return self._unreadable_action()
 
     def _finish(self, reason: StopReason) -> Stop:
         self._stop = Stop(reason)
@@ -1205,7 +1210,6 @@ class CrawlEngine:
         on_target: bool,
         keyboard: bool,
         effect: str | None = None,
-        primary: bool = False,
     ) -> None:
         navigated = effect == "navigation" and on_target
         deferred, self._deferred = self._deferred, None
@@ -1247,14 +1251,7 @@ class CrawlEngine:
         if not on_target:
             return
         self._backs = 0
-        if primary:
-            # Only a readable screen of the app itself (not of a package of
-            # Policy.also_target) refills the BACKs on screens nobody read.
-            self._blind_backs = 0
         self._seen.add(sid)
-        if pending is not None and pending.unreadable:
-            self._place_recovered(sid, relaunched=kind == "relaunch")
-            return
         if pending is None and self._path:
             # Nothing was sent since the last observation (a refused recheck):
             # this is the same frame read again, so a changed screen replaces
@@ -1403,15 +1400,14 @@ class CrawlEngine:
 
     def _send_back(
         self,
-        sid: str | None,
+        sid: str,
         *,
         off_target: bool = False,
         keyboard: bool = False,
-        unreadable: bool = False,
     ) -> Back:
         self._sent += 1
-        if off_target or unreadable:
-            self._backs += 1  # one count for both: BACK_LIMIT in a row
+        if off_target:
+            self._backs += 1
         self._refused = 0
         self._label_run = 0
         self._pending = _Pending(
@@ -1419,8 +1415,7 @@ class CrawlEngine:
             "back",
             sid,
             keyboard=keyboard,
-            navigation=not (off_target or keyboard or unreadable),
-            unreadable=unreadable,
+            navigation=not (off_target or keyboard),
         )
         return Back()
 
@@ -1446,16 +1441,14 @@ class CrawlEngine:
 
     # -- a screen that cannot be read (Policy.on_unreadable_screen) ---------------
     # After 3 failed dumps in a row that are one clean streak (see
-    # `_count_clean`: each read clean, at the same pin epoch and with the app
-    # itself in front), "relaunch" restarts the app and "back" presses BACK
-    # when the keyboard is known to be hidden, the tap window check is on, and
-    # fewer than BACK_LIMIT BACKs were sent in a row and fewer than BACK_LIMIT
-    # BACKs on screens nobody read since the last readable screen of the app (a
-    # relaunch does not reset that count); otherwise it restarts the app,
-    # under MAX_RELAUNCHES as every relaunch. The tap that led to the screen is
-    # not pressed again (`UNREADABLE_NEXT_SCREEN`, by its fingerprint), and a
-    # scroll that led there blocks its container. With "stop" (the default)
-    # none of this happens.
+    # `_count_clean`: each read clean, at the same pin epoch and focused window
+    # and with the app itself in front), "relaunch" restarts the app, under
+    # MAX_RELAUNCHES as every relaunch; its first readable target screen is the
+    # root, as after every relaunch (the force-stop resets the app's task).
+    # The tap that led to the screen is not pressed again
+    # (`UNREADABLE_NEXT_SCREEN`: its row and the element that received it, by
+    # fingerprint, and the rectangle it hit), and a scroll that led there
+    # blocks its container. With "stop" (the default) none of this happens.
 
     def _init_unreadable(self) -> None:
         """The state of `Policy.on_unreadable_screen`: all empty."""
@@ -1465,9 +1458,6 @@ class CrawlEngine:
         self._streak: tuple[int, str, str | None] | None = None
         # The action whose end line said the dump failed, in this streak.
         self._failed_after: _Pending | None = None
-        # BACKs sent to screens nobody read since the last readable target
-        # screen; a relaunch does not reset it.
-        self._blind_backs = 0
         # Fingerprints of rows whose tap led to a screen that could not be
         # read: never pressed again, on any screen.
         self._unreadable_next: set[str] = set()
@@ -1499,22 +1489,13 @@ class CrawlEngine:
             self._clean_failures = 1
             self._streak = key
 
-    def _unreadable_action(self, observation: Observation) -> Action:
-        """The BACK or relaunch for a screen that could not be read."""
+    def _unreadable_action(self) -> Action:
+        """The relaunch for a screen that could not be read."""
         self._mark_unreadable_next()
         # Every landing gets its own reads.
         self._failures = 0
         self._clean_failures = 0
         self._streak = None
-        if (
-            self._policy.on_unreadable_screen == "back"
-            and observation.keyboard_shown is False
-            and self._policy.check_tap_window
-            and self._backs < BACK_LIMIT
-            and self._blind_backs < BACK_LIMIT
-        ):
-            self._blind_backs += 1
-            return self._send_back(None, unreadable=True)
         return self._relaunch(None, unreadable=True)
 
     def _mark_unreadable_next(self) -> None:
@@ -1538,33 +1519,19 @@ class CrawlEngine:
         elif pending.kind == "scroll" and pending.scroll_key is not None:
             self._scroll_blocked.add(pending.scroll_key)
 
-    def _place_recovered(self, sid: str, *, relaunched: bool) -> None:
-        """Place the first target screen read after a BACK or relaunch sent on
-        a screen that could not be read.
-
-        A relaunch that lands on the run's start screen (or its root) makes
-        it the root, as every relaunch does. A BACK that lands on the screen
-        on top of the path, or on the one below it, is where the path says.
-        Any other landing has no known place in the tree: it is taken to be at
-        its smallest known depth, or at the depth limit when none is known,
-        so nothing is pressed deeper than the limit allows.
-        """
-        path = self._path
-        if relaunched and sid in (self._start_id, self._root):
-            self._place(sid, tapped=False)
-            return
-        if not relaunched and path and path[-1] == sid:
-            return
-        if not relaunched and len(path) > 1 and path[-2] == sid:
-            path.pop()
-            return
-        depth = self._depths.get(sid, self._limits.depth)
-        self._path = [_ANCESTOR] * (depth - 1) + [sid]
-        self._depths.setdefault(sid, depth)
-
     def _led_to_unreadable(self, fingerprint: str) -> bool:
         """Whether the row's tap led to a screen that could not be read."""
         return fingerprint in self._unreadable_next
+
+    def _reaches_unreadable(
+        self, screen: Screen, point: tuple[int, int] | None
+    ) -> bool:
+        """Whether the element that would receive a tap at `point` of `screen`
+        (the deepest clickable element there) is one a tap that led to a
+        screen that could not be read reached, by its fingerprint."""
+        if point is None or not self._unreadable_next:
+            return False
+        return _receiver_of(screen, point) in self._unreadable_next
 
     def _in_unreadable_area(
         self, screen: Screen, point: tuple[int, int] | None
@@ -1681,7 +1648,9 @@ class CrawlEngine:
                 )
                 if self._led_to_unreadable(fingerprint):
                     continue
-                if self._in_unreadable_area(screen, decision.point):
+                if self._in_unreadable_area(
+                    screen, decision.point
+                ) or self._reaches_unreadable(screen, decision.point):
                     self._add_skip(sid, fingerprint, (UNREADABLE_NEXT_SCREEN,))
                     continue
                 if self._is_tried(sid, fingerprint, key):
@@ -2080,6 +2049,7 @@ class CrawlEngine:
                 and (sid, shape) not in self._volatile
                 and not self._led_to_unreadable(way.fingerprint)
                 and not self._in_unreadable_area(screen, way.point)
+                and not self._reaches_unreadable(screen, way.point)
             ):
                 tap = self._send_tap(
                     sid,
@@ -2154,10 +2124,6 @@ class CrawlEngine:
             return
         pending = self._pending
         kind = None if pending is None else pending.kind
-        if kind == "back" and pending is not None and pending.unreadable:
-            # A BACK sent to a screen nobody could read: what it did to the row
-            # cannot be told, and its landing would count as proof.
-            rows.interrupt("a screen could not be read")
         if screen is None:
             if kind in ("launch", "relaunch"):
                 rows.interrupt("the app was started again")

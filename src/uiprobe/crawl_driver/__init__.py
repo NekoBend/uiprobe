@@ -69,13 +69,11 @@ engine's `CrawlEngine.recheck` on the fresh dump, a keyboard known to be hidden
 and a focused window owned by the app; for BACK and relaunch the same
 foreground and focused window (and for BACK keyboard) as the observation they
 were chosen on, and for a BACK chosen on a screen of the app also a focused
-window owned by the app (a BACK goes to the focused window). A BACK chosen on
-a screen that could not be read (``Policy.on_unreadable_screen`` ``"back"``,
-a blind BACK) also needs the keyboard hidden, the foreground and the focused
-window's owner both the app itself, and that window of user 0 with its owner
-uid read and equal to the app's uid read at the start and again in the gate
-(`_Run.blind_back`); the 3 observations it was chosen on must have been read
-without an event on the pin, at one epoch and with one focused window
+window owned by the app (a BACK goes to the focused window). A relaunch chosen
+on a screen that could not be read (``Policy.on_unreadable_screen``
+``"relaunch"``) passes the gate of every relaunch; the 3 observations it was
+chosen on must have been read without an event on the pin, at one epoch and
+with one focused window, read before and after each dump
 (``Observation.reads_intact``, ``Observation.epoch`` and
 ``Observation.window``). The table of
 checks per action is in docs/python.md. After the decision nothing else runs

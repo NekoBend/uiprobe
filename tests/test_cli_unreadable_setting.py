@@ -26,7 +26,7 @@ STOP_HINT = (
     "note: uiautomator dump kept failing; a screen that never settles (a value"
     " that changes every second, an animation) makes it fail, so avoid that"
     f" screen (app in front at the last read: {SHOP}, last screen read: none);"
-    ' [rules] on_unreadable_screen = "relaunch" or "back" goes on instead'
+    ' [rules] on_unreadable_screen = "relaunch" restarts the app instead'
 )
 
 
@@ -115,27 +115,22 @@ def test_the_file_value_restarts_the_app(fake_adb, android, capsys, here):
     assert android.stopped == [SHOP, SHOP]
     assert (
         "note: screens that could not be read (3 failed dumps in a row): 1;"
-        " BACK sent 0, app restarted 1"
+        " app restarted 1"
     ) in text.splitlines()
     start = json.loads((here / "run" / "run-start.json").read_bytes())
     assert start["on_unreadable_screen"] == "relaunch"
 
 
 def test_the_option_wins_over_the_file(fake_adb, android, capsys, here):
-    write_file(here, "relaunch")
-    code, text, _err = run(capsys, fake_adb, here, "--on-unreadable-screen", "back")
+    write_file(here, None)
+    code, text, _err = run(capsys, fake_adb, here, "--on-unreadable-screen", "relaunch")
     assert code == 0
-    assert plan_line(text) == (
-        "press BACK when the app owns the focus, else restart the app"
-        " (--on-unreadable-screen back); nobody can judge that BACK, so the app"
-        " may act on it (see docs/safety.md)"
-    )
-    assert keys(android)[0] == "browse"
-    assert android.stopped == [SHOP]
+    assert plan_line(text) == "restart the app (--on-unreadable-screen relaunch)"
+    assert android.stopped == [SHOP, SHOP]
 
 
 def test_the_option_stop_over_a_file_that_goes_on(fake_adb, android, capsys, here):
-    write_file(here, "back")
+    write_file(here, "relaunch")
     code, text, _err = run(capsys, fake_adb, here, "--on-unreadable-screen", "stop")
     assert code == 0
     assert plan_line(text) == "stop the run (--on-unreadable-screen stop)"
@@ -148,9 +143,8 @@ def test_the_option_stop_over_a_file_that_goes_on(fake_adb, android, capsys, her
     [
         (None, [], "stop", "default"),
         ("relaunch", [], "relaunch", "file"),
-        ("back", [], "back", "file"),
-        (None, ["--on-unreadable-screen", "back"], "back", "option"),
-        ("back", ["--on-unreadable-screen", "relaunch"], "relaunch", "option"),
+        (None, ["--on-unreadable-screen", "relaunch"], "relaunch", "option"),
+        ("relaunch", ["--on-unreadable-screen", "stop"], "stop", "option"),
     ],
 )
 @pytest.mark.usefixtures("android")
@@ -166,21 +160,19 @@ def test_the_json_plan_names_the_value_and_its_source(
     if value == "stop":
         assert "unreadable_screens" not in result
     else:
-        assert result["unreadable_screens"] == {
-            "count": 1,
-            "back": 1 if value == "back" else 0,
-            "relaunch": 1 if value == "relaunch" else 0,
-        }
+        assert result["unreadable_screens"] == {"count": 1, "relaunch": 1}
 
 
 # --- usage errors -------------------------------------------------------------------
 
 
-def test_another_value_is_refused(fake_adb, android, capsys, here):
+@pytest.mark.parametrize("value", ["home", "back"])
+def test_another_value_is_refused(fake_adb, android, capsys, here, value):
     write_file(here, None)
-    code, _text, err = run(capsys, fake_adb, here, "--on-unreadable-screen", "home")
+    code, _text, err = run(capsys, fake_adb, here, "--on-unreadable-screen", value)
     assert code == 2
     assert "--on-unreadable-screen" in err
+    assert f"invalid choice: '{value}'" in err
     assert fake_adb.requests == []
     assert android.inputs == []
 
@@ -188,10 +180,10 @@ def test_another_value_is_refused(fake_adb, android, capsys, here):
 def test_the_option_is_press_only(fake_adb, android, capsys, here):
     write_file(here, None)
     option = "--on-unreadable-screen"
-    code, _text, err = crawl(capsys, fake_adb, option, "back")
+    code, _text, err = crawl(capsys, fake_adb, option, "relaunch")
     assert code == 2
     assert f"{option} is used only when the crawl presses" in err
-    code, _text, err = crawl(capsys, fake_adb, "--dry-run", option, "back")
+    code, _text, err = crawl(capsys, fake_adb, "--dry-run", option, "relaunch")
     assert code == 2
     assert err.endswith(
         f"{option} is used only when the crawl presses, and --dry-run never presses\n"
@@ -213,7 +205,7 @@ def test_the_hint_says_why_a_run_that_could_go_on_stopped():
     )
     [hint] = [
         h
-        for h in _press_hints(result, package=SHOP, back=False, unreadable="back")
+        for h in _press_hints(result, package=SHOP, back=False, unreadable="relaunch")
         if "uiautomator" in h
     ]
     assert hint.endswith(
@@ -223,7 +215,7 @@ def test_the_hint_says_why_a_run_that_could_go_on_stopped():
     )
 
 
-@pytest.mark.parametrize("unreadable", ["stop", "relaunch", "back"])
+@pytest.mark.parametrize("unreadable", ["stop", "relaunch"])
 def test_the_hint_after_malformed_xml_has_its_own_wording(unreadable):
     result = CrawlResult(
         Path("run"),

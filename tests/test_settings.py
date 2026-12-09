@@ -3989,10 +3989,8 @@ ROW_PART_COMMENT = (
 UNREADABLE_COMMENT = (
     "# What a pressing crawl does when uiautomator dump fails 3 times in a row\n"
     '# on one screen: "stop" ends the run (the default), "relaunch" restarts the\n'
-    '# app, "back" presses BACK when the app owns the input focus and restarts\n'
-    "# the app otherwise. That BACK goes to a screen nobody could read, so the\n"
-    "# app may act on it (an editor that saves or sends on BACK; see\n"
-    "# docs/safety.md). --on-unreadable-screen overrides it for one run.\n"
+    "# app (what it had not saved is lost; see docs/safety.md).\n"
+    "# --on-unreadable-screen overrides it for one run.\n"
     '# on_unreadable_screen = "stop"\n'
 )
 

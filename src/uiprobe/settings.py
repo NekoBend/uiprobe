@@ -106,9 +106,8 @@ a conflict like an equal one.
 
 ``[rules] on_unreadable_screen`` (`Policy.on_unreadable_screen`) says what a
 pressing crawl does when ``uiautomator dump`` fails 3 times in a row on one
-screen: ``"stop"`` (the default: the run ends with ``dump_failed_repeatedly``),
-``"relaunch"`` (restart the app) or ``"back"`` (press BACK when the app owns the
-input focus, else restart the app). It is optional in every file and a missing
+screen: ``"stop"`` (the default: the run ends with ``dump_failed_repeatedly``)
+or ``"relaunch"`` (restart the app). It is optional in every file and a missing
 one reads ``"stop"``, which is what every run did before, so it needed no
 defaults version; ``uiprobe init`` writes it as a comment (like
 ``also_target``), so a file it wrote still loads in an older uiprobe, and an
@@ -863,10 +862,8 @@ def render_default_settings() -> str:
         '# also_target = ["com.example.helper"]   # apps the crawl may also press in; system UI and the home app are refused, the controls of permission screens are never tapped (they get BACK when back_on_other_screens is true)',  # noqa: E501
         "# What a pressing crawl does when uiautomator dump fails 3 times in a row",
         '# on one screen: "stop" ends the run (the default), "relaunch" restarts the',
-        '# app, "back" presses BACK when the app owns the input focus and restarts',
-        "# the app otherwise. That BACK goes to a screen nobody could read, so the",
-        "# app may act on it (an editor that saves or sends on BACK; see",
-        "# docs/safety.md). --on-unreadable-screen overrides it for one run.",
+        "# app (what it had not saved is lost; see docs/safety.md).",
+        "# --on-unreadable-screen overrides it for one run.",
         '# on_unreadable_screen = "stop"',
         f"min_visible_px = {MIN_VISIBLE_PX}",
         f"edge_top_px = {API36_TOP_PX}",
@@ -1503,7 +1500,7 @@ def _unreadable_rule(reader: _Reader, rules: Mapping[str, object]) -> str:
     value = rules.get("on_unreadable_screen", DEFAULT_ON_UNREADABLE_SCREEN)
     if not isinstance(value, str) or value not in UNREADABLE_SCREEN_ACTIONS:
         raise reader.fail(
-            "[rules] on_unreadable_screen", 'must be "stop", "relaunch" or "back"'
+            "[rules] on_unreadable_screen", 'must be "stop" or "relaunch"'
         )
     return value
 

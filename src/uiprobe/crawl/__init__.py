@@ -173,24 +173,19 @@ where screen ids change are listed under the stated limits below.
 * Dump failures. An observation without a screen, or with a screen whose
   element ids are not unique (judge refuses such a hierarchy), asks for a
   re-read; 3 failed dumps in a row stop with ``dump_failed_repeatedly``.
-  ``Policy.on_unreadable_screen`` ``"relaunch"`` or ``"back"`` acts instead,
+  ``Policy.on_unreadable_screen`` ``"relaunch"`` returns `Relaunch` instead,
   but only when the 3 are one clean streak (``Observation.reads_intact``, the
   same ``Observation.epoch`` and ``Observation.window``, the target itself
-  as foreground in each):
-  ``"relaunch"`` returns `Relaunch`, ``"back"`` returns `Back` when the
-  keyboard is known to be hidden, ``Policy.check_tap_window`` is on, fewer
-  than ``BACK_LIMIT`` BACKs were sent in a row (shared with BACKs on other
-  apps' screens) and fewer than ``BACK_LIMIT`` such BACKs since the last
-  readable target screen (a relaunch does not reset it), else `Relaunch`.
-  The action is not navigation, has ``Transition.from_unreadable`` and no
-  ``from_screen_id``; the tap that led there is recorded once with
-  ``unreadable_next_screen`` and its fingerprint is never handed out again
-  (a scroll that led there blocks its container); `CrawlEngine.withdraw`
-  keeps that mark and does not bring the streak back. The element that
-  received the tap is marked by its fingerprint too, and the first readable
-  screen after the action that is not where the path says is placed at its
-  known depth, or at the depth limit. With ``"stop"`` (the
-  default) nothing of this happens.
+  as foreground in each), under ``MAX_RELAUNCHES`` as every relaunch. It
+  has ``Transition.from_unreadable`` and no ``from_screen_id``, and its first
+  readable target screen is the root, as after every relaunch. The tap that
+  led there is recorded once with ``unreadable_next_screen``; its row's
+  fingerprint, the fingerprint of the element that received it and the
+  rectangle it hit are never handed out again, and a tap whose current
+  receiver is marked is refused at its re-check (a scroll that led there
+  blocks its container). `CrawlEngine.withdraw` keeps those marks and does
+  not bring the streak back. With ``"stop"`` (the default) nothing of this
+  happens.
 * Clock. ``now`` and ``started_at`` must be numbers of seconds at least 0 and
   below 2**40, so the deadline arithmetic in floats stays exact to well under
   a millisecond; other values are refused when the `Observation` or the

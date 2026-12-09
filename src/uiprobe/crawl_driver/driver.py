@@ -74,10 +74,10 @@ class CrawlResult:
     this ending in its summary notes, and the switch that changed may stay
     changed until someone sets it back: the crawl never presses a switch.
     ``unreadable_screens`` counts the screens that could not be read 3 times
-    in a row and got a BACK or relaunch (``Policy.on_unreadable_screen``;
-    one refused by the gate included), ``unreadable_backs`` and
-    ``unreadable_relaunches`` how many of those were sent; all 0 with the
-    default ``"stop"``. ``failed_dumps`` names the kinds of the failed dumps
+    in a row and got a relaunch (``Policy.on_unreadable_screen``; one refused
+    by the gate, or whose start was not sent, included), and
+    ``unreadable_relaunches`` how many of those relaunches were sent; both 0
+    with the default ``"stop"``. ``failed_dumps`` names the kinds of the failed dumps
     since a screen was last read (``ids``, ``malformed``, ``missing``,
     ``timeout``), sorted; empty when the last read worked.
     """
@@ -98,7 +98,6 @@ class CrawlResult:
     row_parts: tuple[RowPartResult, ...] = ()
     row_parts_stopped: str = ""
     unreadable_screens: int = 0
-    unreadable_backs: int = 0
     unreadable_relaunches: int = 0
     failed_dumps: tuple[str, ...] = ()
 
@@ -644,7 +643,6 @@ def _result(run: _Run, writer: RunWriter, reason: str) -> CrawlResult:
         row_parts=run.engine.row_part_results,
         row_parts_stopped=run.engine.row_parts_stopped,
         unreadable_screens=run.unreadable_screens,
-        unreadable_backs=run.unreadable_backs,
         unreadable_relaunches=run.unreadable_relaunches,
         failed_dumps=tuple(sorted(run.failed_dumps)),
     )

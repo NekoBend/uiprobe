@@ -959,8 +959,8 @@ def _off_target_ok(line: dict[str, object]) -> bool:
 
 
 def _unreadable_ok(line: dict[str, object]) -> bool:
-    """``unreadable_screen``, when present: on a BACK or relaunch decided on a
-    screen that could not be read (no ``from_screen_id``, no ``off_target``),
+    """``unreadable_screen``, when present: on a relaunch decided on a screen
+    that could not be read (no ``from_screen_id``, no ``off_target``),
     with ``failed_reads`` and, when known, ``foreground``, ``focus`` and
     ``after_action_id``."""
     if "unreadable_screen" not in line:
@@ -969,7 +969,7 @@ def _unreadable_ok(line: dict[str, object]) -> bool:
     action = line["action"]
     kind = action["kind"] if isinstance(action, dict) else None  # type: ignore[index]
     return (
-        kind in ("back", "relaunch")
+        kind == "relaunch"
         and "from_screen_id" not in line
         and "off_target" not in line
         and isinstance(found, dict)

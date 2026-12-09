@@ -205,7 +205,6 @@ def _press_unreadable(
 _UNREADABLE_PLAN: Final = {
     "stop": "stop the run",
     "relaunch": "restart the app",
-    "back": "press BACK when the app owns the focus, else restart the app",
 }
 
 
@@ -220,16 +219,10 @@ def _unreadable_plan_text(plan: dict[str, object]) -> str:
         if source == "file"
         else "default"
     )
-    text = (
+    return (
         "screen that cannot be read (3 failed dumps in a row):"
         f" {_UNREADABLE_PLAN.get(value, value)} ({origin})"
     )
-    if value == "back":
-        text += (
-            "; nobody can judge that BACK, so the app may act on it (see"
-            " docs/safety.md)"
-        )
-    return text
 
 
 def _back_plan_text(plan: dict[str, object]) -> str:
@@ -869,7 +862,7 @@ def _dump_failed_suffix(result: CrawlResult, unreadable: str) -> str:
             " hierarchy), and on_unreadable_screen never acts on that"
         )
     if unreadable == "stop":
-        return '; [rules] on_unreadable_screen = "relaunch" or "back" goes on instead'
+        return '; [rules] on_unreadable_screen = "relaunch" restarts the app instead'
     return (
         "; nothing was sent because the 3 failed reads were not one clean"
         " streak (a timeout, the device proven again, another window or app"
@@ -881,8 +874,8 @@ def _unreadable_summary(result: CrawlResult) -> str:
     """The note about screens that could not be read (as in summary.txt)."""
     return (
         "screens that could not be read (3 failed dumps in a row):"
-        f" {result.unreadable_screens}; BACK sent {result.unreadable_backs},"
-        f" app restarted {result.unreadable_relaunches}"
+        f" {result.unreadable_screens}; app restarted"
+        f" {result.unreadable_relaunches}"
     )
 
 
@@ -946,7 +939,6 @@ def _press_json(
             else {
                 "unreadable_screens": {
                     "count": result.unreadable_screens,
-                    "back": result.unreadable_backs,
                     "relaunch": result.unreadable_relaunches,
                 }
             }

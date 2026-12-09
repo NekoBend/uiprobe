@@ -142,16 +142,18 @@ class _RunState:
         # the counts for the summary.
         self.last_read: Screen | None = None
         self.failed_after: int | None = None
-        self.blind = False
+        self.recovery = False
         # Whether the last failed dump may count as clean (not a timeout).
         self.dump_clean = True
         # The kinds of the failed dumps since a screen was last read
         # (``missing``, ``ids``, ``timeout``, ``malformed``), for the hint.
         self.failed_dumps: set[str] = set()
-        # Whether the screen of the BACK or relaunch in `send` was counted.
-        self.blind_counted = False
+        # Whether the screen of the recovery relaunch in `send` was counted.
+        self.recovery_counted = False
+        # The focused window the gate read before its own dump (a tap or a
+        # scroll), to tell a clean failed dump there.
+        self.gate_focus_before: FocusedWindow | None = None
         self.unreadable_screens = 0
-        self.unreadable_backs = 0
         self.unreadable_relaunches = 0
 
     if TYPE_CHECKING:
@@ -176,23 +178,7 @@ class _RunState:
             screen: Screen | None,
             package: str | None = None,
         ) -> str | None: ...
-        def blind_back(
-            self,
-            action: Action,
-            before: Observation | None,
-            foreground: str | None,
-            focus: FocusedWindow | None,
-            fresh: PackageUid | None,
-            *,
-            unchecked: bool,
-        ) -> tuple[bool, bool, dict[str, str | int] | None]: ...
-        def blind_back_window(
-            self, focus: FocusedWindow, fresh: PackageUid | None
-        ) -> dict[str, str | int] | None: ...
-        def unreadable_note(self) -> str | None: ...
-        def restarted(self, action: Action, half: str | None) -> None: ...
-        def forced_stop(self, action: Launch | Relaunch) -> None: ...
-        def note_blind(
+        def note_recovery(
             self, action: Action, observation: Observation | None
         ) -> None: ...
         def refused_tap(

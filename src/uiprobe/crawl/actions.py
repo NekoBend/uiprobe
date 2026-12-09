@@ -34,13 +34,12 @@ LABEL_CHANGES: Final = "label_changes"
 # reported as sent with `CrawlEngine.tap_sent`.
 TAP_NOT_SENT: Final = "tap_not_sent"
 # The reason recorded once for a row whose tap led to a screen that could not
-# be read (``Policy.on_unreadable_screen``); the row is not pressed again on
-# any screen of that activity.
+# be read (``Policy.on_unreadable_screen``), and for a later row whose tap
+# would reach the same element; neither is pressed again.
 UNREADABLE_NEXT_SCREEN: Final = "unreadable_next_screen"
 
-# BACKs in a row off target, or on a screen that could not be read, before the
-# app is relaunched (only with Policy.back_on_other_screens, or
-# Policy.on_unreadable_screen "back"); relaunches in a row
+# BACKs in a row off target before the app is relaunched (only with
+# Policy.back_on_other_screens); relaunches in a row
 # without a sent tap before the crawl stops; failed dumps in a row before
 # the crawl stops.
 BACK_LIMIT: Final = 2
@@ -311,7 +310,7 @@ class Transition:
     scrolling (``changed``, ``navigation``; None when nothing).
     ``to_screen_id`` is the first screen seen afterwards, or None when that dump
     failed (``dump_failed`` is then True). ``from_unreadable`` is True for a
-    BACK or relaunch decided after 3 clean failed dumps in a row
+    relaunch decided after 3 clean failed dumps in a row
     (``Policy.on_unreadable_screen``); its ``from_screen_id`` is None.
     When the next action is withdrawn (`CrawlEngine.withdraw`), the screen
     seen before it does not count: ``to_screen_id`` is the screen of the
