@@ -813,7 +813,8 @@ _APOSTROPHES: Final = str.maketrans(
     {"\u2018": "'", "\u2019": "'", "\u201b": "'", "\u02bc": "'", "\u2032": "'"}
 )
 # The combining marks that deny matching drops (`_match_fold`): the block
-# Combining Diacritical Marks, which holds the accents of Latin text. Kana
-# voiced sound marks (U+3099, U+309A) and the marks of other scripts are
-# outside it, so Japanese, Chinese and other scripts match as before.
+# Combining Diacritical Marks, which holds the accents of Latin text. The
+# folded reading drops them wherever they stand, after a letter of any script
+# (so `删` + U+0332 + `除` reads as `删除`). Kana voiced sound marks (U+3099,
+# U+309A) and the marks other scripts use are outside the block and kept.
 _ACCENT_MARKS: Final = (0x0300, 0x036F)
