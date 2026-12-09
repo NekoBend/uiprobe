@@ -815,6 +815,8 @@ _APOSTROPHES: Final = str.maketrans(
 # The combining marks that deny matching drops (`_match_fold`): the block
 # Combining Diacritical Marks, which holds the accents of Latin text. The
 # folded reading drops them wherever they stand, after a letter of any script
-# (so `删` + U+0332 + `除` reads as `删除`). Kana voiced sound marks (U+3099,
-# U+309A) and the marks other scripts use are outside the block and kept.
+# (so `删` + U+0332 + `除` reads as `删除`). Only U+0300 to U+036F is dropped:
+# kana voiced sound marks (U+3099, U+309A) and combining marks outside that
+# range are kept, while a mark inside it is dropped whatever script uses it
+# (Greek U+0342, for example).
 _ACCENT_MARKS: Final = (0x0300, 0x036F)
