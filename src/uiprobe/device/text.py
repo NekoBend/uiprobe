@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from typing import Final
 
 from uiprobe.device.failure import _input_failure
@@ -17,6 +18,17 @@ from uiprobe.errors import (
 
 TYPE_PIECE_SIZE: Final = 256
 """Most characters of text sent in one ``input text`` command."""
+
+
+CLIPBOARD_TEXT_LIMIT: Final = 1000
+"""Most characters `Device.paste_text` takes in one call."""
+
+# Characters that change how text is laid out or shown, or break it into
+# lines: refused for the clipboard path, where one character is not looked at
+# on its own screen (the text goes through the clipboard as it is).
+_DIRECTION_CONTROLS: Final = frozenset(
+    {0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)}
+)
 
 
 class TextNotTypedError(ValueError):
@@ -58,6 +70,57 @@ def _check_text(text: str) -> str:
         }
         raise TextNotTypedError(msg, details)
     return text
+
+
+def _check_clipboard_text(text: str) -> str:
+    """Return `text` when it can be pasted through the clipboard.
+
+    Any text of 1 to `CLIPBOARD_TEXT_LIMIT` characters is taken, except
+    control characters (a newline and a tab included), line and paragraph
+    separators, text direction controls and a lone surrogate. Raises
+    `TextNotTypedError` before anything is sent.
+    """
+    if type(text) is not str:  # `_plain_text` has made it one
+        msg = f"text must be a plain str, not {type(text).__name__}"
+        raise TypeError(msg)
+    if not text:
+        msg = "text is empty; there is nothing to paste"
+        raise TextNotTypedError(msg)
+    if len(text) > CLIPBOARD_TEXT_LIMIT:
+        msg = (
+            f"text has {len(text)} characters; at most {CLIPBOARD_TEXT_LIMIT}"
+            " are pasted in one go"
+        )
+        raise TextNotTypedError(
+            msg, {"length": len(text), "limit": CLIPBOARD_TEXT_LIMIT}
+        )
+    for position, char in enumerate(text):
+        code = ord(char)
+        kind = unicodedata.category(char)
+        if kind not in {"Cc", "Cs", "Zl", "Zp"} and code not in _DIRECTION_CONTROLS:
+            continue
+        label = f"U+{code:04X}"
+        escaped = ascii(char)
+        head = f"character {label} ({escaped}) at position {position}"
+        if char in "\n\t":
+            msg = (
+                f"{head} is not pasted: a newline or tab can act as Enter or"
+                " move the focus; to press Enter use uiprobe key enter"
+            )
+        else:
+            msg = (
+                f"{head} is not pasted: it is a control, line-break, text"
+                " direction or broken surrogate character"
+            )
+        raise TextNotTypedError(
+            msg, {"character": label, "escaped": escaped, "position": position}
+        )
+    return text
+
+
+def _clipboard_text(text: object) -> str:
+    """`text` as a plain str, checked for the clipboard path."""
+    return _check_clipboard_text(_plain_text(text))
 
 
 def _single_quoted(piece: str) -> str:

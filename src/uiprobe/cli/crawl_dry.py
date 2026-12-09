@@ -510,8 +510,10 @@ def _crawl_policy(args: argparse.Namespace) -> _CrawlSetup:
     for word in args.deny:
         try:
             Policy().with_deny_words([word])
-        except ValueError:
-            msg = f"--deny word is empty after normalization: {word!r}"
+        except ValueError as exc:
+            # Empty after normalization, or (from defaults version 16) made
+            # only of combining accents: the reason is in the message.
+            msg = f"--deny {_printable(str(exc))}"
             raise _UsageError(msg) from None
     if args.dry_run:
         _refuse_press_only(args, ", and --dry-run never presses")

@@ -320,11 +320,11 @@ def test_an_exception_phrase_still_lets_a_plain_row_through() -> None:
 
 
 def test_the_prefixed_words_are_the_38_of_defaults_version_14() -> None:
-    assert settings.DEFAULTS_VERSION == 15
+    assert settings.DEFAULTS_VERSION == 16
     assert len(guards._PREFIXED_DENY_WORDS) == 38
     assert len(set(guards._PREFIXED_DENY_WORDS)) == 38
-    assert guards.DEFAULT_DENY_WORDS[-141:-103] == guards._PREFIXED_DENY_WORDS
-    assert guards.DEFAULT_DENY_WORDS[-103:-100] == guards._PAYMENT_PHRASE_WORDS
+    assert guards.DEFAULT_DENY_WORDS[-242:-204] == guards._PREFIXED_DENY_WORDS
+    assert guards.DEFAULT_DENY_WORDS[-204:-201] == guards._PAYMENT_PHRASE_WORDS
     assert "recall" in guards._PREFIXED_DENY_WORDS
     tagged = {word for version, word in settings._DENY_WORDS if version == 14}
     assert tagged == set(guards._PREFIXED_DENY_WORDS) | set(

@@ -158,12 +158,13 @@ def test_an_exception_counts_only_as_one_unchanged_whole_word(label) -> None:
     assert reasons(run_x([el("e2", text=label)]), "e2") == ("deny_word",)
 
 
-def test_a_composed_accent_is_another_letter_and_no_hit_at_all() -> None:
-    # NFKC composes r + U+0301 into U+0155, so the text holds no "order" and
-    # neither rule refuses it; the exception words play no part.
+def test_a_composed_accent_is_dropped_again_by_the_match_fold() -> None:
+    # NFKC composes r + U+0301 into U+0155, and the match fold (defaults
+    # version 16) drops the accent again, so "order" is found; the run
+    # "ordeŕ" is not the exception "orderer", so the hit counts.
     for label in ("orde\u0155", "order\u0301"):
-        assert not word_matches(label, "order")
-        assert reasons(run_x([el("e2", text=label)]), "e2") == ()
+        assert word_matches(label, "order")
+        assert reasons(run_x([el("e2", text=label)]), "e2") == ("deny_word",)
 
 
 def test_joined_children_text_uses_the_exceptions() -> None:

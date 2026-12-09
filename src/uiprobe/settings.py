@@ -92,6 +92,17 @@ switch, and stops doing so for the run when a switch changed or a result is
 unknown (see `uiprobe.guards.switchrows`). It counts only while ``skip_toggles``,
 ``skip_two_target_rows`` and the tap window check are all on (a row on a screen
 whose rotation is not 0 stays refused).
+Version 16 added the Spanish and French deny words (`_ES_DENY_WORDS`,
+`_FR_DENY_WORDS`) and Spanish, French and Chinese confirm words
+(`_LATER_CONFIRM_WORDS`), no rules or keys. A file written at version 15 or
+older receives them without an edit (``remove`` takes them out); if its
+``[deny] except`` lists one of the new deny words, or a word equal to one
+apart from accents (``registrate`` for ``regístrate``), that word is not added
+for the file, with a warning, as for the Chinese words. The same version made
+the deny matching ignore accents and curly apostrophes
+(`uiprobe.guards.words._match_fold`) for every file, whatever its version: it
+only adds hits. An exception word equal to a deny word apart from accents is
+a conflict like an equal one.
 
 ``[rules] on_unreadable_screen`` (`Policy.on_unreadable_screen`) says what a
 pressing crawl does when ``uiautomator dump`` fails 3 times in a row on one
@@ -178,6 +189,9 @@ from typing import TYPE_CHECKING, Final
 from uiprobe.crawl_preview import check_package
 from uiprobe.device import DEVICE_WIDE_KEY_PREFIXES, DEVICE_WIDE_KEYS, FIXED_DEVICE_KEYS
 from uiprobe.guards import (
+    _ES_DENY_WORDS,
+    _FR_DENY_WORDS,
+    _LATER_CONFIRM_WORDS,
     _PAYMENT_PHRASE_WORDS,
     _PREFIXED_DENY_WORDS,
     _STATE_DENY_WORDS,
@@ -200,12 +214,15 @@ from uiprobe.guards import (
     PRESS_ROW_PART_OF_SWITCH_ROWS,
     UNREADABLE_SCREEN_ACTIONS,
     Policy,
+    _check_deny_word,
     _check_word,
     _confirm_form,
     _deny_forms,
     _except_phrase_key,
     _exception_conflict,
     _exception_key,
+    _fold_note,
+    _match_fold,
     _phrase_key,
     normalize,
 )
@@ -231,7 +248,7 @@ __all__ = [
 
 SETTINGS_FILE: Final = "uiprobe.toml"
 FORMAT_VERSION: Final = 1
-DEFAULTS_VERSION: Final = 15
+DEFAULTS_VERSION: Final = 16
 MAX_SETTINGS_BYTES: Final = 1024 * 1024
 
 # Every default list item with the defaults version that introduced it. Each
@@ -270,8 +287,14 @@ MAX_SETTINGS_BYTES: Final = 1024 * 1024
 # upgraded (`Settings.word_start`). Those files receive the 41 new words through
 # the _LATER_DENY map, like the state words of version 7.
 # Version 15 added the rule press_row_part_of_switch_rows (no list items; a
-# missing one reads PRESS_ROW_PART_OF_SWITCH_ROWS, False). This constant and
-# DEFAULTS_VERSION are what to bump if another version comes first.
+# missing one reads PRESS_ROW_PART_OF_SWITCH_ROWS, False).
+# Version 16 added the Spanish and French deny words (`_ES_DENY_WORDS`,
+# `_FR_DENY_WORDS`) and the Spanish, French and Chinese confirm words
+# (`_LATER_CONFIRM_WORDS`), no rules or keys. Files of version 15 or older
+# receive both through the _LATER_DENY and _LATER_CONFIRM maps. The accent and
+# apostrophe fold of the deny matching (`uiprobe.guards.words._match_fold`)
+# came with it but applies to every file, whatever its version: it only adds
+# hits.
 _ROW_PART_VERSION: Final = 15
 _LATER_DENY: Final[dict[str, int]] = {
     "やり直": 2,
@@ -283,22 +306,25 @@ _LATER_DENY: Final[dict[str, int]] = {
         (*_ZH_SHARED_DENY_WORDS, *_ZH_HANS_DENY_WORDS, *_ZH_HANT_DENY_WORDS), 13
     ),
     **dict.fromkeys((*_PREFIXED_DENY_WORDS, *_PAYMENT_PHRASE_WORDS), 14),
+    **dict.fromkeys((*_ES_DENY_WORDS, *_FR_DENY_WORDS), 16),
 }
 # The [deny] except list has no built-in words. One added later starts at the
 # next defaults version (raise DEFAULTS_VERSION with it); before that, the
 # test that no default is tagged beyond the current version fails.
-_FIRST_EXCEPT: Final = 16
-# The defaults versions that added the Chinese deny words and the prefixed
-# English words with the payment phrases, and each of those words with its
-# version (`_let_through_later`).
+_FIRST_EXCEPT: Final = 17
+# The defaults versions that added the Chinese deny words, the prefixed
+# English words with the payment phrases and the Spanish and French words, and
+# each of those words with its version (`_let_through_later`).
 _CHINESE_VERSION: Final = 13
 _PREFIXED_VERSION: Final = 14
+_ES_FR_VERSION: Final = 16
 _CHINESE_DENY_WORDS: Final = frozenset(
     (*_ZH_SHARED_DENY_WORDS, *_ZH_HANS_DENY_WORDS, *_ZH_HANT_DENY_WORDS)
 )
 _LATER_DENY_VERSIONS: Final[dict[str, int]] = {
     **dict.fromkeys(_CHINESE_DENY_WORDS, _CHINESE_VERSION),
     **dict.fromkeys((*_PREFIXED_DENY_WORDS, *_PAYMENT_PHRASE_WORDS), _PREFIXED_VERSION),
+    **dict.fromkeys((*_ES_DENY_WORDS, *_FR_DENY_WORDS), _ES_FR_VERSION),
 }
 # The dialog exact labels (`DIALOG_ONLY_EXACT_LABELS`) came with version 12.
 # A file lists them under [confirm] words, but they are not confirm words.
@@ -310,6 +336,7 @@ _LATER_CONFIRM: Final[dict[str, int]] = {
     "enable": 9,
     "オンにする": 9,
     "有効にする": 9,
+    **dict.fromkeys(_LATER_CONFIRM_WORDS, 16),
 }
 # The [irreversible] table came with version 2, so its items start there.
 _FIRST_IRREVERSIBLE: Final = 2
@@ -752,7 +779,8 @@ def render_default_settings() -> str:
         '# "Automatically"); words in other scripts, the money words (pay, buy,',
         "# purchase, checkout, subscribe, transfer, withdraw, donate, send) and",
         "# every word in a resource id count",
-        "# anywhere.",
+        '# anywhere. Accents and curly apostrophes do not count: "registrate"',
+        '# matches "Regístrate" and "forcer l\'arrêt" matches "Forcer l\u2019arrêt".',
         *_toml_list("words", _current(_DENY_WORDS)),
         "# Exception words, none by default. A deny word found inside one of these",
         "# words does not count where the word stands whole in a text: with",
@@ -1104,12 +1132,21 @@ class _Reader:
 
 
 def _word_identity(word: str) -> str:
-    """Check a deny word as `Policy` does; return what makes two words equal."""
+    """Check a word as `Policy` checks every listed word; return what makes
+    two words equal."""
     _check_word(word)
     if any(unicodedata.category(char) == "Cc" for char in word):
         msg = f"word holds a control character: {word!r}"
         raise ValueError(msg)
     return normalize(word)
+
+
+def _deny_identity(word: str) -> str:
+    """Check a deny word as `Policy` does (`_word_identity`, and something must
+    be left once accents are removed); return what makes two words equal."""
+    identity = _word_identity(word)
+    _check_deny_word(word)
+    return identity
 
 
 def _exception_identity(word: str) -> str:
@@ -1149,7 +1186,7 @@ def _phrase_identity(phrase: str) -> str:
     once spaces, separators and invisible characters are removed (``-``) is
     refused: it has no words to match.
     """
-    _word_identity(phrase)
+    _deny_identity(phrase)
     key = _phrase_key(phrase)
     if not key:
         msg = (
@@ -1207,16 +1244,22 @@ def _let_through_later(
     """Return the deny words without the later words that the file lists under
     ``[deny] except``, and one warning for each.
 
-    Version 13 added the Chinese deny words (`_CHINESE_DENY_WORDS`) and version
+    Version 13 added the Chinese deny words (`_CHINESE_DENY_WORDS`), version
     14 the prefixed English words and the payment phrases
-    (`_PREFIXED_DENY_WORDS`, `_PAYMENT_PHRASE_WORDS`); `_LATER_DENY_VERSIONS`
-    names each word's version. A file written at an older version may already
-    list one of them under ``[deny] except`` (``关闭``, ``recall``), which was
-    no conflict then. Such a file must still load, and decide for that word
-    exactly as before: the word is not added for it, as if it were under
-    ``[deny] remove``, and the exception stays as written. The other new words
-    are added. A file of the word's version or later keeps the strict conflict
-    error (`_exceptions`).
+    (`_PREFIXED_DENY_WORDS`, `_PAYMENT_PHRASE_WORDS`) and version 16 the
+    Spanish and French words (`_ES_DENY_WORDS`, `_FR_DENY_WORDS`);
+    `_LATER_DENY_VERSIONS` names each word's version. A file written at an
+    older version may already list one of them under ``[deny] except``
+    (``关闭``, ``recall``, ``aceptar``), which was no conflict then. Such a file
+    must still load, and decide for that word exactly as before: the word is
+    not added for it, as if it were under ``[deny] remove``, and the exception
+    stays as written. For a word of version 16, an exception that equals it
+    apart from accents (``registrate`` for ``regístrate``) counts too: it is
+    compared with the match fold applied. An older word is compared without
+    the fold, as its own version did: ``bíllmy`` does not keep ``bill my``
+    out of a version 13 file, and `_exceptions` then refuses the file. The
+    other new words are added. A file of the
+    word's version or later keeps the strict conflict error (`_exceptions`).
     """
     if not except_listed or file_version >= DEFAULTS_VERSION:
         return tuple(deny_words), ()
@@ -1224,18 +1267,30 @@ def _let_through_later(
     # The exception keys once, not once per word (`_exception_conflict` would
     # compute each of them again for every one of the later words).
     keys = {_exception_key(exception) for exception in except_listed}
+    folded_keys = {_match_fold(key) for key in keys}
     kept: list[str] = []
     warnings: list[str] = []
     for word in deny_words:
         version = _LATER_DENY_VERSIONS.get(word, 0)
-        forms = _deny_forms([word])
+        # Only the words of version 16 came with the match fold, so only they
+        # are compared with it; an older word is compared as its own version
+        # did (an exception equal to it apart from accents is then a conflict,
+        # see `_exceptions`).
+        folded = version >= _ES_FR_VERSION
+        forms = _deny_forms([word], fold=folded)
+        listed = folded_keys if folded else keys
         if (
             file_version < version
             and normalize(word) not in own
-            and not keys.isdisjoint(forms)
+            and not listed.isdisjoint(forms)
         ):
             # Name the entry as the file wrote it ("billmy" for "bill my").
-            entry = next(e for e in except_listed if _exception_key(e) in forms)
+            entry = next(
+                e
+                for e in except_listed
+                if (_match_fold(_exception_key(e)) if folded else _exception_key(e))
+                in forms
+            )
             added = (
                 ""
                 if normalize(entry) == normalize(word)
@@ -1278,7 +1333,8 @@ def _exceptions(
         elif normalize(exception) in listed_keys:
             raise reader.fail(
                 "[deny] except",
-                f"{_value_text(exception)} equals the deny word {_value_text(word)};"
+                f"{_value_text(exception)} equals the deny word {_value_text(word)}"
+                f"{_fold_note(exception, word)};"
                 " an exception cannot let its own deny word through: to let it"
                 " through, remove the deny word instead. If this file was written"
                 " by an older uiprobe, the deny word may be a default that a later"
@@ -1517,7 +1573,7 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
     )
 
     deny = reader.table(parsed, "deny", _TABLE_KEYS["deny"])
-    deny_listed = reader.strings(deny, "deny", "words", _word_identity)
+    deny_listed = reader.strings(deny, "deny", "words", _deny_identity)
     except_listed = reader.strings(
         deny,
         "deny",

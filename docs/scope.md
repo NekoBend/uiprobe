@@ -61,7 +61,7 @@ Where it presses:
 
 What it does not press:
 
-- By default, anything with a deny word (`[deny] words`) in its text, description, hint or resource id. The built-in list has Japanese and English words for buying, paying, sending, deleting, signing in and out, turning things off and more. `[deny] except` and `[deny] except_phrases` let words and named rows through; both are empty by default.
+- By default, anything with a deny word (`[deny] words`) in its text, description, hint or resource id. The built-in list has Japanese, English, Chinese, Spanish and French words for buying, paying, sending, deleting, signing in and out, turning things off and more. `[deny] except` and `[deny] except_phrases` let words and named rows through; both are empty by default.
 - Confirm buttons (`[confirm] words`: "OK", "Yes", "Allow", ...) when a deny word is anywhere on the screen, and the positive button of a dialog (`refuse_dialog_confirm`, default `true`).
 - Every element of a screen that holds an irreversibility phrase (`[irreversible] phrases`: "cannot be undone", `元に戻せません`, ...), while `refuse_irreversible_screens` is `true` (the default).
 - By default, switches, checkboxes and radio buttons and rows that hold one (`skip_toggles`), and sliders and rows that hold one (`skip_sliders`), because a tap changes a value.
@@ -99,7 +99,7 @@ The guards are word lists and structure checks on what `uiautomator` reports. Th
 
 ## Not supported
 
-- Typing anything but printable ASCII (0x20 to 0x7E). `type` refuses other characters before anything is sent: non-ASCII text, a newline or tab (use `key enter`), other control characters and empty text.
+- Typing anything but printable ASCII (0x20 to 0x7E) with plain `type`. It refuses other characters before anything is sent: non-ASCII text, a newline or tab (use `key enter`), other control characters and empty text. Non-ASCII text goes through `type --via clipboard`, which overwrites the device clipboard (see [Non-ASCII text](commands.md#non-ascii-text-such-as-japanese)); a newline or tab is refused there too.
 - Crawling an app on a rotated display (landscape): every tap is refused while the check is on.
 - A foldable's cover screen: while it has the focus, the foreground app is unknown and nothing is pressed.
 - Operating an app by typing, long presses or swipes in a crawl. Other ways of operating the app are planned.

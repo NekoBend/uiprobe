@@ -35,7 +35,8 @@ def test_the_lists_have_the_expected_sizes() -> None:
     assert len(_ZH_HANT_DENY_WORDS) == 40
     assert len(HANS) == 60
     assert len(HANT) == 50
-    assert DEFAULT_DENY_WORDS[-100:] == ZH_ALL
+    # The Spanish and French words of defaults version 16 follow them.
+    assert DEFAULT_DENY_WORDS[-201:-101] == ZH_ALL
 
 
 def test_no_word_is_listed_twice_anywhere_in_the_defaults() -> None:
@@ -199,7 +200,7 @@ def test_japanese_and_english_words_still_refuse(label) -> None:
 def test_no_japanese_default_word_is_a_chinese_word() -> None:
     japanese = [
         w
-        for w in DEFAULT_DENY_WORDS[:-100]
+        for w in DEFAULT_DENY_WORDS[:-201]
         if any("぀" <= c <= "ヿ" or "一" <= c <= "鿿" for c in w)
     ]
     assert japanese

@@ -154,6 +154,7 @@ def _plain_policy(policy: Policy) -> Policy:
         press_row_part_of_switch_rows=_flag(
             "press_row_part_of_switch_rows", policy.press_row_part_of_switch_rows
         ),
+        added_deny_words=_words("added_deny_words", policy.added_deny_words),
         on_unreadable_screen=_choice(
             "on_unreadable_screen", policy.on_unreadable_screen
         ),

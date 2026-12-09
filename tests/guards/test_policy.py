@@ -60,6 +60,8 @@ def test_with_deny_words_copies_every_other_field() -> None:
     for f in fields(Policy):
         if f.name == "deny_words":
             assert copy.deny_words == ("buy", "rent")
+        elif f.name == "added_deny_words":
+            assert copy.added_deny_words == ("rent",)
         else:
             assert getattr(copy, f.name) == getattr(original, f.name), f.name
 

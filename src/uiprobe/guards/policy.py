@@ -27,6 +27,7 @@ from uiprobe.guards.constants import (
 )
 from uiprobe.guards.switchrows import SwitchRow  # noqa: TC001 (a dataclass field)
 from uiprobe.guards.words import (
+    _check_deny_word,
     _check_no_conflict,
     _check_word,
     _confirm_form,
@@ -36,6 +37,7 @@ from uiprobe.guards.words import (
     _exception_keys,
     _forms,
     _forms_match,
+    normalize,
 )
 from uiprobe.model import MIN_VISIBLE_PX, Bounds
 
@@ -324,6 +326,16 @@ class Policy:
     visible; it applies to the judging only, ``Screen.tap_point``, ``Screen.find`` and
     ``Screen.visible_bounds`` keep the fixed `MIN_VISIBLE_PX`.
 
+    ``added_deny_words`` (default ``()``) records the words that
+    `with_deny_words` added (``--deny``). Deny matching reads every value
+    without and with the match fold (see `uiprobe.guards.words`); an exception
+    word that equals an added word only apart from accents or apostrophes is
+    kept for the reading without the fold, as defaults version 15 kept it, and
+    left out of the folded one (`folded_deny_exceptions`). An exception phrase
+    that holds an added word lets nothing through (`uiprobe.guards.judge`).
+    An exception word that equals any other deny word, also only apart from
+    accents or apostrophes, is refused.
+
     Raises:
         ValueError: An ``also_target`` entry is refused (`AlsoTargetError`: not
             a package name, listed twice, the system UI or a fixed home app), or
@@ -368,6 +380,7 @@ class Policy:
     except_phrases: tuple[str, ...] = ()
     word_start: bool = True
     press_row_part_of_switch_rows: bool = PRESS_ROW_PART_OF_SWITCH_ROWS
+    added_deny_words: tuple[str, ...] = ()
     on_unreadable_screen: str = DEFAULT_ON_UNREADABLE_SCREEN
 
     def __post_init__(self) -> None:
@@ -382,16 +395,7 @@ class Policy:
             if type(flag) is not bool:
                 msg = f"{name} must be a bool"
                 raise TypeError(msg)
-        if type(self.on_unreadable_screen) is not str:
-            msg = "on_unreadable_screen must be a string"
-            raise TypeError(msg)
-        if self.on_unreadable_screen not in UNREADABLE_SCREEN_ACTIONS:
-            msg = (
-                "on_unreadable_screen must be one of"
-                f" {', '.join(UNREADABLE_SCREEN_ACTIONS)},"
-                f" not {self.on_unreadable_screen!r}"
-            )
-            raise ValueError(msg)
+        _check_unreadable_action(self.on_unreadable_screen)
         if not isinstance(self.also_target, tuple | list) or not all(
             type(name) is str for name in self.also_target
         ):
@@ -402,11 +406,31 @@ class Policy:
             # system UI, the fixed home apps); a refused entry cannot be built.
             # The target itself is checked where the target is known.
             check_also_target(None, self.also_target)
-        for word in (*self.deny_words, *self.confirm_words, *self.irreversible_phrases):
+        if not isinstance(self.added_deny_words, tuple | list) or not all(
+            type(word) is str for word in self.added_deny_words
+        ):
+            msg = "added_deny_words must be a tuple of words"
+            raise TypeError(msg)
+        for word in (
+            *self.deny_words,
+            *self.irreversible_phrases,
+            *self.added_deny_words,
+        ):
+            _check_deny_word(word)
+        for word in self.confirm_words:
             _check_word(word)
         _check_except_phrases(self.except_phrases)
         _exception_keys(self.deny_exceptions)
-        _check_no_conflict(self.deny_exceptions, self.deny_words)
+        # A word added with `with_deny_words` (``--deny``) keeps the exception
+        # words that equal it only apart from accents, as defaults version 15
+        # did: the reading without the fold still uses them, the folded one
+        # does not (`folded_deny_exceptions`).
+        added = {normalize(word) for word in self.added_deny_words}
+        _check_no_conflict(
+            self.deny_exceptions,
+            [word for word in self.deny_words if normalize(word) not in added],
+        )
+        _check_no_conflict(self.deny_exceptions, self.deny_words, fold=False)
         if self.edges is not None and (
             len(self.edges) != _EDGE_SIDES
             or any(type(size) is not int or size < 0 for size in self.edges)
@@ -425,11 +449,32 @@ class Policy:
                     msg = f"{kind} is empty after cleaning: {word!r}"
                     raise ValueError(msg)
 
+    @property
+    def folded_deny_exceptions(self) -> tuple[str, ...]:
+        """The exception words of the reading with the match fold: those of
+        `deny_exceptions` that do not equal an added deny word
+        (`added_deny_words`) apart from accents or apostrophes."""
+        if not self.added_deny_words:
+            return self.deny_exceptions
+        added_forms = _deny_forms(self.added_deny_words)
+        return tuple(
+            exception
+            for exception in self.deny_exceptions
+            if _exception_conflict(exception, added_forms) is None
+        )
+
     def with_deny_words(self, extra: Iterable[str]) -> Policy:
         """Return a copy with `extra` words (for example ``--deny``) added.
 
         An exception word that equals an added word is dropped from the copy,
-        so the added word blocks as given.
+        so the added word blocks as given; one that equals it only apart from
+        accents or apostrophes is kept for the reading without the match fold
+        (as by defaults version 15) and left out of the folded one
+        (`folded_deny_exceptions`). An exception phrase that holds an added
+        word without the fold is dropped, as by version 15; one that holds it
+        only with the fold is kept, so that it still counts towards the cap on
+        phrase rows, but lets nothing through (`uiprobe.guards.judge`). The
+        added words are recorded in `added_deny_words`.
 
         Raises:
             TypeError: `extra` is one string, not a collection of words.
@@ -438,18 +483,25 @@ class Policy:
         if isinstance(extra, str):
             msg = "extra deny words must be a collection of words, not one string"
             raise TypeError(msg)
-        added = tuple(_check_word(word) for word in extra)
+        added = tuple(_check_deny_word(word) for word in extra)
         merged = tuple(dict.fromkeys((*self.deny_words, *added)))
-        added_forms = _deny_forms(added)
+        added_forms = _deny_forms(added, fold=False)
         exceptions = tuple(
             exception
             for exception in self.deny_exceptions
-            if _exception_conflict(exception, added_forms) is None
+            if _exception_conflict(exception, added_forms, fold=False) is None
         )
         phrases = tuple(
             phrase
             for phrase in self.except_phrases
-            if not any(_forms_match(_forms(word), _forms(phrase)) for word in added)
+            # Compared without the match fold, as by defaults version 15: a
+            # phrase dropped here no longer counts towards the cap on phrase
+            # rows (`MAX_PHRASE_CANDIDATES`), so dropping more could let more
+            # through.
+            if not any(
+                _forms_match(_forms(word, fold=False), _forms(phrase, fold=False))
+                for word in added
+            )
         )
         return Policy(
             deny_words=merged,
@@ -477,6 +529,7 @@ class Policy:
             except_phrases=phrases,
             word_start=self.word_start,
             press_row_part_of_switch_rows=self.press_row_part_of_switch_rows,
+            added_deny_words=tuple(dict.fromkeys((*self.added_deny_words, *added))),
             on_unreadable_screen=self.on_unreadable_screen,
         )
 
@@ -486,6 +539,19 @@ def _check_flag(name: str, value: object) -> None:
     if type(value) is not bool:
         msg = f"{name} must be a bool"
         raise TypeError(msg)
+
+
+def _check_unreadable_action(value: object) -> None:
+    """Check ``Policy.on_unreadable_screen``: one of `UNREADABLE_SCREEN_ACTIONS`."""
+    if type(value) is not str:
+        msg = "on_unreadable_screen must be a string"
+        raise TypeError(msg)
+    if value not in UNREADABLE_SCREEN_ACTIONS:
+        msg = (
+            "on_unreadable_screen must be one of"
+            f" {', '.join(UNREADABLE_SCREEN_ACTIONS)}, not {value!r}"
+        )
+        raise ValueError(msg)
 
 
 def _check_except_phrases(phrases: object) -> None:

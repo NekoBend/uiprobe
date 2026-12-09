@@ -60,6 +60,8 @@ from uiprobe.guards.tree import (
 from uiprobe.guards.words import (
     _clean,
     _confirm_form,
+    _forms,
+    _forms_match,
     _has_content,
     _is_japanese_letter,
     _is_mark,
@@ -91,7 +93,10 @@ class _Judge:
         self.tree = _Tree(screen)
         self.elements = screen.elements
         self.matcher = _Matcher(
-            policy.deny_words, policy.deny_exceptions, word_start=policy.word_start
+            policy.deny_words,
+            policy.deny_exceptions,
+            word_start=policy.word_start,
+            folded_exceptions=policy.folded_deny_exceptions,
         )
         self.confirm = frozenset(_confirm_form(w) for w in policy.confirm_words)
         # The words that count only as the whole label of a button on a dialog
@@ -120,6 +125,9 @@ class _Judge:
             else target_package
         )
         self._confirm_forms: dict[str, str] = {}
+        # Whether each exception phrase may let a row through
+        # (`phrase_excuses`).
+        self._phrase_ok: dict[str, bool] = {}
         self.visible = [self._visible_part(e) for e in self.elements]
         self.clickable = [_CLICKABLE in e.flags for e in self.elements]
         self.meaningful = [e.is_meaningful for e in self.elements]
@@ -456,9 +464,12 @@ class _Judge:
     ) -> str | None:
         """Return the deny word found in the joined text of the elements.
 
-        Three strings are matched, each joined by one space: the text and
-        content_desc sequence, the texts alone and the content_descs alone, so
-        that a field between two parts of a phrase does not hide it.
+        Three sequences are matched: the text and content_desc sequence, the
+        texts alone and the content_descs alone, so that a field between two
+        parts of a phrase does not hide it. Each is read joined by one space
+        and joined directly where letters, digits or marks touch
+        (`_tight_separators`), with or without exception words (``か`` +
+        U+3099 in two texts reads ``が``).
         """
         parts: list[str] = []
         texts: list[str] = []
@@ -472,10 +483,7 @@ class _Judge:
                 descs.append(element.content_desc)
         matcher = matcher or self.matcher
         for joined in (parts, texts, descs):
-            if not matcher.excuses:
-                word = matcher.match_text(" ".join(joined))
-            else:
-                word = matcher.match_joined(joined) if joined else None
+            word = matcher.match_joined(joined) if joined else None
             if word is not None:
                 return word
         return None
@@ -494,20 +502,20 @@ class _Judge:
         word and whose subtree holds the element, or ``_NONE``.
 
         The scope is the subtree of the highest clickable element at or above
-        it. Without exception words its joined text is enough: a deny word in
-        the joined text of a subtree is also in that of every clickable
-        ancestor. With exception words that does not hold (a longer exception
-        word can form in the ancestor's text), so the joined text of every
-        clickable element in that subtree is matched as well, the root first,
-        then in document order; the first one with a hit is returned.
+        it. The joined text of every clickable element in that subtree is
+        matched, the root first, then in document order; the first one with a
+        hit is returned. A hit in a subtree's joined text need not be in the
+        ancestor's, with or without exception words: a longer exception word
+        can form there, and so can a character composed across the joint
+        (``ᄀ`` + ``ᅡ`` reads ``가`` in an inner row, ``각`` once the outer row
+        adds ``ᆨ``). Defaults version 15 checked the inner rows only with
+        exception words; every row is checked here.
         """
         root = self.top[i]
         if root == -1:
             return _NONE
         if self.joined_hit(root) is not None:
             return root
-        if not self.matcher.excuses:
-            return _NONE
         if root not in self._joined_below:
             self._joined_below[root] = next(
                 (
@@ -1067,26 +1075,84 @@ class _Judge:
                 return False
         return True
 
+    def phrase_excuses(self, name: int) -> bool:
+        """False for an exception phrase that may not let its row through,
+        although rows named like it count towards the cap on phrase rows
+        (`MAX_PHRASE_CANDIDATES`) as in defaults version 15. `name` is the row's
+        name element (`phrase_name`). The phrase is refused when:
+
+        * it holds a word added with ``--deny`` (`Policy.added_deny_words`):
+          the word is inside it with the match fold (a plain substring test,
+          `_forms_match`), or either reading's matcher finds the word in the
+          name; or
+        * the matcher of the reading with the fold finds a deny word in the
+          name and the one without the fold does not (``Café`` with the word
+          ``cafe``, ``Autocall Cáll`` with ``call``).
+
+        A phrase whose name holds a deny word without the fold (``Quick Share``
+        and ``share``) is what phrases are for."""
+        text = self.elements[name].text
+        cached = self._phrase_ok.get(text)
+        if cached is None:
+            added = {normalize(word) for word in self.policy.added_deny_words}
+            cached = self._phrase_ok[text] = not any(
+                self._vetoes(word, text, added=normalize(word) in added)
+                for word in self.policy.deny_words
+            )
+        return cached
+
+    def _vetoes(self, word: str, text: str, *, added: bool) -> bool:
+        """True when the deny word `word` (`added` with ``--deny``) keeps a
+        phrase named `text` from letting its row through (see
+        `phrase_excuses`)."""
+
+        def found(*, fold: bool) -> bool:
+            matcher = _Matcher(
+                [word],
+                self.policy.folded_deny_exceptions
+                if fold
+                else self.policy.deny_exceptions,
+                word_start=self.policy.word_start,
+                folds=(fold,),
+            )
+            return matcher.match_text(text) is not None
+
+        if added:
+            return (
+                _forms_match(_forms(word), _forms(text))
+                or found(fold=False)
+                or found(fold=True)
+            )
+        return found(fold=True) and not found(fold=False)
+
     def phrase_words_agree(self, i: int, name: int) -> bool:
         """True when the deny words found in the row `i` are exactly the ones
         found in the name text alone (same matcher, exceptions and readings), so
         no word is made with the rest of the row: ``Log`` + ``out`` reads
-        ``log out`` only together."""
+        ``log out`` only together. This must hold without the match fold and
+        with it, each on its own, so that a phrase lets through only what it
+        lets through in both."""
         members = self.tree.subtree(i)
         elements = [self.elements[j] for j in members]
         alone = [replace(self.elements[name], content_desc="", hint="", resource_id="")]
         for word in self.policy.deny_words:
-            matcher = _Matcher(
-                [word], self.policy.deny_exceptions, word_start=self.policy.word_start
-            )
-            in_row = any(matcher.match(e) for e in elements) or (
-                self._joined_word(elements, matcher) is not None
-            )
-            in_name = matcher.match(alone[0]) is not None or (
-                self._joined_word(alone, matcher) is not None
-            )
-            if in_row != in_name:
-                return False
+            for fold in (False, True):
+                matcher = _Matcher(
+                    [word],
+                    self.policy.folded_deny_exceptions
+                    if fold
+                    else self.policy.deny_exceptions,
+                    word_start=self.policy.word_start,
+                    folds=(fold,),
+                )
+                in_row = any(matcher.match(e) for e in elements) or (
+                    self._joined_word(elements, matcher) is not None
+                )
+                in_name = matcher.match(alone[0]) is not None or (
+                    self._joined_word(alone, matcher) is not None
+                )
+                if in_row != in_name:
+                    return False
         return True
 
     def unsafe_ids(self) -> frozenset[str]:
@@ -1324,6 +1390,7 @@ def _apply_phrases(
         item
         for item in found
         if decisions[item[0]].reasons == ("deny_word",)
+        and state.phrase_excuses(item[3])
         and state.phrase_words_agree(item[1], item[3])
     ]
     if not found:

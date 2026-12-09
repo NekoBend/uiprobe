@@ -483,7 +483,8 @@ def test_the_policy_copy_keeps_every_field():
         "except_phrases": ("quick zap",),
         "press_row_part_of_switch_rows": True,
         "word_start": False,
-        "on_unreadable_screen": "back",
+        "added_deny_words": ("zap",),
+        "on_unreadable_screen": "relaunch",
     }
     assert set(values) == {f.name for f in fields(Policy)}
     default = Policy()

@@ -42,6 +42,13 @@ _RECORD = r"ActivityRecord\{[0-9a-f]{1,16} u[0-9]{1,3} " + _COMPONENT
 _TASK_SUFFIX = r"(?: t-?[0-9]{1,9})?(?: [a-z]{1,16})?"
 
 
+# An API 33 emulator closes the record before the task and prints one more
+# brace after it: ``ActivityRecord{<hash> u0 <pkg>/<cls>} t9}``. Only this
+# exact form is accepted: one brace, a space, ``t`` and the task number, one
+# brace, and the record never wrapped in ``AppWindowToken{...}``.
+_RECORD_API33 = _RECORD + r"\} t[0-9]{1,9}\}"
+
+
 _MAX_DUMPSYS_LINE = 4096
 
 
@@ -49,20 +56,39 @@ class _Source(NamedTuple):
     """One place in a dump that names the focused or resumed activity."""
 
     claims: re.Pattern[str]  # any line that claims to be this field
-    shape: re.Pattern[str]  # the exact shape a genuine line has
+    shapes: tuple[re.Pattern[str], ...]  # the exact shapes a genuine line has
+
+
+def _match_shape(
+    shapes: tuple[re.Pattern[str], ...], line: str
+) -> tuple[int, re.Match[str]] | None:
+    """The index of the first of `shapes` that `line` matches in full, and the
+    match; None when none does or the line is longer than `_MAX_DUMPSYS_LINE`.
+    """
+    if len(line) > _MAX_DUMPSYS_LINE:
+        return None
+    for index, shape in enumerate(shapes):
+        match = shape.fullmatch(line)
+        if match is not None:
+            return index, match
+    return None
 
 
 # Window titles and some activity-manager strings are chosen by apps and may
 # hold newlines, so an app can print a line that imitates any field. A forged
 # line can be added but a genuine one cannot be removed, so a source counts
-# only when every line that claims its field is well formed and they all name
-# the same component. A window title is never a source: the activity comes
-# only from the system's activity records.
+# only when every line that claims its field is well formed, they all have the
+# same one of its shapes and they all name the same component. A window title
+# is never a source: the activity comes only from the system's activity
+# records.
 _FOCUSED_APP_SOURCE: Final = _Source(
     re.compile(r"  mFocusedApp="),
-    re.compile(
-        r"  mFocusedApp=(?:AppWindowToken\{[0-9a-f]{1,16} "
-        r"token=Token\{[0-9a-f]{1,16} )?" + _RECORD + _TASK_SUFFIX + r"\}{1,3}"
+    (
+        re.compile(
+            r"  mFocusedApp=(?:AppWindowToken\{[0-9a-f]{1,16} "
+            r"token=Token\{[0-9a-f]{1,16} )?" + _RECORD + _TASK_SUFFIX + r"\}{1,3}"
+        ),
+        re.compile(r"  mFocusedApp=" + _RECORD_API33),
     ),
 )
 
@@ -72,11 +98,17 @@ _FOCUSED_APP_SOURCE: Final = _Source(
 # indentation varies, so any indentation is accepted.
 _RESUMED_SOURCE: Final = _Source(
     re.compile(r"\s*(?:topResumedActivity|mResumedActivity|ResumedActivity)[=:]"),
-    re.compile(
-        r"\s*(?:topResumedActivity|mResumedActivity|ResumedActivity)[=:] ?"
-        + _RECORD
-        + _TASK_SUFFIX
-        + r"\}"
+    (
+        re.compile(
+            r"\s*(?:topResumedActivity|mResumedActivity|ResumedActivity)[=:] ?"
+            + _RECORD
+            + _TASK_SUFFIX
+            + r"\}"
+        ),
+        re.compile(
+            r"\s*(?:topResumedActivity|mResumedActivity|ResumedActivity)[=:] ?"
+            + _RECORD_API33
+        ),
     ),
 )
 
@@ -242,28 +274,43 @@ _RESUMED_EXACT: Final = re.compile(
 )
 
 
+# The same line in the form an API 33 emulator prints (see `_RECORD_API33`).
+_RESUMED_EXACT_API33: Final = re.compile(
+    r" *(?:topResumedActivity|mResumedActivity|ResumedActivity)[=:] ?" + _RECORD_API33
+)
+
+
+_RESUMED_EXACT_SHAPES: Final = (_RESUMED_EXACT, _RESUMED_EXACT_API33)
+
+
 def _read_resumed_of_several(text: str) -> tuple[str, str] | None:
     """The resumed activity for a dump with several displays, or None.
 
     Every line that names ``topResumedActivity``, ``mResumedActivity`` or
     ``ResumedActivity`` as a field (any spacing before the ``=`` or ``:``) is
-    a claim and must be exact; there must be a ``topResumedActivity`` claim
-    and a ``ResumedActivity`` claim, and all must name the same component.
+    a claim and must be exact, all in the same one of the exact shapes;
+    there must be a ``topResumedActivity`` claim and a ``ResumedActivity``
+    claim, and all must name the same component.
     """
     names: set[str] = set()
+    forms: set[int] = set()
     found: set[tuple[str, str]] = set()
     for line in _dump_lines(text):
         claim = _RESUMED_FIELD.search(line)
         if claim is None:
             continue
-        match = (
-            _RESUMED_EXACT.fullmatch(line) if len(line) <= _MAX_DUMPSYS_LINE else None
-        )
-        if match is None:
+        matched = _match_shape(_RESUMED_EXACT_SHAPES, line)
+        if matched is None:
             return None
+        form, match = matched
         names.add(claim[1])
+        forms.add(form)
         found.add((match["package"], match["cls"]))
-    if not {"topResumedActivity", "ResumedActivity"} <= names or len(found) != 1:
+    if (
+        not {"topResumedActivity", "ResumedActivity"} <= names
+        or len(forms) != 1
+        or len(found) != 1
+    ):
         return None
     return found.pop()
 
@@ -274,20 +321,23 @@ def _read_source(text: str, source: _Source) -> tuple[str, str] | object | None:
     `_ABSENT` means the source says nothing: no line claims the field, or the
     only line is not a record (``null``), so nothing forged can hide behind it.
     None means the source cannot be trusted: several different lines claim
-    the field, or they name different components.
+    the field and one is not well formed, they are in different shapes, or
+    they name different components. Each line loses at most one CR before
+    its LF (see `_dump_lines`); any other CR makes it not well formed.
     """
-    lines = {
-        line.rstrip("\r") for line in text.split("\n") if source.claims.match(line)
-    }
+    lines = {line for line in _dump_lines(text) if source.claims.match(line)}
     if not lines:
         return _ABSENT
+    forms: set[int] = set()
     found: set[tuple[str, str]] = set()
     for line in lines:
-        match = source.shape.fullmatch(line) if len(line) <= _MAX_DUMPSYS_LINE else None
-        if match is None:
+        matched = _match_shape(source.shapes, line)
+        if matched is None:
             return _ABSENT if len(lines) == 1 else None
+        form, match = matched
+        forms.add(form)
         found.add((match["package"], match["cls"]))
-    return found.pop() if len(found) == 1 else None
+    return found.pop() if len(forms) == 1 and len(found) == 1 else None
 
 
 _CURRENT_FOCUS_CLAIM: Final = re.compile(r"\s*mCurrentFocus=")
