@@ -119,8 +119,9 @@ class PasteResult(NamedTuple):
 
     ``jar_removed`` is False when the removal of the helper's jar on the device
     could not be confirmed (the text is in the field all the same).
-    ``package`` is the app the text was pasted into: the one given, or, when
-    None was given, the app that was read as in front.
+    ``package`` is the package that was selected and checked: the one given,
+    or, when None was given, the app that was read as in front. Like the
+    result itself it does not prove where the text landed.
     """
 
     jar_removed: bool
@@ -477,9 +478,10 @@ class _ClipboardMixin(_DeviceState):
 
         With `package` None, the app in front is read once, before anything is
         sent (the read that checks a given `package`), and used as `package`
-        for every later check, exactly as if it had been given. Nothing is sent
-        when that read does not name an app by a valid package name (none,
-        unknown, ambiguous: ``foreground_unknown``) or names the system UI
+        for every later check, exactly as if it had been given. No helper, no
+        clipboard text and no input is sent when that read does not name an
+        app by a valid package name (none, unknown, ambiguous:
+        ``foreground_unknown``) or names ``com.android.systemui``
         (``system_ui_in_front``, see `SYSTEM_UI_PACKAGES`).
 
         Unlike `type_text` this takes any text of 1 to 1000 characters
@@ -512,7 +514,7 @@ class _ClipboardMixin(_DeviceState):
         Returns:
             A `PasteResult`. ``jar_removed`` False means the removal of the
             jar was not confirmed although the text was pasted and checked;
-            ``package`` is the app the text went into.
+            ``package`` is the package that was selected and checked.
 
         Raises:
             TypeError: `text` is not a str, or `package` is neither a str nor

@@ -489,8 +489,9 @@ def _cmd_type(args: argparse.Namespace) -> int:
 
 
 class _Pasted(NamedTuple):
-    """The app a ``--via clipboard`` paste went into, and where that came
-    from: ``given`` (``--package``) or ``foreground`` (the app in front)."""
+    """The package a ``--via clipboard`` paste selected and checked, and where
+    it came from: ``given`` (``--package``) or ``foreground`` (the app in
+    front)."""
 
     package: str
     origin: str

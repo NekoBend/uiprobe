@@ -436,8 +436,9 @@ def test_the_help_says_what_happens_without_package(capsys, fake_adb):
     assert "--package is required" not in text
     assert (
         "Without --package the app in front is read once, before anything is"
-        " sent, and used as PACKAGE; when it cannot be told, or is the system"
-        " UI, nothing is sent (exit 12)."
+        " sent, and used as PACKAGE; when it cannot be told, or is"
+        " com.android.systemui, no helper, clipboard text or input is sent"
+        " (exit 12)."
     ) in text
     assert (
         "with --via clipboard: the app that must be in front (default: the app"
