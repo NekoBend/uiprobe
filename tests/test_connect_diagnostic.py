@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import gc
+import os
 import pathlib
 import re
 import selectors
@@ -333,12 +334,41 @@ def test_waits_on_a_selector_a_test_put_in_are_not_reported(monkeypatch) -> None
     assert "select_slices" not in text
 
 
+# What the fake /proc files hold in the test below.
+_PROC_FILES = {
+    "/proc/net/netstat": (
+        b"TcpExt: ListenOverflows ListenDrops PAWSEstab TCPTimeWaitOverflow\n"
+        b"TcpExt: 1 2 3 4\n"
+    ),
+    "/proc/net/sockstat": b"TCP: inuse 1 orphan 0 tw 7 alloc 1 mem 0\n",
+}
+
+
 def test_a_test_patch_of_pathlib_is_never_hit(monkeypatch) -> None:
     # A test that fails on any file read through pathlib must not see the
-    # diagnostic's reads of /proc: its outcome would replace the timeout.
+    # diagnostic's reads of /proc: its outcome would replace the timeout. The
+    # /proc files are fakes served through the bound reader, so the result
+    # is the same on every machine and platform.
     def fail(*_args: object, **_kwargs: object) -> str:
         raise _Outcome
 
+    opened: list[str] = []
+    pending: dict[int, bytes] = {}
+
+    def fake_open(path: str, flags: int) -> int:
+        assert flags == os.O_RDONLY
+        opened.append(path)
+        pending[len(opened)] = _PROC_FILES[path]
+        return len(opened)
+
+    def fake_read(fd: int, size: int) -> bytes:
+        data, pending[fd] = pending[fd][:size], pending[fd][size:]
+        return data
+
+    monkeypatch.setattr(connect_diagnostic, "_PROC", True)
+    monkeypatch.setattr(connect_diagnostic, "_os_open", fake_open)
+    monkeypatch.setattr(connect_diagnostic, "_os_read", fake_read)
+    monkeypatch.setattr(connect_diagnostic, "_os_close", pending.pop)
     monkeypatch.setattr(
         connect_diagnostic, "_original_connect", _three_waits_then_timeout
     )
@@ -349,8 +379,12 @@ def test_a_test_patch_of_pathlib_is_never_hit(monkeypatch) -> None:
         adb._connect_sliced(sock, ("127.0.0.1", 1), 0.1)
     text = _section()
     assert text is not None
-    if sys.platform.startswith("linux"):
-        assert {"ListenDrops_delta", "time_wait_sockets"} <= set(_fields(text))
+    fields = _fields(text)
+    # The counters at the first connect and at the timeout, then the tw count.
+    assert opened == ["/proc/net/netstat"] * 2 + ["/proc/net/sockstat"]
+    assert pending == {}  # every descriptor closed
+    assert fields["ListenDrops_delta"] == "0"
+    assert fields["time_wait_sockets"] == "7"
 
 
 @pytest.mark.parametrize(

@@ -74,6 +74,8 @@ NETSTAT_COUNTERS = (
     "PAWSEstab",  # LINUX_MIB_PAWSESTABREJECTED
     "TCPTimeWaitOverflow",
 )
+# Whether the /proc files below are there (Linux).
+_PROC = sys.platform.startswith("linux")
 _NETSTAT = "/proc/net/netstat"
 _SOCKSTAT = "/proc/net/sockstat"
 # The file functions, bound before any test can patch them (a test may patch
@@ -311,7 +313,7 @@ def _read(path: str) -> str:
 
 def _netstat() -> dict[str, int]:
     """The `NETSTAT_COUNTERS` from ``/proc/net/netstat`` (empty without it)."""
-    if not sys.platform.startswith("linux"):
+    if not _PROC:
         return {}
     lines = _read(_NETSTAT).splitlines()
     counters: dict[str, int] = {}
@@ -324,7 +326,7 @@ def _netstat() -> dict[str, int]:
 
 def _time_wait_count() -> int | None:
     """The ``tw`` count of the TCP line of ``/proc/net/sockstat``."""
-    if not sys.platform.startswith("linux"):
+    if not _PROC:
         return None
     for line in _read(_SOCKSTAT).splitlines():
         words = line.split()
