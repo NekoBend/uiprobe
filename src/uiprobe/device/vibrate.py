@@ -40,7 +40,6 @@ from uiprobe.adb import quote_args
 from uiprobe.device.failure import (
     _OUTPUT_LIMIT,
     EXIT_MARKER,
-    _judge_lines,
 )
 from uiprobe.device.state import _DeviceState
 from uiprobe.errors import InputFailedError
@@ -90,6 +89,18 @@ _VIBRATE_SLACK: Final = 10.0
 # canonical spelling of 0 to 999 reaches it (no leading zero); the case
 # patterns admit nothing else.
 _API_MARKER: Final = "uiprobe-api:"
+
+
+# A reply longer than this (in characters) is not split into lines: it is
+# ``unexpected_output`` with an excerpt. The script prints a few short lines.
+_REPLY_LIMIT: Final = 65536
+
+
+# An exit status the shell can report: 0 to 255, canonical digits.
+_SHELL_STATUS: Final = re.compile(r"0|[1-9][0-9]{0,2}")
+
+
+_MAX_SHELL_STATUS: Final = 255
 
 
 # The script's last line when the level is below `MIN_VIBRATE_API`.
@@ -234,49 +245,75 @@ def _reply(output: str) -> tuple[list[str], str]:
 
     A complete line ends in a line feed, with one CR before it removed (a
     CRLF reply); the rest is the text after the last line feed, empty when
-    the reply ends in one. Empty lines are kept.
+    the reply ends in one. Empty lines are kept. The reply is at most
+    `_REPLY_LIMIT` characters (see `_VibrateMixin.vibrate`).
     """
     *complete, rest = output.split("\n")
     return [line.removesuffix("\r") for line in complete], rest
+
+
+def _failure(
+    where: dict[str, object], reason: str, text: str, status: int | None = None
+) -> InputFailedError:
+    """The failure for `reason`, with `text` as ``output`` when not blank."""
+    details: dict[str, object] = {"command": "vibrate", **where}
+    if status is not None:
+        details["exit_status"] = status
+    details["reason"] = reason
+    shown = text.strip()[:_OUTPUT_LIMIT].rstrip()
+    if shown:
+        details["output"] = shown
+    return InputFailedError(
+        _VIBRATE_MESSAGES[reason].format(status=status), details=details
+    )
 
 
 def _unexpected(
     where: dict[str, object], lines: list[str], rest: str
 ) -> InputFailedError:
     """The failure for a reply that does not have the script's shape."""
-    shown = "\n".join([*lines, rest]).strip()[:_OUTPUT_LIMIT].rstrip()
     reason = "unexpected_output" if lines or rest else "no_exit_status"
-    details: dict[str, object] = {**where, "reason": reason}
-    if shown:
-        details["output"] = shown
-    return InputFailedError(_VIBRATE_MESSAGES[reason], details=details)
+    return _failure(where, reason, "\n".join([*lines, rest]))
+
+
+def _shell_status(line: str) -> int | None:
+    """The status of an exit status marker line, None if it is not one.
+
+    A shell status is 0 to 255 in canonical digits (no leading zero).
+    """
+    if not line.startswith(EXIT_MARKER):
+        return None
+    value = line[len(EXIT_MARKER) :]
+    if _SHELL_STATUS.fullmatch(value) is None or int(value) > _MAX_SHELL_STATUS:
+        return None
+    return int(value)
 
 
 def _vibrated(
     where: dict[str, object], lines: list[str], rest: str
 ) -> InputFailedError | None:
-    """Judge what followed the API line of a level from 26; None is success.
+    """Judge what followed the API line of a level that runs a vibrate
+    command; None is success.
 
-    Success is exactly one complete line, ``uiprobe-exit:0``. Text after the
-    last line feed means the reply was cut (``no_exit_status``); otherwise
-    the lines are judged as an input's are, and an empty line, which that
-    ignores, is ``unexpected_output``.
+    Success is exactly one complete line, ``uiprobe-exit:0``. Nothing at all,
+    or text after the last line feed (a cut reply), is ``no_exit_status``.
+    Otherwise the last line must be an exit status marker with a shell status
+    (`_shell_status`), else ``unexpected_output``. A nonzero status is
+    ``exit_status``, whatever the lines before it (the service's message,
+    empty lines included); status 0 after other lines, empty ones included,
+    is ``unexpected_output``.
     """
-    if rest:
-        details: dict[str, object] = {
-            "command": "vibrate",
-            **where,
-            "reason": "no_exit_status",
-        }
-        shown = "\n".join([*lines, rest]).strip()[:_OUTPUT_LIMIT].rstrip()
-        if shown:
-            details["output"] = shown
-        return InputFailedError(_VIBRATE_MESSAGES["no_exit_status"], details=details)
-    failure = _judge_lines("vibrate", where, lines, _VIBRATE_MESSAGES)
-    if failure is None and lines != [f"{EXIT_MARKER}0"]:
-        details = {"command": "vibrate", **where, "reason": "unexpected_output"}
-        return InputFailedError(_VIBRATE_MESSAGES["unexpected_output"], details=details)
-    return failure
+    if rest or not lines:
+        return _failure(where, "no_exit_status", "\n".join([*lines, rest]))
+    *others, last = lines
+    status = _shell_status(last)
+    if status is None:
+        return _failure(where, "unexpected_output", "\n".join(lines))
+    if status:
+        return _failure(where, "exit_status", "\n".join(others), status)
+    if others:
+        return _failure(where, "unexpected_output", "\n".join(others))
+    return None
 
 
 class _VibrateMixin(_DeviceState):
@@ -323,6 +360,9 @@ class _VibrateMixin(_DeviceState):
         of exactly two complete lines, each ending in a line feed (or CR and
         line feed): the script's API line, then ``uiprobe-exit:0``. A reply
         cut before its last line feed, or with an empty line, is a failure.
+        ``exit_status`` needs a last line ``uiprobe-exit:N`` with N from 1 to
+        255 in canonical digits. A reply over 65536 characters is not read
+        further: ``unexpected_output``, with only its start in ``output``.
 
         Raises:
             TypeError: `ms` is not an int.
@@ -353,8 +393,11 @@ class _VibrateMixin(_DeviceState):
         output = self._shell_text(
             _vibrate_script(duration), timeout=duration / 1000 + _VIBRATE_SLACK
         )
-        lines, rest = _reply(output)
         where: dict[str, object] = {"command": "vibrate", "duration_ms": duration}
+        if len(output) > _REPLY_LIMIT:
+            excerpt = output[: 2 * _OUTPUT_LIMIT]
+            raise self._doubt(_failure(where, "unexpected_output", excerpt))
+        lines, rest = _reply(output)
         if lines == [_UNKNOWN_LINE] and not rest:
             msg = (
                 "the device's API level could not be read as a number;"

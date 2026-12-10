@@ -46,37 +46,15 @@ def _escaped_line(text: str) -> str:
     return _escaped(next((line for line in lines if line), ""))
 
 
-# The messages of `_input_failure` by reason; ``{status}`` is the exit status.
-_INPUT_MESSAGES: Final[Mapping[str, str]] = {
-    "no_exit_status": "the device did not report an exit status for the input",
-    "exit_status": "input failed on the device with exit status {status}",
-    "unexpected_output": "input printed a line other than the exit status marker",
-}
-
-
 def _input_failure(
-    command: str,
-    where: Mapping[str, object],
-    text: str,
-    messages: Mapping[str, str] = _INPUT_MESSAGES,
+    command: str, where: Mapping[str, object], text: str
 ) -> InputFailedError | None:
     """Judge the output of an input command; None means the device reported 0.
 
     `where` names what was sent (``point``, or ``from``, ``to`` and
     ``duration_ms``, or ``key``) and goes into the details after ``command``.
-    `messages` are the messages by reason, as in `_INPUT_MESSAGES`.
     """
-    return _judge_lines(command, where, _lines(text), messages)
-
-
-def _judge_lines(
-    command: str,
-    where: Mapping[str, object],
-    lines: list[str],
-    messages: Mapping[str, str] = _INPUT_MESSAGES,
-) -> InputFailedError | None:
-    """`_input_failure` on output already split by `_lines` (once: no further
-    CR is removed here); empty lines are ignored."""
+    lines = [line.removesuffix("\r") for line in text.split("\n")]
     lines = [line for line in lines if line]
     details: dict[str, object] = {"command": command, **where}
     marker = lines[-1] if lines and lines[-1].startswith(EXIT_MARKER) else None
@@ -96,5 +74,9 @@ def _judge_lines(
     output = "\n".join(others).strip()[:_OUTPUT_LIMIT].rstrip()
     if output:
         details["output"] = output
-    message = messages[reason].format(status=value)
-    return InputFailedError(message, details=details)
+    messages = {
+        "no_exit_status": "the device did not report an exit status for the input",
+        "exit_status": f"input failed on the device with exit status {value}",
+        "unexpected_output": "input printed a line other than the exit status marker",
+    }
+    return InputFailedError(messages[reason], details=details)

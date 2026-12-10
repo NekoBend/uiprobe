@@ -122,8 +122,10 @@ class _GuardState:
     processes: list[list[str]] | None = None
     tmp_root: Path | None = None
     blocked: list[str] | None = None
-    # The directory of stand-in commands while a test holds `local_sh`.
+    # The directory of stand-in commands while a test holds `local_sh`, and
+    # the one script it registered (`LocalShell.allow`).
     shell_path: Path | None = None
+    shell_script: str | None = None
 
 
 _STATE = _GuardState()
@@ -270,24 +272,23 @@ def _is_under(program: object, tmp_root: Path) -> bool:
         return False
 
 
-def _is_local_sh(
-    command: list[str], env: object, executable: object, *, record: bool
-) -> bool:
+def _is_local_sh(command: list[str], env: object, executable: object) -> bool:
     """Return True for the one other launch a test may make with `local_sh`.
 
-    It is ``/bin/sh -c SCRIPT`` with an environment of ``PATH`` alone, set to
-    the fixture's directory of stand-in commands, so the script finds no
-    program but those (see `local_sh`). Not on Windows.
+    It is ``/bin/sh -c SCRIPT``, where SCRIPT is exactly the script the test
+    registered with `LocalShell.allow`, with an environment of ``PATH`` alone,
+    set to the fixture's directory of stand-in commands, so the script finds
+    no program but those. The environment is checked on every audit event of
+    the launch (``subprocess.Popen`` and ``os.posix_spawn`` alike), never
+    taken as checked by an earlier one. Not on Windows.
     """
-    shell_path = _STATE.shell_path
-    if shell_path is None or sys.platform == "win32":
+    shell_path, script = _STATE.shell_path, _STATE.shell_script
+    if shell_path is None or script is None or sys.platform == "win32":
         return False
-    if len(command) != 3 or command[:2] != ["/bin/sh", "-c"]:
+    if command != ["/bin/sh", "-c", script]:
         return False
     if executable not in (None, "/bin/sh", b"/bin/sh"):
         return False
-    if not record:
-        return True  # ``os.posix_spawn`` after ``subprocess.Popen`` checked it
     return isinstance(env, Mapping) and dict(env) == {"PATH": str(shell_path)}
 
 
@@ -320,7 +321,7 @@ def _check_process(
     command = _command_of(argv)
     if record:
         processes.append(command)
-    if _is_local_sh(command, env, executable, record=record):
+    if _is_local_sh(command, env, executable):
         return
     allowed = (
         len(command) == 2
@@ -527,7 +528,7 @@ def _audit(event: str, args: tuple[object, ...]) -> None:
     elif event in _SPAWN_EVENTS:
         # `subprocess` fires both events for one launch: record it only once.
         is_popen = event == "subprocess.Popen"
-        env = args[3] if is_popen else None
+        env = args[3] if is_popen else args[2]
         # Popen event: (executable, args, cwd, env); posix_spawn: (path, argv, env).
         _check_process(processes, tmp_root, args[1], env, args[0], record=is_popen)
     elif event in _FORBIDDEN_PROCESS_EVENTS:
@@ -636,27 +637,41 @@ def _guards(
     finally:
         sys.dont_write_bytecode = bytecode_before
         _STATE.connections = _STATE.processes = _STATE.tmp_root = None
-        _STATE.blocked = _STATE.shell_path = None
+        _STATE.blocked = _STATE.shell_path = _STATE.shell_script = None
         reset_allowed_ports()
     if blocked:
         pytest.fail("the guards blocked: " + "; ".join(blocked), pytrace=False)
 
 
-@pytest.fixture
-def local_sh(_guards: None, tmp_path: Path) -> Iterator[Path]:
-    """Let the test run ``/bin/sh -c SCRIPT``; return the stand-ins' directory.
+class LocalShell:
+    """What `local_sh` gives a test: the stand-ins' directory and `allow`."""
 
-    The launch is allowed only with ``env={"PATH": str(directory)}``: the
-    returned directory, empty and under `tmp_path`, where the test puts the
+    def __init__(self, directory: Path) -> None:
+        self.directory = directory
+
+    def allow(self, script: str) -> list[str]:
+        """Register `script` as the only one ``/bin/sh -c`` may run (it
+        replaces an earlier one); return the command line to launch it."""
+        _STATE.shell_script = script
+        return ["/bin/sh", "-c", script]
+
+
+@pytest.fixture
+def local_sh(_guards: None, tmp_path: Path) -> Iterator[LocalShell]:
+    """Let the test run ``/bin/sh -c SCRIPT`` for the script it registers.
+
+    The launch is allowed only for the exact script given to
+    `LocalShell.allow` and only with ``env={"PATH": str(directory)}``: the
+    fixture's directory, empty and under `tmp_path`, where the test puts the
     stand-in commands the script may run. Any other launch stays blocked.
     """
     directory = tmp_path / "local-sh-bin"
     directory.mkdir()
     _STATE.shell_path = resolved = directory.resolve()
     try:
-        yield resolved
+        yield LocalShell(resolved)
     finally:
-        _STATE.shell_path = None
+        _STATE.shell_path = _STATE.shell_script = None
 
 
 @pytest.fixture
