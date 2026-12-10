@@ -505,11 +505,12 @@ def test_a_keyboard_that_shows_refuses_the_scroll(
     assert [kinds[r["action_id"]] for r in refused] == ["scroll", "back"]
     assert wheels(android) == []
     # The read that refused the scroll is kept; a BACK's gate dumps nothing.
-    scroll_end, back_end = refused
-    number = scroll_end["action_id"]
+    number = refused[0]["action_id"]
     kept = json.loads((out / "screens" / f"refused-{number}.json").read_bytes())
-    assert scroll_end["refused_read_screen_id"] == kept["screen_id"]
-    assert "refused_read_screen_id" not in back_end
+    assert [
+        (r["action_id"], r["reason"], r["screen_id"])
+        for r in lines(out / "refused.jsonl")
+    ] == [(number, "keyboard_shown", kept["screen_id"])]
     assert [p.name for p in (out / "screens").glob("refused-*")] == [
         f"refused-{number}.json"
     ]
@@ -546,7 +547,8 @@ def test_a_text_that_changed_before_the_send_is_changed_before_press(
     # The read that refused it is kept, with the changed text, and named.
     number = refused[0]["action_id"]
     kept = json.loads((out / "screens" / f"refused-{number}.json").read_bytes())
-    assert refused[0]["refused_read_screen_id"] == kept["screen_id"]
+    named = lines(out / "refused.jsonl")[0]
+    assert (named["action_id"], named["screen_id"]) == (number, kept["screen_id"])
     assert "Changed" in [e.get("text") for e in kept["elements"]]
     assert scrolls(out)[0]["from_screen_id"] == kept["screen_id"]
 

@@ -997,17 +997,9 @@ def _end_problem(line: dict[str, object]) -> str | None:
     if "not_sent" in line:
         details = line.get("details", {"x": 0})
         ok = (
-            _keys_ok(
-                line,
-                base | {"not_sent", "reason"},
-                {"details", "refused_read_screen_id"},
-            )
+            _keys_ok(line, base | {"not_sent", "reason"}, {"details"})
             and line["not_sent"] is True
             and _is_text(line["reason"])
-            and (
-                "refused_read_screen_id" not in line
-                or _screen_id(line["refused_read_screen_id"]) is not None
-            )
             and isinstance(details, dict)
             and bool(details)
             and all(_is_text(k) for k in details)

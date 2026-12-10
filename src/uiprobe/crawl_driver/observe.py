@@ -131,36 +131,43 @@ class _ObserveMixin(_RunState):
         if first and self.screenshots:
             self.take_screenshot(screen, epoch)
 
-    def write_refused_read(
+    def keep_refused_read(
         self, action: Action, action_id: int, reason: str, seen: _Seen | None
-    ) -> str | None:
-        """Write the gate's read that refused a tap or scroll as
-        ``screens/refused-<action_id>.json``; return its screen id, or None
-        when nothing is written.
+    ) -> bool:
+        """Keep the gate's read that refused a tap or scroll, after the
+        action's ``not_sent`` end line (`RunWriter.write_refused_read`);
+        return whether it was kept.
 
         It only writes what the gate has read already: nothing is read from
-        the device, and nothing the gate decided changes. Nothing is written
-        for any other action, for a gate that ended for `stop` or the time
-        limit (it hands on no read), for a dump that failed (nothing was read),
-        for ``device_reconnected`` or when anything happened to the pin since
-        the gate's reads began (the reads may be mixed), and for a read that
-        is not a screen of the app (or of `Policy.also_target`), told as for
-        every screen file (`on_target`): a screen of another app gets no file.
-        No screenshot is taken: one taken now would not show the read.
+        the device, no screenshot is asked for (one taken now would not show
+        the read), and nothing the gate decided changes. Nothing is kept for
+        any other action, for a gate that ended for `stop` or the time limit
+        (it hands on no read), for a dump that failed (nothing was read), for
+        ``device_reconnected`` or when anything happened to the pin since the
+        gate's reads began (the reads may be mixed), and for a read that is
+        not wholly a screen of the app: it must pass the test of every screen
+        file (`on_target`: the dump's package and the foreground are the app,
+        or one package of `Policy.also_target`) and, stricter than that test,
+        every node of the dump must be of that same package, so a node of
+        another package (a SystemUI panel drawn into the app's hierarchy) is
+        never kept this way.
         """
         if (
             not isinstance(action, Tap | Scroll)
             or seen is None
             or reason == NOT_SENT_RECONNECTED
         ):
-            return None
+            return False
         screen = seen.observation.screen
-        if screen is None or not self.on_target(screen, seen.observation.foreground):
-            return None
-        if self.device.pin_epoch != self.gate_epoch:
-            return None
-        self.writer.write_refused_screen(action_id, screen)
-        return screen.screen_id
+        if (
+            screen is None
+            or not self.on_target(screen, seen.observation.foreground)
+            or any(e.package != screen.package for e in screen.elements)
+            or self.device.pin_epoch != self.gate_epoch
+        ):
+            return False
+        self.writer.write_refused_read(action_id, screen)
+        return True
 
     def take_screenshot(self, screen: Screen, epoch: int) -> None:
         """Take and write the image of a screen that was just written."""

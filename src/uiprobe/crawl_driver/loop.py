@@ -199,21 +199,9 @@ class _LoopMixin(_RunState):
         action_id: int,
         reason: str,
         details: dict[str, str | int] | None = None,
-        *,
-        refused_read: str | None = None,
     ) -> None:
-        """Write a not_sent end line and count it for the result.
-
-        `refused_read` is the screen id of the gate's read that refused the
-        action, written before as its ``screens/refused-<action_id>.json``
-        (`write_refused_read`), or None.
-        """
-        self.writer.write_transition_end(
-            action_id,
-            not_sent=reason,
-            details=details,
-            refused_read_screen_id=refused_read,
-        )
+        """Write a not_sent end line and count it for the result."""
+        self.writer.write_transition_end(action_id, not_sent=reason, details=details)
         # Nothing reached the device: a row-part watch opened for it goes.
         self.engine.release_row_part(action_id)
         self.not_sent[reason] = self.not_sent.get(reason, 0) + 1

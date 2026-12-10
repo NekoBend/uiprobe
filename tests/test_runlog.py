@@ -2085,22 +2085,32 @@ def test_a_not_sent_end_line_refuses_a_destination(tmp_path, kwargs):
         writer.write_transition_end(1, not_sent="stopped", **kwargs)
 
 
-def test_a_refused_read_is_written_once_and_named_by_its_not_sent_line(tmp_path):
+def test_a_refused_read_is_a_screen_file_and_a_line_that_names_it(tmp_path):
     writer = make(tmp_path)
     read = make_screen(labels=("OK", "Later"))
     writer.write_screen(make_screen())
     writer.write_transition_start(1, "tap", read.screen_id, None, (5, 5))
-    writer.write_refused_screen(1, read)
-    writer.write_transition_end(
-        1, not_sent="changed_before_press", refused_read_screen_id=read.screen_id
-    )
+    writer.write_transition_end(1, not_sent="changed_before_press")
+    writer.write_refused_read(1, read)
     with pytest.raises(ValueError, match="written already"):
-        writer.write_refused_screen(1, read)
+        writer.write_refused_read(1, read)
     writer.finish("exhausted", screens=1, actions=1)
     folder = tmp_path / "run"
+    # transitions.jsonl keeps the shape of earlier versions.
     end = lines_of(folder / "transitions.jsonl")[1]
-    assert end["refused_read_screen_id"] == read.screen_id
-    assert list(end)[-1] == "refused_read_screen_id"
+    assert set(end) == {"schema", "recorded_at", "action_id", "not_sent", "reason"}
+    (line,) = lines_of(folder / "refused.jsonl")
+    assert line == {
+        "schema": "uiprobe.refused_read/1",
+        "recorded_at": line["recorded_at"],
+        "action_id": 1,
+        "reason": "changed_before_press",
+        "screen_id": read.screen_id,
+        "file": "screens/refused-1.json",
+    }
+    assert re.fullmatch(
+        r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d", line["recorded_at"]
+    )
     # The same bytes as the screen's own file would have.
     other = make(tmp_path, "other")
     other.write_screen(read)
@@ -2119,44 +2129,53 @@ def test_a_refused_read_hides_texts_as_every_screen_file(tmp_path):
     writer = make(tmp_path, record_text=False)
     read = make_screen(labels=("secret-label",))
     writer.write_transition_start(1, "scroll", read.screen_id, None, (5, 5), amount=1)
-    writer.write_refused_screen(1, read)
+    writer.write_transition_end(1, not_sent="keyboard_shown")
+    writer.write_refused_read(1, read)
     writer.close()
-    data = json.loads((tmp_path / "run" / "screens" / "refused-1.json").read_bytes())
+    path = tmp_path / "run" / "screens" / "refused-1.json"
+    data = json.loads(path.read_bytes())
     assert data["elements"][0]["text"] == ""
     assert data["elements"][0]["hidden"] == ["text"]
-    assert (
-        b"secret-label"
-        not in (tmp_path / "run" / "screens" / "refused-1.json").read_bytes()
-    )
+    assert b"secret-label" not in path.read_bytes()
 
 
 @pytest.mark.parametrize(
-    ("written", "number", "named", "kwargs", "match"),
+    ("kind", "end", "number"),
     [
-        (False, 1, None, {"not_sent": "changed_before_press"}, "no refused read"),
-        (True, 2, None, {"not_sent": "changed_before_press"}, "no refused read"),
-        (True, 1, ID_B, {"not_sent": "changed_before_press"}, "no refused read"),
-        (True, 1, "s-123", {"not_sent": "changed_before_press"}, "screen id"),
-        (True, 1, None, {"to_screen_id": ID_A}, "not sent"),
-        (True, 1, None, {"dump_failed": True}, "not sent"),
-        (True, 1, None, {"failed": "adb_error"}, "only its reason"),
+        ("tap", None, 1),
+        ("tap", {"to_screen_id": ID_A}, 1),
+        ("tap", {"dump_failed": True}, 1),
+        ("tap", {"failed": "adb_error"}, 1),
+        ("back", {"not_sent": "changed_before_send"}, 1),
+        ("relaunch", {"not_sent": "changed_before_send"}, 1),
+        ("launch", {"not_sent": "stopped"}, 1),
+        ("tap", {"not_sent": "changed_before_press"}, 2),
     ],
-    ids=["unwritten", "other-action", "other-id", "bad-id", "screen", "dump", "failed"],
+    ids=[
+        "open",
+        "sent",
+        "dump-failed",
+        "failed",
+        "back",
+        "relaunch",
+        "launch",
+        "no-start",
+    ],
 )
-def test_an_end_line_names_only_the_refused_read_of_its_action(
-    tmp_path, written, number, named, kwargs, match
+def test_a_refused_read_names_only_a_tap_or_scroll_closed_as_not_sent(
+    tmp_path, kind, end, number
 ):
     writer = make(tmp_path)
     read = make_screen()
-    writer.write_transition_start(1, "tap", read.screen_id, None, (5, 5))
-    if written:
-        writer.write_refused_screen(1, read)
-    with pytest.raises(ValueError, match=match):
-        writer.write_transition_end(
-            number, refused_read_screen_id=named or read.screen_id, **kwargs
-        )
+    point = (5, 5) if kind == "tap" else None
+    from_id = None if kind == "launch" else read.screen_id
+    writer.write_transition_start(1, kind, from_id, None, point)
+    if end is not None:
+        writer.write_transition_end(1, **end)
+    with pytest.raises(ValueError, match="tap or scroll closed as not sent"):
+        writer.write_refused_read(number, read)
     writer.close()
-    assert len(lines_of(tmp_path / "run" / "transitions.jsonl")) == 1
+    assert names(tmp_path / "run") == ["run-start.json", "transitions.jsonl"]
 
 
 def test_a_failed_end_line_has_its_reason_and_an_unknown_outcome(tmp_path):

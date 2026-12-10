@@ -2139,18 +2139,6 @@ BAD_LOGS = {
     "a replay on a launch": _change(0, replay=True),
     "a replay on a relaunch": _change(14, replay=True),
     "a tap without from_screen_id": _change(2, from_screen_id=None),
-    "a refused read that is not a screen id": _change(19, refused_read_screen_id="x"),
-    "a refused read that is a number": _change(19, refused_read_screen_id=1),
-    "a refused read on an end line with a screen": _change(
-        3, refused_read_screen_id="s-0123456789ab"
-    ),
-    "a refused read on a failed end line": _change(
-        19,
-        not_sent=None,
-        failed=True,
-        outcome="unknown",
-        refused_read_screen_id="s-0123456789ab",
-    ),
     "an end before its start": lambda ls: [ls[0], ls[1], ls[3], ls[2], *ls[4:]],
     "two end lines": lambda ls: [*ls[:4], ls[3], *ls[4:]],
     "a repeated start line": lambda ls: [*ls[:3], ls[2], *ls[3:]],
@@ -2215,13 +2203,14 @@ def test_a_file_that_passes_shows_its_results(tmp_path, capsys):
     assert out.splitlines() == FULL_TEXT
 
 
-def test_a_not_sent_line_may_name_the_read_that_refused_it(tmp_path, capsys):
-    # Line 19 closes the tap on Blocked as not sent (action 10); the read that
-    # refused it is in screens/refused-10.json, which the tree does not read.
-    folder = full_run(tmp_path)
-    _edit(folder, _change(19, refused_read_screen_id=home_screen().screen_id))
-    home_file = folder.path / "screens" / f"{home_screen().screen_id}.json"
-    (folder.path / "screens" / "refused-10.json").write_bytes(home_file.read_bytes())
+def test_a_kept_refused_read_changes_nothing_in_the_tree(tmp_path, capsys):
+    # Action 10, the tap on Blocked, was closed as not sent: its refused read
+    # (screens/refused-10.json and a line of refused.jsonl) is not read.
+    folder = full_run(tmp_path, finish=False)
+    folder.writer.write_refused_read(10, home_screen())
+    folder.finish()
+    assert (folder.path / "screens" / "refused-10.json").is_file()
+    assert (folder.path / "refused.jsonl").is_file()
     code, out, err = run_tree(capsys, str(folder.path))
     assert (code, err) == (0, "")
     assert out.splitlines() == FULL_TEXT
