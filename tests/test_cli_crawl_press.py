@@ -823,8 +823,8 @@ def test_by_default_the_app_is_stopped_before_the_first_start(
     assert result["actions"] == 1  # force-stop and start are one action
     writes = device_writes(fake_adb)
     assert [w.split(";")[0] for w in writes] == [
-        f"shell:am force-stop {SHOP}",
-        f"shell:am start -W -a android.intent.action.MAIN -c"
+        f"shell:am force-stop --user current {SHOP}",
+        f"shell:am start -W --user current -a android.intent.action.MAIN -c"
         f" android.intent.category.LAUNCHER -n {SHOP}/.Main",
     ]
     assert android.screen.name == "main"  # the app's first screen

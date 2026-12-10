@@ -22,7 +22,7 @@ Reads the device and sends no input (`dump` writes one temporary file on the dev
 Sends input or starts the app on whatever screen is showing, with no deny words:
 
 - `tap` (also `--long`), `swipe` (also `--direction` to scroll), `key` and `type`. `key` refuses device-wide keys such as power and calls always, and volume, media and others by default (the settings file's `[keys]` can change those). `type` sends printable ASCII only.
-- `launch PACKAGE` starts the app through its launcher activity (`am start -W`). With `--restart` it first stops the app with `am force-stop`.
+- `launch PACKAGE` starts the app through its launcher activity (`am start -W --user current`). With `--restart` it first stops the app with `am force-stop --user current`.
 
 Pressing crawl:
 

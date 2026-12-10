@@ -101,20 +101,22 @@ class _AppsMixin(_DeviceState):
         happened to the pin during it (`pin_epoch` moved) nothing more is sent
         (`DeviceNotFoundError` with ``pin_not_proven``). When the activity
         cannot be read, nothing is sent that changes the device.
-        With ``restart=True`` the command ``am force-stop PACKAGE; echo
-        uiprobe-exit:$?`` is sent next. It stops the app, so the next launch
-        starts a fresh task; state the app has not saved is lost. It must
-        report exit status 0 and print nothing else (empty lines are ignored),
-        or nothing more is sent. The launcher activity is then read again in
+        With ``restart=True`` the command ``am force-stop --user current
+        PACKAGE; echo uiprobe-exit:$?`` is sent next. It stops the app for the
+        current user only (without ``--user``, ``am force-stop`` stops it for
+        every user, work profiles included), so the next launch starts a fresh
+        task; state the app has not saved is lost. It must report exit status
+        0 and print nothing else (empty lines are ignored), or nothing more is
+        sent. The launcher activity is then read again in
         the same way, and the start uses that second read (the launcher can
         change while the app stops); when it cannot be read, the start is not
         sent and the error says ``force_stopped`` (stopped, not started).
-        Then exactly ``am start -W -a android.intent.action.MAIN -c
-        android.intent.category.LAUNCHER -n PACKAGE/CLASS; echo
-        uiprobe-exit:$?`` is sent. It succeeds only when no line holds a
-        control character (after one CR at its end is cut), no line starts
-        with ``Error``, the exit status is 0, and the other lines are, each
-        at most once: exactly one ``Starting: Intent {
+        Then exactly ``am start -W --user current -a
+        android.intent.action.MAIN -c android.intent.category.LAUNCHER -n
+        PACKAGE/CLASS; echo uiprobe-exit:$?`` is sent. It succeeds only when
+        no line holds a control character (after one CR at its end is cut),
+        no line starts with ``Error``, the exit status is 0, and the other
+        lines are, each at most once: exactly one ``Starting: Intent {
         act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER]
         cmp=PACKAGE/CLASS }`` naming the component sent (short or full
         spelling), one of the two ``Warning:`` lines seen when the app was
@@ -462,6 +464,8 @@ class _AppsMixin(_DeviceState):
                 "am",
                 "start",
                 "-W",
+                "--user",
+                "current",
                 "-a",
                 MAIN_ACTION,
                 "-c",
@@ -518,7 +522,7 @@ class _AppsMixin(_DeviceState):
         _send_by: float | None = None,
         _epoch: int | None = None,
     ) -> None:
-        """Send ``am force-stop PACKAGE`` once and require it to report success.
+        """Send ``am force-stop --user current PACKAGE`` once; require success.
 
         It is the first half of ``launch(package, restart=True)``, for a caller
         that wants to decide between the stop and the start. State the app has
@@ -544,7 +548,8 @@ class _AppsMixin(_DeviceState):
 
     def _force_stop(self, package: str, dispatch: _Dispatch | None = None) -> None:
         stop = self._shell_text(
-            quote_args("am", "force-stop", package) + _EXIT_SUFFIX, dispatch=dispatch
+            quote_args("am", "force-stop", "--user", "current", package) + _EXIT_SUFFIX,
+            dispatch=dispatch,
         )
         failure = _input_failure("force-stop", {}, stop)
         if failure is None:

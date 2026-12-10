@@ -74,10 +74,11 @@ def test_the_crawl_reads_the_launcher_before_every_start(
         " echo uiprobe-exit:$?"
     )
     start = (
-        f"am start -W -a android.intent.action.MAIN -c {LAUNCHER} -n {SHOP}/.Main;"
+        f"am start -W --user current -a android.intent.action.MAIN -c {LAUNCHER}"
+        f" -n {SHOP}/.Main;"
         " echo uiprobe-exit:$?"
     )
-    stop = f"am force-stop {SHOP}; echo uiprobe-exit:$?"
+    stop = f"am force-stop --user current {SHOP}; echo uiprobe-exit:$?"
     changing = [c for c in sent if c.startswith(("am ", "monkey", "cmd "))]
     assert stop in changing  # there was a relaunch
     # Each start comes right after its own launcher read: the first launch
@@ -473,7 +474,8 @@ def test_a_launch_that_cannot_find_the_app_still_ends_with_error(
 
 
 START = (
-    f"am start -W -a android.intent.action.MAIN -c {LAUNCHER} -n {SHOP}/.Main;"
+    f"am start -W --user current -a android.intent.action.MAIN -c {LAUNCHER}"
+    f" -n {SHOP}/.Main;"
     " echo uiprobe-exit:$?"
 )
 
