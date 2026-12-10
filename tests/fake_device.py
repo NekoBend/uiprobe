@@ -418,15 +418,17 @@ class FakeAndroid:
     )
     # The one request of `Device.vibrate`, typed out here (not taken from
     # uiprobe) so that a change of the script fails the tests. MS is the
-    # duration, 1 to 5000, the same in every branch; admitted only by a device
-    # made with ``vibrator=True``.
+    # duration, 1 to 5000, the same in every branch; CAPPED is what API 26 to
+    # 28 run: the command up to 200 ms, else only a line (`vibrate_request`).
+    # Admitted only by a device made with ``vibrator=True``.
     _VIBRATE_TEMPLATE = (
         "nl=$(echo; echo .); nl=${nl%.};"
         ' sdk=$(getprop ro.build.version.sdk; echo ".$?");'
         ' case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac;'
         ' case "$sdk" in'
-        " 2[6-9]|30) echo uiprobe-api:$sdk; cmd vibrator vibrate MS com.android.shell;"
-        " echo uiprobe-exit:$?;;"
+        " 2[6-8]) echo uiprobe-api:$sdk; CAPPED;;"
+        " 29|30) echo uiprobe-api:$sdk; cmd vibrator vibrate MS"
+        " com.android.shell; echo uiprobe-exit:$?;;"
         " 3[12]) echo uiprobe-api:$sdk; cmd vibrator_manager synced -d uiprobe"
         " oneshot MS; echo uiprobe-exit:$?;;"
         " 3[3-9]|[4-9][0-9]|[1-9][0-9][0-9]) echo uiprobe-api:$sdk;"
@@ -436,13 +438,30 @@ class FakeAndroid:
         " echo uiprobe-vibrate:unsupported;;"
         " *) echo uiprobe-vibrate:unknown_api;; esac"
     )
+    _VIBRATE_CAPPED = "cmd vibrator vibrate MS com.android.shell; echo uiprobe-exit:$?"
+    _VIBRATE_OVER_LIMIT = "echo uiprobe-vibrate:duration_over_limit"
+
+    @classmethod
+    def vibrate_request(cls, ms: int) -> str:
+        """The typed-out request of `Device.vibrate` for `ms` ms."""
+        capped = cls._VIBRATE_CAPPED if ms <= 200 else cls._VIBRATE_OVER_LIMIT
+        return cls._VIBRATE_TEMPLATE.replace("CAPPED", capped).replace("MS", str(ms))
+
+    # 1 to 200 ms (API 26 to 28 vibrate), then 201 to 5000 ms (they do not).
     VIBRATE_SCRIPT = re.compile(
-        "^"
-        + re.escape(_VIBRATE_TEMPLATE)
-        .replace("MS", r"(?P<ms>[1-9][0-9]{0,2}|[1-4][0-9]{3}|5000)", 1)
-        .replace("MS", "(?P=ms)")
-        + r"\Z"
+        "^(?:"
+        + re.escape(_VIBRATE_TEMPLATE.replace("CAPPED", _VIBRATE_CAPPED))
+        .replace("MS", "(?P<short>[1-9][0-9]?|1[0-9]{2}|200)", 1)
+        .replace("MS", "(?P=short)")
+        + "|"
+        + re.escape(_VIBRATE_TEMPLATE.replace("CAPPED", _VIBRATE_OVER_LIMIT))
+        .replace(
+            "MS", "(?P<long>20[1-9]|2[1-9][0-9]|[3-9][0-9]{2}|[1-4][0-9]{3}|5000)", 1
+        )
+        .replace("MS", "(?P=long)")
+        + r")\Z"
     )
+
     # What `input` prints with no arguments: before API 35 without `scroll`.
     USAGE_OLD = (
         "Usage: input [<source>] <command> [<arg>...]\n\n"

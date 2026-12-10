@@ -12,6 +12,10 @@ text of ``cmd vibrator`` and ``cmd vibrator_manager`` on each):
   on an API 30 emulator ``uiprobe`` failed that check (a SecurityException in
   the log) and the vibration was dropped with exit status 0, while
   ``com.android.shell``, the shell's own package, was accepted and played.
+  API 26, 27 and 28 refuse more than 200 ms (``IllegalArgumentException:
+  maximum duration is 200``, seen on API 26 and 28 emulators; API 27 read from
+  the Android source), so there the script runs no command for a longer
+  vibration. API 29 and 30 have no such limit.
 - API 31 and later: the ``vibrator`` service is gone (``cmd: Can't find
   service: vibrator``, exit status 20) and ``cmd vibrator_manager synced
   [options] <effect>...`` with the effect ``oneshot <duration>`` takes its
@@ -51,6 +55,14 @@ MAX_VIBRATE_MS: Final = 5000
 MIN_VIBRATE_API: Final = 26
 
 
+# Up to this API level ``cmd vibrator vibrate`` refuses more than
+# `_CAPPED_MAX_MS` (``maximum duration is 200``).
+_CAPPED_API: Final = 28
+
+
+_CAPPED_MAX_MS: Final = 200
+
+
 # From this API level ``cmd vibrator_manager`` replaces ``cmd vibrator``.
 _VIBRATOR_MANAGER_API: Final = 31
 
@@ -84,6 +96,11 @@ _API_MARKER: Final = "uiprobe-api:"
 _UNSUPPORTED_LINE: Final = "uiprobe-vibrate:unsupported"
 
 
+# The script's last line when the level is 26 to `_CAPPED_API` and the
+# duration is over `_CAPPED_MAX_MS`.
+_OVER_LIMIT_LINE: Final = "uiprobe-vibrate:duration_over_limit"
+
+
 # The script's only line when the level is not 0 to 999 in canonical form.
 _UNKNOWN_LINE: Final = "uiprobe-vibrate:unknown_api"
 
@@ -107,9 +124,11 @@ _SCRIPT_START: Final = (
 
 
 # The levels each form of the script runs at, as shell case patterns, with a
-# level of that form for `_vibrate_command`: 26 to 30, 31 and 32, 33 to 999.
+# level of that form for `_vibrate_command`: 26 to 28 (the first, where the
+# duration is limited), 29 and 30, 31 and 32, 33 to 999.
 _FORM_PATTERNS: Final = (
-    (MIN_VIBRATE_API, "2[6-9]|30"),
+    (MIN_VIBRATE_API, "2[6-8]"),
+    (_CAPPED_API + 1, "29|30"),
     (_VIBRATOR_MANAGER_API, "3[12]"),
     (_BACKGROUND_API, "3[3-9]|[4-9][0-9]|[1-9][0-9][0-9]"),
 )
@@ -160,8 +179,9 @@ def _vibrate_command(api_level: int, ms: int) -> str:
 
     Raises:
         TypeError: `api_level` or `ms` is not an int (a bool is not one).
-        ValueError: `api_level` is below `MIN_VIBRATE_API`, or `ms` is
-            outside 1 to `MAX_VIBRATE_MS`.
+        ValueError: `api_level` is below `MIN_VIBRATE_API`, `ms` is outside
+            1 to `MAX_VIBRATE_MS`, or `ms` is over `_CAPPED_MAX_MS` at a level
+            up to `_CAPPED_API`.
     """
     if type(api_level) is not int:
         msg = f"api_level must be an int, not {type(api_level).__name__}"
@@ -169,6 +189,9 @@ def _vibrate_command(api_level: int, ms: int) -> str:
     duration = str(_check_vibrate_ms(ms))
     if api_level < MIN_VIBRATE_API:
         msg = f"no shell command vibrates below API {MIN_VIBRATE_API}"
+        raise ValueError(msg)
+    if api_level <= _CAPPED_API and int(duration) > _CAPPED_MAX_MS:
+        msg = f"API {api_level} accepts at most {_CAPPED_MAX_MS} ms"
         raise ValueError(msg)
     if api_level < _VIBRATOR_MANAGER_API:
         return quote_args("cmd", "vibrator", "vibrate", duration, _SHELL_PACKAGE)
@@ -183,13 +206,16 @@ def _vibrate_script(ms: int) -> str:
     The device reads its API level, and the case statement runs at most one
     vibrate command, the one `_vibrate_command` gives for that level, after a
     line naming the level and followed by the exit status marker. Below API 26
-    it runs none and prints `_UNSUPPORTED_LINE`; for a value that is not 0 to
+    it runs none and prints `_UNSUPPORTED_LINE`; at API 26 to 28 with `ms` over
+    200 it runs none and prints `_OVER_LIMIT_LINE`; for a value that is not 0 to
     999 in canonical form (no leading zero, nothing around it) it runs none and
     prints only `_UNKNOWN_LINE`.
     """
     duration = _check_vibrate_ms(ms)
     branches = [
-        f"{patterns}) echo {_API_MARKER}$sdk;"
+        f"{patterns}) echo {_API_MARKER}$sdk; echo {_OVER_LIMIT_LINE};;"
+        if level <= _CAPPED_API and duration > _CAPPED_MAX_MS
+        else f"{patterns}) echo {_API_MARKER}$sdk;"
         f" {_vibrate_command(level, duration)}; echo {EXIT_MARKER}$?;;"
         for level, patterns in _FORM_PATTERNS
     ]
@@ -265,7 +291,8 @@ class _VibrateMixin(_DeviceState):
 
         - API 26 to 30: ``cmd vibrator vibrate MS com.android.shell`` (the
           service uses this argument as the package name of its app-op
-          check, so it is the shell's own package)
+          check, so it is the shell's own package); API 26 to 28 accept at
+          most 200 ms, and for a longer `ms` it runs no command there
         - API 31 and 32: ``cmd vibrator_manager synced -d uiprobe oneshot MS``
         - API 33 to 999: ``cmd vibrator_manager synced -B -d uiprobe
           oneshot MS`` (``-B``: the command does not wait for the vibration
@@ -301,9 +328,12 @@ class _VibrateMixin(_DeviceState):
                 ``details`` hold ``command`` (``"vibrate"``), ``duration_ms``
                 and ``reason``. No vibrate command ran: ``api_level_unknown``
                 (the level could not be read, see above) or
-                ``unsupported_api_level`` (below API 26, with ``api_level``).
+                ``unsupported_api_level`` (below API 26, with ``api_level``),
+                or ``duration_over_limit`` (API 26 to 28 and `ms` over 200,
+                with ``api_level`` and ``max_duration_ms``, 200).
                 Otherwise, with ``api_level`` only when the reply starts with
-                the line of a level from 26 to 999:
+                the line of a level from 26 to 999 at which the request runs a
+                vibrate command:
                 ``no_exit_status``, ``exit_status`` (with ``exit_status``) or
                 ``unexpected_output``, and ``output`` when the device printed
                 text that is not blank; the device may have vibrated then.
@@ -341,6 +371,21 @@ class _VibrateMixin(_DeviceState):
                 f" device has API {level}; no vibration command ran"
             )
             details = {**where, "reason": "unsupported_api_level", "api_level": level}
+            raise InputFailedError(msg, details=details)
+        if level <= _CAPPED_API and duration > _CAPPED_MAX_MS:
+            if lines[1:] != [_OVER_LIMIT_LINE] or rest:
+                raise self._doubt(_unexpected(where, lines, rest))
+            msg = (
+                f"Android API {level} accepts at most {_CAPPED_MAX_MS} ms for a"
+                f" shell vibration and {duration} ms was asked; no vibration"
+                " command ran"
+            )
+            details = {
+                **where,
+                "reason": "duration_over_limit",
+                "api_level": level,
+                "max_duration_ms": _CAPPED_MAX_MS,
+            }
             raise InputFailedError(msg, details=details)
         failure = _vibrated(
             {"duration_ms": duration, "api_level": level}, lines[1:], rest

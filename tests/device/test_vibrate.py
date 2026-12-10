@@ -64,7 +64,7 @@ EXPECTED = {
 
 def script(ms: int = DEFAULT_VIBRATE_MS) -> str:
     """The one request, from the fake's own typed-out copy of the script."""
-    return FakeAndroid._VIBRATE_TEMPLATE.replace("MS", str(ms))
+    return FakeAndroid.vibrate_request(ms)
 
 
 def make_android(fake_adb: FakeAdbServer, api: int) -> FakeAndroid:
@@ -86,7 +86,7 @@ def invoke(capsys, fake_adb: FakeAdbServer, *argv: str) -> tuple[int, str, str]:
 
 
 def test_the_script_is_the_typed_out_one():
-    for ms in (1, 500, 4999, MAX_VIBRATE_MS):
+    for ms in (1, 200, 201, 500, 4999, MAX_VIBRATE_MS):
         assert _vibrate_script(ms) == script(ms)
         assert FakeAndroid.VIBRATE_SCRIPT.fullmatch(_vibrate_script(ms))
         assert "-f" not in _vibrate_script(ms).split()
@@ -100,25 +100,104 @@ def test_the_script_is_a_request_that_changes_the_device():
 # --- the command per API level ---
 
 
+def longest(api: int) -> int:
+    """A duration the level runs: 200 ms at API 26 to 28 (their limit), else 500."""
+    return 200 if api <= 28 else 500
+
+
 @pytest.mark.parametrize(("api", "form"), list(EXPECTED.items()))
 def test_one_request_runs_the_form_of_the_level(fake_adb, api, form):
     android = make_android(fake_adb, api)
-    result = Device(adb_server=fake_adb.address).vibrate()
-    assert result == VibrateResult(api, form.format(500))
-    assert log(fake_adb) == one_request()
+    ms = longest(api)
+    result = Device(adb_server=fake_adb.address).vibrate(ms)
+    assert result == VibrateResult(api, form.format(ms))
+    assert log(fake_adb) == one_request(ms)
     # What the fake ran, word for word, not what uiprobe reports.
     ran = [(i.kind, i.args) for i in android.inputs]
-    assert ran == [("vibrate", tuple(form.format(500).split()))]
+    assert ran == [("vibrate", tuple(form.format(ms).split()))]
     assert fake_adb.unexpected == []
 
 
 @pytest.mark.parametrize(("api", "form"), list(EXPECTED.items()))
 def test_cli_prints_what_was_sent(capsys, fake_adb, api, form):
     make_android(fake_adb, api)
-    code, out, err = invoke(capsys, fake_adb, "vibrate")
+    ms = longest(api)
+    code, out, err = invoke(capsys, fake_adb, "vibrate", "--ms", str(ms))
     assert (code, err) == (0, "")
-    assert out == f"sent a 500 ms vibration (API {api}): {form.format(500)}\n"
-    assert log(fake_adb) == one_request()
+    assert out == f"sent a {ms} ms vibration (API {api}): {form.format(ms)}\n"
+    assert log(fake_adb) == one_request(ms)
+
+
+@pytest.mark.parametrize("api", [26, 27, 28])
+@pytest.mark.parametrize("ms", [201, DEFAULT_VIBRATE_MS, MAX_VIBRATE_MS])
+def test_api_26_to_28_refuse_more_than_200_ms_on_the_device(fake_adb, api, ms):
+    android = make_android(fake_adb, api)
+    with pytest.raises(InputFailedError) as info:
+        Device(adb_server=fake_adb.address).vibrate(ms)
+    assert info.value.exit_code == 14
+    assert info.value.message == (
+        f"Android API {api} accepts at most 200 ms for a shell vibration and"
+        f" {ms} ms was asked; no vibration command ran"
+    )
+    assert info.value.details == {
+        "command": "vibrate",
+        "duration_ms": ms,
+        "reason": "duration_over_limit",
+        "api_level": api,
+        "max_duration_ms": 200,
+    }
+    assert log(fake_adb) == one_request(ms)
+    assert android.inputs == []
+
+
+@pytest.mark.parametrize("api", [29, 30])
+def test_api_29_and_30_have_no_limit(fake_adb, api):
+    android = make_android(fake_adb, api)
+    sent = Device(adb_server=fake_adb.address).vibrate(201)
+    assert sent == VibrateResult(api, OLD.format(201))
+    assert [i.args for i in android.inputs] == [tuple(OLD.format(201).split())]
+
+
+def test_cli_the_default_is_refused_on_api_26(capsys, fake_adb):
+    make_android(fake_adb, 26)
+    code, out, err = invoke(capsys, fake_adb, "vibrate")
+    assert (code, out) == (14, "")
+    assert err == (
+        "uiprobe: error: Android API 26 accepts at most 200 ms for a shell"
+        " vibration and 500 ms was asked; no vibration command ran\n"
+    )
+    code, out, err = invoke(capsys, fake_adb, "vibrate", "--json")
+    assert (code, err) == (14, "")
+    error = json.loads(out)["error"]
+    assert error["code"] == "input_failed"
+    assert error["details"] == {
+        "command": "vibrate",
+        "duration_ms": 500,
+        "reason": "duration_over_limit",
+        "api_level": 26,
+        "max_duration_ms": 200,
+    }
+    assert log(fake_adb) == one_request() * 2
+
+
+def test_dnd_on_api_27_to_30_is_other_output(fake_adb):
+    # API 27 to 30 print this line (the rest of it is not modelled) and exit
+    # with 0 without vibrating while Do Not Disturb is on.
+    android = make_android(fake_adb, 28)
+    android.answer_input(output="Ignoring because device is on DND mode\n")
+    with pytest.raises(InputFailedError) as info:
+        Device(adb_server=fake_adb.address).vibrate(200)
+    assert info.value.exit_code == 14
+    assert info.value.message == (
+        "the vibrate command printed a line other than the exit status marker"
+    )
+    assert info.value.details == {
+        "command": "vibrate",
+        "duration_ms": 200,
+        "api_level": 28,
+        "reason": "unexpected_output",
+        "output": "Ignoring because device is on DND mode",
+    }
 
 
 @pytest.mark.parametrize("api", [24, 25])
@@ -226,8 +305,10 @@ def _octal(text: str) -> str:
     return "".join(f"\\{ord(char):03o}" for char in text)
 
 
-def run_in_sh(directory: Path, printed: str, status: int) -> tuple[bytes, list[str]]:
-    """Run the generated 500 ms script with ``/bin/sh -c``, as the adb shell
+def run_in_sh(
+    directory: Path, printed: str, status: int, ms: int
+) -> tuple[bytes, list[str]]:
+    """Run the generated script for `ms` ms with ``/bin/sh -c``, as the adb shell
     service runs a command; return its output and the ``cmd`` runs.
 
     The only programs it can find are two stand-ins in `directory`:
@@ -248,7 +329,7 @@ def run_in_sh(directory: Path, printed: str, status: int) -> tuple[bytes, list[s
         path.write_text("#!/bin/sh\n" + body, encoding="ascii")
         path.chmod(0o755)
     done = subprocess.run(
-        ["/bin/sh", "-c", _vibrate_script(500)],
+        ["/bin/sh", "-c", _vibrate_script(ms)],
         env={"PATH": str(directory)},
         capture_output=True,
         check=False,
@@ -262,53 +343,67 @@ def run_in_sh(directory: Path, printed: str, status: int) -> tuple[bytes, list[s
     return done.stdout, runs
 
 
-def ran(form: str) -> list[str]:
-    """The ``cmd`` log line of `form` for 500 ms (without ``cmd``)."""
-    return ["".join(f"[{word}]" for word in form.format(500).split()[1:])]
+def ran(form: str, ms: int = 500) -> list[str]:
+    """The ``cmd`` log line of `form` for `ms` ms (without ``cmd``)."""
+    return ["".join(f"[{word}]" for word in form.format(ms).split()[1:])]
+
+
+OVER = b"uiprobe-vibrate:duration_over_limit\n"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="runs /bin/sh")
 @pytest.mark.parametrize(
-    ("printed", "status", "output", "runs"),
+    ("printed", "status", "ms", "output", "runs"),
     [
-        ("33\n", 0, b"uiprobe-api:33\nuiprobe-exit:0\n", ran(BACKGROUND)),
-        ("26\n", 0, b"uiprobe-api:26\nuiprobe-exit:0\n", ran(OLD)),
-        ("30\n", 0, b"uiprobe-api:30\nuiprobe-exit:0\n", ran(OLD)),
-        ("31\n", 0, b"uiprobe-api:31\nuiprobe-exit:0\n", ran(MANAGER)),
-        ("32\n", 0, b"uiprobe-api:32\nuiprobe-exit:0\n", ran(MANAGER)),
-        ("99\n", 0, b"uiprobe-api:99\nuiprobe-exit:0\n", ran(BACKGROUND)),
-        ("100\n", 0, b"uiprobe-api:100\nuiprobe-exit:0\n", ran(BACKGROUND)),
-        ("999\n", 0, b"uiprobe-api:999\nuiprobe-exit:0\n", ran(BACKGROUND)),
-        ("0\n", 0, b"uiprobe-api:0\nuiprobe-vibrate:unsupported\n", []),
-        ("25\n", 0, b"uiprobe-api:25\nuiprobe-vibrate:unsupported\n", []),
+        ("33\n", 0, 500, b"uiprobe-api:33\nuiprobe-exit:0\n", ran(BACKGROUND)),
+        # API 26 to 28 vibrate for at most 200 ms; 29 and 30 have no limit.
+        ("26\n", 0, 200, b"uiprobe-api:26\nuiprobe-exit:0\n", ran(OLD, 200)),
+        ("28\n", 0, 200, b"uiprobe-api:28\nuiprobe-exit:0\n", ran(OLD, 200)),
+        ("26\n", 0, 201, b"uiprobe-api:26\n" + OVER, []),
+        ("28\n", 0, 201, b"uiprobe-api:28\n" + OVER, []),
+        ("28\n", 0, 500, b"uiprobe-api:28\n" + OVER, []),
+        ("29\n", 0, 201, b"uiprobe-api:29\nuiprobe-exit:0\n", ran(OLD, 201)),
+        ("30\n", 0, 500, b"uiprobe-api:30\nuiprobe-exit:0\n", ran(OLD)),
+        ("31\n", 0, 500, b"uiprobe-api:31\nuiprobe-exit:0\n", ran(MANAGER)),
+        ("32\n", 0, 500, b"uiprobe-api:32\nuiprobe-exit:0\n", ran(MANAGER)),
+        ("99\n", 0, 500, b"uiprobe-api:99\nuiprobe-exit:0\n", ran(BACKGROUND)),
+        ("100\n", 0, 500, b"uiprobe-api:100\nuiprobe-exit:0\n", ran(BACKGROUND)),
+        ("999\n", 0, 500, b"uiprobe-api:999\nuiprobe-exit:0\n", ran(BACKGROUND)),
+        ("0\n", 0, 500, b"uiprobe-api:0\nuiprobe-vibrate:unsupported\n", []),
+        ("25\n", 0, 500, b"uiprobe-api:25\nuiprobe-vibrate:unsupported\n", []),
         # A failed read, whether or not it printed a whole line.
-        ("33", 1, UNKNOWN, []),
-        ("33\n", 1, UNKNOWN, []),
+        ("33", 1, 500, UNKNOWN, []),
+        ("33\n", 1, 500, UNKNOWN, []),
         # No line feed at the end, or one too many.
-        ("33", 0, UNKNOWN, []),
-        ("33\n\n", 0, UNKNOWN, []),
-        ("", 0, UNKNOWN, []),
-        ("1000\n", 0, UNKNOWN, []),
-        ("036\n", 0, UNKNOWN, []),
-        ("33\r\n", 0, UNKNOWN, []),
+        ("33", 0, 500, UNKNOWN, []),
+        ("33\n\n", 0, 500, UNKNOWN, []),
+        ("", 0, 500, UNKNOWN, []),
+        ("1000\n", 0, 500, UNKNOWN, []),
+        ("036\n", 0, 500, UNKNOWN, []),
+        ("33\r\n", 0, 500, UNKNOWN, []),
     ],
 )
 def test_the_generated_script_in_the_local_shell(
-    local_sh, fake_adb, printed, status, output, runs
+    local_sh, fake_adb, printed, status, ms, output, runs
 ):
-    assert run_in_sh(local_sh, printed, status) == (output, runs)
+    assert run_in_sh(local_sh, printed, status, ms) == (output, runs)
     # The same reply, from the device, is read as the script means it.
     android = make_android(fake_adb, 33)
     android.override(re.compile(r"^nl="), output)
     device = Device(adb_server=fake_adb.address)
     if runs:
         level = int(output.split(b"\n")[0].removeprefix(b"uiprobe-api:"))
-        assert device.vibrate().api_level == level
+        assert device.vibrate(ms).api_level == level
     else:
         with pytest.raises(InputFailedError) as info:
-            device.vibrate()
-        expected = "api_level_unknown" if output == UNKNOWN else "unsupported_api_level"
-        assert info.value.details["reason"] == expected
+            device.vibrate(ms)
+        reasons = {
+            UNKNOWN: "api_level_unknown",
+            OVER: "duration_over_limit",
+            b"uiprobe-vibrate:unsupported\n": "unsupported_api_level",
+        }
+        last = output[output.rfind(b"\n", 0, -1) + 1 :]
+        assert info.value.details["reason"] == reasons[last]
 
 
 # --- the level and the send are one request ---
@@ -460,7 +555,7 @@ def test_cli_the_last_of_several_good_ms_values_is_used(capsys, fake_adb):
 
 
 def test_cli_default_duration(capsys, fake_adb):
-    make_android(fake_adb, 26)
+    make_android(fake_adb, 29)
     assert invoke(capsys, fake_adb, "vibrate")[0] == 0
     assert log(fake_adb) == one_request(DEFAULT_VIBRATE_MS)
 
@@ -484,7 +579,7 @@ def test_cli_json(capsys, fake_adb):
 
 
 def test_cli_json_before_the_command(capsys, fake_adb):
-    make_android(fake_adb, 26)
+    make_android(fake_adb, 29)
     code, out, _ = invoke(capsys, fake_adb, "--json", "-s", SERIAL, "vibrate")
     assert code == 0
     assert json.loads(out)["command"] == "cmd vibrator vibrate 500 com.android.shell"
@@ -615,6 +710,27 @@ def test_a_blank_line_gives_no_output_detail(fake_adb):
             "unexpected_output",
             "uiprobe-api:24\nuiprobe-vibrate:unsupported",
         ),
+        # 500 ms at API 26: only the limit line can follow the level.
+        (
+            b"uiprobe-api:26\nuiprobe-vibrate:duration_over_limit",
+            "unexpected_output",
+            "uiprobe-api:26\nuiprobe-vibrate:duration_over_limit",
+        ),
+        (
+            b"uiprobe-api:26\nuiprobe-vibrate:duration_over_limit\n\n",
+            "unexpected_output",
+            "uiprobe-api:26\nuiprobe-vibrate:duration_over_limit",
+        ),
+        (
+            b"uiprobe-api:26\nuiprobe-exit:0\n",
+            "unexpected_output",
+            "uiprobe-api:26\nuiprobe-exit:0",
+        ),
+        (
+            b"uiprobe-api:24\nuiprobe-vibrate:duration_over_limit\n",
+            "unexpected_output",
+            "uiprobe-api:24\nuiprobe-vibrate:duration_over_limit",
+        ),
     ],
 )
 def test_output_without_the_script_shape_is_never_a_success(
@@ -640,6 +756,22 @@ def test_ordinary_crlf_line_ends_are_read(fake_adb):
     assert log(fake_adb) == one_request()
 
 
+def test_the_limit_line_is_not_a_refusal_when_200_ms_was_asked(fake_adb):
+    android = make_android(fake_adb, 26)
+    reply = b"uiprobe-api:26\nuiprobe-vibrate:duration_over_limit\n"
+    android.override(re.compile(r"^nl="), reply)
+    with pytest.raises(InputFailedError) as info:
+        Device(adb_server=fake_adb.address).vibrate(200)
+    assert info.value.details == {
+        "command": "vibrate",
+        "duration_ms": 200,
+        "api_level": 26,
+        "reason": "no_exit_status",
+        "output": "uiprobe-vibrate:duration_over_limit",
+    }
+    assert log(fake_adb) == one_request(200)
+
+
 NO_STATUS = "the device did not report an exit status for the vibrate command"
 OTHER_LINE = "the vibrate command printed a line other than the exit status marker"
 
@@ -660,6 +792,12 @@ OTHER_LINE = "the vibrate command printed a line other than the exit status mark
         (b"uiprobe-api:36\nuiprobe-exit:0\n\n", OTHER_LINE, None),
         (b"uiprobe-api:36\n\nuiprobe-exit:0\n", OTHER_LINE, None),
         (b"uiprobe-api:36\r\nuiprobe-exit:0\r\n\r\n", OTHER_LINE, None),
+        # The limit line where the script prints none.
+        (
+            b"uiprobe-api:36\nuiprobe-vibrate:duration_over_limit\n",
+            NO_STATUS,
+            "uiprobe-vibrate:duration_over_limit",
+        ),
     ],
 )
 def test_after_the_level_only_one_complete_marker_line_is_success(
@@ -726,6 +864,9 @@ def test_help_says_what_is_sent_and_what_exit_0_means(capsys):
         "sent once and never resent",
         "1 to 5000 (default 500)",
         "every repeated value is checked",
+        "nor does it on API 26 to 28 for more than 200 ms (reason duration_over_limit)",
+        "API 26 to 28 accept at most 200 ms, so there the default is refused"
+        " and --ms 200 or less must be given",
     ):
         assert part in text, part
 

@@ -285,7 +285,9 @@ def _add_vibrate_parser(add_parser: Callable[..., _Parser]) -> None:
             " (-B: the command does not wait for the vibration to end). Below API"
             " 26, or when the level cannot be read as a number from 0 to 999"
             " written without leading zeros, it runs none (exit 14, input_failed,"
-            " reason unsupported_api_level or api_level_unknown). A reply that"
+            " reason unsupported_api_level or api_level_unknown); nor does it on"
+            " API 26 to 28 for more than 200 ms (reason duration_over_limit)."
+            " A reply that"
             " the device completed but that does not report success (another"
             " exit status, other output, an empty line, a missing or cut marker"
             " line) also exits with 14; an adb error exits with its own code"
@@ -306,7 +308,8 @@ def _add_vibrate_parser(add_parser: Callable[..., _Parser]) -> None:
         help=(
             f"how long to vibrate in ms, 1 to {MAX_VIBRATE_MS}"
             f" (default {DEFAULT_VIBRATE_MS}); every repeated value is checked"
-            " and the last one is used"
+            " and the last one is used. API 26 to 28 accept at most 200 ms, so"
+            " there the default is refused and --ms 200 or less must be given"
         ),
     )
 
