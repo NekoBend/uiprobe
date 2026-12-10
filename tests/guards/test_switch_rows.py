@@ -161,13 +161,16 @@ def test_a_row_with_two_children_or_a_second_switch_is_refused():
     assert decision(broken, "r0").switch_row is None
 
 
-def list_from(screen, top, bottom=2000):
-    """The screen with its list and the scrollable container above it spanning
-    ``top`` to ``bottom`` (the container is the row's nearest scrollable
-    ancestor)."""
-    for ident in ("list", "scroll"):
-        screen = edited(screen, ident, bounds=Bounds(0, top, 1000, bottom))
-    return screen
+def list_from(screen, top, bottom=2000, *, left=0, right=1000):
+    """The screen with its list scrollable (the rows' parent and their nearest
+    scrollable ancestor, as a RecyclerView that scrolls) and spanning ``top``
+    to ``bottom``."""
+    return edited(
+        screen,
+        "list",
+        bounds=Bounds(left, top, right, bottom),
+        flags=("focusable", "scrollable"),
+    )
 
 
 def row_of(screen, ident="r0"):
@@ -252,6 +255,125 @@ def test_the_one_ui_first_row_cut_by_one_pixel_passes_by_design():
     assert found.point == (444, 382)
 
 
+def test_limit_a_divider_one_pixel_low_cut_by_two_pixels_is_accepted():
+    # an accepted limit, fixed here so that a change is seen: a whole row may
+    # draw its divider 1 px off centre (62 above, 61 below), and a cut of 2 px
+    # then leaves 60/61, inside the tolerance; the integer point moves by 1 px
+    # from the centre of the whole row (382 against 383 before the scroll,
+    # whose own 2 px move gives 381 for the whole row)
+    low = edited(s26_connections(), "r0d", bounds=Bounds(861, 353, 863, 414))
+    assert decision(low, "r0").point == (444, 383)
+    found = decision(scrolled_up(low, "list", 2), "r0")
+    assert found.switch_row is not None
+    assert found.point == (444, 382)
+    assert decision(scrolled_up(low, "list", 3), "r0").switch_row is None
+
+
+def _moved(element, dx, dy=0, *, width=1080):
+    b = element.bounds
+    return clone(
+        element,
+        bounds=Bounds(
+            min(max(b.left + dx, 0), width),
+            b.top + dy,
+            min(max(b.right + dx, 0), width),
+            b.bottom + dy,
+        ),
+    )
+
+
+def test_a_flush_row_clipped_at_the_bottom_by_a_wrapper_is_refused():
+    # a 164 px wrapper clips the bottom 20 px of the 184 px first row, and the
+    # list then clips 20 px at the top: the divider's margins are 41/41 again
+    screen = s26_connections()
+    elements = []
+    for e in screen.elements:
+        if e.id == "r0":
+            elements.append(
+                clone(
+                    e,
+                    id="wrapper",
+                    class_name="android.widget.FrameLayout",
+                    flags=(),
+                    bounds=Bounds(28, 291, 1052, 455),
+                )
+            )
+            e = clone(e, parent="wrapper")
+        if e.id.startswith("r0"):
+            b = e.bounds
+            e = clone(e, bounds=Bounds(b.left, b.top, b.right, min(b.bottom, 455)))
+        elements.append(e)
+    clipped = scrolled_up(with_elements(screen, elements), "list", 20)
+    row = next(e for e in clipped.elements if e.id == "r0")
+    divider = next(e for e in clipped.elements if e.id == "r0d")
+    assert (
+        divider.bounds.top - row.bounds.top == row.bounds.bottom - divider.bounds.bottom
+    )
+    found = decision(clipped, "r0")
+    assert found.switch_row is None
+    assert "toggle" in found.reasons
+
+
+def test_a_flush_row_whose_parent_is_not_the_scrolling_list_is_refused():
+    # the rows' parent is a list that does not scroll, inside a scrolling page
+    # whose top is the row's top: the row is not the scrolling list's own child
+    screen = page(("samsung", "Alpha", False))
+    top = row_of(screen).top
+    flush = edited(screen, "scroll", bounds=Bounds(0, top, 1000, 2000))
+    flush = edited(flush, "list", bounds=Bounds(0, top, 1000, 2000))
+    assert decision(flush, "r0").switch_row is None
+    assert decision(list_from(screen, top), "r0").switch_row is not None
+
+
+def test_a_flush_row_scrolled_sideways_in_a_vertical_list_is_refused():
+    # every row moves 200 px left: the first row is 0..852 in a 0..1080 list,
+    # as wide as the second, and its divider is still centred
+    screen = s26_connections()
+    moved = [
+        _moved(e, -200) if e.id[:2] in ("r0", "r1") else e for e in screen.elements
+    ]
+    found = decision(with_elements(screen, moved), "r0")
+    assert found.switch_row is None
+    assert "toggle" in found.reasons
+
+
+def test_a_flush_card_scrolled_sideways_in_a_horizontal_list_is_refused():
+    # a horizontal list: the first card is clipped on the left (0..852), the
+    # second, to its right, on the right (908..1080)
+    screen = s26_connections()
+    moved = []
+    for e in screen.elements:
+        if e.id == "list":
+            e = clone(e, bounds=Bounds(0, 291, 1080, 483))
+        elif e.id[:2] == "r0":
+            e = _moved(e, -200)
+        elif e.id[:2] == "r1":
+            e = _moved(e, 880, -184)
+        moved.append(e)
+    found = decision(with_elements(screen, moved), "r0")
+    assert found.switch_row is None
+    assert "toggle" in found.reasons
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "accepted"),
+    [
+        (0, 1000, True),  # inset from both sides (20..980 in 0..1000)
+        (20, 980, True),  # fills the list's width, as AOSP rows do
+        (20, 1000, False),  # touches the left side only
+        (0, 980, False),  # touches the right side only
+    ],
+)
+def test_a_flush_row_touches_neither_or_both_sides_of_its_list(left, right, accepted):
+    screen = page(("samsung", "Alpha", False))
+    flush = list_from(screen, row_of(screen).top, left=left, right=right)
+    found = decision(flush, "r0")
+    assert (found.switch_row is not None) is accepted
+    # a row inside the list is judged as before
+    inside = list_from(screen, 200, left=left, right=right)
+    assert decision(inside, "r0").switch_row is not None
+
+
 def with_divider(screen, above, below):
     row = row_of(screen)
     return edited(
@@ -301,10 +423,7 @@ def test_the_bottom_and_side_edges_and_a_top_above_the_list_are_refused_as_befor
     assert decision(list_from(screen, row.top, row.bottom), "r0").switch_row is None
     assert decision(list_from(screen, row.top + 1), "r0").switch_row is None
     assert decision(list_from(screen, 200, row.bottom + 1), "r0").switch_row
-    narrow = edited(
-        list_from(screen, row.top), "scroll", bounds=Bounds(30, row.top, 1000, 2000)
-    )
-    assert decision(narrow, "r0").switch_row is None
+    assert decision(list_from(screen, row.top, left=30), "r0").switch_row is None
 
 
 # -- the setting, and the rules it depends on ---------------------------------------
