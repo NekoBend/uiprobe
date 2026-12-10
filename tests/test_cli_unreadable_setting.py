@@ -270,3 +270,31 @@ def test_a_run_on_malformed_xml_says_so_in_its_hint(
         " hierarchy), and on_unreadable_screen never acts on that"
     )
     assert android.stopped == [SHOP]
+
+
+def test_the_note_follows_the_answered_start_also_when_a_limit_ends_the_run():
+    # The time limit came after the device answered the restart's start: the
+    # run stopped with max_duration, and the app was restarted all the same.
+    result = CrawlResult(
+        Path("run"),
+        "max_duration",
+        1,
+        3,
+        last_screen_id="s-1",
+        unreadable_screens=1,
+        unreadable_relaunches=1,
+    )
+    hints = _press_hints(result, package=SHOP, back=False, unreadable="relaunch")
+    assert hints[0] == (
+        "a screen could not be read (3 failed dumps in a row), so the app was"
+        " restarted once and the run ended there (on_unreadable_screen ="
+        ' "relaunch"); start a new run to continue the crawl (last screen read:'
+        " s-1)"
+    )
+    assert not [h for h in hints if "not sent or not answered" in h]
+    decided = CrawlResult(
+        Path("run"), "not_sent", 1, 3, unreadable_screens=1, unreadable_relaunches=0
+    )
+    assert _press_hints(decided, package=SHOP, back=False, unreadable="relaunch")[
+        0
+    ].endswith("the restart of the app was decided but not sent or not answered")

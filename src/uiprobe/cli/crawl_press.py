@@ -785,7 +785,9 @@ def _press_hints(
     """
     hints: list[str] = []
     hints.extend(row_part_notes(result.row_parts))
-    if result.stop_reason == "unreadable_restarted":
+    if result.unreadable_relaunches:
+        # The device answered the restart's start (the run then ended, by
+        # unreadable_restarted or by a limit or stop that came first).
         hints.append(
             "a screen could not be read (3 failed dumps in a row), so the app was"
             " restarted once and the run ended there (on_unreadable_screen ="

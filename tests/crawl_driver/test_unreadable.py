@@ -680,3 +680,27 @@ def test_an_interrupt_after_the_start_was_answered_still_counts_the_restart(
         run(device, clock, out, policy=RELAUNCH)
     assert android.stopped == [SHOP, SHOP]
     assert _summary_notes(out)[0] == (RESTARTED_NOTE)
+
+
+def test_ctrl_c_right_after_the_decision_still_counts_the_screen(
+    tmp_path, device, android, clock, monkeypatch
+):
+    # Ctrl+C while the loop writes the skip rows of the read the restart was
+    # decided on: the restart was decided, so it is counted.
+    from uiprobe.crawl_driver import _Run
+
+    android.make_unreadable("browse")
+    real = _Run.write_skips
+
+    def write_skips(self, *screens, tap=None):
+        pending = self.engine._pending
+        if pending is not None and pending.unreadable:
+            raise KeyboardInterrupt
+        return real(self, *screens, tap=tap)
+
+    monkeypatch.setattr(_Run, "write_skips", write_skips)
+    out = tmp_path / "run"
+    with pytest.raises(KeyboardInterrupt):
+        run(device, clock, out, policy=RELAUNCH)
+    assert android.stopped == [SHOP]  # nothing was sent for it
+    assert _summary_notes(out) == [NOT_SENT_NOTE]

@@ -73,6 +73,8 @@ class _LoopMixin(_RunState):
                 self.write_row_parts()
                 return INTERRUPTED
             action = engine.next(observation)
+            # Counted the moment it is decided, before anything else runs.
+            self.note_recovery(action, observation)
             self.write_row_parts()
             # A tap refused on reads an event crossed is released here: its
             # rows name elements of the screen it was chosen on.

@@ -120,7 +120,7 @@ class _SendMixin(_RunState):
         self._next_id += 1
         action_id = self._next_id
         screen = None if observation is None else observation.screen
-        self.note_recovery(action, observation)
+        self.note_recovery(action, observation)  # unless the loop did already
         self.write_start(action_id, action, observation)
         if isinstance(action, Tap):
             self.engine.note_action_id(action_id)
@@ -192,7 +192,12 @@ class _SendMixin(_RunState):
         when it was decided (`withdraw` takes the count back with the
         relaunch), its start when the device answered it (`launch`), and
         `ending` names it in a refusal. The screen a scroll led to was never
-        read, so no later read is that scroll's result."""
+        read, so no later read is that scroll's result. The loop calls it as
+        soon as the engine decided, and `send` again: each action is noted
+        once."""
+        if self.noted is action:
+            return
+        self.noted = action
         self.recovery = (
             isinstance(action, Relaunch)
             and observation is not None

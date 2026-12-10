@@ -142,6 +142,8 @@ class _RunState:
         # the counts for the summary.
         self.failed_after: int | None = None
         self.recovery = False
+        # The action `note_recovery` looked at last (each action once).
+        self.noted: Action | None = None
         # Whether the last failed dump may count as clean (not a timeout).
         self.dump_clean = True
         # The kinds of the failed dumps since a screen was last read
