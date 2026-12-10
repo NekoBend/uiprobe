@@ -19,11 +19,27 @@ Every JSON document has a `schema` field. Its number changes only with an incomp
 
 The files of a crawl run folder (`uiprobe.run_start/1`, `uiprobe.transition_start/1`, `uiprobe.transition_end/1`, `uiprobe.skip/1`, `uiprobe.run/1`) are described in [The run folder](run-folder.md). This version adds `restart` to `uiprobe.run_start/1` (`true` or `false`) and to the first `uiprobe.transition_start/1` line (`true` when that launch includes a force-stop, absent otherwise; it records what the launch is, written before anything is sent: whether the force-stop went out is in the end line: a `not_sent` end line with any reason but `start_not_sent` means nothing was sent; `start_not_sent` means the force-stop went out and the start did not; a `failed` end line (`outcome: "unknown"`) means the force-stop or the start may have reached the device; any other end line means both were sent), without a new schema number. It also adds `replay` (`true`) to the `uiprobe.transition_start/1` line of a `tap` that presses an element again to get back down after a relaunch (a path replay); the key is absent on every other line.
 
+## Stop reasons of a pressing crawl
+
+`stop_reason` in `uiprobe.crawl_run/1` and in `run.json`. Every one of them exits with 0; an error of the run exits with its own code (see below).
+
+| `stop_reason` | Meaning |
+| --- | --- |
+| `exhausted` | Nothing was left to press on the first screen. |
+| `max_actions`, `max_duration` | The action or time limit was reached. |
+| `relaunch_limit` | A 4th relaunch in a row without a sent tap would have been needed. |
+| `keyboard_stuck` | The keyboard stayed up after the BACK that should hide it. |
+| `dump_failed_repeatedly` | `uiautomator dump` failed 3 times in a row on one screen, and nothing was sent for it (the default of `on_unreadable_screen`). |
+| `unreadable_restarted` | `uiautomator dump` failed 3 times in a row on one screen, the app was restarted once (`on_unreadable_screen = "relaunch"`), and the run ended there; nothing was sent after the restart. A new run continues the crawl. |
+| `not_sent` | A BACK, a relaunch or the first launch was not sent: refused by the checks right before it, or met a device that had to be proven again. |
+| `interrupted` | `stop` said so, or Ctrl+C with `run.json` written. |
+| `error` | An error ended the run; the command exits with that error's code. |
+
 ## Exit codes
 
 | Code | `error.code` | Meaning |
 | --- | --- | --- |
-| 0 | | Success. This includes a crawl preview that found nothing to press, and a pressing crawl that ended by one of its stop reasons (also `not_sent`). |
+| 0 | | Success. This includes a crawl preview that found nothing to press, and a pressing crawl that ended by one of its stop reasons (also `not_sent` and `unreadable_restarted`; see the table below). |
 | 1 | `internal_error`, `file_error`, `run_folder_error` | Unexpected error. `run_folder_error` is `uiprobe crawl --press` failing to make its run folder or to complete one of its files (`details.path` names it). `file_error` is `uiprobe screenshot` failing to create its file (`details.created` is `false`) or to finish writing it (`true`; the partial file stays and `details.path` names it). |
 | 2 | `usage_error` | Bad command line or argument. |
 | 3 | `adb_server_unavailable` | The adb server cannot be reached or started. |
