@@ -44,7 +44,8 @@ MULTIPLE_DISPLAYS_WARNING: Final = (
 LAUNCH_POLL_INTERVAL: Final = 0.5
 
 
-# An app is started with ``am start -W`` of its launcher activity, read first
+# An app is started with ``am start -W --user current`` of its launcher
+# activity, read first
 # with ``cmd package resolve-activity --brief``. ``monkey -p PACKAGE -c
 # android.intent.category.LAUNCHER 1`` is not used: it switched the system
 # setting accelerometer_rotation (auto-rotate) from 0 to 1 on a Samsung API 36
@@ -172,7 +173,8 @@ class _AppsMixin(_DeviceState):
                 cut to 200 characters and escaped; nothing was sent, or, with
                 ``force_stopped`` True, the read after the force-stop failed:
                 the app was stopped and not started),
-                ``stop_failed`` (``am force-stop`` did not report success;
+                ``stop_failed`` (``am force-stop --user current`` did not
+                report success;
                 ``exit_status`` when it reported a status other than 0,
                 ``output`` when it printed something else, escaped; with no
                 status and no output neither is set; the start was not sent),
@@ -187,11 +189,12 @@ class _AppsMixin(_DeviceState):
                 described above), these three with ``output``, the
                 line at fault or else the first line that is not blank, cut to
                 200 characters and escaped, ``start_timeout`` (the reply of
-                ``am start -W`` did not come: it was silent for ``timeout``
-                seconds, the read timeout used) or ``not_in_front`` (the app
-                was not the foreground app in time; ``foreground`` is the last
-                package seen (escaped; past 1000 characters cut and ended with
-                ``...``), or None, and ``timeout`` the limit). After
+                ``am start -W --user current`` did not come: it was silent
+                for ``timeout`` seconds, the read timeout used) or
+                ``not_in_front`` (the app was not the foreground app in time;
+                ``foreground`` is the last package seen (escaped; past 1000
+                characters cut and ended with ``...``), or None, and
+                ``timeout`` the limit). After
                 ``start_failed``, ``other_activity``, ``unexpected_output``,
                 ``start_timeout`` and ``not_in_front`` the app may still have
                 started.
@@ -453,7 +456,8 @@ class _AppsMixin(_DeviceState):
         force_stopped: bool,
         dispatch: _Dispatch | None = None,
     ) -> LaunchFailedError | None:
-        """Send ``am start -W`` of `activity` once and require it to succeed.
+        """Send ``am start -W --user current`` of `activity` once; require
+        success.
 
         Return the ``other_activity`` error, not raised, when a reply that is
         a success in every other way named an activity of another app: the
@@ -497,8 +501,8 @@ class _AppsMixin(_DeviceState):
             # The request failed, so the pin was already doubted.
             details.update(reason="start_timeout", timeout=wait)
             msg = (
-                f"the reply of am start -W for {package} did not come within"
-                f" {wait:g} seconds; whether the app started is unknown"
+                f"the reply of am start -W --user current for {package} did not"
+                f" come within {wait:g} seconds; whether the app started is unknown"
             )
             raise LaunchFailedError(msg, details=details) from None
         failure = _start_failure(output, package, activity)
@@ -562,8 +566,8 @@ class _AppsMixin(_DeviceState):
         if isinstance(output, str):
             details["output"] = _escaped(output)
         msg = (
-            f"am force-stop {package} did not report success, so the app was not"
-            " launched"
+            f"am force-stop --user current {package} did not report success, so"
+            " the app was not launched"
         )
         raise LaunchFailedError(msg, details=details)
 

@@ -253,7 +253,9 @@ def test_a_start_whose_reply_does_not_come_ends_the_crawl(
         "stop_reason"
     ] == ("error")
     summary = (out / "summary.txt").read_text(encoding="utf-8")
-    assert f"the reply of am start -W for {SHOP} did not come within 10" in summary
+    assert (
+        f"the reply of am start -W --user current for {SHOP} did not come within 10"
+    ) in summary
     assert "whether the app started is unknown" in summary
 
 

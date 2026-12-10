@@ -183,7 +183,7 @@ limits: depth 5 (settings file), actions 300 (settings file), minutes 30 (settin
 run folder: runs/first (--out)
 BACK on screens of other apps: no (restart the app)
 check the window at each tap point: yes
-start: the app is stopped first (am force-stop), then its launcher activity is started; what it had not saved is lost (--no-restart skips the force-stop)
+start: the app is stopped first (am force-stop --user current), then its launcher activity is started; what it had not saved is lost (--no-restart skips the force-stop)
 scroll lists with the mouse wheel: no
 stopped: exhausted
 actions: 31 (started; those not sent included)
