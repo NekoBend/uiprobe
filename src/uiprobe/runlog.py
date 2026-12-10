@@ -159,6 +159,14 @@ def _json_text(value: dict[str, object], *, indent: int | None = None) -> str:
     return _encoded(dumps(value, indent=indent, allow_nan=False))
 
 
+def _only_own_package(screen: Screen) -> bool:
+    """Whether every node of ``screen`` is of the screen's own package: the
+    rule for a refused read (``screens/refused-<action_id>.json``), which the
+    crawl driver checks before it keeps one and `RunWriter.write_refused_read`
+    checks again. A node with no package is not the screen's own."""
+    return all(e.package == screen.package for e in screen.elements)
+
+
 def _check_details(details: Mapping[str, str | int]) -> dict[str, object]:
     checked: dict[str, object] = {}
     for key, value in details.items():
@@ -897,8 +905,6 @@ class RunWriter:
                 "not_sent": True,
                 "reason": not_sent,
             }
-            self._unsent.add(action_id)
-            self._unsent_reasons[action_id] = not_sent
             if details:
                 shown = _check_details(details)
                 if not self._record_text and shown.get("window"):
@@ -906,6 +912,11 @@ class RunWriter:
                     shown["hidden"] = ["window"]
                 skipped["details"] = shown
             self._append("transitions.jsonl", _json_text(skipped) + "\n")
+            # Only a line that was written closes the action: a check or a
+            # write that failed leaves it open, so nothing can name it as not
+            # sent (`write_refused_read`, `can_write_switch_row`).
+            self._unsent.add(action_id)
+            self._unsent_reasons[action_id] = not_sent
             return
         line: dict[str, object] = {
             "schema": TRANSITION_END_SCHEMA,
@@ -1112,13 +1123,15 @@ class RunWriter:
         keeps the shape that earlier versions of ``uiprobe tree`` check.
 
         Raises:
-            ValueError: The action is not a tap or scroll whose start line was
-                written and that was then closed as not sent, or its refused
-                read was written already; nothing is written.
+            ValueError: A node of ``screen`` is not of the screen's own package
+                (one with no package included), the action is not a tap or
+                scroll whose start line was written and whose ``not_sent`` end
+                line was then written, or its refused read was written
+                already; nothing is written.
         """
         number = _check_action_id(action_id)
         screen_id = _check_screen_id(screen.screen_id)
-        if any(e.package and e.package != screen.package for e in screen.elements):
+        if not _only_own_package(screen):
             msg = "a refused read must hold no node of another package"
             raise ValueError(msg)
         with self.critical():
