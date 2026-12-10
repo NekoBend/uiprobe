@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import gc
+import pathlib
 import re
 import selectors
 import socket
@@ -308,3 +309,23 @@ def test_waits_on_a_selector_a_test_put_in_are_not_reported(monkeypatch) -> None
     text = _section()
     assert text is not None
     assert "select_slices" not in text
+
+
+def test_a_test_patch_of_pathlib_is_never_hit(monkeypatch) -> None:
+    # A test that fails on any file read through pathlib must not see the
+    # diagnostic's reads of /proc: its outcome would replace the timeout.
+    def fail(*_args: object, **_kwargs: object) -> str:
+        raise _Outcome
+
+    monkeypatch.setattr(
+        connect_diagnostic, "_original_connect", _three_waits_then_timeout
+    )
+    monkeypatch.setattr(pathlib.Path, "read_text", fail)
+    monkeypatch.setattr(pathlib.Path, "read_bytes", fail)
+    monkeypatch.setattr(pathlib.Path, "open", fail)
+    with socket.socket() as sock, pytest.raises(TimeoutError):
+        adb._connect_sliced(sock, ("127.0.0.1", 1), 0.1)
+    text = _section()
+    assert text is not None
+    if sys.platform.startswith("linux"):
+        assert {"ListenDrops_delta", "time_wait_sockets"} <= set(_fields(text))

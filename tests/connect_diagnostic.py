@@ -28,6 +28,7 @@ connects also reads ``/proc/net/netstat`` once.
 
 from __future__ import annotations
 
+import os
 import re
 import selectors
 import socket
@@ -35,7 +36,6 @@ import struct
 import sys
 import threading
 import time
-from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from uiprobe import adb
@@ -74,8 +74,12 @@ NETSTAT_COUNTERS = (
     "PAWSEstab",  # LINUX_MIB_PAWSESTABREJECTED
     "TCPTimeWaitOverflow",
 )
-_NETSTAT = Path("/proc/net/netstat")
-_SOCKSTAT = Path("/proc/net/sockstat")
+_NETSTAT = "/proc/net/netstat"
+_SOCKSTAT = "/proc/net/sockstat"
+# The file functions, bound before any test can patch them (a test may patch
+# pathlib, and its outcome would replace the timeout).
+_os_open, _os_read, _os_close, _READ_ONLY = os.open, os.read, os.close, os.O_RDONLY
+_basename = os.path.basename
 
 # Every field a report line may carry, in order. The formatter writes these
 # and nothing else (plus the thread lines).
@@ -293,11 +297,23 @@ def _server_fields(port: int) -> dict[str, Value]:
     return fields
 
 
+def _read(path: str) -> str:
+    """The text of a small /proc file, read with the functions bound above."""
+    fd = _os_open(path, _READ_ONLY)
+    try:
+        chunks = []
+        while chunk := _os_read(fd, 65536):
+            chunks.append(chunk)
+    finally:
+        _os_close(fd)
+    return b"".join(chunks).decode("ascii")
+
+
 def _netstat() -> dict[str, int]:
     """The `NETSTAT_COUNTERS` from ``/proc/net/netstat`` (empty without it)."""
     if not sys.platform.startswith("linux"):
         return {}
-    lines = _NETSTAT.read_text(encoding="ascii").splitlines()
+    lines = _read(_NETSTAT).splitlines()
     counters: dict[str, int] = {}
     for names, values in zip(lines[::2], lines[1::2], strict=False):
         for name, value in zip(names.split()[1:], values.split()[1:], strict=False):
@@ -310,7 +326,7 @@ def _time_wait_count() -> int | None:
     """The ``tw`` count of the TCP line of ``/proc/net/sockstat``."""
     if not sys.platform.startswith("linux"):
         return None
-    for line in _SOCKSTAT.read_text(encoding="ascii").splitlines():
+    for line in _read(_SOCKSTAT).splitlines():
         words = line.split()
         if words[:1] == ["TCP:"] and "tw" in words:
             return int(words[words.index("tw") + 1])
@@ -333,7 +349,7 @@ def thread_name(name: str, number: int) -> str:
 
 def file_name(path: str) -> str:
     """The base name of `path` when allowed, else ``<file>``."""
-    name = Path(path).name
+    name = _basename(path)
     return name if _FILE_NAME.fullmatch(name) else "<file>"
 
 
