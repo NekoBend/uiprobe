@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 SERIAL = "emulator-5554"
 SCREENS = (Screen("main", "com.example.shop/.Main", (El((0, 0, 100, 100), text="A"),)),)
-OLD = "cmd vibrator vibrate {} uiprobe"
+OLD = "cmd vibrator vibrate {} com.android.shell"
 MANAGER = "cmd vibrator_manager synced -d uiprobe oneshot {}"
 BACKGROUND = "cmd vibrator_manager synced -B -d uiprobe oneshot {}"
 
@@ -487,7 +487,7 @@ def test_cli_json_before_the_command(capsys, fake_adb):
     make_android(fake_adb, 26)
     code, out, _ = invoke(capsys, fake_adb, "--json", "-s", SERIAL, "vibrate")
     assert code == 0
-    assert json.loads(out)["command"] == "cmd vibrator vibrate 500 uiprobe"
+    assert json.loads(out)["command"] == "cmd vibrator vibrate 500 com.android.shell"
     assert log(fake_adb) == one_request()
 
 
@@ -709,7 +709,7 @@ def test_help_says_what_is_sent_and_what_exit_0_means(capsys):
     for part in (
         "device send of its own kind",
         "one shell request in which the device reads its API level",
-        "cmd vibrator vibrate MS uiprobe on API 26 to 30",
+        "cmd vibrator vibrate MS com.android.shell on API 26 to 30",
         "cmd vibrator_manager synced -d uiprobe oneshot MS on API 31 and 32",
         "cmd vibrator_manager synced -B -d uiprobe oneshot MS on API 33 to 999",
         "used only when getprop exits with 0 and its output ends in a line feed",

@@ -8,6 +8,10 @@ text of ``cmd vibrator`` and ``cmd vibrator_manager`` on each):
   command vibrates, so uiprobe sends none there.
 - API 26 to 30: ``cmd vibrator vibrate duration [description]``. API 30 adds
   the common option ``-f`` (ignore Do Not Disturb), which uiprobe never sends.
+  The service uses the description as the package name of the app-op check:
+  on an API 30 emulator ``uiprobe`` failed that check (a SecurityException in
+  the log) and the vibration was dropped with exit status 0, while
+  ``com.android.shell``, the shell's own package, was accepted and played.
 - API 31 and later: the ``vibrator`` service is gone (``cmd: Can't find
   service: vibrator``, exit status 20) and ``cmd vibrator_manager synced
   [options] <effect>...`` with the effect ``oneshot <duration>`` takes its
@@ -55,8 +59,14 @@ _VIBRATOR_MANAGER_API: Final = 31
 _BACKGROUND_API: Final = 33
 
 
-# The description the device records with the vibration.
+# The description the device records with the vibration (API 31 and later).
 _DESCRIPTION: Final = "uiprobe"
+
+
+# The description argument of ``cmd vibrator vibrate`` (API 26 to 30). The
+# service uses it as the package name of the app-op check, so it is the shell's
+# own package; another name makes the check fail and the vibration is dropped.
+_SHELL_PACKAGE: Final = "com.android.shell"
 
 
 # Seconds added to the vibration's own length for the shell call's read
@@ -161,7 +171,7 @@ def _vibrate_command(api_level: int, ms: int) -> str:
         msg = f"no shell command vibrates below API {MIN_VIBRATE_API}"
         raise ValueError(msg)
     if api_level < _VIBRATOR_MANAGER_API:
-        return quote_args("cmd", "vibrator", "vibrate", duration, _DESCRIPTION)
+        return quote_args("cmd", "vibrator", "vibrate", duration, _SHELL_PACKAGE)
     background = ("-B",) if api_level >= _BACKGROUND_API else ()
     words = ("cmd", "vibrator_manager", "synced", *background, "-d", _DESCRIPTION)
     return quote_args(*words, "oneshot", duration)
@@ -253,7 +263,9 @@ class _VibrateMixin(_DeviceState):
         ro.build.version.sdk``) and runs at most one vibrate command chosen by
         that level, followed by ``echo uiprobe-exit:$?``:
 
-        - API 26 to 30: ``cmd vibrator vibrate MS uiprobe``
+        - API 26 to 30: ``cmd vibrator vibrate MS com.android.shell`` (the
+          service uses this argument as the package name of its app-op
+          check, so it is the shell's own package)
         - API 31 and 32: ``cmd vibrator_manager synced -d uiprobe oneshot MS``
         - API 33 to 999: ``cmd vibrator_manager synced -B -d uiprobe
           oneshot MS`` (``-B``: the command does not wait for the vibration
@@ -270,11 +282,14 @@ class _VibrateMixin(_DeviceState):
         held to the rule of an input: it goes out only on the proven transport.
 
         The result holds the level the device reported and the vibrate command
-        that ran. ``uiprobe`` is the description the device records. ``-f`` is
-        never sent: uiprobe never requests force, and the device's settings
-        and policy (silent mode, Do Not Disturb, vibration intensity) can
-        suppress the vibration, so a return does not prove that the device
-        vibrated; an emulator has no physical vibrator. Success needs a reply
+        that ran. From API 31 ``uiprobe`` is the description the device
+        records. ``-f`` is never sent: uiprobe never requests force, and the
+        device's settings and policy (silent mode, Do Not Disturb, vibration
+        intensity) can suppress the vibration, so a return does not prove that
+        the device vibrated; an emulator has no physical vibrator. On API 31
+        to 33, and API 34 before QPR2, the device's vibrator service often
+        ignores the request because the shell counts as a background process;
+        on API 35 and later, and API 34 from QPR2, it accepts it. Success needs a reply
         of exactly two complete lines, each ending in a line feed (or CR and
         line feed): the script's API line, then ``uiprobe-exit:0``. A reply
         cut before its last line feed, or with an empty line, is a failure.

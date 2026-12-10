@@ -469,13 +469,13 @@ sent a 2000 ms vibration (API 36): cmd vibrator_manager synced -B -d uiprobe one
 uiprobe sends one shell request, once, and never resends it, not even after a lost connection. In it the device reads its own API level and runs at most one vibrate command chosen by that level. For 500 ms the request is exactly this (one line):
 
 ```sh
-nl=$(echo; echo .); nl=${nl%.}; sdk=$(getprop ro.build.version.sdk; echo ".$?"); case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac; case "$sdk" in 2[6-9]|30) echo uiprobe-api:$sdk; cmd vibrator vibrate 500 uiprobe; echo uiprobe-exit:$?;; 3[12]) echo uiprobe-api:$sdk; cmd vibrator_manager synced -d uiprobe oneshot 500; echo uiprobe-exit:$?;; 3[3-9]|[4-9][0-9]|[1-9][0-9][0-9]) echo uiprobe-api:$sdk; cmd vibrator_manager synced -B -d uiprobe oneshot 500; echo uiprobe-exit:$?;; [0-9]|1[0-9]|2[0-5]) echo uiprobe-api:$sdk; echo uiprobe-vibrate:unsupported;; *) echo uiprobe-vibrate:unknown_api;; esac
+nl=$(echo; echo .); nl=${nl%.}; sdk=$(getprop ro.build.version.sdk; echo ".$?"); case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac; case "$sdk" in 2[6-9]|30) echo uiprobe-api:$sdk; cmd vibrator vibrate 500 com.android.shell; echo uiprobe-exit:$?;; 3[12]) echo uiprobe-api:$sdk; cmd vibrator_manager synced -d uiprobe oneshot 500; echo uiprobe-exit:$?;; 3[3-9]|[4-9][0-9]|[1-9][0-9][0-9]) echo uiprobe-api:$sdk; cmd vibrator_manager synced -B -d uiprobe oneshot 500; echo uiprobe-exit:$?;; [0-9]|1[0-9]|2[0-5]) echo uiprobe-api:$sdk; echo uiprobe-vibrate:unsupported;; *) echo uiprobe-vibrate:unknown_api;; esac
 ```
 
 | API level | What the request runs (500 ms) |
 | --- | --- |
 | 0 to 25 | no vibrate command; it prints `uiprobe-api:LEVEL`, then `uiprobe-vibrate:unsupported` |
-| 26 to 30 | `cmd vibrator vibrate 500 uiprobe` |
+| 26 to 30 | `cmd vibrator vibrate 500 com.android.shell` |
 | 31 and 32 | `cmd vibrator_manager synced -d uiprobe oneshot 500` |
 | 33 to 999 | `cmd vibrator_manager synced -B -d uiprobe oneshot 500` |
 | anything else | no vibrate command; it prints only `uiprobe-vibrate:unknown_api` |
@@ -484,7 +484,17 @@ The level is used only when `getprop` exits with 0 and its output ends in a line
 
 Because the level is read in the same request that vibrates, the level that chose the command is the level of the device that runs it, whichever device is behind the serial at that moment; a level read earlier is not used. From Python, on a pinned `Device`, the request is held to the rule of an input: it goes out only on the proven transport.
 
-The forms follow the help text each service printed on emulators at API 24, 26, 28, 30, 31, 33, 35, 36 and 37: on API 24, `cmd vibrator` printed `No shell command implementation.`; API 26 to 30 had `vibrate duration [description]`; from API 31 the `vibrator` service was gone and `vibrator_manager` offered `synced [options] <effect>...` with the effect `oneshot <duration>` and the option `-d <description>`; `-B` ("Run in the background; without this option the shell cmd will block until the vibration has completed") is listed from API 33. API 25, 27, 29, 32 and 34 were not measured. The request itself has not been run on a device: its case statement was checked with `dash` (as `sh`), `bash` and `bash --posix` on a computer, with a stand-in `getprop` and `cmd`, not with the Android shell; the test suite runs it with the computer's `/bin/sh` (not on Windows). `uiprobe` is the description the device records with the vibration.
+The forms follow the help text each service printed on emulators at API 24, 26, 28, 30, 31, 33, 35, 36 and 37: on API 24, `cmd vibrator` printed `No shell command implementation.`; API 26 to 30 had `vibrate duration [description]`; from API 31 the `vibrator` service was gone and `vibrator_manager` offered `synced [options] <effect>...` with the effect `oneshot <duration>` and the option `-d <description>`; `-B` ("Run in the background; without this option the shell cmd will block until the vibration has completed") is listed from API 33. API 25, 27, 29, 32 and 34 were not measured. The request ran on emulators at API 24, 30, 31, 33, 36 and 37 before the API 26 to 30 form passed `com.android.shell`; on API 30 that form was then run by hand. Its case statement was also checked with `dash` (as `sh`), `bash` and `bash --posix` on a computer, with a stand-in `getprop` and `cmd`; the test suite runs it with the computer's `/bin/sh` (not on Windows).
+
+On API 31 and later `uiprobe` is the description the device records with the vibration (`-d uiprobe`). On API 26 to 30 the request passes `com.android.shell`, the shell's own package name, instead: the `vibrator` service uses that argument as the package name for its app-op check. On an API 30 emulator, `uiprobe` in its place failed that check (a `SecurityException` in the log) and the vibration was dropped, still with exit status 0; `com.android.shell` was accepted.
+
+Whether the device's vibrator service accepts the request depends on the Android version (from the Android source and the emulator checks):
+
+- API 35 and later, and API 34 from its QPR2 update: the service accepts it even when the shell is in the background. Seen on API 36 and 37 emulators, where the service recorded the vibration as finished.
+- API 31 to 33, and API 34 before QPR2: the service often ignores it, because the shell counts as a background process. On an API 33 emulator it logged `Ignoring incoming vibration as process with uid= 2000 is background` for every request. Exit 0 cannot tell.
+- API 26 to 30: accepted with `com.android.shell`, as above.
+
+Emulators have no vibrator, so a real vibration was not observed at any level. Samsung (One UI) devices are unchecked.
 
 uiprobe never requests force (`-f`, which the help text describes as ignoring Do Not Disturb). The device's settings and policy, such as silent mode, Do Not Disturb or the vibration intensity, decide whether it vibrates and can suppress the vibration while the command still reports success. **Exit 0 does not prove that the device vibrated**: it means the reply was exactly two complete lines, each ending in a line feed (or a carriage return and a line feed), `uiprobe-api:LEVEL` and `uiprobe-exit:0`: the device named its level and the vibrate command reported exit status 0 and printed nothing else. An emulator has no physical vibrator.
 

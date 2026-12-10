@@ -425,7 +425,7 @@ class FakeAndroid:
         ' sdk=$(getprop ro.build.version.sdk; echo ".$?");'
         ' case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac;'
         ' case "$sdk" in'
-        " 2[6-9]|30) echo uiprobe-api:$sdk; cmd vibrator vibrate MS uiprobe;"
+        " 2[6-9]|30) echo uiprobe-api:$sdk; cmd vibrator vibrate MS com.android.shell;"
         " echo uiprobe-exit:$?;;"
         " 3[12]) echo uiprobe-api:$sdk; cmd vibrator_manager synced -d uiprobe"
         " oneshot MS; echo uiprobe-exit:$?;;"

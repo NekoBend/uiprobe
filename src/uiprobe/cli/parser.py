@@ -279,7 +279,7 @@ def _add_vibrate_parser(add_parser: Callable[..., _Parser]) -> None:
             " exits with 0 and its output ends in a line feed, and then kept"
             " exactly as printed, less that one line feed) and runs at most one"
             " vibrate command chosen by it, followed by echo uiprobe-exit:$?:"
-            " cmd vibrator vibrate MS uiprobe on API 26 to 30; cmd"
+            " cmd vibrator vibrate MS com.android.shell on API 26 to 30; cmd"
             " vibrator_manager synced -d uiprobe oneshot MS on API 31 and 32; cmd"
             " vibrator_manager synced -B -d uiprobe oneshot MS on API 33 to 999"
             " (-B: the command does not wait for the vibration to end). Below API"
