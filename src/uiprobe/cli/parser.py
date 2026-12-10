@@ -170,14 +170,17 @@ def _add_type_parser(add_parser: Callable[..., _Parser]) -> None:
             " --adb-server before the command (uiprobe -s SERIAL type TEXT):"
             " after it they are refused, so that no word of the text is ever"
             " read as one of them. With --via clipboard TEXT can be any text of"
-            " 1 to 1000 characters, such as Japanese, and --package is"
-            " required: the text is put on the device clipboard by a small"
-            " helper (pushed to /data/local/tmp/uiprobe-clip.jar, run with"
-            " app_process, removed afterwards), pasted with KEYCODE_PASTE, and"
+            " 1 to 1000 characters, such as Japanese: the text is put on the"
+            " device clipboard by a small helper (pushed to"
+            " /data/local/tmp/uiprobe-clip.jar, run with app_process, removed"
+            " afterwards), pasted with KEYCODE_PASTE, and"
             " the clipboard is cleared. WHAT WAS ON THE CLIPBOARD IS LOST. Nothing"
             " is sent unless PACKAGE is in front and exactly one element has"
-            " focus and is an EditText that is not a password field (exit 12);"
-            " after the paste the field is read again, and exit 14 means it does"
+            " focus and is an EditText that is not a password field (exit 12)."
+            " Without --package the app in front is read once, before anything"
+            " is sent, and used as PACKAGE; when it cannot be told, or is the"
+            " system UI, nothing is sent (exit 12). After the paste the field is"
+            " read again, and exit 14 means it does"
             " not show the text (reason text_cut, text_differs or not_verified)."
             " TEXT is in this computer's process list and shell history; with"
             " --text-stdin it is read from standard input instead. Android 12 and"
@@ -209,7 +212,10 @@ def _add_type_parser(add_parser: Callable[..., _Parser]) -> None:
         "--package",
         metavar="PACKAGE",
         default=None,
-        help="with --via clipboard: the app that must be in front",
+        help=(
+            "with --via clipboard: the app that must be in front (default: the"
+            " app in front, read before anything is sent)"
+        ),
     )
     type_.add_argument(
         "--text-stdin",

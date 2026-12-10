@@ -239,6 +239,8 @@ def test_the_cli_json_names_the_route_and_not_the_text(fake_adb, capsys):
         "action",
         "length",
         "via",
+        "package",
+        "package_from",
         "captured_at",
     ]
     assert payload["schema"] == "uiprobe.action/1"
@@ -378,14 +380,15 @@ def test_type_without_via_still_refuses_non_ascii(fake_adb, capsys):
 # --- usage errors, before any contact ---
 
 
-@pytest.mark.usefixtures("android")
-def test_via_needs_a_package(fake_adb, capsys):
+def test_via_without_a_package_takes_the_app_in_front(android, fake_adb, capsys):
+    # no usage error any more: the app in front is read and used as PACKAGE
     code, out, _ = run_cli(
         capsys, fake_adb, "--json", "type", "--via", "clipboard", "x"
     )
-    assert code == 2
-    assert "needs --package" in error_of(out)["message"]
-    assert fake_adb.requests == []
+    assert code == 0
+    payload = json.loads(out)
+    assert (payload["package"], payload["package_from"]) == (SHOP, "foreground")
+    assert shown(android) == "x"
 
 
 @pytest.mark.usefixtures("android")
@@ -463,7 +466,7 @@ def test_wrong_argument_types_are_refused_before_any_contact(fake_adb):
     with pytest.raises(TypeError):
         device.paste_text(5, package=SHOP)  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError):
-        device.paste_text("x", package=None)  # ty: ignore[invalid-argument-type]
+        device.paste_text("x", package=5)  # ty: ignore[invalid-argument-type]
     assert fake_adb.requests == ["host:devices-l"]
 
 
@@ -487,6 +490,7 @@ def test_refused_when_another_app_is_in_front(android, fake_adb, capsys):
         "via": "clipboard",
         "reason": "other_app_in_front",
         "package": "com.example.other",
+        "package_from": "given",
     }
     assert (
         error["message"]
@@ -2103,7 +2107,7 @@ def test_a_known_reason_is_still_kept(device, monkeypatch):
         ("a\nb", SHOP, ValueError),
         ("x", "not a package", ValueError),
         (5, SHOP, TypeError),
-        ("x", None, TypeError),
+        ("x", 5, TypeError),
     ],
 )
 def test_a_validation_error_inside_an_except_block_has_no_context(
@@ -2564,6 +2568,7 @@ def test_a_clock_that_changes_is_a_changed_screen(fake_adb, capsys):
         "via": "clipboard",
         "reason": "screen_changed",
         "package": SHOP,
+        "package_from": "given",
         "clip_cleared": True,
         "step": "paste",
     }

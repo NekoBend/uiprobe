@@ -101,6 +101,10 @@ MAX_HELPER_NOISE: Final = 20
 
 EDIT_TEXT: Final = "android.widget.EditText"
 
+SYSTEM_UI_PACKAGES: Final = frozenset({"com.android.systemui"})
+"""The packages that are never taken as the app in front when `package` is None:
+the system UI (notification shade, lock screen, status bar), not an app."""
+
 _CLEAR_BYTE: Final = b"x"
 _HELPER_ERROR: Final = re.compile(r"error: ([A-Za-z0-9_.$]{1,200})")
 
@@ -115,9 +119,12 @@ class PasteResult(NamedTuple):
 
     ``jar_removed`` is False when the removal of the helper's jar on the device
     could not be confirmed (the text is in the field all the same).
+    ``package`` is the app the text was pasted into: the one given, or, when
+    None was given, the app that was read as in front.
     """
 
     jar_removed: bool
+    package: str
 
 
 class PasteInterrupted(KeyboardInterrupt):
@@ -222,6 +229,8 @@ class _PasteState:
     dump_start: float = 0.0  # when the latest dump was asked for
     guard_text: str = ""  # the field's text in the first check
     baseline_changed: bool = False  # the field's text changed before the key
+    package: str = ""  # the app the paste is for, once it is known
+    package_from: str = "given"  # or "foreground": read as the app in front
 
 
 class _Outcome(NamedTuple):
@@ -418,6 +427,7 @@ _KEPT_DETAILS: Final = frozenset(
         "via",
         "step",
         "package",
+        "package_from",
         "count",
         "not_edit_text",
         "helper_error",
@@ -462,8 +472,15 @@ def _fixed_error(error: UiprobeError) -> UiprobeError:
 class _ClipboardMixin(_DeviceState):
     """Pasting text through the device clipboard."""
 
-    def paste_text(self, text: str, *, package: str) -> PasteResult:
+    def paste_text(self, text: str, *, package: str | None) -> PasteResult:
         """Enter `text` into the focused field of `package` by pasting it.
+
+        With `package` None, the app in front is read once, before anything is
+        sent (the read that checks a given `package`), and used as `package`
+        for every later check, exactly as if it had been given. Nothing is sent
+        when that read does not name an app by a valid package name (none,
+        unknown, ambiguous: ``foreground_unknown``) or names the system UI
+        (``system_ui_in_front``, see `SYSTEM_UI_PACKAGES`).
 
         Unlike `type_text` this takes any text of 1 to 1000 characters
         (control characters, line breaks, text direction controls and broken
@@ -494,10 +511,12 @@ class _ClipboardMixin(_DeviceState):
 
         Returns:
             A `PasteResult`. ``jar_removed`` False means the removal of the
-            jar was not confirmed although the text was pasted and checked.
+            jar was not confirmed although the text was pasted and checked;
+            ``package`` is the app the text went into.
 
         Raises:
-            TypeError: `text` or `package` is not a str.
+            TypeError: `text` is not a str, or `package` is neither a str nor
+                None.
             ValueError: `package` is not a package name, or `text` is empty,
                 longer than 1000 characters or has a character that is not
                 pasted (`TextNotTypedError`; nothing is sent).
@@ -505,7 +524,11 @@ class _ClipboardMixin(_DeviceState):
                 was sent when ``details`` has no ``step``):
                 ``details["reason"]`` is ``other_app_in_front``,
                 ``no_focused_field``, ``several_focused_fields``,
-                ``password_field`` or, right before the key, ``focus_changed``.
+                ``password_field``, ``foreground_unknown``,
+                ``system_ui_in_front`` or, right before the key,
+                ``focus_changed``. ``details["package_from"]`` is ``given`` or
+                ``foreground``, next to ``details["package"]`` (which
+                ``foreground_unknown`` does not have).
             InputFailedError: ``details["step"]`` is ``build``, ``push``,
                 ``set_clip``, ``paste``, ``clear`` or ``verify`` and
                 ``details["reason"]`` says why. ``text_cut`` (with
@@ -528,7 +551,8 @@ class _ClipboardMixin(_DeviceState):
         """
         try:
             plain = _clipboard_text(text)
-            wanted = str.__str__(check_package(package))  # a plain str
+            # a plain str, or None for the app in front
+            wanted = None if package is None else str.__str__(check_package(package))
             jar = self._helper_jar()
         except (TypeError, ValueError, UiprobeError) as invalid:
             # nothing was sent; leave without the caller's exception as context
@@ -546,10 +570,15 @@ class _ClipboardMixin(_DeviceState):
             failure = self._interrupted_report(interrupt, state)
         if failure is not None:
             _raise_detached(failure)
-        return PasteResult(state.jar_removed)
+        return PasteResult(state.jar_removed, state.package)
 
-    def _route(self, text: str, package: str, jar: bytes, state: _PasteState) -> None:
-        """The whole route: pin, guard, steps, clean-up, check."""
+    def _route(
+        self, text: str, wanted: str | None, jar: bytes, state: _PasteState
+    ) -> None:
+        """The whole route: pin, guard, steps, clean-up, check.
+
+        `wanted` None means the app in front, read by the guard.
+        """
         state.deadline = self._clock() + ROUTE_LIMIT
         self.pin_transport()
         pinned = self.pinned_identity
@@ -559,7 +588,8 @@ class _ClipboardMixin(_DeviceState):
                 " proven later and the helper is not sent; nothing was sent"
             )
             raise InputFailedError(msg, details=_details(reason="no_boot_id"))
-        before = self._guard(package, state)
+        before = self._guard(wanted, state)
+        package = state.package
         state.guard_text = before.element.text
         fresh = before
         try:
@@ -608,12 +638,23 @@ class _ClipboardMixin(_DeviceState):
                 msg, details=_details(step="build", reason="helper_not_pinned")
             ) from None
 
-    def _guard(self, package: str, state: _PasteState) -> _Field:
-        """Read the screen once; refuse unless the paste has one safe target."""
+    def _guard(self, wanted: str | None, state: _PasteState) -> _Field:
+        """Read the screen once; refuse unless the paste has one safe target.
+
+        The app in front is read once. With `wanted` None that read is the
+        package (`state.package_from` becomes ``foreground``), refused unless
+        it is a valid package name and not the system UI; every check after it
+        is the one a given package gets.
+        """
         self._time(state)
-        if self.foreground() != package:
-            raise _refusal("other_app_in_front", package, late=False)
-        return self._read_field(package, late=False, state=state)
+        front = self.foreground()
+        if wanted is None:
+            state.package_from = "foreground"
+            wanted = _front_package(front)
+        state.package = wanted
+        if front != wanted:
+            raise _refusal("other_app_in_front", wanted, late=False)
+        return self._read_field(wanted, late=False, state=state)
 
     def _read_field(self, package: str, *, late: bool, state: _PasteState) -> _Field:
         """The window with focus, a fresh dump, the window again, the activity.
@@ -978,6 +1019,8 @@ class _ClipboardMixin(_DeviceState):
                 msg, details=_details(step=state.step, reason="deadline")
             )
         fixed = _fixed_error(error)
+        if isinstance(fixed, ElementNotFoundError):
+            fixed.details = _with_origin(fixed.details, state.package_from)
         details = fixed.details
         details.setdefault("command", "type")
         details.setdefault("via", "clipboard")
@@ -1437,6 +1480,8 @@ def _owns(window: FocusedWindow | None, package: str) -> bool:
 
 _REFUSALS: Final = {
     "other_app_in_front": "{package} is not the app in front",
+    "foreground_unknown": "the app in front could not be told",
+    "system_ui_in_front": "the system UI is in front, not an app",
     "no_focused_field": "no element has input focus in the dump",
     "several_focused_fields": "several elements have input focus in the dump",
     "password_field": "the focused field is a password field",
@@ -1449,13 +1494,43 @@ _REFUSALS: Final = {
 }
 
 
+def _front_package(front: str | None) -> str:
+    """The app in front as the package of a paste, or the refusal.
+
+    ``foreground_unknown`` when the read named none, or a name that is not a
+    valid package name (it is not shown); ``system_ui_in_front`` for one of
+    `SYSTEM_UI_PACKAGES`.
+    """
+    try:
+        package = str.__str__(check_package(front))
+    except (TypeError, ValueError):
+        raise _refusal("foreground_unknown", None, late=False) from None
+    if package in SYSTEM_UI_PACKAGES:
+        raise _refusal("system_ui_in_front", package, late=False)
+    return package
+
+
+def _with_origin(details: dict[str, object], origin: str) -> dict[str, object]:
+    """`details` with ``package_from`` (`origin`) right after ``package``, or
+    at the end when there is no ``package``."""
+    out: dict[str, object] = {}
+    for key, value in details.items():
+        if key != "package_from":
+            out[key] = value
+        if key == "package":
+            out["package_from"] = origin
+    out.setdefault("package_from", origin)
+    return out
+
+
 def _refusal(
-    reason: str, package: str, *, late: bool, **extra: object
+    reason: str, package: str | None, *, late: bool, **extra: object
 ) -> ElementNotFoundError:
     """The refusal `reason`: before anything is sent, or (`late`) before the key.
 
-    Fixed words and numbers only. The message of `no_focused_field` says so
-    when the focused element is not an EditText (``not_edit_text``).
+    Fixed words and numbers only, and `package` (left out when None). The
+    message of `no_focused_field` says so when the focused element is not an
+    EditText (``not_edit_text``).
     """
     what = _REFUSALS[reason].format(package=package)
     if extra.get("not_edit_text"):
@@ -1466,7 +1541,9 @@ def _refusal(
     if reason == "screen_changed":
         end += "; try again on a still screen, or use plain uiprobe type for ASCII text"
     kept = {k: v for k, v in extra.items() if k != "unknown"}
-    details = _details(reason=reason, package=package, **kept)
+    if package is not None:
+        kept = {"package": package, **kept}
+    details = _details(reason=reason, **kept)
     return ElementNotFoundError(f"{what}; {end}", details=details)
 
 
