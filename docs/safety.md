@@ -106,7 +106,7 @@ Accepted limit, as for every relaunch on main: the force-stop goes out on the tr
 
 Limits that remain:
 
-- As for main's relaunch, `am force-stop` and `am start -W` are sent without `--user`: uiprobe does not choose the Android user they apply to, so which users Android stops or starts the app for is Android's default (with a work profile, an instance of the app there may be stopped too).
+- As for every relaunch, `am force-stop` and `am start -W` are sent without `--user`. Android's `am` shell treats a force-stop without `--user` as one for all users and a start without it as one for the current user, so on a device with a work profile that holds the same app, the instance there may be stopped too (whether Android then stops it was not confirmed).
 - The window with input focus is read before and after each dump: a window that changes and changes back while one dump runs is not seen.
 
 
