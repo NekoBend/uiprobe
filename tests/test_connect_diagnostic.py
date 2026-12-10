@@ -208,3 +208,37 @@ def test_a_mocked_socket_is_never_asked_for_its_state(monkeypatch) -> None:
     text = _section()
     assert text is not None
     assert "socket_state" not in text
+
+
+def _three_waits_then_timeout(sock, address, timeout) -> None:
+    """A connect that waits three times on the default selector, then times out."""
+    del sock, address, timeout
+    with selectors.DefaultSelector() as selector:
+        for _ in range(3):
+            selector.select(0)
+    raise TimeoutError("timed out")
+
+
+def test_the_waits_are_counted_on_the_default_selector(monkeypatch) -> None:
+    monkeypatch.setattr(
+        connect_diagnostic, "_original_connect", _three_waits_then_timeout
+    )
+    with socket.socket() as sock, pytest.raises(TimeoutError):
+        adb._connect_sliced(sock, ("127.0.0.1", 1), 0.1)
+    text = _section()
+    assert text is not None
+    assert " select_slices=3 " in text
+
+
+def test_waits_on_a_selector_a_test_put_in_are_not_reported(monkeypatch) -> None:
+    # A test's own selector factory is not counted: no count beats a wrong 0.
+    plain = selectors.SelectSelector
+    monkeypatch.setattr(selectors, "DefaultSelector", plain)
+    monkeypatch.setattr(
+        connect_diagnostic, "_original_connect", _three_waits_then_timeout
+    )
+    with socket.socket() as sock, pytest.raises(TimeoutError):
+        adb._connect_sliced(sock, ("127.0.0.1", 1), 0.1)
+    text = _section()
+    assert text is not None
+    assert "select_slices" not in text

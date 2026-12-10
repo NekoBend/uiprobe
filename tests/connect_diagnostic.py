@@ -6,7 +6,8 @@ module tells the possible causes apart when it happens again:
 
 * the number of 0.25 s waits (`uiprobe.adb.WAIT_SLICE`) the connect made: about
   one per slice of the timeout means the process kept running, one or two over
-  the whole timeout means it was paused;
+  the whole timeout means it was paused (left out when a test put in its own
+  selector, whose waits are not counted);
 * the TCP state of the pending socket (Linux ``TCP_INFO``): ``SYN_SENT`` with
   retransmits means the kernel dropped the SYN;
 * the fake listener's accept queue and its limit, the kernel's listen-drop,
@@ -151,12 +152,16 @@ def _timed_connect(
     global _baseline
     if _baseline is None:
         _baseline = _guarded(_netstat, {})
+    # A test may have put its own selector in; its waits are not counted, and
+    # no count is reported rather than a wrong 0.
+    counted = selectors.DefaultSelector is _CountingSelector
     started = _perf_counter()
     _local.counting, _local.slices = True, 0
     try:
         _original_connect(sock, address, timeout)
     except TimeoutError:
-        elapsed, slices = _perf_counter() - started, _local.slices
+        elapsed = _perf_counter() - started
+        slices = _local.slices if counted else None
         _local.counting = False
         _guarded(lambda: _capture(sock, address, timeout, elapsed, slices), None)
         raise
@@ -213,13 +218,11 @@ def _capture(
     address: tuple[str, int] | tuple[str, int, int, int],
     timeout: float,
     elapsed: float,
-    slices: int,
+    slices: int | None,
 ) -> None:
-    fields: dict[str, Value] = {
-        "elapsed_s": elapsed,
-        "timeout_s": float(timeout),
-        "select_slices": slices,
-    }
+    fields: dict[str, Value] = {"elapsed_s": elapsed, "timeout_s": float(timeout)}
+    if slices is not None:
+        fields["select_slices"] = slices
     fields.update(_guarded(lambda: _client_info(sock), {}))
     if address[0] == "127.0.0.1":
         fields.update(_guarded(lambda: _server_fields(address[1]), {}))
