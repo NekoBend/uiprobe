@@ -1118,6 +1118,9 @@ class RunWriter:
         """
         number = _check_action_id(action_id)
         screen_id = _check_screen_id(screen.screen_id)
+        if any(e.package and e.package != screen.package for e in screen.elements):
+            msg = "a refused read must hold no node of another package"
+            raise ValueError(msg)
         with self.critical():
             self._check_usable()
             reason = self._unsent_reasons.get(number)

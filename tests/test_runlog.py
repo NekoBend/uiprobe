@@ -2085,6 +2085,24 @@ def test_a_not_sent_end_line_refuses_a_destination(tmp_path, kwargs):
         writer.write_transition_end(1, not_sent="stopped", **kwargs)
 
 
+def test_the_writer_refuses_a_refused_read_with_a_node_of_another_package(tmp_path):
+    writer = make(tmp_path)
+    read = make_screen(labels=("OK", "Later"))
+    foreign = replace(read.elements[1], package="com.android.systemui")
+    read = replace(read, elements=(read.elements[0], foreign))
+    writer.write_screen(make_screen())
+    writer.write_transition_start(1, "tap", read.screen_id, None, (5, 5))
+    writer.write_transition_end(1, not_sent="changed_before_press")
+    with pytest.raises(ValueError, match="another package"):
+        writer.write_refused_read(1, read)
+    writer.finish("exhausted", screens=1, actions=1)
+    folder = tmp_path / "run"
+    assert not (folder / "screens" / "refused-1.json").exists()
+    assert not (folder / "refused.jsonl").exists() or not (
+        folder / "refused.jsonl"
+    ).read_text(encoding="utf-8")
+
+
 def test_a_refused_read_is_a_screen_file_and_a_line_that_names_it(tmp_path):
     writer = make(tmp_path)
     read = make_screen(labels=("OK", "Later"))
