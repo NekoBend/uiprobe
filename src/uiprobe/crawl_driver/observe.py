@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from uiprobe.crawl import Observation, Tap, _ids_unique
-from uiprobe.crawl_driver.constants import INTERRUPTED
+from uiprobe.crawl import Observation, Scroll, Tap, _ids_unique
+from uiprobe.crawl_driver.constants import INTERRUPTED, NOT_SENT_RECONNECTED
 from uiprobe.crawl_driver.helpers import (
     _Ended,
     _hide_password_notes,
@@ -17,6 +17,7 @@ from uiprobe.errors import DumpError, ScreenshotFailedError
 from uiprobe.guards import _WORD_REASONS
 
 if TYPE_CHECKING:
+    from uiprobe.crawl import Action
     from uiprobe.model import Element, Screen
 
 
@@ -129,6 +130,44 @@ class _ObserveMixin(_RunState):
             reads.append((scrolled, screen.elements))
         if first and self.screenshots:
             self.take_screenshot(screen, epoch)
+
+    def keep_refused_read(
+        self, action: Action, action_id: int, reason: str, seen: _Seen | None
+    ) -> bool:
+        """Keep the gate's read that refused a tap or scroll, after the
+        action's ``not_sent`` end line (`RunWriter.write_refused_read`);
+        return whether it was kept.
+
+        It only writes what the gate has read already: nothing is read from
+        the device, no screenshot is asked for (one taken now would not show
+        the read), and nothing the gate decided changes. Nothing is kept for
+        any other action, for a gate that ended for `stop` or the time limit
+        (it hands on no read), for a dump that failed (nothing was read), for
+        ``device_reconnected`` or when anything happened to the pin since the
+        gate's reads began (the reads may be mixed), and for a read that is
+        not wholly a screen of the app: it must pass the test of every screen
+        file (`on_target`: the dump's package and the foreground are the app,
+        or one package of `Policy.also_target`) and, stricter than that test,
+        every node of the dump must be of that same package, so a node of
+        another package (a SystemUI panel drawn into the app's hierarchy) is
+        never kept this way.
+        """
+        if (
+            not isinstance(action, Tap | Scroll)
+            or seen is None
+            or reason == NOT_SENT_RECONNECTED
+        ):
+            return False
+        screen = seen.observation.screen
+        if (
+            screen is None
+            or not self.on_target(screen, seen.observation.foreground)
+            or any(e.package != screen.package for e in screen.elements)
+            or self.device.pin_epoch != self.gate_epoch
+        ):
+            return False
+        self.writer.write_refused_read(action_id, screen)
+        return True
 
     def take_screenshot(self, screen: Screen, epoch: int) -> None:
         """Take and write the image of a screen that was just written."""
