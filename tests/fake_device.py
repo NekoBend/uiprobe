@@ -423,7 +423,7 @@ class FakeAndroid:
     # Admitted only by a device made with ``vibrator=True``.
     _VIBRATE_TEMPLATE = (
         "nl=$(echo; echo .); nl=${nl%.};"
-        ' sdk=$(getprop ro.build.version.sdk; echo ".$?");'
+        ' sdk=$(getprop ro.build.version.sdk 2>/dev/null; echo ".$?");'
         ' case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac;'
         ' case "$sdk" in'
         " 2[6-8]) echo uiprobe-api:$sdk; CAPPED;;"
@@ -1365,7 +1365,9 @@ class FakeAndroid:
         command implementation.``, exit status 0); ``vibrator_manager`` exists
         from API 31, where ``vibrator`` is gone (``Can't find service``, exit
         status 20; API 24 prints it without the ``cmd: `` prefix); ``-B`` is
-        listed from API 33. Not captured: API 27, 29 and 34, which lie between
+        listed from API 33. API 26 to 28 refuse more than 200 ms (seen on API
+        26 and 28, exit status 255; the stack trace after the message is not
+        modelled). Not captured: API 27, 29 and 34, which lie between
         captures with the same syntax and are assumed to match them; API 25,
         assumed to be API 24 (no ``vibrator`` command); API 32, assumed to be
         API 31 (no ``-B``). Assumed, not captured: what a vibration that ran
@@ -1381,6 +1383,12 @@ class FakeAndroid:
             return f"{prefix}Can't find service: {service}\n", 20
         if "-B" in words and self.api < 33:
             return "Error: Unknown option: -B\n", 255
+        if service == "vibrator" and self.api <= 28 and int(words[3]) > 200:
+            return (
+                "\nException occurred while executing:\n"
+                "java.lang.IllegalArgumentException: maximum duration is 200\n",
+                255,
+            )
         self.inputs.append(Input("vibrate", tuple(words), self.stack[-1]))
         return "", None
 

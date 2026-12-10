@@ -150,6 +150,26 @@ def test_api_26_to_28_refuse_more_than_200_ms_on_the_device(fake_adb, api, ms):
     assert android.inputs == []
 
 
+def test_a_service_that_limits_refuses_what_its_level_line_allows(fake_adb):
+    # The device names API 29, but its vibrator service is the API 28 one:
+    # the service refuses 201 ms, and nothing is recorded as vibrated.
+    android = make_android(fake_adb, 28)
+    android.props["ro.build.version.sdk"] = "29"
+    with pytest.raises(InputFailedError) as info:
+        Device(adb_server=fake_adb.address).vibrate(201)
+    assert info.value.details == {
+        "command": "vibrate",
+        "duration_ms": 201,
+        "api_level": 29,
+        "exit_status": 255,
+        "reason": "exit_status",
+        "output": "Exception occurred while executing:\n"
+        "java.lang.IllegalArgumentException: maximum duration is 200",
+    }
+    assert android.inputs == []
+    assert log(fake_adb) == one_request(201)
+
+
 @pytest.mark.parametrize("api", [29, 30])
 def test_api_29_and_30_have_no_limit(fake_adb, api):
     android = make_android(fake_adb, api)
@@ -306,19 +326,23 @@ def _octal(text: str) -> str:
 
 
 def run_in_sh(
-    directory: Path, printed: str, status: int, ms: int
+    directory: Path, printed: str, status: int, ms: int, noise: str = ""
 ) -> tuple[bytes, list[str]]:
     """Run the generated script for `ms` ms with ``/bin/sh -c``, as the adb shell
     service runs a command; return its output and the ``cmd`` runs.
 
-    The only programs it can find are two stand-ins in `directory`:
-    ``getprop`` prints `printed` and exits with `status`; ``cmd`` writes its
+    The script is first checked against the fake's typed-out request for
+    `ms`, and only that checked text runs. Its error output joins its standard
+    output, as in the reply of the ``shell:`` service. The only programs it can
+    find are two stand-ins in `directory`: ``getprop`` writes `noise` to its
+    error output, prints `printed` and exits with `status`; ``cmd`` writes its
     arguments, each in brackets, as one line of a log, and exits with 0.
     """
     log_file = directory.parent / "cmd.log"
     stand_ins = {
         "getprop": (
             '[ "$*" = ro.build.version.sdk ] || exit 99\n'
+            f"printf '{_octal(noise)}' >&2\n"
             f"printf '{_octal(printed)}'\nexit {status}\n"
         ),
         "cmd": f"printf '[%s]' \"$@\" >> {shlex.quote(str(log_file))}\n"
@@ -328,15 +352,17 @@ def run_in_sh(
         path = directory / name
         path.write_text("#!/bin/sh\n" + body, encoding="ascii")
         path.chmod(0o755)
+    checked = _vibrate_script(ms)
+    assert checked == FakeAndroid.vibrate_request(ms)
     done = subprocess.run(
-        ["/bin/sh", "-c", _vibrate_script(ms)],
+        ["/bin/sh", "-c", checked],
         env={"PATH": str(directory)},
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
         check=False,
         timeout=30,
     )
     assert done.returncode == 0
-    assert done.stderr == b""
     runs = (
         log_file.read_text(encoding="ascii").splitlines() if log_file.exists() else []
     )
@@ -383,10 +409,13 @@ OVER = b"uiprobe-vibrate:duration_over_limit\n"
         ("33\r\n", 0, 500, UNKNOWN, []),
     ],
 )
+@pytest.mark.parametrize("noise", ["", "getprop: failed\n"])
 def test_the_generated_script_in_the_local_shell(
-    local_sh, fake_adb, printed, status, ms, output, runs
+    local_sh, fake_adb, printed, status, ms, output, runs, noise
 ):
-    assert run_in_sh(local_sh, printed, status, ms) == (output, runs)
+    # A getprop that writes to its error output, failing or not, adds nothing
+    # to the reply.
+    assert run_in_sh(local_sh, printed, status, ms, noise) == (output, runs)
     # The same reply, from the device, is read as the script means it.
     android = make_android(fake_adb, 33)
     android.override(re.compile(r"^nl="), output)

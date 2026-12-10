@@ -114,10 +114,13 @@ _API_LINE: Final = re.compile(rf"{_API_MARKER}(0|[1-9][0-9]{{0,2}})")
 # substitution would drop them) and appends the exit status; the value is
 # used only when it ends in ``$nl.0`` (``$nl``: one line feed, made the same
 # way from ``echo``), and then with that suffix removed. Anything else empties
-# it, so it matches no level pattern. Listed in `_CHANGING_COMMANDS`.
+# it, so it matches no level pattern. ``getprop``'s error output is
+# discarded: the ``shell:`` service sends it in the same stream as the rest,
+# where a failed read's message would make the reply unreadable. Listed in
+# `_CHANGING_COMMANDS`.
 _SCRIPT_START: Final = (
     "nl=$(echo; echo .); nl=${nl%.};"
-    ' sdk=$(getprop ro.build.version.sdk; echo ".$?");'
+    ' sdk=$(getprop ro.build.version.sdk 2>/dev/null; echo ".$?");'
     ' case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac;'
     ' case "$sdk" in '
 )
