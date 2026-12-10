@@ -118,6 +118,7 @@ def sent_nothing(fake_adb, android) -> None:
     assert android.helper_starts == 0
     assert android.clipboard is None
     assert not [c for _, _, c in fake_adb.commands if "uiprobe-clip" in c]
+    assert android.inputs == []  # no key, tap or text either
 
 
 def only_listed(fake_adb) -> None:

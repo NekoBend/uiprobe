@@ -34,14 +34,22 @@ from uiprobe.errors import ElementNotFoundError
 SYSTEM_UI = "com.android.systemui"
 
 
-def make(fake_adb, screens: tuple[Screen, ...] | None = None) -> FakeAndroid:
+def make(
+    fake_adb,
+    screens: tuple[Screen, ...] | None = None,
+    *,
+    serial: str = SERIAL,
+    transport_id: int = 7,
+    focused_app_line: bool = True,
+) -> FakeAndroid:
     return FakeAndroid(
         fake_adb,
-        SERIAL,
+        serial,
         screens or form(query(), El((10, 10, 300, 60), text="Title")),
         start="main",
         clipboard=True,
-        transport_id=7,
+        transport_id=transport_id,
+        focused_app_line=focused_app_line,
     )
 
 
@@ -54,13 +62,38 @@ def given_argv(*extra: str) -> list[str]:
     return ["type", "--via", "clipboard", "--package", SHOP, *extra, JAPANESE]
 
 
-def services(fake_adb, start: int) -> list[str]:
+IDENTITY = (
+    "shell:getprop ro.kernel.qemu; getprop ro.serialno;"
+    ' getprop ro.build.fingerprint; echo "$(cat /proc/sys/kernel/random/boot_id'
+    ' 2>/dev/null)"'
+)
+
+
+def services(fake_adb, start: int = 0) -> list[str]:
     """The shell, exec and sync requests from `start`, with dump names fixed."""
     return [
         re.sub(r"uiprobe-[0-9a-f]{16}", "uiprobe-<id>", r)
         for r in fake_adb.requests[start:]
         if r.split(":")[0] in {"shell", "exec", "sync"}
     ]
+
+
+def commands_of(fake_adb, serial: str) -> list[tuple[str, str]]:
+    """The commands one device received, in order, with dump names fixed."""
+    return [
+        (kind, re.sub(r"uiprobe-[0-9a-f]{16}", "uiprobe-<id>", command))
+        for who, kind, command in fake_adb.commands
+        if who == serial
+    ]
+
+
+def only_read_the_front(fake_adb, android: FakeAndroid, *reads: str) -> None:
+    """Fail unless the device got the identity read and exactly `reads` (the
+    read of the app in front), and nothing else: no push, helper, dump or input.
+    """
+    sent_nothing(fake_adb, android)
+    assert services(fake_adb) == [IDENTITY, *reads]
+    assert android.dumps == 0
 
 
 # --- the app in front is PACKAGE ---
@@ -88,18 +121,35 @@ def test_with_package_the_line_is_unchanged(fake_adb, capsys):
 
 
 def test_the_foreground_route_sends_what_the_package_route_sends(fake_adb):
-    android = make(fake_adb)
-    start = len(fake_adb.requests)
-    result = Device(adb_server=fake_adb.address).paste_text("ab", package=None)
-    from_front = services(fake_adb, start)
-    start = len(fake_adb.requests)
-    given = Device(adb_server=fake_adb.address).paste_text("cd", package=SHOP)
+    # two equivalent fresh devices, the same text; one without a package
+    other = "emulator-5556"
+    front = make(fake_adb)
+    given = make(fake_adb, serial=other, transport_id=9)
+    from_front = Device(SERIAL, adb_server=fake_adb.address).paste_text(
+        JAPANESE, package=None
+    )
+    from_given = Device(other, adb_server=fake_adb.address).paste_text(
+        JAPANESE, package=SHOP
+    )
+    assert from_front == from_given == PasteResult(jar_removed=True, package=SHOP)
     # the foreground is read once, the same read the package check makes;
-    # nothing is added and nothing is left out
-    assert from_front == services(fake_adb, start)
-    assert result == PasteResult(jar_removed=True, package=SHOP)
-    assert given == PasteResult(jar_removed=True, package=SHOP)
-    assert shown(android) == "abcd"
+    # nothing is added and nothing is left out: the same commands ...
+    assert commands_of(fake_adb, SERIAL) == commands_of(fake_adb, other)
+    assert commands_of(fake_adb, SERIAL)
+    # ... the same pushed file (bytes, mode, time) ...
+    pushes = [
+        [(p.path, p.mode, p.data, p.mtime) for p in fake_adb.pushes if p.serial == s]
+        for s in (SERIAL, other)
+    ]
+    assert pushes[0] == pushes[1]
+    assert len(pushes[0]) == 1
+    assert front.pushed == given.pushed
+    # ... and the same clipboard events, helper starts and result
+    assert front.clipboard_log == given.clipboard_log == ["set", "paste", "cleared"]
+    assert front.helper_starts == given.helper_starts == 1
+    assert (front.clipboard, given.clipboard) == ("", "")
+    assert shown(front) == shown(given) == JAPANESE
+    assert [i.kind for i in front.inputs] == [i.kind for i in given.inputs] == ["key"]
 
 
 def test_package_is_still_keyword_only_and_required_in_python(fake_adb):
@@ -282,8 +332,8 @@ def test_an_app_in_front_that_cannot_be_told_sends_nothing(fake_adb, capsys):
     }
     assert error["message"] == "the app in front could not be told; nothing was sent"
     assert "a.b" not in json.dumps(error)  # nothing the device printed
-    sent_nothing(fake_adb, android)
-    assert android.dumps == 0  # refused on the one read, before any dump
+    # refused on the one read, before any dump
+    only_read_the_front(fake_adb, android, "shell:dumpsys window")
 
 
 def test_with_package_an_unknown_front_is_still_other_app_in_front(fake_adb, capsys):
@@ -295,22 +345,20 @@ def test_with_package_an_unknown_front_is_still_other_app_in_front(fake_adb, cap
 
 
 def test_no_app_in_front_sends_nothing(fake_adb, capsys):
-    android = FakeAndroid(
-        fake_adb,
-        SERIAL,
-        form(query()),
-        start="main",
-        clipboard=True,
-        transport_id=7,
-        focused_app_line=False,
-    )
-    android.extra_dumpsys["activity activities"] = (
-        "  ResumedActivity: ActivityRecord{2 u0 x.y/.Z t4}\n"
-    )
+    # neither source names an app: no mFocusedApp line in the window dump, and
+    # the activity dump it falls back to is empty
+    android = make(fake_adb, focused_app_line=False)
+    android._dumpsys_activities = lambda: ""
     error = refusal(capsys, fake_adb, front_argv())
-    assert error["details"]["reason"] == "foreground_unknown"
-    assert "package" not in error["details"]
-    sent_nothing(fake_adb, android)
+    assert error["details"] == {
+        "command": "type",
+        "via": "clipboard",
+        "reason": "foreground_unknown",
+        "package_from": "foreground",
+    }
+    only_read_the_front(
+        fake_adb, android, "shell:dumpsys window", "shell:dumpsys activity activities"
+    )
 
 
 def test_a_front_that_is_not_a_package_name_is_not_used(fake_adb, capsys):
@@ -322,9 +370,19 @@ def test_a_front_that_is_not_a_package_name_is_not_used(fake_adb, capsys):
         ),
     )
     error = refusal(capsys, fake_adb, front_argv())
-    assert error["details"]["reason"] == "foreground_unknown"
-    assert "shop" not in error["message"]
-    sent_nothing(fake_adb, android)
+    assert error == {
+        "code": "element_not_found",
+        "message": "the app in front could not be told; nothing was sent",
+        "details": {
+            "command": "type",
+            "via": "clipboard",
+            "reason": "foreground_unknown",
+            "package_from": "foreground",
+        },
+    }
+    assert "package" not in error["details"]
+    assert "shop" not in json.dumps(error)
+    only_read_the_front(fake_adb, android, "shell:dumpsys window")
 
 
 def test_the_system_ui_in_front_sends_nothing(fake_adb, capsys):
@@ -347,8 +405,7 @@ def test_the_system_ui_in_front_sends_nothing(fake_adb, capsys):
     assert error["message"] == (
         "the system UI is in front, not an app; nothing was sent"
     )
-    sent_nothing(fake_adb, android)
-    assert android.dumps == 0
+    only_read_the_front(fake_adb, android, "shell:dumpsys window")
 
 
 def test_from_python_an_unknown_front_is_the_same_refusal(fake_adb):
@@ -357,7 +414,7 @@ def test_from_python_an_unknown_front_is_the_same_refusal(fake_adb):
         Device(adb_server=fake_adb.address).paste_text("x", package=None)
     assert caught.value.details["reason"] == "foreground_unknown"
     assert caught.value.__context__ is None
-    sent_nothing(fake_adb, android)
+    only_read_the_front(fake_adb, android, "shell:dumpsys window")
 
 
 # --- usage and help ---
