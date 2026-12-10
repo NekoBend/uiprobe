@@ -149,6 +149,9 @@ class _SendMixin(_RunState):
                 else None
             )
             self.end_not_sent(action_id, reason, details)
+            # After the end line, so an interrupt in this write leaves the
+            # action closed as not sent.
+            self.keep_refused_read(action, action_id, reason, seen)
             if reason == NOT_SENT_RECONNECTED and not isinstance(action, Launch):
                 # Nothing was sent and nothing about the screen is known: the
                 # engine takes the action back and decides again on a fresh

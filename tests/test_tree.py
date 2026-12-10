@@ -2203,6 +2203,19 @@ def test_a_file_that_passes_shows_its_results(tmp_path, capsys):
     assert out.splitlines() == FULL_TEXT
 
 
+def test_a_kept_refused_read_changes_nothing_in_the_tree(tmp_path, capsys):
+    # Action 10, the tap on Blocked, was closed as not sent: its refused read
+    # (screens/refused-10.json and a line of refused.jsonl) is not read.
+    folder = full_run(tmp_path, finish=False)
+    folder.writer.write_refused_read(10, home_screen())
+    folder.finish()
+    assert (folder.path / "screens" / "refused-10.json").is_file()
+    assert (folder.path / "refused.jsonl").is_file()
+    code, out, err = run_tree(capsys, str(folder.path))
+    assert (code, err) == (0, "")
+    assert out.splitlines() == FULL_TEXT
+
+
 def _replay_run(tmp_path: Path, *, replay: bool) -> Folder:
     """A run whose Network row is pressed again after a relaunch, as a path
     replay (or the same run with that tap written as an ordinary one)."""
