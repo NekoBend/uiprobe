@@ -4,6 +4,7 @@ connect to a fake adb server reports, and that it reports nothing else."""
 from __future__ import annotations
 
 import contextlib
+import errno
 import gc
 import pathlib
 import re
@@ -263,12 +264,33 @@ def test_a_mocked_socket_is_never_asked_for_its_state(monkeypatch) -> None:
 
 
 def _three_waits_then_timeout(sock, address, timeout) -> None:
-    """A connect that waits three times on the default selector, then times out."""
+    """A connect that waits three times on the default selector, then times out.
+
+    It waits on a listening socket nothing connects to: Winsock refuses a
+    select with no socket in it, and a socket pair is made with a loopback
+    connect on Windows, which the network guard refuses.
+    """
     del sock, address, timeout
-    with selectors.DefaultSelector() as selector:
+    quiet = socket.create_server(("127.0.0.1", 0))
+    with quiet, selectors.DefaultSelector() as selector:
+        selector.register(quiet, selectors.EVENT_READ)
         for _ in range(3):
             selector.select(0)
     raise TimeoutError("timed out")
+
+
+def test_the_waiting_connect_never_waits_on_an_empty_selector(monkeypatch) -> None:
+    # Winsock refuses a select with no socket in it (WSAEINVAL): the
+    # stand-in connect must wait on a socket, or the timeout never comes.
+    class Winsock(connect_diagnostic._CountingSelector):
+        def select(self, timeout=None) -> list[tuple[selectors.SelectorKey, int]]:
+            if not self.get_map():
+                raise OSError(errno.EINVAL, "no socket to wait on")
+            return super().select(timeout)
+
+    monkeypatch.setattr(selectors, "DefaultSelector", Winsock)
+    with socket.socket() as sock, pytest.raises(TimeoutError):
+        _three_waits_then_timeout(sock, ("127.0.0.1", 1), 0.1)
 
 
 def test_the_waits_are_counted_on_the_default_selector(monkeypatch) -> None:
