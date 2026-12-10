@@ -43,6 +43,11 @@ def _section(*, failed: bool = True) -> str | None:
     return text
 
 
+def _fields(text: str) -> dict[str, str]:
+    """The ``name=value`` fields of the report's first line."""
+    return dict(_FIELD.findall(text.splitlines()[0]))
+
+
 def _check_only_allowed(text: str, port: int) -> dict[str, str]:
     """Every line is the field line, a thread name or a frame; return the fields."""
     first, *rest = text.splitlines()
@@ -271,7 +276,22 @@ def test_the_waits_are_counted_on_the_default_selector(monkeypatch) -> None:
         adb._connect_sliced(sock, ("127.0.0.1", 1), 0.1)
     text = _section()
     assert text is not None
-    assert " select_slices=3 " in text
+    assert _fields(text)["select_slices"] == "3"
+
+
+def test_the_waits_are_counted_without_tcp_info_or_proc(monkeypatch) -> None:
+    # As on Windows and macOS: the wait count is the last field of the line.
+    monkeypatch.setattr(connect_diagnostic, "tcp_info", lambda _sock: None)
+    monkeypatch.setattr(connect_diagnostic, "_netstat", dict)
+    monkeypatch.setattr(connect_diagnostic, "_time_wait_count", lambda: None)
+    monkeypatch.setattr(
+        connect_diagnostic, "_original_connect", _three_waits_then_timeout
+    )
+    with socket.socket() as sock, pytest.raises(TimeoutError):
+        adb._connect_sliced(sock, ("127.0.0.1", 1), 0.1)
+    text = _section()
+    assert text is not None
+    assert _fields(text)["select_slices"] == "3"
 
 
 def test_waits_on_a_selector_a_test_put_in_are_not_reported(monkeypatch) -> None:
