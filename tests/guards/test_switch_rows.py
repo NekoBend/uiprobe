@@ -19,8 +19,11 @@ from tests.switch_row_screens import (
     edited,
     flag_flipped,
     page,
+    s26_connections,
+    scrolled_up,
 )
 from uiprobe.guards import Policy, judge
+from uiprobe.model import Bounds
 
 ON = Policy(press_row_part_of_switch_rows=True)
 OFF = Policy()
@@ -158,19 +161,54 @@ def test_a_row_with_two_children_or_a_second_switch_is_refused():
     assert decision(broken, "r0").switch_row is None
 
 
-def test_a_row_touching_the_edge_of_its_scrolling_list_is_refused():
-    screen = page(("samsung", "Alpha", False))
-    top = next(e for e in screen.elements if e.id == "r0").bounds.top
-    refused_edge = edited(
-        screen, "list", bounds=type(screen.elements[0].bounds)(0, top, 1000, 2000)
-    )
-    refused_edge = edited(
-        refused_edge,
-        "scroll",
-        bounds=type(screen.elements[0].bounds)(0, top, 1000, 2000),
-    )
-    assert decision(refused_edge, "r0").switch_row is None
-    assert decision(screen, "r0").switch_row is not None
+def list_from(screen, top, bottom=2000):
+    """The screen with its list and the scrollable container above it spanning
+    ``top`` to ``bottom`` (the container is the row's nearest scrollable
+    ancestor)."""
+    for ident in ("list", "scroll"):
+        screen = edited(screen, ident, bounds=Bounds(0, top, 1000, bottom))
+    return screen
+
+
+def row_of(screen, ident="r0"):
+    return next(e for e in screen.elements if e.id == ident).bounds
+
+
+@pytest.mark.parametrize("kind", ["samsung", "aosp"])
+def test_a_whole_row_flush_with_the_top_of_its_scrolling_list_is_accepted(kind):
+    screen = page((kind, "Alpha", False))
+    if kind == "aosp":
+        # the AOSP mark is the switch: centred, 20 px above and 21 below
+        row = row_of(screen)
+        screen = edited(
+            screen, "r0s", bounds=Bounds(700, row.top + 20, 960, row.bottom - 21)
+        )
+    flush = list_from(screen, row_of(screen).top)
+    found = decision(flush, "r0")
+    assert found.switch_row is not None
+    assert found.reasons == ()
+    assert found.point == decision(screen, "r0").point
+
+
+@pytest.mark.parametrize("cut", [1, 2, 8, 20, 50, 150])
+@pytest.mark.parametrize("kind", ["samsung", "aosp"])
+def test_a_cut_row_flush_with_the_top_of_its_scrolling_list_is_refused(kind, cut):
+    screen = page((kind, "Alpha", False))
+    if kind == "aosp":
+        row = row_of(screen)
+        screen = edited(
+            screen, "r0s", bounds=Bounds(700, row.top + 20, 960, row.bottom - 21)
+        )
+    flush = list_from(screen, row_of(screen).top)
+    found = decision(scrolled_up(flush, "list", cut), "r0")
+    if cut == 1 and kind == "samsung":
+        # the documented tolerance: a 1 px cut leaves the margins 39/40, which
+        # cannot be told from rounding; the point moves by half a pixel
+        assert found.switch_row is not None
+        return
+    # AOSP's whole row is already 20/21, so a 1 px cut makes 19/21
+    assert found.switch_row is None
+    assert "toggle" in found.reasons
 
 
 def test_a_row_cut_by_the_display_is_refused():
@@ -178,6 +216,95 @@ def test_a_row_cut_by_the_display_is_refused():
     row = next(e for e in screen.elements if e.id == "r0")
     bounds = type(row.bounds)(row.bounds.left, row.bounds.top, 1100, row.bounds.bottom)
     assert decision(edited(screen, "r0", bounds=bounds), "r0").switch_row is None
+
+
+# -- a row flush with the top of its list: only a centred mark lets it through -----
+
+
+def test_the_first_row_of_a_one_ui_list_flush_with_its_top_is_accepted():
+    # Galaxy S26+ Connections: the first row starts at the list's top (291),
+    # and its divider has 61 px above and 61 below; the second row is inside
+    screen = s26_connections()
+    first, second = decision(screen, "r0"), decision(screen, "r1")
+    assert first.switch_row is not None
+    assert first.reasons == ()
+    assert first.point == (444, 383)  # in the text part, the row's centre
+    assert second.switch_row is not None
+    assert second.point == (444, 548)
+    # without the setting the row is refused as before
+    assert decision(screen, "r0", OFF).reasons == ("toggle",)
+
+
+@pytest.mark.parametrize("cut", [2, 8, 10, 34, 50, 61, 62, 100, 150])
+def test_the_one_ui_first_row_cut_by_its_list_is_refused(cut):
+    # the cut shrinks only the margin above the divider (61 - cut against 61);
+    # 61 and more leave the divider without an area
+    found = decision(scrolled_up(s26_connections(), "list", cut), "r0")
+    assert found.switch_row is None
+    assert "toggle" in found.reasons
+
+
+def test_the_one_ui_first_row_cut_by_one_pixel_passes_by_design():
+    # 60 above against 61 below is inside the 1 px tolerance; the point is the
+    # centre of the visible part, half a pixel higher
+    found = decision(scrolled_up(s26_connections(), "list", 1), "r0")
+    assert found.switch_row is not None
+    assert found.point == (444, 382)
+
+
+def with_divider(screen, above, below):
+    row = row_of(screen)
+    return edited(
+        screen, "r0d", bounds=Bounds(804, row.top + above, 806, row.bottom - below)
+    )
+
+
+@pytest.mark.parametrize(
+    ("above", "below", "accepted"),
+    [
+        (40, 40, True),
+        (40, 41, True),
+        (41, 40, True),
+        (40, 42, False),
+        (42, 40, False),
+        (8, 8, True),
+        (8, 9, True),
+        (7, 7, False),
+        (7, 8, False),
+        (8, 80, False),  # the divider near the top of the row
+        (80, 8, False),
+    ],
+)
+def test_a_whole_flush_row_needs_a_centred_divider_with_8_px_above_it(
+    above, below, accepted
+):
+    screen = with_divider(page(("samsung", "Alpha", False)), above, below)
+    flush = list_from(screen, row_of(screen).top)
+    assert (decision(flush, "r0").switch_row is not None) is accepted
+    # a row inside its list is judged as before, wherever the divider is
+    assert decision(screen, "r0").switch_row is not None
+
+
+def test_a_flush_aosp_row_whose_switch_fills_it_is_refused():
+    # a switch as tall as the row has no margin: nothing tells it from a cut
+    screen = page(("aosp", "Alpha", False))
+    flush = list_from(screen, row_of(screen).top)
+    assert decision(screen, "r0").switch_row is not None
+    assert decision(flush, "r0").switch_row is None
+
+
+def test_the_bottom_and_side_edges_and_a_top_above_the_list_are_refused_as_before():
+    # the divider is centred (40/40) in every case
+    screen = page(("samsung", "Alpha", False))
+    row = row_of(screen)
+    assert decision(list_from(screen, 200, row.bottom), "r0").switch_row is None
+    assert decision(list_from(screen, row.top, row.bottom), "r0").switch_row is None
+    assert decision(list_from(screen, row.top + 1), "r0").switch_row is None
+    assert decision(list_from(screen, 200, row.bottom + 1), "r0").switch_row
+    narrow = edited(
+        list_from(screen, row.top), "scroll", bounds=Bounds(30, row.top, 1000, 2000)
+    )
+    assert decision(narrow, "r0").switch_row is None
 
 
 # -- the setting, and the rules it depends on ---------------------------------------

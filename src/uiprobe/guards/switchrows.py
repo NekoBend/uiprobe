@@ -28,11 +28,15 @@ Both shapes (the ids and classes are fixed in code, not settings):
 * AOSP (the divider is ``:id/two_target_divider`` D): F's only child is
   ``:id/switchWidget`` S, without children, and the child of W just before F
   is D.
-* Geometry: the row is whole on the display, and does not touch the top or
-  bottom edge of its nearest scrollable ancestor (a row cut by the list is
-  refused); D and S have an area and lie inside R; D ends at or left of S's
-  left edge; the text part (R's left edge to D's left edge) is at least 40% of
-  R's width and at least 48 pixels.
+* Geometry: the row is whole on the display, lies inside its nearest
+  scrollable ancestor and does not touch that ancestor's bottom edge. It may
+  touch its top edge only when the shape's centred mark (Samsung: D; AOSP: S)
+  is centred in the row: at least 8 pixels between the mark's top and the
+  row's top, and the mark's margins above and below within the row differ by
+  at most 1 pixel. A row cut by the list is refused, except that a cut of 1
+  pixel cannot be told. D and S have an area and lie inside R; D ends at or
+  left of S's left edge; the text part (R's left edge to D's left edge) is at
+  least 40% of R's width and at least 48 pixels.
 
 The press point is halfway between R's left edge and D's left edge
 horizontally, and at R's vertical centre. It lies at least 24 pixels left of D
@@ -54,6 +58,8 @@ from uiprobe.guards.constants import (
     _CHECKABLE,
     _CLICKABLE,
     _DISABLED,
+    _ROW_FLUSH_MIN_MARGIN_PX,
+    _ROW_FLUSH_TOLERANCE_PX,
     _ROW_PART_MIN_PX,
     _ROW_PART_MIN_SHARE_PERCENT,
     _ROW_PART_MIN_SWITCH_GAP_PERCENT,
@@ -188,9 +194,28 @@ def _title_ok(
     )
 
 
-def _edge_ok(tree: _Tree, i: int) -> bool:
-    """The row does not touch the top or bottom edge of its nearest scrollable
-    ancestor, and lies inside it."""
+def _centred(row: Bounds, mark: Bounds) -> bool:
+    """The mark has at least `_ROW_FLUSH_MIN_MARGIN_PX` pixels above it in the
+    row, and its top and bottom margins differ by at most
+    `_ROW_FLUSH_TOLERANCE_PX` pixels."""
+    above = mark.top - row.top
+    below = row.bottom - mark.bottom
+    return (
+        above >= _ROW_FLUSH_MIN_MARGIN_PX
+        and abs(above - below) <= _ROW_FLUSH_TOLERANCE_PX
+    )
+
+
+def _edge_ok(tree: _Tree, i: int, mark: Bounds) -> bool:
+    """The row lies inside its nearest scrollable ancestor and does not touch
+    its bottom edge; it touches its top edge only when ``mark`` is centred in
+    the row (see `_centred`).
+
+    A list reports a row scrolled up past its top with the row's top (and its
+    children's) clamped to the list's top, so a cut row is always flush with
+    the list; a cut shrinks only the margin above the mark, which a whole row
+    centres.
+    """
     row = tree.elements[i].bounds
     up = tree.parent[i]
     while up != -1:
@@ -198,7 +223,7 @@ def _edge_ok(tree: _Tree, i: int) -> bool:
         if _SCROLLABLE in ancestor.flags:
             area = ancestor.bounds
             return (
-                row.top > area.top
+                (row.top > area.top or (row.top == area.top and _centred(row, mark)))
                 and row.bottom < area.bottom
                 and area.left <= row.left
                 and row.right <= area.right
@@ -213,10 +238,13 @@ def _geometry_ok(
     display: tuple[int, int],
     divider: Bounds,
     switch: Bounds,
+    *,
+    mark: Bounds,
 ) -> bool:
-    """The row is whole on the display and not cut by its list, the switch and
-    the divider have an area and lie inside it, the divider is not right of the
-    switch, and the text part is wide enough."""
+    """The row is whole on the display and not cut by its list (``mark`` is the
+    shape's centred element, see `_edge_ok`), the switch and the divider have an
+    area and lie inside it, the divider is not right of the switch, and the
+    text part is wide enough."""
     row = tree.elements[i].bounds
     width, height = display
     text_part = divider.left - row.left
@@ -236,7 +264,7 @@ def _geometry_ok(
         and divider.right <= switch.left
         and text_part >= _ROW_PART_MIN_PX
         and text_part * 100 >= _ROW_PART_MIN_SHARE_PERCENT * row.width
-        and _edge_ok(tree, i)
+        and _edge_ok(tree, i, mark)
     )
 
 
@@ -314,7 +342,19 @@ def find_switch_row(
         or any(_CLICKABLE in elements[j].flags for j in members if j not in (i, s))
         or not _shape_ok(tree, i, s, d)
         or not _title_ok(tree, members, row.bounds, divider.bounds)
-        or not _geometry_ok(tree, i, display, divider.bounds, switch.bounds)
+        or not _geometry_ok(
+            tree,
+            i,
+            display,
+            divider.bounds,
+            switch.bounds,
+            # the shape's centred mark: Samsung's divider, AOSP's switch
+            mark=(
+                divider.bounds
+                if divider.resource_id.endswith(_SWITCH_DIVIDER_NORMAL)
+                else switch.bounds
+            ),
+        )
     ):
         return None
     bounds = row.bounds

@@ -700,6 +700,13 @@ _ROW_PART_MIN_PX: Final = 48
 # smallest measured on real rows was 40.3%).
 _ROW_PART_POINT_GAP_PX: Final = 24
 _ROW_PART_MIN_SWITCH_GAP_PERCENT: Final = 30
+# A row whose top touches its list's top is whole only when its centred mark
+# (Samsung: the divider; AOSP: the switch) has at least this many pixels above
+# it and its top and bottom margins differ by at most this many pixels. A list
+# reports a row scrolled up by D pixels with its top clamped to the list's top,
+# so a cut shrinks only the top margin, by D (a cut of 1 pixel cannot be told).
+_ROW_FLUSH_MIN_MARGIN_PX: Final = 8
+_ROW_FLUSH_TOLERANCE_PX: Final = 1
 # The default of `Policy.press_row_part_of_switch_rows` and of the settings key
 # `[rules] press_row_part_of_switch_rows`: the one place to change it.
 PRESS_ROW_PART_OF_SWITCH_ROWS: Final = False
