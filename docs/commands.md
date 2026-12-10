@@ -469,20 +469,22 @@ sent a 2000 ms vibration (API 36): cmd vibrator_manager synced -B -d uiprobe one
 uiprobe sends one shell request, once, and never resends it, not even after a lost connection. In it the device reads its own API level and runs at most one vibrate command chosen by that level. For 500 ms the request is exactly this (one line):
 
 ```sh
-sdk=$(getprop ro.build.version.sdk); case "$sdk" in 2[6-9]|30) echo uiprobe-api:$sdk; cmd vibrator vibrate 500 uiprobe; echo uiprobe-exit:$?;; 3[12]) echo uiprobe-api:$sdk; cmd vibrator_manager synced -d uiprobe oneshot 500; echo uiprobe-exit:$?;; 3[3-9]|[4-9][0-9]|[1-9][0-9][0-9]) echo uiprobe-api:$sdk; cmd vibrator_manager synced -B -d uiprobe oneshot 500; echo uiprobe-exit:$?;; [0-9]|1[0-9]|2[0-5]) echo uiprobe-api:$sdk; echo uiprobe-vibrate:unsupported;; *) echo uiprobe-vibrate:unknown_api;; esac
+nl=$(echo; echo .); nl=${nl%.}; sdk=$(getprop ro.build.version.sdk; echo .); sdk=${sdk%.}; sdk=${sdk%"$nl"}; case "$sdk" in 2[6-9]|30) echo uiprobe-api:$sdk; cmd vibrator vibrate 500 uiprobe; echo uiprobe-exit:$?;; 3[12]) echo uiprobe-api:$sdk; cmd vibrator_manager synced -d uiprobe oneshot 500; echo uiprobe-exit:$?;; 3[3-9]|[4-9][0-9]|[1-9][0-9][0-9]) echo uiprobe-api:$sdk; cmd vibrator_manager synced -B -d uiprobe oneshot 500; echo uiprobe-exit:$?;; [0-9]|1[0-9]|2[0-5]) echo uiprobe-api:$sdk; echo uiprobe-vibrate:unsupported;; *) echo uiprobe-vibrate:unknown_api;; esac
 ```
 
 | API level | What the request runs (500 ms) |
 | --- | --- |
-| 0 to 25 | no vibrate command; it prints `uiprobe-vibrate:unsupported` |
+| 0 to 25 | no vibrate command; it prints `uiprobe-api:LEVEL`, then `uiprobe-vibrate:unsupported` |
 | 26 to 30 | `cmd vibrator vibrate 500 uiprobe` |
 | 31 and 32 | `cmd vibrator_manager synced -d uiprobe oneshot 500` |
 | 33 to 999 | `cmd vibrator_manager synced -B -d uiprobe oneshot 500` |
-| anything else (not 1 to 3 digits) | no vibrate command; it prints only `uiprobe-vibrate:unknown_api` |
+| anything else | no vibrate command; it prints only `uiprobe-vibrate:unknown_api` |
+
+The level must be a number from 0 to 999 written as Android writes it: no leading zero (`036` is not 36), no sign, no space, and nothing else on the line. It is read exactly as `getprop` printed it, less the one line feed that ends its line: a command substitution such as `$(getprop ...)` would drop every trailing line feed, so the request adds `.` after the output (`echo .`), then removes that `.` and exactly one line feed (`$nl`, made from `echo` the same way). A value followed by a second line feed, or with a carriage return, takes the last row. A level row's commands print `uiprobe-api:LEVEL` first and `uiprobe-exit:STATUS` after the vibrate command.
 
 Because the level is read in the same request that vibrates, the level that chose the command is the level of the device that runs it, whichever device is behind the serial at that moment; a level read earlier is not used. From Python, on a pinned `Device`, the request is held to the rule of an input: it goes out only on the proven transport.
 
-The forms follow the help text each service printed on emulators at API 24, 26, 28, 30, 31, 33, 35, 36 and 37: on API 24, `cmd vibrator` printed `No shell command implementation.`; API 26 to 30 had `vibrate duration [description]`; from API 31 the `vibrator` service was gone and `vibrator_manager` offered `synced [options] <effect>...` with the effect `oneshot <duration>` and the option `-d <description>`; `-B` ("Run in the background; without this option the shell cmd will block until the vibration has completed") is listed from API 33. API 25, 27, 29, 32 and 34 were not measured. The request itself has not been run on a device: its case statement was checked with `sh`, `dash` and `bash` on a computer, not with the Android shell. `uiprobe` is the description the device records with the vibration.
+The forms follow the help text each service printed on emulators at API 24, 26, 28, 30, 31, 33, 35, 36 and 37: on API 24, `cmd vibrator` printed `No shell command implementation.`; API 26 to 30 had `vibrate duration [description]`; from API 31 the `vibrator` service was gone and `vibrator_manager` offered `synced [options] <effect>...` with the effect `oneshot <duration>` and the option `-d <description>`; `-B` ("Run in the background; without this option the shell cmd will block until the vibration has completed") is listed from API 33. API 25, 27, 29, 32 and 34 were not measured. The request itself has not been run on a device: its case statement was checked with `sh`, `dash`, `bash` and `bash --posix` on a computer, with a stand-in `getprop` and `cmd`, not with the Android shell. `uiprobe` is the description the device records with the vibration.
 
 uiprobe never requests force (`-f`, which the help text describes as ignoring Do Not Disturb). The device's settings and policy, such as silent mode, Do Not Disturb or the vibration intensity, decide whether it vibrates and can suppress the vibration while the command still reports success. **Exit 0 does not prove that the device vibrated**: it means the device named its level and the vibrate command reported exit status 0 and printed nothing else. An emulator has no physical vibrator.
 
@@ -490,13 +492,13 @@ It exits with 14 (`input_failed`, `details.command` `vibrate`, `details.duration
 
 | `details.reason` | Meaning |
 | --- | --- |
-| `unsupported_api_level` | The device is below API 26 (`details.api_level`). Message, here for API 24: `vibrate needs Android API 26 or later and this device has API 24; no vibration command was sent`. The request ran, but no vibrate command. |
-| `api_level_unknown` | The device's level is not 1 to 3 digits. Message: `the device's API level could not be read as a number; no vibration command was sent`. The request ran, but no vibrate command. |
+| `unsupported_api_level` | The device is below API 26 (`details.api_level`). Message, here for API 24: `vibrate needs Android API 26 or later and this device has API 24; no vibration command ran`. The request ran, but no vibrate command. |
+| `api_level_unknown` | The device's value is not a number from 0 to 999 as described above. Message: `the device's API level could not be read as a number; no vibration command ran`. The request ran, but no vibrate command. |
 | `exit_status` | The vibrate command reported an exit status other than 0 (`details.exit_status`). Message: `the vibrate command failed on the device with exit status N`. A missing service ends here, with exit status 20 on the emulators measured. |
 | `no_exit_status` | The output had no exit status marker at its end. Message: `the device did not report an exit status for the vibrate command`. |
-| `unexpected_output` | The vibrate command printed another line, or the output does not have the request's shape at all. Message: `the vibrate command printed a line other than the exit status marker`. |
+| `unexpected_output` | The vibrate command printed another line, or the reply does not have the request's shape at all (it does not start with `uiprobe-api:` and a level written as above, or the line after a level below 26 is not `uiprobe-vibrate:unsupported`). Message: `the vibrate command printed a line other than the exit status marker`. |
 
-For the last three, `details.api_level` is there when the device named its level, `details.output` only when the device printed text that is not blank (cut to 200 characters), and the device may have vibrated. A request the adb server refuses or a lost connection is reported as that error, as for any other command. The read timeout of the request is the duration in seconds plus 10 seconds.
+For the last three, `details.api_level` is there only when the reply starts with the line of a level from 26 to 999 (so a vibrate command may have run); `details.output` is there only when the device printed text that is not blank (cut to 200 characters); and the device may have vibrated. The reply is split into lines once, at line feeds, with one carriage return removed from each line end: a line that still ends with a carriage return after that is read as it is, so it never counts as the exit status marker. A request the adb server refuses or a lost connection is reported as that error, as for any other command. The read timeout of the request is the duration in seconds plus 10 seconds.
 
 With `--json` the result is `{"schema": "uiprobe.action/1", "action": "vibrate", "duration_ms": 500, "api_level": 36, "command": "cmd vibrator_manager synced -B -d uiprobe oneshot 500", "device": {"serial": "emulator-5554"}}`; `api_level` is the level the device named in the request and `command` the vibrate command it ran, without the marker.
 

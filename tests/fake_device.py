@@ -421,7 +421,9 @@ class FakeAndroid:
     # duration, 1 to 5000, the same in every branch; admitted only by a device
     # made with ``vibrator=True``.
     _VIBRATE_TEMPLATE = (
-        'sdk=$(getprop ro.build.version.sdk); case "$sdk" in'
+        "nl=$(echo; echo .); nl=${nl%.};"
+        " sdk=$(getprop ro.build.version.sdk; echo .); sdk=${sdk%.};"
+        ' sdk=${sdk%"$nl"}; case "$sdk" in'
         " 2[6-9]|30) echo uiprobe-api:$sdk; cmd vibrator vibrate MS uiprobe;"
         " echo uiprobe-exit:$?;;"
         " 3[12]) echo uiprobe-api:$sdk; cmd vibrator_manager synced -d uiprobe"
@@ -1283,12 +1285,19 @@ class FakeAndroid:
     def _vibrate_script(self, command: str) -> bytes:
         """Run the script of `Device.vibrate` as the device shell would.
 
-        The first case branch whose patterns match the device's
-        ``ro.build.version.sdk`` (`props`, as ``getprop`` prints it) runs; its
-        statements are ``echo`` (``$sdk`` replaced), ``cmd ...`` (see
-        `_vibrate`) and ``echo uiprobe-exit:$?``.
+        ``getprop`` prints the property of `props` and a line feed. The
+        script's start (fixed by `VIBRATE_SCRIPT`) keeps that output exact:
+        command substitution drops every trailing line feed of ``getprop``'s
+        output followed by ``echo .``, which leaves them all before the ``.``;
+        then the ``.`` and one line feed are removed. A property that itself
+        ends in a line feed therefore keeps it, and matches no digit pattern.
+        The first case branch whose patterns match runs; its statements are
+        ``echo`` (``$sdk`` replaced), ``cmd ...`` (see `_vibrate`) and ``echo
+        uiprobe-exit:$?``.
         """
-        sdk = self.props.get("ro.build.version.sdk", "")
+        printed = self.props.get("ro.build.version.sdk", "") + "\n"
+        substituted = (printed + ".\n").rstrip("\n")  # $(getprop ...; echo .)
+        sdk = substituted.removesuffix(".").removesuffix("\n")
         body = command.split(" in ", 1)[1].removesuffix(" esac").removesuffix(";;")
         for branch in body.split(";; "):
             patterns, statements = branch.split(") ", 1)
@@ -1322,10 +1331,13 @@ class FakeAndroid:
         command implementation.``, exit status 0); ``vibrator_manager`` exists
         from API 31, where ``vibrator`` is gone (``Can't find service``, exit
         status 20; API 24 prints it without the ``cmd: `` prefix); ``-B`` is
-        listed from API 33. API 25, 27, 29, 32 and 34 were not captured; they
-        are assumed to behave as their neighbours. Assumed, not captured: what
-        a vibration that ran prints (nothing, exit status 0) and what API 31
-        and 32 print for ``-B`` (an error line, exit status 255).
+        listed from API 33. Not captured: API 27, 29 and 34, which lie between
+        captures with the same syntax and are assumed to match them; API 25,
+        assumed to be API 24 (no ``vibrator`` command); API 32, assumed to be
+        API 31 (no ``-B``). Assumed, not captured: what a vibration that ran
+        prints (nothing, exit status 0) and what API 31 and 32 print for
+        ``-B`` (an error line, exit status 255). A vibration that ran is
+        recorded with all its words, ``cmd`` first.
         """
         service = words[1]
         prefix = "" if self.api < 26 else "cmd: "
@@ -1335,11 +1347,7 @@ class FakeAndroid:
             return f"{prefix}Can't find service: {service}\n", 20
         if "-B" in words and self.api < 33:
             return "Error: Unknown option: -B\n", 255
-        self.inputs.append(
-            Input(
-                "vibrate", (words[-1 if service != "vibrator" else 3],), self.stack[-1]
-            )
-        )
+        self.inputs.append(Input("vibrate", tuple(words), self.stack[-1]))
         return "", None
 
     def _press(self, point: tuple[int, int], *, long: bool) -> None:

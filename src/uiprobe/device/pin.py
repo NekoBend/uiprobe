@@ -20,6 +20,7 @@ from uiprobe.device.select import (
     _parse_identity,
 )
 from uiprobe.device.state import _DeviceState
+from uiprobe.device.vibrate import _SCRIPT_START
 from uiprobe.errors import (
     AdbError,
     AdbServerUnavailableError,
@@ -41,7 +42,7 @@ _CHANGING_COMMANDS: Final = (
     "input ",
     "monkey ",
     "am ",
-    "sdk=$(getprop ro.build.version.sdk); case ",
+    _SCRIPT_START,
 )
 
 

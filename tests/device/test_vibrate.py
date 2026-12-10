@@ -36,8 +36,11 @@ MANAGER = "cmd vibrator_manager synced -d uiprobe oneshot {}"
 BACKGROUND = "cmd vibrator_manager synced -B -d uiprobe oneshot {}"
 
 # The vibrate command each API level runs. The help text was captured on
-# emulators at 24, 26, 28, 30, 31, 33, 35, 36 and 37; 25, 27, 29, 32 and 34
-# lie between captured levels with the same syntax on both sides.
+# emulators at 24, 26, 28, 30, 31, 33, 35, 36 and 37. 27, 29 and 34 lie
+# between captures with the same syntax on both sides; 25 (between 24, which
+# has no vibrate command, and 26) and 32 (between 31, without -B, and 33) lie
+# where the syntax changes, and the script gives them the form of the level
+# below (none for 25, no -B for 32), which is not captured.
 EXPECTED = {
     26: OLD,
     27: OLD,
@@ -98,7 +101,9 @@ def test_one_request_runs_the_form_of_the_level(fake_adb, api, form):
     result = Device(adb_server=fake_adb.address).vibrate()
     assert result == VibrateResult(api, form.format(500))
     assert log(fake_adb) == one_request()
-    assert [(i.kind, i.args) for i in android.inputs] == [("vibrate", ("500",))]
+    # What the fake ran, word for word, not what uiprobe reports.
+    ran = [(i.kind, i.args) for i in android.inputs]
+    assert ran == [("vibrate", tuple(form.format(500).split()))]
     assert fake_adb.unexpected == []
 
 
@@ -119,7 +124,7 @@ def test_below_api_26_no_vibration_command_runs(fake_adb, api):
     assert info.value.exit_code == 14
     assert info.value.message == (
         f"vibrate needs Android API 26 or later and this device has API {api};"
-        " no vibration command was sent"
+        " no vibration command ran"
     )
     assert info.value.details == {
         "command": "vibrate",
@@ -143,20 +148,24 @@ def test_cli_api_24_json_and_text(capsys, fake_adb):
     assert (code, out) == (14, "")
     assert err == (
         "uiprobe: error: vibrate needs Android API 26 or later and this device"
-        " has API 24; no vibration command was sent\n"
+        " has API 24; no vibration command ran\n"
     )
     assert log(fake_adb) == one_request() * 2
 
 
-@pytest.mark.parametrize("value", ["", "abc", "05", "1000", "3 3", "$(reboot)"])
-def test_a_level_that_is_not_1_to_3_digits_runs_nothing(fake_adb, value):
+@pytest.mark.parametrize(
+    "value",
+    # getprop prints each with one line feed after it; "33\n" is printed as
+    # 33 and two line feeds, which a plain $(getprop ...) would cut to 33.
+    ["", "abc", "05", "036", "1000", "3 3", "$(reboot)", "33\n", "\n33", "33\r"],
+)
+def test_a_value_that_is_not_canonical_0_to_999_runs_nothing(fake_adb, value):
     android = make_android(fake_adb, 36)
     android.props["ro.build.version.sdk"] = value
     with pytest.raises(InputFailedError) as info:
         Device(adb_server=fake_adb.address).vibrate()
     assert info.value.message == (
-        "the device's API level could not be read as a number;"
-        " no vibration command was sent"
+        "the device's API level could not be read as a number; no vibration command ran"
     )
     assert info.value.details == {
         "command": "vibrate",
@@ -230,7 +239,7 @@ def test_the_duration_is_sent_as_given(fake_adb, ms):
     sent = Device(adb_server=fake_adb.address).vibrate(ms)
     assert sent == VibrateResult(30, OLD.format(ms))
     assert log(fake_adb) == one_request(ms)
-    assert [i.args for i in android.inputs] == [(str(ms),)]
+    assert [i.args for i in android.inputs] == [tuple(OLD.format(ms).split())]
 
 
 @pytest.mark.parametrize(
@@ -432,18 +441,52 @@ def test_a_blank_line_gives_no_output_detail(fake_adb):
             "unexpected_output",
             "uiprobe-vibrate:unknown_api\nx",
         ),
+        # A level line the script cannot print (a leading zero).
+        (
+            b"uiprobe-api:036\nuiprobe-exit:0\n",
+            "unexpected_output",
+            "uiprobe-api:036\nuiprobe-exit:0",
+        ),
+        (b"uiprobe-api:36\r\r\nuiprobe-exit:0\n", "unexpected_output", None),
     ],
 )
 def test_output_without_the_script_shape_is_never_a_success(
     fake_adb, answer, reason, output
 ):
     android = make_android(fake_adb, 36)
-    android.override(re.compile(r"^sdk="), answer)
+    android.override(re.compile(r"^nl="), answer)
     with pytest.raises(InputFailedError) as info:
         Device(adb_server=fake_adb.address).vibrate()
     assert info.value.details["reason"] == reason
     assert "api_level" not in info.value.details
-    assert info.value.details.get("output") == output
+    if output is not None:
+        assert info.value.details["output"] == output
+    assert log(fake_adb) == one_request()
+
+
+def test_ordinary_crlf_line_ends_are_read(fake_adb):
+    android = make_android(fake_adb, 36)
+    android.override(re.compile(r"^nl="), b"uiprobe-api:36\r\nuiprobe-exit:0\r\n")
+    sent = Device(adb_server=fake_adb.address).vibrate()
+    assert sent == VibrateResult(36, BACKGROUND.format(500))
+    assert log(fake_adb) == one_request()
+
+
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        # Two CRs before the line feed: one is removed, the other stays.
+        (b"uiprobe-api:36\nuiprobe-exit:0\r\r\n", "no_exit_status"),
+        (b"uiprobe-api:36\n\r\r\nuiprobe-exit:0\n", "unexpected_output"),
+    ],
+)
+def test_a_second_cr_is_never_a_success(fake_adb, answer, reason):
+    android = make_android(fake_adb, 36)
+    android.override(re.compile(r"^nl="), answer)
+    with pytest.raises(InputFailedError) as info:
+        Device(adb_server=fake_adb.address).vibrate()
+    assert info.value.details["reason"] == reason
+    assert info.value.details["api_level"] == 36
     assert log(fake_adb) == one_request()
 
 
@@ -460,7 +503,7 @@ def test_never_resent_after_a_drop(capsys, fake_adb):
 
 def test_a_refused_request_is_reported_as_itself(capsys, fake_adb):
     android = make_android(fake_adb, 36)
-    android.override(re.compile(r"^sdk="), Fail("closed"))
+    android.override(re.compile(r"^nl="), Fail("closed"))
     code, out, _ = invoke(capsys, fake_adb, "vibrate", "--json")
     assert code == 10
     assert json.loads(out)["error"]["code"] == "adb_error"
@@ -479,8 +522,8 @@ def test_help_says_what_is_sent_and_what_exit_0_means(capsys):
         "one shell request in which the device reads its API level",
         "cmd vibrator vibrate MS uiprobe on API 26 to 30",
         "cmd vibrator_manager synced -d uiprobe oneshot MS on API 31 and 32",
-        "cmd vibrator_manager synced -B -d uiprobe oneshot MS from API 33",
-        "Below API 26 it runs none",
+        "cmd vibrator_manager synced -B -d uiprobe oneshot MS on API 33 to 999",
+        "a number from 0 to 999 written without leading zeros, it runs none",
         "uiprobe never requests force (-f)",
         "can suppress the vibration",
         "exit 0 does not prove that the device vibrated",

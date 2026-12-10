@@ -32,7 +32,7 @@ from uiprobe.adb import quote_args
 from uiprobe.device.failure import (
     _OUTPUT_LIMIT,
     EXIT_MARKER,
-    _input_failure,
+    _judge_lines,
     _lines,
 )
 from uiprobe.device.state import _DeviceState
@@ -65,8 +65,9 @@ _DESCRIPTION: Final = "uiprobe"
 _VIBRATE_SLACK: Final = 10.0
 
 
-# The script's first line: the API level that chose the form. Only 1 to 3
-# digits reach it; the case patterns admit nothing else.
+# The script's first line: the API level that chose the form. Only the
+# canonical spelling of 0 to 999 reaches it (no leading zero); the case
+# patterns admit nothing else.
 _API_MARKER: Final = "uiprobe-api:"
 
 
@@ -74,11 +75,24 @@ _API_MARKER: Final = "uiprobe-api:"
 _UNSUPPORTED_LINE: Final = "uiprobe-vibrate:unsupported"
 
 
-# The script's only line when the level is not 1 to 3 digits.
+# The script's only line when the level is not 0 to 999 in canonical form.
 _UNKNOWN_LINE: Final = "uiprobe-vibrate:unknown_api"
 
 
-_API_LINE: Final = re.compile(rf"{_API_MARKER}([0-9]{{1,3}})")
+_API_LINE: Final = re.compile(rf"{_API_MARKER}(0|[1-9][0-9]{{0,2}})")
+
+
+# The start of the script: it reads the level exactly as ``getprop`` printed
+# it, less one line feed. Command substitution drops every trailing line feed,
+# so ``$(getprop ...)`` would turn ``33`` followed by two line feeds into
+# ``33``; the ``.`` after the output keeps them, and only that ``.`` and one
+# line feed (``$nl``, made the same way from ``echo``) are removed. Listed in
+# `_CHANGING_COMMANDS`.
+_SCRIPT_START: Final = (
+    "nl=$(echo; echo .); nl=${nl%.};"
+    " sdk=$(getprop ro.build.version.sdk; echo .); sdk=${sdk%.};"
+    ' sdk=${sdk%"$nl"}; case "$sdk" in '
+)
 
 
 # The levels each form of the script runs at, as shell case patterns, with a
@@ -158,8 +172,9 @@ def _vibrate_script(ms: int) -> str:
     The device reads its API level, and the case statement runs at most one
     vibrate command, the one `_vibrate_command` gives for that level, after a
     line naming the level and followed by the exit status marker. Below API 26
-    it runs none and prints `_UNSUPPORTED_LINE`; for a level that is not 1 to
-    3 digits it runs none and prints only `_UNKNOWN_LINE`.
+    it runs none and prints `_UNSUPPORTED_LINE`; for a value that is not 0 to
+    999 in canonical form (no leading zero, nothing around it) it runs none and
+    prints only `_UNKNOWN_LINE`.
     """
     duration = _check_vibrate_ms(ms)
     branches = [
@@ -171,11 +186,7 @@ def _vibrate_script(ms: int) -> str:
         f"{_UNSUPPORTED_PATTERN}) echo {_API_MARKER}$sdk; echo {_UNSUPPORTED_LINE};;"
     )
     branches.append(f"*) echo {_UNKNOWN_LINE};;")
-    return (
-        'sdk=$(getprop ro.build.version.sdk); case "$sdk" in '
-        + " ".join(branches)
-        + " esac"
-    )
+    return _SCRIPT_START + " ".join(branches) + " esac"
 
 
 def _unexpected(where: dict[str, object], lines: list[str]) -> InputFailedError:
@@ -207,8 +218,9 @@ class _VibrateMixin(_DeviceState):
           oneshot MS`` (``-B``: the command does not wait for the vibration
           to end)
 
-        Below API 26, and for a level that is not 1 to 3 digits, it runs no
-        vibrate command. Reading the level and vibrating in one request means
+        Below API 26, and for a value that is not 0 to 999 in canonical form
+        (no leading zero; nothing around it, a second line feed included), it
+        runs no vibrate command. Reading the level and vibrating in one request means
         the level that chose the form is the level of the device that runs it,
         whichever device is behind the serial at that moment; a level read
         earlier by `api_level` is not used. On a pinned `Device` the request is
@@ -229,9 +241,10 @@ class _VibrateMixin(_DeviceState):
             InputFailedError: The vibration was not reported as sent.
                 ``details`` hold ``command`` (``"vibrate"``), ``duration_ms``
                 and ``reason``. No vibrate command ran: ``api_level_unknown``
-                (the device's level is not 1 to 3 digits) or
+                (the device's value is not 0 to 999 in canonical form) or
                 ``unsupported_api_level`` (below API 26, with ``api_level``).
-                Otherwise, with ``api_level`` when the device reported it:
+                Otherwise, with ``api_level`` only when the reply starts with
+                the line of a level from 26 to 999:
                 ``no_exit_status``, ``exit_status`` (with ``exit_status``) or
                 ``unexpected_output``, and ``output`` when the device printed
                 text that is not blank; the device may have vibrated then.
@@ -253,7 +266,7 @@ class _VibrateMixin(_DeviceState):
         if lines == [_UNKNOWN_LINE]:
             msg = (
                 "the device's API level could not be read as a number;"
-                " no vibration command was sent"
+                " no vibration command ran"
             )
             details = {**where, "reason": "api_level_unknown"}
             raise InputFailedError(msg, details=details)
@@ -266,14 +279,14 @@ class _VibrateMixin(_DeviceState):
                 raise self._doubt(_unexpected(where, lines))
             msg = (
                 f"vibrate needs Android API {MIN_VIBRATE_API} or later and this"
-                f" device has API {level}; no vibration command was sent"
+                f" device has API {level}; no vibration command ran"
             )
             details = {**where, "reason": "unsupported_api_level", "api_level": level}
             raise InputFailedError(msg, details=details)
-        failure = _input_failure(
+        failure = _judge_lines(
             "vibrate",
             {"duration_ms": duration, "api_level": level},
-            "\n".join(lines[1:]),
+            lines[1:],
             _VIBRATE_MESSAGES,
         )
         if failure is not None:

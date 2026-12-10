@@ -66,7 +66,17 @@ def _input_failure(
     ``duration_ms``, or ``key``) and goes into the details after ``command``.
     `messages` are the messages by reason, as in `_INPUT_MESSAGES`.
     """
-    lines = [line.removesuffix("\r") for line in text.split("\n")]
+    return _judge_lines(command, where, _lines(text), messages)
+
+
+def _judge_lines(
+    command: str,
+    where: Mapping[str, object],
+    lines: list[str],
+    messages: Mapping[str, str] = _INPUT_MESSAGES,
+) -> InputFailedError | None:
+    """`_input_failure` on output already split by `_lines` (once: no further
+    CR is removed here); empty lines are ignored."""
     lines = [line for line in lines if line]
     details: dict[str, object] = {"command": command, **where}
     marker = lines[-1] if lines and lines[-1].startswith(EXIT_MARKER) else None
