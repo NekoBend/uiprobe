@@ -255,18 +255,30 @@ def test_the_one_ui_first_row_cut_by_one_pixel_passes_by_design():
     assert found.point == (444, 382)
 
 
-def test_limit_a_divider_one_pixel_low_cut_by_two_pixels_is_accepted():
+def test_limit_a_divider_half_a_pixel_low_cut_by_two_pixels_is_accepted():
     # an accepted limit, fixed here so that a change is seen: a whole row may
-    # draw its divider 1 px off centre (62 above, 61 below), and a cut of 2 px
-    # then leaves 60/61, inside the tolerance; the integer point moves by 1 px
-    # from the centre of the whole row (382 against 383 before the scroll,
-    # whose own 2 px move gives 381 for the whole row)
+    # draw its divider half a pixel below its centre (62 above, 61 below), and
+    # a cut of 2 px then leaves 60/61, inside the tolerance; the integer point
+    # moves by 1 px from the centre of the whole row (382 against 383 before
+    # the scroll, whose own 2 px move gives 381 for the whole row)
     low = edited(s26_connections(), "r0d", bounds=Bounds(861, 353, 863, 414))
     assert decision(low, "r0").point == (444, 383)
     found = decision(scrolled_up(low, "list", 2), "r0")
     assert found.switch_row is not None
     assert found.point == (444, 382)
     assert decision(scrolled_up(low, "list", 3), "r0").switch_row is None
+
+
+def test_limit_a_divider_one_pixel_low_cut_by_three_pixels_is_accepted():
+    # a divider 1 px below the centre (62 above, 60 below) is refused while
+    # the row is whole; a cut of 3 px leaves 59/60 and passes, 4 px does not
+    low = edited(s26_connections(), "r0d", bounds=Bounds(861, 353, 863, 415))
+    assert decision(low, "r0").switch_row is None
+    found = decision(scrolled_up(low, "list", 3), "r0")
+    assert found.switch_row is not None
+    # the visible part is 291..472; the whole row, 288..472, has its centre at 380
+    assert found.point == (444, 381)
+    assert decision(scrolled_up(low, "list", 4), "r0").switch_row is None
 
 
 # -- accepted limits of the flush rule (docs/safety.md, "The text part of a switch
@@ -288,36 +300,79 @@ def _flush_with_mark(kind, above, below):
     return list_from(screen, row.top)
 
 
+def _cut(screen, top, bottom):
+    """The flush first row scrolled up by ``top`` pixels in a list that cuts
+    its rows at 20 px of bottom padding, placed so that the row also loses
+    ``bottom`` pixels at its bottom."""
+    row, area = row_of(screen), row_of(screen, "list")
+    end = row.bottom - top - bottom
+    screen = edited(
+        screen, "list", bounds=Bounds(area.left, area.top, area.right, end + 20)
+    )
+    return _viewed(screen, "list", (area.left, area.top, area.right, end), dy=-top)
+
+
 @pytest.mark.parametrize(
-    ("kind", "above", "below", "passing"),
+    ("kind", "above", "below"),
     [
-        # k is how far the mark's centre lies below the whole row's centre; the
-        # cuts that pass are 2k - 1 to 2k + 1 (0 is the whole row)
-        ("samsung", 61, 61, {0, 1}),  # k = 0
-        ("samsung", 62, 60, {1, 2, 3}),  # k = 1
-        ("samsung", 73, 49, {23, 24, 25}),  # k = 12
-        ("samsung", 60, 62, set()),  # k = -1: refused whole, and no cut passes
-        ("aosp", 20, 21, {0}),  # k = -1/2, the emulator's AOSP row
-        # k = 5 with a 158 px divider: a cut of 11 would leave 7 px above it
-        ("samsung", 18, 8, {9, 10}),
+        # k is how far the mark's centre lies below the whole row's centre
+        ("samsung", 61, 61),  # k = 0
+        ("samsung", 62, 61),  # k = 1/2
+        ("samsung", 62, 60),  # k = 1
+        ("samsung", 73, 49),  # k = 12
+        ("samsung", 60, 62),  # k = -1: refused whole, passes a bottom cut
+        ("aosp", 20, 21),  # k = -1/2, the emulator's AOSP row
+        # k = 5 with a 158 px divider: 8 px must stay above it
+        ("samsung", 18, 8),
     ],
 )
-def test_limit_a_mark_k_px_low_passes_a_top_cut_of_2k_minus_1_to_2k_plus_1(
-    kind, above, below, passing
+def test_limit_a_flush_row_passes_when_top_cut_minus_bottom_cut_is_2k_plus_or_minus_1(
+    kind, above, below
 ):
+    # the documented rule: with d = top cut - bottom cut (signed), a cut row
+    # passes when d is 2k - 1 to 2k + 1 and at least 8 px stay above the mark,
+    # and the integer point lies at most ceil(|d| / 2) px from the whole row's
+    # integer centre
     screen = _flush_with_mark(kind, above, below)
     row = row_of(screen)
-    passed = set()
-    for cut in range(40):
-        found = decision(scrolled_up(screen, "list", cut), "r0")
-        if found.switch_row is None:
-            continue
-        passed.add(cut)
-        # the point is the centre of the visible part: up to half the cut,
-        # rounded up, below the centre of the whole (scrolled) row
-        whole = (row.top - cut + row.bottom - cut) // 2
-        assert 0 <= found.point[1] - whole <= (cut + 1) // 2
-    assert passed == passing
+    passed, expected = set(), set()
+    for top in range(40):
+        for bottom in range(5):
+            d = top - bottom
+            if abs(above - below - d) <= 1 and above - top >= 8:
+                expected.add((top, bottom))
+            found = decision(_cut(screen, top, bottom), "r0")
+            if found.switch_row is None:
+                continue
+            passed.add((top, bottom))
+            whole = (row.top - top + row.bottom - top) // 2
+            assert abs(found.point[1] - whole) <= (abs(d) + 1) // 2
+    assert passed == expected
+
+
+def test_limit_a_mark_above_the_centre_cut_more_at_the_bottom_lands_above_the_centre():
+    # 60 above the divider, 62 below (k = -1): 1 px cut at the top and 3 at the
+    # bottom leave 59/59; the point is 1 px above the whole row's centre (382)
+    screen = _flush_with_mark("samsung", 60, 62)
+    found = decision(_cut(screen, 1, 3), "r0")
+    assert found.switch_row is not None
+    assert found.point == (444, 381)
+
+
+@pytest.mark.parametrize(
+    ("bottom", "point"),
+    [(0, None), (1, (444, 382)), (2, (444, 382)), (3, (444, 381)), (4, None)],
+)
+def test_limit_a_flush_row_cut_only_at_the_bottom_passes(bottom, point):
+    # the whole row is 291..475 with 60 px above the divider and 62 below; a
+    # list that cuts at its bottom padding takes 2 px and leaves 60/60
+    screen = _flush_with_mark("samsung", 60, 62)
+    cut = _cut(screen, 0, bottom)
+    assert (row_of(cut).top, row_of(cut).bottom) == (291, 475 - bottom)
+    found = decision(cut, "r0")
+    assert (found.switch_row is not None) is (point is not None)
+    if point is not None:
+        assert found.point == point
 
 
 def test_limit_a_mark_12_px_low_cut_by_24_px_moves_the_point_by_12_px():
@@ -388,6 +443,34 @@ def test_limit_a_row_cut_at_both_ends_by_a_list_with_bottom_padding_passes(
     assert (found.switch_row is not None) is (point is not None)
     if point is not None:
         assert found.point == point
+
+
+def test_limit_older_than_the_flush_rule_a_row_cut_at_the_top_padding_passes():
+    # known limit, the same on origin/main (a928645): a list from 267 with
+    # 24 px of top padding cuts its rows at 291, below its own top, so the cut
+    # row does not touch the list's top and its margins are never compared;
+    # scrolled up 40 px the row shows 21 px above the divider and 61 below
+    screen = edited(s26_connections(), "list", bounds=Bounds(0, 267, 1080, 2340))
+    for cut, y in ((40, 363), (99, 333)):
+        seen = _viewed(screen, "list", (0, 291, 1080, 2340), dy=-cut)
+        found = decision(seen, "r0")
+        assert found.switch_row is not None
+        assert found.point == (444, y)
+    seen = _viewed(screen, "list", (0, 291, 1080, 2340), dy=-40)
+    divider = row_of(seen, "r0d")
+    assert (divider.top - 291, row_of(seen).bottom - divider.bottom) == (21, 61)
+    # at 100 px the title has no area left, and another check refuses the row
+    seen = _viewed(screen, "list", (0, 291, 1080, 2340), dy=-100)
+    assert decision(seen, "r0").switch_row is None
+
+
+def test_limit_a_row_cut_only_at_its_right_keeps_its_press_point():
+    # cutting the right side (1052 to 1040) keeps the left edge and the divider
+    seen = _viewed(s26_connections(), "list", (0, 291, 1040, 2340))
+    assert row_of(seen).right == 1040
+    found = decision(seen, "r0")
+    assert found.switch_row is not None
+    assert found.point == decision(s26_connections(), "r0").point == (444, 383)
 
 
 def test_limit_a_row_wider_than_its_list_cut_at_both_sides_passes():

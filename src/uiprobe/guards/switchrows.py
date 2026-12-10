@@ -34,14 +34,17 @@ Both shapes (the ids and classes are fixed in code, not settings):
   neither or both of its sides, and the shape's centred mark (Samsung: D;
   AOSP: S) is centred in R: at least 8 pixels between the mark's top and R's
   top, and the mark's margins above and below within R differ by at most 1
-  pixel. A row cut by the list is refused, except for the accepted limits
-  that docs/safety.md lists: with the mark's centre k pixels below the whole
-  row's centre, a top cut 2k - 1 to 2k + 1 pixels larger than any bottom cut
-  passes (the integer press point then lies up to k + 1 pixels from the
-  whole row's centre), and so does a row cut at both sides of the list or at
-  its side padding. D and S have an area and lie inside R; D ends at or left
-  of S's left edge; the text part (R's left edge to D's left edge) is at
-  least 40% of R's width and at least 48 pixels.
+  pixel. These checks do not catch every row cut by the list; the accepted
+  limits are in docs/safety.md: with the mark's centre k pixels below the
+  whole row's centre (negative above it), a row whose top cut minus bottom
+  cut (signed) is 2k - 1 to 2k + 1 pixels passes, and the integer press
+  point then lies at most half that difference, without its sign and
+  rounded up, from the whole row's integer centre; so does a row cut at both
+  sides of the list or at its side padding, and a row cut at the list's top
+  padding, which does not touch the list's top at all. D and S have an area
+  and lie inside R; D ends at or left of S's left edge; the text part (R's
+  left edge to D's left edge) is at least 40% of R's width and at least 48
+  pixels.
 
 The press point is halfway between R's left edge and D's left edge
 horizontally, and at R's vertical centre. It lies at least 24 pixels left of D
