@@ -139,7 +139,10 @@ class _SendMixin(_RunState):
                 if reason in {NOT_SENT_FOCUS_UNKNOWN, NOT_SENT_FOCUS_OTHER}
                 else None
             )
-            self.end_not_sent(action_id, reason, details)
+            # The read that refused a tap or scroll goes to the run folder
+            # first, so that the end line never names a file that is not there.
+            refused_read = self.write_refused_read(action, action_id, reason, seen)
+            self.end_not_sent(action_id, reason, details, refused_read=refused_read)
             if reason == NOT_SENT_RECONNECTED and not isinstance(action, Launch):
                 # Nothing was sent and nothing about the screen is known: the
                 # engine takes the action back and decides again on a fresh

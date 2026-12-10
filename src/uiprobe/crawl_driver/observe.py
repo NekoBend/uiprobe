@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from uiprobe.crawl import Observation, Tap, _ids_unique
-from uiprobe.crawl_driver.constants import INTERRUPTED
+from uiprobe.crawl import Observation, Scroll, Tap, _ids_unique
+from uiprobe.crawl_driver.constants import INTERRUPTED, NOT_SENT_RECONNECTED
 from uiprobe.crawl_driver.helpers import (
     _Ended,
     _hide_password_notes,
@@ -17,6 +17,7 @@ from uiprobe.errors import DumpError, ScreenshotFailedError
 from uiprobe.guards import _WORD_REASONS
 
 if TYPE_CHECKING:
+    from uiprobe.crawl import Action
     from uiprobe.model import Element, Screen
 
 
@@ -129,6 +130,37 @@ class _ObserveMixin(_RunState):
             reads.append((scrolled, screen.elements))
         if first and self.screenshots:
             self.take_screenshot(screen, epoch)
+
+    def write_refused_read(
+        self, action: Action, action_id: int, reason: str, seen: _Seen | None
+    ) -> str | None:
+        """Write the gate's read that refused a tap or scroll as
+        ``screens/refused-<action_id>.json``; return its screen id, or None
+        when nothing is written.
+
+        It only writes what the gate has read already: nothing is read from
+        the device, and nothing the gate decided changes. Nothing is written
+        for any other action, for a gate that ended for `stop` or the time
+        limit (it hands on no read), for a dump that failed (nothing was read),
+        for ``device_reconnected`` or when anything happened to the pin since
+        the gate's reads began (the reads may be mixed), and for a read that
+        is not a screen of the app (or of `Policy.also_target`), told as for
+        every screen file (`on_target`): a screen of another app gets no file.
+        No screenshot is taken: one taken now would not show the read.
+        """
+        if (
+            not isinstance(action, Tap | Scroll)
+            or seen is None
+            or reason == NOT_SENT_RECONNECTED
+        ):
+            return None
+        screen = seen.observation.screen
+        if screen is None or not self.on_target(screen, seen.observation.foreground):
+            return None
+        if self.device.pin_epoch != self.gate_epoch:
+            return None
+        self.writer.write_refused_screen(action_id, screen)
+        return screen.screen_id
 
     def take_screenshot(self, screen: Screen, epoch: int) -> None:
         """Take and write the image of a screen that was just written."""

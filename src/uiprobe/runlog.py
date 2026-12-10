@@ -493,6 +493,9 @@ class RunWriter:
         # sent: a switch row line may name only a tap that was not closed so.
         self._tap_starts: set[int] = set()
         self._unsent: set[int] = set()
+        # The reads that refused an action right before it would have been
+        # sent: action id -> the screen id of the read in its file.
+        self._refused_reads: dict[int, str] = {}
 
     @classmethod
     def create(  # noqa: PLR0912, PLR0915 - one check and one key per setting
@@ -835,6 +838,7 @@ class RunWriter:
         details: Mapping[str, str | int] | None = None,
         failed: str | None = None,
         scroll_effect: str | None = None,
+        refused_read_screen_id: str | None = None,
     ) -> None:
         """Write the line that says where an action led, or that it was not sent.
 
@@ -849,17 +853,27 @@ class RunWriter:
         nor ``to_screen_id`` (both must be left at their defaults).
         `details`, only with `not_sent`, is written as ``details``: short
         words or numbers that say more about why (for example the window that
-        would have taken a tap). ``failed`` is the reason (a short word) when
-        sending the action failed and the run ends: the line then has
-        ``failed: true``, ``reason`` and ``outcome: "unknown"`` (the device
-        may have acted on it), and nothing else may be given.
+        would have taken a tap). `refused_read_screen_id`, only with
+        `not_sent`, is written as ``refused_read_screen_id``: the screen id of
+        the read that refused the action, which `write_refused_screen` must
+        have written for this action id before (as
+        ``screens/refused-<action_id>.json``). ``failed`` is the reason (a
+        short word) when sending the action failed and the run ends: the line
+        then has ``failed: true``, ``reason`` and ``outcome: "unknown"`` (the
+        device may have acted on it), and nothing else may be given.
         """
         if not isinstance(dump_failed, bool):
             msg = "dump_failed must be a bool"
             raise TypeError(msg)
         if failed is not None:
             _check_text("failed", failed)
-            if dump_failed or to_screen_id is not None or not_sent or details:
+            if (
+                dump_failed
+                or to_screen_id is not None
+                or not_sent
+                or details
+                or refused_read_screen_id is not None
+            ):
                 msg = "a failed action has only its reason"
                 raise ValueError(msg)
             line_failed: dict[str, object] = {
@@ -875,6 +889,8 @@ class RunWriter:
         if details is not None and not_sent is None:
             msg = "details are written only for an action that was not sent"
             raise ValueError(msg)
+        if refused_read_screen_id is not None:
+            self._check_refused_read(action_id, refused_read_screen_id, not_sent)
         if not_sent is not None:
             _check_text("not_sent", not_sent)
             if dump_failed or to_screen_id is not None:
@@ -894,6 +910,8 @@ class RunWriter:
                     shown["window"] = ""
                     shown["hidden"] = ["window"]
                 skipped["details"] = shown
+            if refused_read_screen_id is not None:
+                skipped["refused_read_screen_id"] = refused_read_screen_id
             self._append("transitions.jsonl", _json_text(skipped) + "\n")
             return
         line: dict[str, object] = {
@@ -917,6 +935,19 @@ class RunWriter:
             msg = "scroll_effect needs a screen"
             raise ValueError(msg)
         self._append("transitions.jsonl", _json_text(line) + "\n")
+
+    def _check_refused_read(
+        self, action_id: int, screen_id: str, not_sent: str | None
+    ) -> None:
+        """Refuse (`ValueError`) a ``refused_read_screen_id`` on an end line
+        that is not ``not_sent``, or one that is not the screen id of the read
+        `write_refused_screen` wrote for this action id."""
+        if not_sent is None:
+            msg = "a refused read is named only for an action that was not sent"
+            raise ValueError(msg)
+        if self._refused_reads.get(action_id) != _check_screen_id(screen_id):
+            msg = "refused_read_screen_id names no refused read of this action"
+            raise ValueError(msg)
 
     def can_write_switch_row(self, action_id: int) -> bool:
         """Whether `write_switch_row` accepts the action: a tap whose start line
@@ -1058,12 +1089,7 @@ class RunWriter:
             self._check_usable()
             if screen_id in self._screens:
                 return False
-            data = screen.to_dict()
-            data["elements"] = [
-                _hide_texts(dict(item), record_text=self._record_text)
-                for item in data["elements"]  # ty: ignore[not-iterable]
-            ]
-            text = _json_text(data, indent=2) + "\n"
+            text = self._screen_text(screen)
             self._write_new(self._screen_path(screen_id, "json"), text, in_screens=True)
             self._screens[screen_id] = screen
         return True
@@ -1082,15 +1108,38 @@ class RunWriter:
         _check_screen_id(screen.screen_id)
         with self.critical():
             self._check_usable()
-            data = screen.to_dict()
-            data["elements"] = [
-                _hide_texts(dict(item), record_text=self._record_text)
-                for item in data["elements"]  # ty: ignore[not-iterable]
-            ]
-            text = _json_text(data, indent=2) + "\n"
+            text = self._screen_text(screen)
             path = self._root / "screens" / f"scroll-{number}.json"
             self._write_new(path, text, in_screens=True)
             self._scrolled_labels.setdefault(screen.screen_id, []).append(screen)
+
+    def write_refused_screen(self, action_id: int, screen: Screen) -> None:
+        """Write ``screens/refused-<action_id>.json``: the screen as the check
+        right before sending the action with that action id read it, when that
+        check refused the action. Same form as ``screens/<screen_id>.json``,
+        texts hidden by the same rules. One file per action, never
+        overwritten.
+
+        The file is not the first sight of a screen id, so `write_screen` is
+        not affected by it, and nothing of it goes into ``summary.txt``. The
+        action's ``not_sent`` end line names it with
+        ``refused_read_screen_id`` (`write_transition_end`).
+
+        Raises:
+            ValueError: A refused read of this action id was written before;
+                nothing is written.
+        """
+        number = _check_action_id(action_id)
+        screen_id = _check_screen_id(screen.screen_id)
+        with self.critical():
+            self._check_usable()
+            if number in self._refused_reads:
+                msg = f"the refused read of action {number} was written already"
+                raise ValueError(msg)
+            text = self._screen_text(screen)
+            path = self._root / "screens" / f"refused-{number}.json"
+            self._write_new(path, text, in_screens=True)
+            self._refused_reads[number] = screen_id
 
     def write_screenshot(self, screen_id: str, png: bytes) -> bool:
         """Write ``screens/<screen_id>.png`` the first time this id is seen.
@@ -1204,6 +1253,16 @@ class RunWriter:
         self._failed = path
         msg = f"cannot complete {path}: {error.strerror or error}"
         return RunFolderError(msg, details={"path": str(path)})
+
+    def _screen_text(self, screen: Screen) -> str:
+        """The text of a screen file: ``uiprobe.screen/1``, indented, with
+        the texts this run does not record hidden (`_hide_texts`)."""
+        data = screen.to_dict()
+        data["elements"] = [
+            _hide_texts(dict(item), record_text=self._record_text)
+            for item in data["elements"]  # ty: ignore[not-iterable]
+        ]
+        return _json_text(data, indent=2) + "\n"
 
     def _screen_path(self, screen_id: str, suffix: str) -> Path:
         return self._root / "screens" / f"{screen_id}.{suffix}"

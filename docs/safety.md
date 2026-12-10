@@ -139,7 +139,7 @@ A run folder holds screen text, which may be personal. Two protections exist; th
 - `record_text = false` (or `--no-record-text`) keeps `text`, `content_desc` and `hint` of every element, and the title of a window that covers a tap, out of the records. Use it when screens may show a code in a plain field. It cannot be used with `--screenshots`, because a picture shows the text.
 - Limit: fingerprints in `skipped.jsonl` and in the records are hashes over an element's texts. A short code (4 to 6 digits) could be recovered from its fingerprint by trying all values, with `record_text` off too. Do not share a run folder of a screen that showed such a code.
 - `uiprobe dump` and the text a dry run prints are not run folders and keep the texts; the same care as for [dumps](#personal-data-in-dumps) applies.
-- PIN and fingerprint prompts of the system are screens of another app; uiprobe does not write them, but it notes their ids and, for an action decided there, the package.
+- PIN and fingerprint prompts of the system are screens of another app; uiprobe does not write them (also not when the read right before a press shows one and refuses the press: only a refused read of the app's own screen is kept, as `screens/refused-<action_id>.json`, under the two rules above), but it notes their ids and, for an action decided there, the package.
 
 ## Terms of service
 
