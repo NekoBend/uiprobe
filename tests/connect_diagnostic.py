@@ -1,0 +1,328 @@
+"""What the machine looked like when a connect to a fake adb server timed out.
+
+CI has seen rare "cannot connect to the adb server: timed out" failures on a
+loopback connect, which normally completes in well under a millisecond. This
+module tells the possible causes apart when it happens again:
+
+* the number of 0.25 s waits (`uiprobe.adb.WAIT_SLICE`) the connect made: about
+  one per slice of the timeout means the process kept running, one or two over
+  the whole timeout means it was paused;
+* the TCP state of the pending socket (Linux ``TCP_INFO``): ``SYN_SENT`` with
+  retransmits means the kernel dropped the SYN;
+* the fake listener's accept queue and its limit, the kernel's listen-drop,
+  PAWS and TIME-WAIT counters since the test's first connect, and the TIME-WAIT
+  socket count (Linux ``/proc``);
+* the fake server's accept loop: alive or not, the time since its last accept
+  and the gap before it, and its live handler threads;
+* where every thread stood.
+
+Only numbers, TCP state names, thread names, and file base names with line
+numbers are reported: CI logs are public, so no address, port, path or
+environment value. Where ``TCP_INFO`` or ``/proc`` is missing (Windows, macOS)
+those items are left out. Nothing here may change a test's result: every
+step is guarded. A connect that does not time out costs two clock reads and a
+counter per wait; a test that connects also reads ``/proc/net/netstat`` once.
+"""
+
+from __future__ import annotations
+
+import selectors
+import socket
+import struct
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import TYPE_CHECKING, Protocol
+
+from uiprobe import adb
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping
+    from types import FrameType
+
+# The real clock, bound before any test can patch `time` (some tests replace
+# time.perf_counter itself).
+_perf_counter = time.perf_counter
+
+# include/net/tcp_states.h
+_TCP_STATES = {
+    1: "ESTABLISHED",
+    2: "SYN_SENT",
+    3: "SYN_RECV",
+    4: "FIN_WAIT1",
+    5: "FIN_WAIT2",
+    6: "TIME_WAIT",
+    7: "CLOSE",
+    8: "CLOSE_WAIT",
+    9: "LAST_ACK",
+    10: "LISTEN",
+    11: "CLOSING",
+    12: "NEW_SYN_RECV",
+}
+# struct tcp_info (include/uapi/linux/tcp.h): byte offsets of the fields read.
+_STATE_AT, _RETRANSMITS_AT = 0, 2
+_UNACKED_AT, _SACKED_AT, _TOTAL_RETRANS_AT = 24, 28, 100
+_TCP_INFO_SIZE = 104
+
+NETSTAT_COUNTERS = (
+    "ListenOverflows",
+    "ListenDrops",
+    "PAWSEstab",  # LINUX_MIB_PAWSESTABREJECTED
+    "TCPTimeWaitOverflow",
+)
+_NETSTAT = Path("/proc/net/netstat")
+_SOCKSTAT = Path("/proc/net/sockstat")
+
+# Every field a report line may carry, in order. The formatter writes these
+# and nothing else (plus the thread lines).
+FIELDS = (
+    "elapsed_s",
+    "timeout_s",
+    "select_slices",
+    "socket_state",
+    "retransmits",
+    "total_retrans",
+    "listen_queue",
+    "listen_limit",
+    *(f"{name}_delta" for name in NETSTAT_COUNTERS),
+    "time_wait_sockets",
+    "accept_thread_alive",
+    "since_last_accept_s",
+    "last_accept_gap_s",
+    "handler_threads",
+)
+
+type Value = int | float | str | bool | None
+
+
+class _Local(threading.local):
+    counting = False
+    slices = 0
+
+
+_local = _Local()
+# What the current test has seen: the counters at its first connect, and one
+# capture per timed-out connect.
+_baseline: dict[str, int] | None = None
+_captures: list[tuple[dict[str, Value], list[str]]] = []
+
+
+class Listener(Protocol):
+    """What a fake adb server tells about itself (`tests.fake_adb_server`)."""
+
+    def accept_state(self) -> Mapping[str, Value]: ...
+
+    def listening_socket(self) -> socket.socket: ...
+
+
+def _no_server(port: int) -> Listener | None:
+    del port
+    return None
+
+
+# The running fake server on a loopback port (conftest sets it, so this module
+# does not import the fixture).
+find_server: Callable[[int], Listener | None] = _no_server
+
+
+class _CountingSelector(selectors.DefaultSelector):
+    """The default selector, counting its waits while a connect is timed."""
+
+    def select(
+        self, timeout: float | None = None
+    ) -> list[tuple[selectors.SelectorKey, int]]:
+        if _local.counting:
+            _local.slices += 1
+        return super().select(timeout)
+
+
+_original_connect = adb._connect_sliced
+
+
+def _timed_connect(
+    sock: socket.socket,
+    address: tuple[str, int] | tuple[str, int, int, int],
+    timeout: float,
+) -> None:
+    """`uiprobe.adb._connect_sliced`, noting the state when it times out."""
+    global _baseline
+    if _baseline is None:
+        _baseline = _guarded(_netstat, {})
+    started = _perf_counter()
+    _local.counting, _local.slices = True, 0
+    try:
+        _original_connect(sock, address, timeout)
+    except TimeoutError:
+        elapsed, slices = _perf_counter() - started, _local.slices
+        _local.counting = False
+        _guarded(lambda: _capture(sock, address, timeout, elapsed, slices), None)
+        raise
+    finally:
+        _local.counting = False
+
+
+def install() -> None:
+    """Time every connect of the client from now on (once, at import)."""
+    if adb._connect_sliced is not _timed_connect:
+        adb._connect_sliced = _timed_connect  # ty: ignore[invalid-assignment]
+        selectors.DefaultSelector = _CountingSelector  # ty: ignore[invalid-assignment]
+
+
+def start_test() -> None:
+    """Forget the previous test's baseline and captures."""
+    global _baseline
+    _baseline = None
+    _captures.clear()
+
+
+def report_lines() -> list[str]:
+    """The lines for the failure report, once; empty without a capture."""
+    lines: list[str] = []
+    for fields, threads in _captures:
+        lines.append("connect timed out: " + format_fields(fields))
+        lines.extend(f"  {line}" for line in threads)
+    _captures.clear()
+    return lines
+
+
+def format_fields(fields: dict[str, Value]) -> str:
+    """``name=value`` for every known field present, in `FIELDS` order."""
+    shown = []
+    for name in FIELDS:
+        if name not in fields:
+            continue
+        value = fields[name]
+        if isinstance(value, float):
+            value = f"{value:.3f}"
+        shown.append(f"{name}={value}")
+    return " ".join(shown)
+
+
+def _guarded[T](step: Callable[[], T], default: T) -> T:
+    try:
+        return step()
+    except Exception:  # noqa: BLE001 - a diagnostic never fails a test
+        return default
+
+
+def _capture(
+    sock: socket.socket,
+    address: tuple[str, int] | tuple[str, int, int, int],
+    timeout: float,
+    elapsed: float,
+    slices: int,
+) -> None:
+    fields: dict[str, Value] = {
+        "elapsed_s": elapsed,
+        "timeout_s": float(timeout),
+        "select_slices": slices,
+    }
+    fields.update(_guarded(lambda: _client_info(sock), {}))
+    if address[0] == "127.0.0.1":
+        fields.update(_guarded(lambda: _server_fields(address[1]), {}))
+    now = _guarded(_netstat, {})
+    before = _baseline or {}
+    for name in NETSTAT_COUNTERS:
+        if name in now and name in before:
+            fields[f"{name}_delta"] = now[name] - before[name]
+    time_wait = _guarded(_time_wait_count, None)
+    if time_wait is not None:
+        fields["time_wait_sockets"] = time_wait
+    _captures.append((fields, _guarded(_thread_lines, [])))
+
+
+def tcp_info(sock: socket.socket) -> dict[str, int] | None:
+    """The raw fields read from Linux ``TCP_INFO``, or None where it is missing
+    (its layout is Linux's own)."""
+    option = getattr(socket, "TCP_INFO", None)
+    if option is None or not sys.platform.startswith("linux"):
+        return None
+    raw = sock.getsockopt(socket.IPPROTO_TCP, option, _TCP_INFO_SIZE)
+    if len(raw) < _SACKED_AT + 4:
+        return None
+    info = {
+        "state": raw[_STATE_AT],
+        "retransmits": raw[_RETRANSMITS_AT],
+        "unacked": struct.unpack_from("I", raw, _UNACKED_AT)[0],
+        "sacked": struct.unpack_from("I", raw, _SACKED_AT)[0],
+    }
+    if len(raw) >= _TOTAL_RETRANS_AT + 4:
+        info["total_retrans"] = struct.unpack_from("I", raw, _TOTAL_RETRANS_AT)[0]
+    return info
+
+
+def listen_queue(sock: socket.socket) -> dict[str, Value]:
+    """A listening socket's accept queue: its length and its limit (Linux)."""
+    info = tcp_info(sock)
+    if info is None:
+        return {}
+    # For a listener the kernel reports the queue in these two fields.
+    return {"listen_queue": info["unacked"], "listen_limit": info["sacked"]}
+
+
+def _client_info(sock: socket.socket) -> dict[str, Value]:
+    info = tcp_info(sock)
+    if info is None:
+        return {}
+    fields: dict[str, Value] = {
+        "socket_state": _TCP_STATES.get(info["state"], str(info["state"])),
+        "retransmits": info["retransmits"],
+    }
+    if "total_retrans" in info:
+        fields["total_retrans"] = info["total_retrans"]
+    return fields
+
+
+def _server_fields(port: int) -> dict[str, Value]:
+    server = find_server(port)
+    if server is None:
+        return {}
+    fields: dict[str, Value] = dict(_guarded(server.accept_state, {}))
+    fields.update(_guarded(lambda: listen_queue(server.listening_socket()), {}))
+    return fields
+
+
+def _netstat() -> dict[str, int]:
+    """The `NETSTAT_COUNTERS` from ``/proc/net/netstat`` (empty without it)."""
+    if not sys.platform.startswith("linux"):
+        return {}
+    lines = _NETSTAT.read_text(encoding="ascii").splitlines()
+    counters: dict[str, int] = {}
+    for names, values in zip(lines[::2], lines[1::2], strict=False):
+        for name, value in zip(names.split()[1:], values.split()[1:], strict=False):
+            if name in NETSTAT_COUNTERS:
+                counters[name] = int(value)
+    return counters
+
+
+def _time_wait_count() -> int | None:
+    """The ``tw`` count of the TCP line of ``/proc/net/sockstat``."""
+    if not sys.platform.startswith("linux"):
+        return None
+    for line in _SOCKSTAT.read_text(encoding="ascii").splitlines():
+        words = line.split()
+        if words[:1] == ["TCP:"] and "tw" in words:
+            return int(words[words.index("tw") + 1])
+    return None
+
+
+def _thread_lines() -> list[str]:
+    """Every thread's stack, innermost frame last, as file base names."""
+    names = {thread.ident: thread.name for thread in threading.enumerate()}
+    lines = []
+    for ident, frame in sys._current_frames().items():
+        lines.append(f"thread {names.get(ident, '?')}:")
+        lines.extend(f"  {entry}" for entry in _frames(frame))
+    return lines
+
+
+def _frames(frame: FrameType | None) -> Iterable[str]:
+    stack = []
+    while frame is not None:
+        code = frame.f_code
+        stack.append(
+            f"{Path(code.co_filename).name}:{frame.f_lineno} in {code.co_name}"
+        )
+        frame = frame.f_back
+    return reversed(stack)
