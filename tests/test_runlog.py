@@ -2232,6 +2232,93 @@ def test_a_not_sent_end_line_that_failed_its_checks_closes_nothing(tmp_path, kin
     assert len(lines_of(tmp_path / "run" / "transitions.jsonl")) == 1
 
 
+def interrupt_after_append(monkeypatch, writer, seen):
+    """Make the writer's next appends complete and then raise
+    KeyboardInterrupt, noting in ``seen`` whether a write was still under way
+    (`RunWriter.writing`) at that moment, as a Ctrl+C handler would see it."""
+    append = writer._append
+
+    def interrupted(name, line, **kwargs):
+        append(name, line, **kwargs)
+        seen.append(writer.writing)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(writer, "_append", interrupted)
+
+
+@pytest.mark.parametrize("kind", ["tap", "scroll"])
+def test_a_ctrl_c_after_a_not_sent_end_line_cannot_split_it_from_its_record(
+    tmp_path, monkeypatch, kind
+):
+    # The end line and the writer's record that the action was not sent are
+    # one write: a Ctrl+C right after the line is postponed (writing is still
+    # True), and one that comes anyway fails the writer, so nothing can treat
+    # the action as open (a switch-row line for a tap closed as not sent) or
+    # keep a refused read for it.
+    writer = make(tmp_path)
+    read = own_read()
+    if kind == "scroll":
+        writer.write_transition_start(1, kind, read.screen_id, None, (5, 5), amount=1)
+    else:
+        writer.write_transition_start(1, kind, read.screen_id, None, (5, 5))
+    seen: list[bool] = []
+    interrupt_after_append(monkeypatch, writer, seen)
+    with pytest.raises(KeyboardInterrupt):
+        writer.write_transition_end(1, not_sent="changed_before_press")
+    monkeypatch.undo()
+    assert seen == [True]
+    with pytest.raises(RunFolderError, match="earlier write failed"):
+        writer.write_refused_read(1, read)
+    if kind == "tap":
+        with pytest.raises(RunFolderError, match="earlier write failed"):
+            writer.write_switch_row(
+                1,
+                toggled=False,
+                title="Wi-Fi",
+                screen_id=ID_A,
+                to_screen_id=None,
+                before=False,
+            )
+    assert len(lines_of(tmp_path / "run" / "transitions.jsonl")) == 2
+    assert not (tmp_path / "run" / "refused.jsonl").exists()
+
+
+@pytest.mark.parametrize("kind", ["tap", "scroll"])
+def test_a_ctrl_c_after_a_start_line_cannot_split_it_from_its_record(
+    tmp_path, monkeypatch, kind
+):
+    # The start line and the writer's record of the tap or scroll are one
+    # write too: an interrupt after the line fails the writer, so no later
+    # line can be written against a start the writer does not know.
+    writer = make(tmp_path)
+    read = own_read()
+    seen: list[bool] = []
+    interrupt_after_append(monkeypatch, writer, seen)
+    amount = 1 if kind == "scroll" else None
+    with pytest.raises(KeyboardInterrupt):
+        writer.write_transition_start(
+            1, kind, read.screen_id, None, (5, 5), amount=amount
+        )
+    monkeypatch.undo()
+    assert seen == [True]
+    with pytest.raises(RunFolderError, match="earlier write failed"):
+        writer.write_transition_end(1, not_sent="changed_before_press")
+    assert len(lines_of(tmp_path / "run" / "transitions.jsonl")) == 1
+
+
+def test_the_writer_refuses_a_refused_read_with_no_package_at_all(tmp_path):
+    # A dump without package attributes gives a screen and nodes whose
+    # packages are all "": equal, but not a read of the app.
+    writer = make(tmp_path)
+    read = make_screen(package="")
+    writer.write_transition_start(1, "tap", read.screen_id, None, (5, 5))
+    writer.write_transition_end(1, not_sent="changed_before_press")
+    with pytest.raises(ValueError, match="another package"):
+        writer.write_refused_read(1, read)
+    writer.close()
+    assert names(tmp_path / "run") == ["run-start.json", "transitions.jsonl"]
+
+
 def test_a_failed_end_line_has_its_reason_and_an_unknown_outcome(tmp_path):
     writer = make(tmp_path)
     writer.write_transition_start(1, "launch")
