@@ -3,11 +3,14 @@ connect to a fake adb server reports, and that it reports nothing else."""
 
 from __future__ import annotations
 
+import contextlib
+import gc
 import re
 import selectors
 import socket
 import sys
 import threading
+import warnings
 from types import SimpleNamespace
 from typing import Any
 
@@ -15,6 +18,7 @@ import pytest
 
 from tests import conftest, connect_diagnostic, fake_adb_server
 from tests.fake_adb_server import FakeAdbServer
+from tests.helpers import allow_port
 from uiprobe import adb
 
 # A report line: the fields, then thread names and frames as file base names.
@@ -58,64 +62,104 @@ def _check_only_allowed(text: str, port: int) -> dict[str, str]:
 def _fill_accept_queue(listener: socket.socket) -> list[socket.socket]:
     """Connect until the kernel stops completing connects (a full accept queue)."""
     address = listener.getsockname()
-    made: list[socket.socket] = []
-    for _ in range(16):
-        sock = socket.socket()
-        made.append(sock)
-        sock.settimeout(0.0)
-        sock.connect_ex(address)
-        with selectors.DefaultSelector() as selector:
-            selector.register(sock, selectors.EVENT_WRITE)
-            if not selector.select(0.2):
-                return made  # this SYN was dropped: the queue is full
-    for sock in made:
-        sock.close()
+    with contextlib.ExitStack() as probes:  # closes every probe on any error
+        made: list[socket.socket] = []
+        for _ in range(16):
+            sock = probes.enter_context(socket.socket())
+            made.append(sock)
+            sock.settimeout(0.0)
+            sock.connect_ex(address)
+            with selectors.DefaultSelector() as selector:
+                selector.register(sock, selectors.EVENT_WRITE)
+                if not selector.select(0.2):
+                    probes.pop_all()  # the caller closes them
+                    return made  # this SYN was dropped: the queue is full
     pytest.skip("the accept queue never filled")
 
 
-@pytest.mark.skipif(
+_LINUX_ONLY = pytest.mark.skipif(
     not sys.platform.startswith("linux"),
     reason="a full accept queue drops the SYN on Linux (Windows refuses it)",
 )
-def test_a_connect_to_a_full_accept_queue_reports_the_state(monkeypatch) -> None:
-    # A fake server whose accept loop stops after two requests, with a queue
-    # of one.
+
+
+def _timeout_on_a_full_queue(monkeypatch, *, paused: bool) -> tuple[str, int]:
+    """Time out a connect to a fake server whose accept loop stopped after two
+    requests, with a full queue of one; return the report section and port.
+
+    `paused`: the clock jumps past the deadline right after the connect
+    starts, as when the process is paused before its first wait.
+    """
     monkeypatch.setattr(fake_adb_server._Server, "request_queue_size", 0)
-    with FakeAdbServer() as server:
+    with FakeAdbServer() as server, contextlib.ExitStack() as stack:
         client = adb.AdbClient(adb.ServerAddress("127.0.0.1", server.port))
         assert client.server_version() == client.server_version()
         accept_loop = server._server
         assert accept_loop is not None
         accept_loop.shutdown()
-        listener = server.listening_socket()
-        made = _fill_accept_queue(listener)
-        sock = socket.socket()
-        try:
+        for probe in _fill_accept_queue(server.listening_socket()):
+            stack.enter_context(probe)
+        sock = stack.enter_context(socket.socket())
+        with monkeypatch.context() as clock:
+            if paused:
+                reads = iter([0.0])
+                clock.setattr(adb.time, "perf_counter", lambda: next(reads, 100.0))
             with pytest.raises(TimeoutError):
                 adb._connect_sliced(sock, ("127.0.0.1", server.port), 0.6)
-        finally:
-            sock.close()
-            for other in made:
-                other.close()
         text = _section()
-        port = server.port
-    assert text is not None
+        assert text is not None
+        return text, server.port
+
+
+def _check_full_queue(text: str, port: int) -> dict[str, str]:
+    """What a timeout on a full queue reports, paused or not."""
     fields = _check_only_allowed(text, port)
     assert list(fields) == list(connect_diagnostic.FIELDS)  # every field
     assert fields["socket_state"] == "SYN_SENT"
-    assert float(fields["elapsed_s"]) >= 0.6
     assert fields["timeout_s"] == "0.600"
-    assert int(fields["select_slices"]) >= 3  # slices of WAIT_SLICE: not paused
+    # One wait or more: a pause before the first wait leaves only the last
+    # look of the connect.
+    assert int(fields["select_slices"]) >= 1
     assert fields["accept_thread_alive"] == "False"
     assert fields["listen_limit"] == "0"
     assert int(fields["listen_queue"]) >= 1
     assert int(fields["ListenOverflows_delta"]) >= 1
     assert int(fields["time_wait_sockets"]) >= 0
     assert int(fields["handler_threads"]) == 0  # both requests were answered
-    assert float(fields["since_last_accept_s"]) >= 0.6
     assert float(fields["last_accept_gap_s"]) >= 0
     assert "thread MainThread:" in text
     assert "connect_diagnostic.py" in text
+    return fields
+
+
+@_LINUX_ONLY
+def test_a_connect_to_a_full_accept_queue_reports_the_state(monkeypatch) -> None:
+    fields = _check_full_queue(*_timeout_on_a_full_queue(monkeypatch, paused=False))
+    assert float(fields["elapsed_s"]) >= 0.6
+    assert float(fields["since_last_accept_s"]) >= 0.6
+
+
+@_LINUX_ONLY
+def test_a_pause_past_the_deadline_reports_one_wait(monkeypatch) -> None:
+    fields = _check_full_queue(*_timeout_on_a_full_queue(monkeypatch, paused=True))
+    assert fields["select_slices"] == "1"  # the last look only: a pause
+
+
+def test_a_selector_error_while_filling_closes_every_probe(monkeypatch) -> None:
+    class Failing(selectors.SelectSelector):
+        def register(self, fileobj, events, data=None) -> selectors.SelectorKey:
+            del fileobj, events, data
+            raise OSError("no")
+
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        allow_port(listener.getsockname()[1])
+        monkeypatch.setattr(selectors, "DefaultSelector", Failing)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            with pytest.raises(OSError, match="no"):
+                _fill_accept_queue(listener)
+            gc.collect()
+    assert [w for w in caught if issubclass(w.category, ResourceWarning)] == []
 
 
 def test_the_report_names_only_the_known_fields() -> None:
