@@ -676,7 +676,8 @@ def _add_press_options(crawl: argparse.ArgumentParser) -> None:
         help=(
             "when pressing: what to do when uiautomator dump fails 3 times in a"
             " row on one screen, for this run, whatever the settings file says:"
-            " stop the run (stop, the default) or restart the app (relaunch)"
+            " stop the run (stop, the default) or restart the app once and then"
+            " end the run (relaunch)"
         ),
     )
     crawl.add_argument(

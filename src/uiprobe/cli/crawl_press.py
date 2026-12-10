@@ -204,7 +204,7 @@ def _press_unreadable(
 # What the plan line says for each `Policy.on_unreadable_screen`.
 _UNREADABLE_PLAN: Final = {
     "stop": "stop the run",
-    "relaunch": "restart the app",
+    "relaunch": "restart the app, then end the run",
 }
 
 
@@ -785,8 +785,15 @@ def _press_hints(
     """
     hints: list[str] = []
     hints.extend(row_part_notes(result.row_parts))
-    if result.unreadable_screens:
-        hints.append(_unreadable_summary(result))
+    if result.stop_reason == "unreadable_restarted":
+        hints.append(
+            "a screen could not be read (3 failed dumps in a row), so the app was"
+            " restarted once and the run ended there (on_unreadable_screen ="
+            ' "relaunch"); start a new run to continue the crawl (last screen'
+            f" read: {result.last_screen_id or 'none'})"
+        )
+    elif result.unreadable_screens:
+        hints.append(_UNREADABLE_NOT_RESTARTED)
     refused = dict(result.not_sent)
     if refused.get("cover_unknown"):
         unknown = result.cover_unknown or "unknown"
@@ -856,19 +863,16 @@ def _press_hints(
 def _dump_failed_suffix(result: CrawlResult, unreadable: str) -> str:
     """The end of the hint after ``dump_failed_repeatedly``: why the run did
     not go on (`unreadable` is the run's ``on_unreadable_screen``)."""
-    if result.unreadable_cap_reached:
-        return (
-            "; the app was already restarted 3 times in this run for screens"
-            " that could not be read (on_unreadable_screen), the most a run"
-            " does, so this time the run stopped"
-        )
     if "malformed" in result.failed_dumps:
         return (
             "; the dump came back as XML the parser refused (a malformed"
             " hierarchy), and on_unreadable_screen never acts on that"
         )
     if unreadable == "stop":
-        return '; [rules] on_unreadable_screen = "relaunch" restarts the app instead'
+        return (
+            '; [rules] on_unreadable_screen = "relaunch" restarts the app once'
+            " instead, then ends the run"
+        )
     return (
         "; nothing was sent because the 3 failed reads were not one clean"
         " streak (a timeout, the device proven again, another window or app"
@@ -876,13 +880,12 @@ def _dump_failed_suffix(result: CrawlResult, unreadable: str) -> str:
     )
 
 
-def _unreadable_summary(result: CrawlResult) -> str:
-    """The note about screens that could not be read (as in summary.txt)."""
-    return (
-        "screens that could not be read (3 failed dumps in a row):"
-        f" {result.unreadable_screens}; app restarted"
-        f" {result.unreadable_relaunches}"
-    )
+# The note about a restart that was decided and did not happen (as in
+# summary.txt).
+_UNREADABLE_NOT_RESTARTED: Final = (
+    "a screen could not be read (3 failed dumps in a row): the restart of the"
+    " app was decided but not sent or not answered"
+)
 
 
 def _press_result_text(

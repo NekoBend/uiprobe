@@ -34,6 +34,14 @@ if TYPE_CHECKING:
     from uiprobe.device import Device
 
 RELAUNCH = Policy(on_unreadable_screen="relaunch")
+RESTARTED_NOTE = (
+    "a screen could not be read (3 failed dumps in a row): the app was restarted"
+    " once and the run ended there; a new run continues the crawl"
+)
+NOT_SENT_NOTE = (
+    "a screen could not be read (3 failed dumps in a row): the restart of the"
+    " app was decided but not sent or not answered"
+)
 
 
 def _starts(out: Path) -> list[dict[str, Any]]:
@@ -82,20 +90,17 @@ def test_by_default_an_unreadable_screen_ends_the_run_as_before(
 # -- relaunch -----------------------------------------------------------------------
 
 
-def test_relaunch_restarts_the_app_and_never_presses_the_row_again(
+def test_relaunch_restarts_the_app_once_and_ends_the_run(
     tmp_path, device, android, clock
 ):
     android.make_unreadable("browse")
     out = tmp_path / "run"
     result = run(device, clock, out, policy=RELAUNCH)
-    assert result.stop_reason == "exhausted"
-    taps = [i.point for i in android.inputs if i.kind == "tap" and i.screen == "main"]
-    browse = taps[0]  # the first row of main
-    assert taps.count(browse) == 1  # pressed once, never again after the restart
-    assert len(taps) > 1  # the other rows were pressed
-    assert android.stopped == [SHOP, SHOP]  # the first launch, then the relaunch
+    assert result.stop_reason == "unreadable_restarted"
+    assert android.stopped == [SHOP, SHOP]  # the first launch, then the restart
     starts = _starts(out)
-    relaunch = next(s for s in starts if s["action"]["kind"] == "relaunch")
+    relaunch = starts[-1]  # nothing was started after the restart
+    assert relaunch["action"] == {"kind": "relaunch"}
     assert "from_screen_id" not in relaunch
     tap_id = relaunch["action_id"] - 1
     assert relaunch["unreadable_screen"] == {
@@ -104,43 +109,34 @@ def test_relaunch_restarts_the_app_and_never_presses_the_row_again(
         "focus": SHOP,
         "after_action_id": tap_id,
     }
+    # one tap (Browse) and nothing pressed, scrolled or sent after the restart
+    assert [i.kind for i in android.inputs] == ["tap"]
     ends = {e["action_id"]: e for e in end_lines(out)}
     assert ends[tap_id]["dump_failed"] is True
+    # the one read after the restart is for the record
     assert ends[relaunch["action_id"]]["dump_failed"] is False
-    rows = [
-        json.loads(line)
-        for line in (out / "skipped.jsonl").read_text(encoding="utf-8").splitlines()
-    ]
-    marked = [r for r in rows if r["reasons"] == ["unreadable_next_screen"]]
-    assert len(marked) == 1
-    assert marked[0]["element"]["text"] == "Browse"
     assert (result.unreadable_screens, result.unreadable_relaunches) == (1, 1)
-    assert _summary_notes(out)[0] == (
-        "screens that could not be read (3 failed dumps in a row): 1; app restarted 1"
-    )
+    assert _summary_notes(out) == [RESTARTED_NOTE]
     start = json.loads((out / "run-start.json").read_text(encoding="utf-8"))
     assert start["on_unreadable_screen"] == "relaunch"
+    run_json = json.loads((out / "run.json").read_text(encoding="utf-8"))
+    assert run_json["stop_reason"] == "unreadable_restarted"
     assert read_tree(out).warnings == []
 
 
-def test_relaunch_ends_at_the_cap_on_an_app_that_stays_unreadable(
+def test_an_app_that_stays_unreadable_is_restarted_once(
     tmp_path, device, android, clock
 ):
     android.make_unreadable("main")
     out = tmp_path / "run"
     result = run(device, clock, out, policy=RELAUNCH)
-    assert result.stop_reason == "dump_failed_repeatedly"
-    assert result.unreadable_cap_reached
-    assert android.stopped == [SHOP] * 4  # the first launch and 3 relaunches
-    assert [i for i in android.inputs if i.kind in ("tap", "key")] == []
+    assert result.stop_reason == "unreadable_restarted"
+    assert android.stopped == [SHOP] * 2  # the first launch and one restart
+    assert android.inputs == []
     relaunches = [s for s in _starts(out) if s["action"]["kind"] == "relaunch"]
-    assert len(relaunches) == 3
-    # the launch led there, then each relaunch: no row was pressed
-    assert [r["unreadable_screen"]["after_action_id"] for r in relaunches] == [
-        1,
-        2,
-        3,
-    ]
+    assert [r["unreadable_screen"]["after_action_id"] for r in relaunches] == [1]
+    ends = {e["action_id"]: e for e in end_lines(out)}
+    assert ends[2]["dump_failed"] is True  # still unreadable: for the record
     assert read_tree(out).warnings == []
 
 
@@ -166,7 +162,7 @@ def test_a_refused_recovery_relaunch_ends_the_run_with_its_note(
     assert android.stopped == [SHOP]  # nothing more was force-stopped
     assert dict(result.not_sent) == {"changed_before_send": 1}
     assert _summary_notes(out) == [
-        "screens that could not be read (3 failed dumps in a row): 1; app restarted 0",
+        NOT_SENT_NOTE,
         "relaunch on a screen that could not be read was not sent: changed_before_send",
     ]
     assert read_tree(out).warnings == []
@@ -565,9 +561,7 @@ def test_a_restart_that_expired_at_dispatch_is_not_recorded_as_one(
     assert android.stopped == [SHOP]  # only the first launch's force-stop
     assert interrupts == []
     assert result.unreadable_relaunches == 0
-    assert _summary_notes(out)[0] == (
-        "screens that could not be read (3 failed dumps in a row): 1; app restarted 0"
-    )
+    assert _summary_notes(out)[0] == (NOT_SENT_NOTE)
 
 
 def test_ctrl_c_between_the_force_stop_and_the_start_still_counts_the_screen(
@@ -586,9 +580,7 @@ def test_ctrl_c_between_the_force_stop_and_the_start_still_counts_the_screen(
     with pytest.raises(KeyboardInterrupt):
         run(device, clock, out, policy=RELAUNCH)
     assert android.stopped == [SHOP, SHOP]
-    assert _summary_notes(out)[0] == (
-        "screens that could not be read (3 failed dumps in a row): 1; app restarted 0"
-    )
+    assert _summary_notes(out)[0] == (NOT_SENT_NOTE)
 
 
 def test_a_window_switch_right_after_the_first_failed_dump_resets_the_streak(
@@ -667,9 +659,7 @@ def test_ctrl_c_in_the_gate_of_a_recovery_still_counts_the_screen(
     with pytest.raises(KeyboardInterrupt):
         run(device, clock, out, policy=RELAUNCH)
     assert android.stopped == [SHOP]
-    assert _summary_notes(out)[0] == (
-        "screens that could not be read (3 failed dumps in a row): 1; app restarted 0"
-    )
+    assert _summary_notes(out)[0] == (NOT_SENT_NOTE)
 
 
 def test_an_interrupt_after_the_start_was_answered_still_counts_the_restart(
@@ -689,6 +679,4 @@ def test_an_interrupt_after_the_start_was_answered_still_counts_the_restart(
     with pytest.raises(KeyboardInterrupt):
         run(device, clock, out, policy=RELAUNCH)
     assert android.stopped == [SHOP, SHOP]
-    assert _summary_notes(out)[0] == (
-        "screens that could not be read (3 failed dumps in a row): 1; app restarted 1"
-    )
+    assert _summary_notes(out)[0] == (RESTARTED_NOTE)

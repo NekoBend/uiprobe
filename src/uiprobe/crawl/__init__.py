@@ -175,20 +175,14 @@ where screen ids change are listed under the stated limits below.
   re-read; 3 failed dumps in a row stop with ``dump_failed_repeatedly``.
   ``Policy.on_unreadable_screen`` ``"relaunch"`` returns `Relaunch` instead,
   but only when the 3 are one clean streak (``Observation.reads_intact``, the
-  same ``Observation.epoch`` and ``Observation.window``, the target itself
-  as foreground in each), under ``MAX_RELAUNCHES`` as every relaunch. It
-  has ``Transition.from_unreadable`` and no ``from_screen_id``, and its first
-  readable target screen is the root, as after every relaunch. The tap that
-  led there is recorded once with ``unreadable_next_screen``; its row's
-  fingerprint, and the fingerprint, label key and rectangle of every
-  clickable element at its point, are never handed out again, also at the
-  re-check, where any marked element at a tap's point refuses it (a scroll
-  that led there blocks its list, by its own identity). At most
-  ``MAX_RECOVERIES`` such relaunches are made in a run, never reset; then the
-  streak stops with ``dump_failed_repeatedly``
-  (`CrawlEngine.recovery_cap_reached`). `CrawlEngine.withdraw` keeps those
-  marks and does not bring the streak back. With ``"stop"`` (the default)
-  nothing of this happens.
+  same ``Observation.epoch`` and ``Observation.window``, a window given, the
+  target itself as foreground in each), under ``MAX_RELAUNCHES`` as every
+  relaunch. It has ``Transition.from_unreadable`` and no ``from_screen_id``.
+  The next call of `CrawlEngine.next` after it stops with
+  ``unreadable_restarted``: nothing is sent after the restart. A restart
+  taken back with `CrawlEngine.withdraw` stops with
+  ``dump_failed_repeatedly`` instead. With ``"stop"`` (the default) nothing
+  of this happens.
 * Clock. ``now`` and ``started_at`` must be numbers of seconds at least 0 and
   below 2**40, so the deadline arithmetic in floats stays exact to well under
   a millisecond; other values are refused when the `Observation` or the
@@ -393,13 +387,12 @@ from uiprobe.crawl.actions import (  # noqa: F401
     MAX_DEPTH,
     MAX_DUMP_FAILURES,
     MAX_DURATION,
-    MAX_RECOVERIES,
     MAX_REFUSALS,
     MAX_RELAUNCHES,
     MAX_VOLATILE,
     RELAUNCH_LIMIT,
     TAP_NOT_SENT,
-    UNREADABLE_NEXT_SCREEN,
+    UNREADABLE_RESTARTED,
     Action,
     Back,
     Launch,
@@ -448,13 +441,12 @@ __all__ = [
     "MAX_DEPTH",
     "MAX_DUMP_FAILURES",
     "MAX_DURATION",
-    "MAX_RECOVERIES",
     "MAX_REFUSALS",
     "MAX_RELAUNCHES",
     "MAX_VOLATILE",
     "RELAUNCH_LIMIT",
     "TAP_NOT_SENT",
-    "UNREADABLE_NEXT_SCREEN",
+    "UNREADABLE_RESTARTED",
     "Action",
     "Back",
     "CrawlEngine",

@@ -121,7 +121,6 @@ class _ObserveMixin(_RunState):
         )
         if screen is not None:
             self.last_screen_id = screen.screen_id
-            self.last_read = screen
             self.failed_after = None
         self.last_foreground = foreground
         self.check_row_part_epoch()

@@ -78,12 +78,7 @@ class _LoopMixin(_RunState):
             # rows name elements of the screen it was chosen on.
             held, self.held = self.held, None
             if held is None:
-                # After a screen that could not be read, the last screen read
-                # holds the row of the tap that led there.
-                self.write_skips(
-                    observation.screen,
-                    self.last_read if observation.screen is None else None,
-                )
+                self.write_skips(observation.screen)
             else:
                 self.write_skips(observation.screen, held[1], tap=held[0])
             if isinstance(action, Stop):
@@ -268,10 +263,14 @@ class _LoopMixin(_RunState):
         (``Policy.on_unreadable_screen``), or None when there were none."""
         if not self.unreadable_screens:
             return None
+        what = f"a screen could not be read ({MAX_DUMP_FAILURES} failed dumps in a row)"
+        if self.unreadable_relaunches:
+            return (
+                f"{what}: the app was restarted once and the run ended there;"
+                " a new run continues the crawl"
+            )
         return (
-            f"screens that could not be read ({MAX_DUMP_FAILURES} failed dumps in a"
-            f" row): {self.unreadable_screens}; app restarted"
-            f" {self.unreadable_relaunches}"
+            f"{what}: the restart of the app was decided but not sent or not answered"
         )
 
     def waiting_stopped(self) -> bool:

@@ -298,7 +298,6 @@ class _GateMixin(_RunState):
         self.epoch_seen = self.gate_epoch
         fresh = seen.observation.screen
         if fresh is not None:
-            self.last_read = fresh
             self.failed_after = None
             return seen.observation
         # The gate's own dump failed with nothing happening to the pin during

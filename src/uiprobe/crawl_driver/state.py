@@ -136,11 +136,10 @@ class _RunState:
         # tap decided on a screen that equals one of them says which.
         self.reads: dict[str, list[tuple[int | None, tuple[Element, ...]]]] = {}
         # A screen that could not be read (Policy.on_unreadable_screen): the
-        # last screen that was read (its rows name the tap that led away), the
-        # action whose end line said the dump failed since then, whether the
+        # action whose end line said the dump failed since a screen was last
+        # read, whether the
         # action in `send` was decided on a screen that could not be read, and
         # the counts for the summary.
-        self.last_read: Screen | None = None
         self.failed_after: int | None = None
         self.recovery = False
         # Whether the last failed dump may count as clean (not a timeout).

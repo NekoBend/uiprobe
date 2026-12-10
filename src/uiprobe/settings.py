@@ -107,7 +107,8 @@ a conflict like an equal one.
 ``[rules] on_unreadable_screen`` (`Policy.on_unreadable_screen`) says what a
 pressing crawl does when ``uiautomator dump`` fails 3 times in a row on one
 screen: ``"stop"`` (the default: the run ends with ``dump_failed_repeatedly``)
-or ``"relaunch"`` (restart the app). It is optional in every file and a missing
+or ``"relaunch"`` (restart the app once, then end the run with
+``unreadable_restarted``). It is optional in every file and a missing
 one reads ``"stop"``, which is what every run did before, so it needed no
 defaults version; ``uiprobe init`` writes it as a comment (like
 ``also_target``), so a file it wrote still loads in an older uiprobe, and an
@@ -862,7 +863,8 @@ def render_default_settings() -> str:
         '# also_target = ["com.example.helper"]   # apps the crawl may also press in; system UI and the home app are refused, the controls of permission screens are never tapped (they get BACK when back_on_other_screens is true)',  # noqa: E501
         "# What a pressing crawl does when uiautomator dump fails 3 times in a row",
         '# on one screen: "stop" ends the run (the default), "relaunch" restarts the',
-        "# app (what it had not saved is lost; see docs/safety.md).",
+        "# app once and then ends the run (what it had not saved is lost; see",
+        "# docs/safety.md).",
         "# --on-unreadable-screen overrides it for one run.",
         '# on_unreadable_screen = "stop"',
         f"min_visible_px = {MIN_VISIBLE_PX}",
