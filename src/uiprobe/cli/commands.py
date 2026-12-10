@@ -24,7 +24,6 @@ from uiprobe.device import (
     JAR_MAY_REMAIN,
     MAX_LAUNCH_TIMEOUT,
     MAX_PRESS_MS,
-    MAX_VIBRATE_MS,
     Device,
     DeviceDetails,
     DisplaySizeUnknownError,
@@ -286,15 +285,13 @@ def _cmd_tap(args: argparse.Namespace) -> int:
     return 0
 
 
-def _parse_ms(
-    value: str | None, *, default: int = DEFAULT_SWIPE_MS, high: int = _MAX_MS
-) -> int:
-    """Read ``--ms``: a plain decimal integer from 1 to `high` (10000 for swipe)."""
+def _parse_ms(value: str | None) -> int:
+    """Read ``--ms``: a plain decimal integer from 1 to 10000."""
     if value is None:
-        return default
+        return DEFAULT_SWIPE_MS
     number = int(value) if re.fullmatch(r"[0-9]{1,5}", value) else 0
-    if not 1 <= number <= high:
-        msg = f"--ms needs an integer from 1 to {high}, not {value!r}"
+    if not 1 <= number <= _MAX_MS:
+        msg = f"--ms needs an integer from 1 to {_MAX_MS}, not {value!r}"
         raise _UsageError(msg)
     return number
 
@@ -584,7 +581,8 @@ def _cmd_launch(args: argparse.Namespace) -> int:
 
 
 def _cmd_vibrate(args: argparse.Namespace) -> int:
-    duration = _parse_ms(args.ms, default=DEFAULT_VIBRATE_MS, high=MAX_VIBRATE_MS)
+    # Every --ms was checked as it was read (`_vibrate_ms`); the last one counts.
+    duration: int = DEFAULT_VIBRATE_MS if args.ms is None else args.ms
     device = Device(
         _single_serial(args),
         adb_server=args.adb_server,
@@ -597,13 +595,13 @@ def _cmd_vibrate(args: argparse.Namespace) -> int:
             "schema": ACTION_SCHEMA,
             "action": "vibrate",
             "duration_ms": duration,
-            "api_level": device.api_level(),
-            "command": sent,
+            "api_level": sent.api_level,
+            "command": sent.command,
             "device": {"serial": device.serial},
         }
         _emit(dumps(payload))
     else:
-        _emit(f"sent a {duration} ms vibration: {sent}")
+        _emit(f"sent a {duration} ms vibration (API {sent.api_level}): {sent.command}")
     return 0
 
 

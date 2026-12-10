@@ -23,7 +23,7 @@ Sends input or starts the app on whatever screen is showing, or makes the device
 
 - `tap` (also `--long`), `swipe` (also `--direction` to scroll), `key` and `type`. `key` refuses device-wide keys such as power and calls always, and volume, media and others by default (the settings file's `[keys]` can change those). `type` sends printable ASCII only.
 - `launch PACKAGE` starts the app through its launcher activity (`am start -W`). With `--restart` it first stops the app with `am force-stop`.
-- `vibrate` makes the device vibrate once (`--ms`, 1 to 5000, default 500), a device send of its own kind: not input to the screen, one `cmd vibrator` or `cmd vibrator_manager` command chosen by the API level, refused below API 26. Silent mode, Do Not Disturb and the vibration settings are respected, so exit 0 does not prove that the device vibrated (see [Making the device vibrate](commands.md#making-the-device-vibrate)).
+- `vibrate` makes the device vibrate once (`--ms`, 1 to 5000, default 500), a device send of its own kind: not input to the screen, one shell request in which the device reads its API level and runs at most one `cmd vibrator` or `cmd vibrator_manager` command chosen by it, none below API 26. uiprobe never requests force; the device's settings and policy can suppress the vibration, so exit 0 does not prove that the device vibrated (see [Making the device vibrate](commands.md#making-the-device-vibrate)).
 
 Pressing crawl:
 

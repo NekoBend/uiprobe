@@ -274,30 +274,49 @@ def _add_vibrate_parser(add_parser: Callable[..., _Parser]) -> None:
             "Make the selected device vibrate once, for example to find which"
             " phone it is. This is a device send of its own kind: it is not"
             " input to the screen, and it reaches the device whatever app is in"
-            " front. uiprobe reads the API level (getprop ro.build.version.sdk)"
-            " and sends exactly one command, followed by echo uiprobe-exit:$?:"
+            " front. uiprobe sends one shell request in which the device reads"
+            " its API level (getprop ro.build.version.sdk) and runs at most one"
+            " vibrate command chosen by it, followed by echo uiprobe-exit:$?:"
             " cmd vibrator vibrate MS uiprobe on API 26 to 30; cmd"
             " vibrator_manager synced -d uiprobe oneshot MS on API 31 and 32;"
             " cmd vibrator_manager synced -B -d uiprobe oneshot MS from API 33"
-            " (-B: the command does not wait for the vibration to end). It never"
-            " sends -f, so silent mode, Do Not Disturb and the vibration settings"
-            " of the device are respected. Exit 0 does not prove that the device"
-            " vibrated: those settings can suppress the vibration, and an"
-            " emulator has no physical vibrator. Below API 26 no shell command"
-            " vibrates, and nothing is sent (exit 14, input_failed, reason"
-            " unsupported_api_level); a command that does not report success"
-            " also exits with 14. The command is sent once and never resent."
+            " (-B: the command does not wait for the vibration to end). Below"
+            " API 26 it runs none (exit 14, input_failed, reason"
+            " unsupported_api_level); a vibrate command that does not report"
+            " success also exits with 14. uiprobe never requests force (-f);"
+            " the device's settings and policy, such as silent mode, Do Not"
+            " Disturb or the vibration intensity, can suppress the vibration,"
+            " so exit 0 does not prove that the device vibrated, and an"
+            " emulator has no physical vibrator. The request is sent once and"
+            " never resent."
         ),
     )
     _add_common_options(vibrate, in_command=True)
     vibrate.add_argument(
         "--ms",
         metavar="N",
+        type=_vibrate_ms,
         help=(
             f"how long to vibrate in ms, 1 to {MAX_VIBRATE_MS}"
-            f" (default {DEFAULT_VIBRATE_MS})"
+            f" (default {DEFAULT_VIBRATE_MS}); every repeated value is checked"
+            " and the last one is used"
         ),
     )
+
+
+def _vibrate_ms(text: str) -> int:
+    """Check one ``--ms`` of ``vibrate`` as it is read: a plain decimal integer
+    from 1 to 5000 (leading zeros allowed)."""
+    digits = text.lstrip("0") if text.isascii() and text.isdigit() else None
+    if digits is None or len(digits) > len(str(MAX_VIBRATE_MS)):
+        number = 0
+    else:
+        number = int(digits or "0")
+    if not 1 <= number <= MAX_VIBRATE_MS:
+        shown = repr(text[:40]) + ("..." if len(text) > 40 else "")
+        msg = f"--ms needs an integer from 1 to {MAX_VIBRATE_MS}, not {shown}"
+        raise _UsageError(msg)
+    return number
 
 
 def _build_parser() -> _Parser:

@@ -5,7 +5,7 @@ text of ``cmd vibrator`` and ``cmd vibrator_manager`` on each):
 
 - API 24: ``cmd vibrator`` prints ``No shell command implementation.`` with
   exit status 0, and there is no ``vibrator_manager`` service. No shell
-  command vibrates, so uiprobe refuses before anything is sent.
+  command vibrates, so uiprobe sends none there.
 - API 26 to 30: ``cmd vibrator vibrate duration [description]``. API 30 adds
   the common option ``-f`` (ignore Do Not Disturb), which uiprobe never sends.
 - API 31 and later: the ``vibrator`` service is gone (``cmd: Can't find
@@ -15,17 +15,26 @@ text of ``cmd vibrator`` and ``cmd vibrator_manager`` on each):
 - API 33 and later: the common option ``-B`` runs the vibration in the
   background; without it the command waits until the vibration has ended.
 
-Whether a device really vibrates is not seen by uiprobe: an emulator has no
-physical vibrator, and silent mode, Do Not Disturb and the vibration settings
-can each suppress it while the command still reports success.
+The API level is read and the form chosen on the device, in the same shell
+request that vibrates (`_vibrate_script`), so the level that chose the form is
+the level of the device that runs it. Whether a device really vibrates is not
+seen by uiprobe: it never requests force, and the device's settings and policy
+(silent mode, Do Not Disturb, vibration intensity) can suppress the vibration
+while the command still reports success; an emulator has no physical vibrator.
 """
 
 from __future__ import annotations
 
-from typing import Final
+import re
+from typing import Final, NamedTuple
 
-from uiprobe.adb import ascii_int, quote_args
-from uiprobe.device.failure import _EXIT_SUFFIX, _input_failure
+from uiprobe.adb import quote_args
+from uiprobe.device.failure import (
+    _OUTPUT_LIMIT,
+    EXIT_MARKER,
+    _input_failure,
+    _lines,
+)
 from uiprobe.device.state import _DeviceState
 from uiprobe.errors import InputFailedError
 
@@ -56,6 +65,35 @@ _DESCRIPTION: Final = "uiprobe"
 _VIBRATE_SLACK: Final = 10.0
 
 
+# The script's first line: the API level that chose the form. Only 1 to 3
+# digits reach it; the case patterns admit nothing else.
+_API_MARKER: Final = "uiprobe-api:"
+
+
+# The script's last line when the level is below `MIN_VIBRATE_API`.
+_UNSUPPORTED_LINE: Final = "uiprobe-vibrate:unsupported"
+
+
+# The script's only line when the level is not 1 to 3 digits.
+_UNKNOWN_LINE: Final = "uiprobe-vibrate:unknown_api"
+
+
+_API_LINE: Final = re.compile(rf"{_API_MARKER}([0-9]{{1,3}})")
+
+
+# The levels each form of the script runs at, as shell case patterns, with a
+# level of that form for `_vibrate_command`: 26 to 30, 31 and 32, 33 to 999.
+_FORM_PATTERNS: Final = (
+    (MIN_VIBRATE_API, "2[6-9]|30"),
+    (_VIBRATOR_MANAGER_API, "3[12]"),
+    (_BACKGROUND_API, "3[3-9]|[4-9][0-9]|[1-9][0-9][0-9]"),
+)
+
+
+# 0 to 25: no vibrate command.
+_UNSUPPORTED_PATTERN: Final = "[0-9]|1[0-9]|2[0-5]"
+
+
 _VIBRATE_MESSAGES: Final = {
     "no_exit_status": (
         "the device did not report an exit status for the vibrate command"
@@ -65,6 +103,18 @@ _VIBRATE_MESSAGES: Final = {
         "the vibrate command printed a line other than the exit status marker"
     ),
 }
+
+
+class VibrateResult(NamedTuple):
+    """What `Device.vibrate` sent.
+
+    ``api_level`` is the level the device read in the same request, and
+    ``command`` the vibrate command its script ran, without the exit status
+    marker.
+    """
+
+    api_level: int
+    command: str
 
 
 def _check_vibrate_ms(ms: object) -> int:
@@ -79,10 +129,9 @@ def _check_vibrate_ms(ms: object) -> int:
 
 
 def _vibrate_command(api_level: int, ms: int) -> str:
-    """Return the shell command that vibrates for `ms` ms at `api_level`.
+    """Return the command that vibrates for `ms` ms at `api_level` (26 or more).
 
-    The command is without the exit status marker. It never has ``-f``, so
-    the device's silent mode, Do Not Disturb and vibration settings apply.
+    The command is without the exit status marker. It never has ``-f``.
 
     Raises:
         TypeError: `api_level` or `ms` is not an int (a bool is not one).
@@ -103,89 +152,130 @@ def _vibrate_command(api_level: int, ms: int) -> str:
     return quote_args(*words, "oneshot", duration)
 
 
+def _vibrate_script(ms: int) -> str:
+    """Return the one shell request of `Device.vibrate` for `ms` ms.
+
+    The device reads its API level, and the case statement runs at most one
+    vibrate command, the one `_vibrate_command` gives for that level, after a
+    line naming the level and followed by the exit status marker. Below API 26
+    it runs none and prints `_UNSUPPORTED_LINE`; for a level that is not 1 to
+    3 digits it runs none and prints only `_UNKNOWN_LINE`.
+    """
+    duration = _check_vibrate_ms(ms)
+    branches = [
+        f"{patterns}) echo {_API_MARKER}$sdk;"
+        f" {_vibrate_command(level, duration)}; echo {EXIT_MARKER}$?;;"
+        for level, patterns in _FORM_PATTERNS
+    ]
+    branches.append(
+        f"{_UNSUPPORTED_PATTERN}) echo {_API_MARKER}$sdk; echo {_UNSUPPORTED_LINE};;"
+    )
+    branches.append(f"*) echo {_UNKNOWN_LINE};;")
+    return (
+        'sdk=$(getprop ro.build.version.sdk); case "$sdk" in '
+        + " ".join(branches)
+        + " esac"
+    )
+
+
+def _unexpected(where: dict[str, object], lines: list[str]) -> InputFailedError:
+    """The failure for output that does not have the script's shape."""
+    reason = "unexpected_output" if lines else "no_exit_status"
+    details: dict[str, object] = {**where, "reason": reason}
+    shown = "\n".join(lines).strip()[:_OUTPUT_LIMIT].rstrip()
+    if shown:
+        details["output"] = shown
+    return InputFailedError(_VIBRATE_MESSAGES[reason], details=details)
+
+
 class _VibrateMixin(_DeviceState):
     """Making the device vibrate once."""
 
-    def _strict_api_level(self) -> int | None:
-        """Return the API level; unlike `api_level`, a failed read raises."""
-        if not self._api_level_known:
-            text = self._shell_text("getprop ro.build.version.sdk").strip()
-            self._api_level = ascii_int(text)
-            self._api_level_known = True
-        return self._api_level
-
-    def vibrate(self, ms: int = DEFAULT_VIBRATE_MS) -> str:
-        """Make the device vibrate once for `ms` ms; return the command sent.
+    def vibrate(self, ms: int = DEFAULT_VIBRATE_MS) -> VibrateResult:
+        """Make the device vibrate once for `ms` ms; return what was sent.
 
         `ms` is an int from 1 to `MAX_VIBRATE_MS` (5000); a bool is not
-        accepted. The API level is read first (``getprop
-        ro.build.version.sdk``; a value read earlier by this object is used
-        again), and it decides the one command that is sent:
+        accepted. One shell request is sent, exactly once, never retried or
+        resent, not even after a connection error (that error propagates
+        unchanged). In it the device reads its own API level (``getprop
+        ro.build.version.sdk``) and runs at most one vibrate command chosen by
+        that level, followed by ``echo uiprobe-exit:$?``:
 
         - API 26 to 30: ``cmd vibrator vibrate MS uiprobe``
         - API 31 and 32: ``cmd vibrator_manager synced -d uiprobe oneshot MS``
-        - API 33 and later: ``cmd vibrator_manager synced -B -d uiprobe
+        - API 33 to 999: ``cmd vibrator_manager synced -B -d uiprobe
           oneshot MS`` (``-B``: the command does not wait for the vibration
           to end)
 
-        Each is followed by ``echo uiprobe-exit:$?`` and sent exactly once,
-        never retried or resent, not even after a connection error (that
-        error propagates unchanged). The returned value is the command
-        without that marker. ``uiprobe`` is the description the device
-        records with the vibration. ``-f`` is never sent, so the device's
-        silent mode, Do Not Disturb and vibration settings are respected.
+        Below API 26, and for a level that is not 1 to 3 digits, it runs no
+        vibrate command. Reading the level and vibrating in one request means
+        the level that chose the form is the level of the device that runs it,
+        whichever device is behind the serial at that moment; a level read
+        earlier by `api_level` is not used. On a pinned `Device` the request is
+        held to the rule of an input: it goes out only on the proven transport.
 
-        A return does not prove that the device vibrated: the command reports
-        success also when a setting suppressed the vibration, and an emulator
-        has no physical vibrator. Success needs the marker line
-        ``uiprobe-exit:0`` as the last line and no other line that is not
-        empty.
+        The result holds the level the device reported and the vibrate command
+        that ran. ``uiprobe`` is the description the device records. ``-f`` is
+        never sent: uiprobe never requests force, and the device's settings
+        and policy (silent mode, Do Not Disturb, vibration intensity) can
+        suppress the vibration, so a return does not prove that the device
+        vibrated; an emulator has no physical vibrator. Success needs the
+        script's API line, then nothing but the marker line ``uiprobe-exit:0``
+        (empty lines are ignored).
 
         Raises:
             TypeError: `ms` is not an int.
             ValueError: `ms` is outside 1 to 5000.
-            InputFailedError: Nothing vibrated as far as uiprobe can tell.
+            InputFailedError: The vibration was not reported as sent.
                 ``details`` hold ``command`` (``"vibrate"``), ``duration_ms``
-                and ``reason``. Before anything is sent: ``api_level_unknown``
-                (the API level could not be read as a number) or
+                and ``reason``. No vibrate command ran: ``api_level_unknown``
+                (the device's level is not 1 to 3 digits) or
                 ``unsupported_api_level`` (below API 26, with ``api_level``).
-                After the send, with ``api_level``: ``no_exit_status``,
-                ``exit_status`` (with ``exit_status``) or ``unexpected_output``,
-                and ``output`` when the device printed other text; the device
-                may still have vibrated.
+                Otherwise, with ``api_level`` when the device reported it:
+                ``no_exit_status``, ``exit_status`` (with ``exit_status``) or
+                ``unexpected_output``, and ``output`` when the device printed
+                text that is not blank; the device may have vibrated then.
             AdbError: The adb protocol or the command failed.
             AdbServerUnavailableError: The adb server cannot be reached.
-            DeviceNotFoundError: The device is gone.
+            DeviceNotFoundError: The device is gone, or (pinned) it has to be
+                proven again first; nothing was sent then.
             DeviceOfflineError: The device is offline.
             DeviceUnauthorizedError: The device has not authorized this host.
 
         The first two are raised before the adb server is contacted.
         """
         duration = _check_vibrate_ms(ms)
-        level = self._strict_api_level()
+        output = self._shell_text(
+            _vibrate_script(duration), timeout=duration / 1000 + _VIBRATE_SLACK
+        )
+        lines = [line for line in _lines(output) if line]
         where: dict[str, object] = {"command": "vibrate", "duration_ms": duration}
-        if level is None:
-            msg = "the device's API level could not be read; nothing was sent"
-            raise InputFailedError(
-                msg, details={**where, "reason": "api_level_unknown"}
+        if lines == [_UNKNOWN_LINE]:
+            msg = (
+                "the device's API level could not be read as a number;"
+                " no vibration command was sent"
             )
+            details = {**where, "reason": "api_level_unknown"}
+            raise InputFailedError(msg, details=details)
+        found = _API_LINE.fullmatch(lines[0]) if lines else None
+        if found is None:
+            raise self._doubt(_unexpected(where, lines))
+        level = int(found[1])
         if level < MIN_VIBRATE_API:
+            if lines[1:] != [_UNSUPPORTED_LINE]:
+                raise self._doubt(_unexpected(where, lines))
             msg = (
                 f"vibrate needs Android API {MIN_VIBRATE_API} or later and this"
-                f" device has API {level}; nothing was sent"
+                f" device has API {level}; no vibration command was sent"
             )
             details = {**where, "reason": "unsupported_api_level", "api_level": level}
             raise InputFailedError(msg, details=details)
-        command = _vibrate_command(level, duration)
-        output = self._shell_text(
-            command + _EXIT_SUFFIX, timeout=duration / 1000 + _VIBRATE_SLACK
-        )
         failure = _input_failure(
             "vibrate",
             {"duration_ms": duration, "api_level": level},
-            output,
+            "\n".join(lines[1:]),
             _VIBRATE_MESSAGES,
         )
         if failure is not None:
             raise self._doubt(failure)
-        return command
+        return VibrateResult(level, _vibrate_command(level, duration))

@@ -250,6 +250,7 @@ from uiprobe.device.vibrate import (
     DEFAULT_VIBRATE_MS,
     MAX_VIBRATE_MS,
     MIN_VIBRATE_API,
+    VibrateResult,
     _VibrateMixin,
 )
 from uiprobe.errors import (  # noqa: F401
@@ -302,6 +303,7 @@ __all__ = [
     "PasteResult",
     "RefusedKeys",
     "TextNotTypedError",
+    "VibrateResult",
     "device_details",
     "devices",
     "select_device",
