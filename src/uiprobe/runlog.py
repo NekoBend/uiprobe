@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Sequence
 
 __all__ = [
+    "REFUSED_READ_SCHEMA",
     "RUN_SCHEMA",
     "RUN_START_SCHEMA",
     "SKIP_SCHEMA",
@@ -73,6 +74,7 @@ TRANSITION_START_SCHEMA: Final = "uiprobe.transition_start/1"
 TRANSITION_END_SCHEMA: Final = "uiprobe.transition_end/1"
 SKIP_SCHEMA: Final = "uiprobe.skip/1"
 SWITCH_ROW_SCHEMA: Final = "uiprobe.switch_row/1"
+REFUSED_READ_SCHEMA: Final = "uiprobe.refused_read/1"
 RUN_SCHEMA: Final = "uiprobe.run/1"
 
 _SCREEN_ID: Final = re.compile(r"s-[0-9a-f]{12}")
@@ -493,6 +495,12 @@ class RunWriter:
         # sent: a switch row line may name only a tap that was not closed so.
         self._tap_starts: set[int] = set()
         self._unsent: set[int] = set()
+        # Scrolls whose start line was written, the reason of each action
+        # closed as not sent, and the actions whose refused read was written:
+        # a refused read may name only a tap or scroll closed as not sent.
+        self._scroll_starts: set[int] = set()
+        self._unsent_reasons: dict[int, str] = {}
+        self._refused_reads: set[int] = set()
 
     @classmethod
     def create(  # noqa: PLR0912, PLR0915 - one check and one key per setting
@@ -824,6 +832,8 @@ class RunWriter:
         self._append("transitions.jsonl", _json_text(line) + "\n", start=True)
         if action["kind"] == "tap":
             self._tap_starts.add(action_id)
+        elif action["kind"] == "scroll":
+            self._scroll_starts.add(action_id)
 
     def write_transition_end(  # noqa: PLR0912 - one branch per kind of end line
         self,
@@ -888,6 +898,7 @@ class RunWriter:
                 "reason": not_sent,
             }
             self._unsent.add(action_id)
+            self._unsent_reasons[action_id] = not_sent
             if details:
                 shown = _check_details(details)
                 if not self._record_text and shown.get("window"):
@@ -1058,12 +1069,7 @@ class RunWriter:
             self._check_usable()
             if screen_id in self._screens:
                 return False
-            data = screen.to_dict()
-            data["elements"] = [
-                _hide_texts(dict(item), record_text=self._record_text)
-                for item in data["elements"]  # ty: ignore[not-iterable]
-            ]
-            text = _json_text(data, indent=2) + "\n"
+            text = self._screen_text(screen)
             self._write_new(self._screen_path(screen_id, "json"), text, in_screens=True)
             self._screens[screen_id] = screen
         return True
@@ -1082,15 +1088,64 @@ class RunWriter:
         _check_screen_id(screen.screen_id)
         with self.critical():
             self._check_usable()
-            data = screen.to_dict()
-            data["elements"] = [
-                _hide_texts(dict(item), record_text=self._record_text)
-                for item in data["elements"]  # ty: ignore[not-iterable]
-            ]
-            text = _json_text(data, indent=2) + "\n"
+            text = self._screen_text(screen)
             path = self._root / "screens" / f"scroll-{number}.json"
             self._write_new(path, text, in_screens=True)
             self._scrolled_labels.setdefault(screen.screen_id, []).append(screen)
+
+    def write_refused_read(self, action_id: int, screen: Screen) -> None:
+        """Keep the read that refused a tap or scroll: write
+        ``screens/refused-<action_id>.json``, then a line of
+        ``refused.jsonl`` (schema ``uiprobe.refused_read/1``) that names it.
+
+        The file holds the screen as the check right before sending read it,
+        in the same form as ``screens/<screen_id>.json``, texts hidden by the
+        same rules; one file per action, never overwritten. It is not the
+        first sight of a screen id, so `write_screen` is not affected by it,
+        and nothing of it goes into ``summary.txt``. The line has
+        ``action_id``, ``reason`` (that of the action's ``not_sent`` end
+        line), ``screen_id`` (the read's) and ``file``. It is written last, so
+        a line always names a complete file; an interrupt between the two can
+        leave a file that no line names.
+
+        The lines go to a file of their own so that ``transitions.jsonl``
+        keeps the shape that earlier versions of ``uiprobe tree`` check.
+
+        Raises:
+            ValueError: The action is not a tap or scroll whose start line was
+                written and that was then closed as not sent, or its refused
+                read was written already; nothing is written.
+        """
+        number = _check_action_id(action_id)
+        screen_id = _check_screen_id(screen.screen_id)
+        if any(e.package and e.package != screen.package for e in screen.elements):
+            msg = "a refused read must hold no node of another package"
+            raise ValueError(msg)
+        with self.critical():
+            self._check_usable()
+            reason = self._unsent_reasons.get(number)
+            if reason is None or not (
+                number in self._tap_starts or number in self._scroll_starts
+            ):
+                msg = "a refused read needs a tap or scroll closed as not sent"
+                raise ValueError(msg)
+            if number in self._refused_reads:
+                msg = f"the refused read of action {number} was written already"
+                raise ValueError(msg)
+            name = f"refused-{number}.json"
+            text = self._screen_text(screen)
+            line: dict[str, object] = {
+                "schema": REFUSED_READ_SCHEMA,
+                "recorded_at": _stamp(_now()),
+                "action_id": number,
+                "reason": reason,
+                "screen_id": screen_id,
+                "file": f"screens/{name}",
+            }
+            record = _json_text(line) + "\n"
+            self._write_new(self._root / "screens" / name, text, in_screens=True)
+            self._refused_reads.add(number)
+            self._append("refused.jsonl", record)
 
     def write_screenshot(self, screen_id: str, png: bytes) -> bool:
         """Write ``screens/<screen_id>.png`` the first time this id is seen.
@@ -1204,6 +1259,16 @@ class RunWriter:
         self._failed = path
         msg = f"cannot complete {path}: {error.strerror or error}"
         return RunFolderError(msg, details={"path": str(path)})
+
+    def _screen_text(self, screen: Screen) -> str:
+        """The text of a screen file: ``uiprobe.screen/1``, indented, with
+        the texts this run does not record hidden (`_hide_texts`)."""
+        data = screen.to_dict()
+        data["elements"] = [
+            _hide_texts(dict(item), record_text=self._record_text)
+            for item in data["elements"]  # ty: ignore[not-iterable]
+        ]
+        return _json_text(data, indent=2) + "\n"
 
     def _screen_path(self, screen_id: str, suffix: str) -> Path:
         return self._root / "screens" / f"{screen_id}.{suffix}"
