@@ -7,7 +7,9 @@ import re
 import selectors
 import socket
 import sys
+import threading
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -154,3 +156,28 @@ def test_a_timeout_whose_state_cannot_be_read_still_times_out(monkeypatch) -> No
     assert text is not None
     assert text.startswith("connect timed out: elapsed_s=")
     assert "socket_state" not in text
+
+
+def test_thread_file_and_function_names_outside_the_allowlist_are_hidden() -> None:
+    # A thread named like a runner path with a port, running a function whose
+    # file and name hold a host and a port.
+    namespace: dict[str, object] = {}
+    source = "def wait(event):\n    event.wait(10)\n"
+    exec(compile(source, "C:\\runner\\host:8080.py", "exec"), namespace)  # noqa: S102 - a frame with that file name
+    wait: Any = namespace["wait"]
+    wait.__code__ = wait.__code__.replace(co_name="wait@host:8081")
+    release = threading.Event()
+    thread = threading.Thread(
+        target=wait, args=(release,), name="/home/runner/work/uiprobe:45969"
+    )
+    thread.start()
+    try:
+        text = "\n".join(connect_diagnostic._thread_lines())
+    finally:
+        release.set()
+        thread.join()
+    for leaked in ("host:", "@host", "8080", "8081", "45969", "/", "\\"):
+        assert leaked not in text
+    assert "thread MainThread:" in text
+    assert "<file>:2 in <func>" in text
+    assert re.search(r"^thread \d+:$", text, re.MULTILINE)

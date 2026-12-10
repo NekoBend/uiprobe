@@ -16,16 +16,18 @@ module tells the possible causes apart when it happens again:
   and the gap before it, and its live handler threads;
 * where every thread stood.
 
-Only numbers, TCP state names, thread names, and file base names with line
-numbers are reported: CI logs are public, so no address, port, path or
-environment value. Where ``TCP_INFO`` or ``/proc`` is missing (Windows, macOS)
-those items are left out. Nothing here may change a test's result: every
-step is guarded. A connect that does not time out costs two clock reads and a
-counter per wait; a test that connects also reads ``/proc/net/netstat`` once.
+Only numbers, TCP state names, and thread, file and function names that
+match an allowlist (others become placeholders) are reported: CI logs are
+public, so no address, port, path or environment value. Where ``TCP_INFO``
+or ``/proc`` is missing (Windows, macOS) those items are left out. Nothing
+here may change a test's result: every step is guarded. A connect that does
+not time out costs two clock reads and a counter per wait; a test that
+connects also reads ``/proc/net/netstat`` once.
 """
 
 from __future__ import annotations
 
+import re
 import selectors
 import socket
 import struct
@@ -307,12 +309,37 @@ def _time_wait_count() -> int | None:
     return None
 
 
+# What a thread, file or function name may show in a public log: anything
+# else (a path, a host, a port) is replaced by a placeholder.
+_THREAD_NAME = re.compile(r"(MainThread|fake-adb|Thread-\d+)(?: \(.*\))?")
+_FILE_NAME = re.compile(r"[A-Za-z0-9_]+\.py")
+_FUNCTION_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_<>]*|<[a-z]+>")
+
+
+def thread_name(name: str, number: int) -> str:
+    """`name` when allowed (``Thread-N`` without its parenthesised target),
+    else `number`."""
+    match = _THREAD_NAME.fullmatch(name)
+    return match.group(1) if match else str(number)
+
+
+def file_name(path: str) -> str:
+    """The base name of `path` when allowed, else ``<file>``."""
+    name = Path(path).name
+    return name if _FILE_NAME.fullmatch(name) else "<file>"
+
+
+def function_name(name: str) -> str:
+    """`name` when allowed, else ``<func>``."""
+    return name if _FUNCTION_NAME.fullmatch(name) else "<func>"
+
+
 def _thread_lines() -> list[str]:
-    """Every thread's stack, innermost frame last, as file base names."""
+    """Every thread's stack, innermost frame last, with allowed names only."""
     names = {thread.ident: thread.name for thread in threading.enumerate()}
     lines = []
-    for ident, frame in sys._current_frames().items():
-        lines.append(f"thread {names.get(ident, '?')}:")
+    for number, (ident, frame) in enumerate(sys._current_frames().items()):
+        lines.append(f"thread {thread_name(names.get(ident, ''), number)}:")
         lines.extend(f"  {entry}" for entry in _frames(frame))
     return lines
 
@@ -322,7 +349,8 @@ def _frames(frame: FrameType | None) -> Iterable[str]:
     while frame is not None:
         code = frame.f_code
         stack.append(
-            f"{Path(code.co_filename).name}:{frame.f_lineno} in {code.co_name}"
+            f"{file_name(code.co_filename)}:{frame.f_lineno}"
+            f" in {function_name(code.co_name)}"
         )
         frame = frame.f_back
     return reversed(stack)
