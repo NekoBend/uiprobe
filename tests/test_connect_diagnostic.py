@@ -211,16 +211,18 @@ def test_thread_file_and_function_names_outside_the_allowlist_are_hidden() -> No
     # A thread named like a runner path with a port, running a function whose
     # file and name hold a host and a port.
     namespace: dict[str, object] = {}
-    source = "def wait(event):\n    event.wait(10)\n"
+    # It tells when it is inside, so the snapshot cannot come before.
+    source = "def wait(entered, release):\n    entered.set()\n    release.wait(10)\n"
     exec(compile(source, "C:\\runner\\host:8080.py", "exec"), namespace)  # noqa: S102 - a frame with that file name
     wait: Any = namespace["wait"]
     wait.__code__ = wait.__code__.replace(co_name="wait@host:8081")
-    release = threading.Event()
+    entered, release = threading.Event(), threading.Event()
     thread = threading.Thread(
-        target=wait, args=(release,), name="/home/runner/work/uiprobe:45969"
+        target=wait, args=(entered, release), name="/home/runner/work/uiprobe:45969"
     )
     thread.start()
     try:
+        assert entered.wait(10)
         text = "\n".join(connect_diagnostic._thread_lines())
     finally:
         release.set()
@@ -228,7 +230,7 @@ def test_thread_file_and_function_names_outside_the_allowlist_are_hidden() -> No
     for leaked in ("host:", "@host", "8080", "8081", "45969", "/", "\\"):
         assert leaked not in text
     assert "thread MainThread:" in text
-    assert "<file>:2 in <func>" in text
+    assert re.search(r"^\s+<file>:\d+ in <func>$", text, re.MULTILINE)
     assert re.search(r"^thread \d+:$", text, re.MULTILINE)
 
 
