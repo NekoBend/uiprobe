@@ -234,6 +234,22 @@ def test_an_input_never_follows_a_renumbered_transport(
     assert android.stopped == []
 
 
+def test_a_vibration_never_follows_a_renumbered_transport(fake_adb, android):
+    device = pinned(fake_adb)
+    # The API level is read first, on the pin as it was; only the vibration
+    # itself meets the renumbered transport.
+    assert device.api_level() == android.api
+    waits = Waits(device, [])
+    listing(fake_adb, (TRANSPORT + 1, "device"))
+    since = len(fake_adb.requests)
+    with pytest.raises(DeviceNotFoundError):
+        device.vibrate()
+    assert waits.pauses == []
+    assert device.repins == ()
+    assert through(fake_adb, TRANSPORT + 1, since) == []
+    assert not [c for _, _, c in fake_adb.commands if c.startswith("cmd vibrator")]
+
+
 @pytest.mark.parametrize("restart", [False, True])
 def test_a_launch_sends_nothing_when_the_pin_moved_during_the_launcher_read(
     fake_adb, android, monkeypatch, restart

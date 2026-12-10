@@ -34,9 +34,15 @@ if TYPE_CHECKING:
 # A pinned transport that the adb server renumbered: how long to wait for the
 # device to come back, how often to look, and how many times one Device may
 # move its pin.
-# Commands that change the device (inputs, starting and stopping apps): their
-# request never follows a renumbered transport.
-_CHANGING_COMMANDS: Final = ("input ", "monkey ", "am ")
+# Commands that change the device (inputs, starting and stopping apps, a
+# vibration): their request never follows a renumbered transport.
+_CHANGING_COMMANDS: Final = (
+    "input ",
+    "monkey ",
+    "am ",
+    "cmd vibrator ",
+    "cmd vibrator_manager ",
+)
 
 
 REPIN_WAIT: Final = 10.0

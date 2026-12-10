@@ -7,7 +7,13 @@ from typing import TYPE_CHECKING, Final, NoReturn, override
 
 from uiprobe import __version__
 from uiprobe.cli.output import _emit
-from uiprobe.device import DEFAULT_PRESS_MS, DEFAULT_SWIPE_MS, MAX_PRESS_MS
+from uiprobe.device import (
+    DEFAULT_PRESS_MS,
+    DEFAULT_SWIPE_MS,
+    DEFAULT_VIBRATE_MS,
+    MAX_PRESS_MS,
+    MAX_VIBRATE_MS,
+)
 from uiprobe.settings import (
     _DEFAULT_ACTIONS,
     _DEFAULT_DEPTH,
@@ -259,6 +265,41 @@ def _add_launch_parser(add_parser: Callable[..., _Parser]) -> None:
     )
 
 
+def _add_vibrate_parser(add_parser: Callable[..., _Parser]) -> None:
+    vibrate = add_parser(
+        "vibrate",
+        allow_abbrev=False,
+        help="make the device vibrate once, for example to find it",
+        description=(
+            "Make the selected device vibrate once, for example to find which"
+            " phone it is. This is a device send of its own kind: it is not"
+            " input to the screen, and it reaches the device whatever app is in"
+            " front. uiprobe reads the API level (getprop ro.build.version.sdk)"
+            " and sends exactly one command, followed by echo uiprobe-exit:$?:"
+            " cmd vibrator vibrate MS uiprobe on API 26 to 30; cmd"
+            " vibrator_manager synced -d uiprobe oneshot MS on API 31 and 32;"
+            " cmd vibrator_manager synced -B -d uiprobe oneshot MS from API 33"
+            " (-B: the command does not wait for the vibration to end). It never"
+            " sends -f, so silent mode, Do Not Disturb and the vibration settings"
+            " of the device are respected. Exit 0 does not prove that the device"
+            " vibrated: those settings can suppress the vibration, and an"
+            " emulator has no physical vibrator. Below API 26 no shell command"
+            " vibrates, and nothing is sent (exit 14, input_failed, reason"
+            " unsupported_api_level); a command that does not report success"
+            " also exits with 14. The command is sent once and never resent."
+        ),
+    )
+    _add_common_options(vibrate, in_command=True)
+    vibrate.add_argument(
+        "--ms",
+        metavar="N",
+        help=(
+            f"how long to vibrate in ms, 1 to {MAX_VIBRATE_MS}"
+            f" (default {DEFAULT_VIBRATE_MS})"
+        ),
+    )
+
+
 def _build_parser() -> _Parser:
     parser = _Parser(prog="uiprobe", allow_abbrev=False)
     parser.add_argument(
@@ -442,6 +483,7 @@ def _build_parser() -> _Parser:
         help="the new PNG file to write (required)",
     )
     _add_launch_parser(commands.add_parser)
+    _add_vibrate_parser(commands.add_parser)
     _add_crawl_parser(commands.add_parser)
     _add_diagnose_parser(commands.add_parser)
     _add_tree_parser(commands.add_parser)

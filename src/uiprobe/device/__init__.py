@@ -246,6 +246,12 @@ from uiprobe.device.text import (  # noqa: F401
     _text_pieces,
     _typing_stopped,
 )
+from uiprobe.device.vibrate import (
+    DEFAULT_VIBRATE_MS,
+    MAX_VIBRATE_MS,
+    MIN_VIBRATE_API,
+    _VibrateMixin,
+)
 from uiprobe.errors import (  # noqa: F401
     AdbError,
     AdbServerUnavailableError,
@@ -282,10 +288,13 @@ from uiprobe.windowdiag import (  # noqa: F401
 
 __all__ = [
     "CLIPBOARD_TEXT_LIMIT",
+    "DEFAULT_VIBRATE_MS",
     "DEVICE_WIDE_KEYS",
     "DEVICE_WIDE_KEY_PREFIXES",
     "FIXED_DEVICE_KEYS",
     "KEY_ALIASES",
+    "MAX_VIBRATE_MS",
+    "MIN_VIBRATE_API",
     "TYPE_PIECE_SIZE",
     "Device",
     "DeviceDetails",
@@ -300,7 +309,13 @@ __all__ = [
 
 
 class Device(
-    _PinMixin, _ReadsMixin, _ForegroundMixin, _InputMixin, _ClipboardMixin, _AppsMixin
+    _PinMixin,
+    _ReadsMixin,
+    _ForegroundMixin,
+    _InputMixin,
+    _ClipboardMixin,
+    _AppsMixin,
+    _VibrateMixin,
 ):
     """One connected Android device.
 

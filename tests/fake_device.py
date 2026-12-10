@@ -220,7 +220,7 @@ def permission_dialog(
 class Input:
     """One input command and the screen that was showing when it arrived."""
 
-    kind: str  # tap, long_press, swipe, key, text, unknown
+    kind: str  # tap, long_press, swipe, key, text, vibrate, unknown
     args: tuple[str, ...]
     screen: str
     point: tuple[int, int] | None = None
@@ -415,6 +415,18 @@ class FakeAndroid:
             r"; echo uiprobe-exit:\$\?\Z"
         ),
     )
+    # The marker forms of `Device.vibrate`, admitted only by a device made with
+    # ``vibrator=True``: 1 to 5000 ms, the description ``uiprobe``, never -f.
+    _VIBRATE_MS = r"([1-9][0-9]{0,2}|[1-4][0-9]{3}|5000)"
+    VIBRATE_ALLOWED = (
+        re.compile(
+            rf"^cmd vibrator vibrate {_VIBRATE_MS} uiprobe; echo uiprobe-exit:\$\?\Z"
+        ),
+        re.compile(
+            rf"^cmd vibrator_manager synced (?:-B )?-d uiprobe oneshot {_VIBRATE_MS}"
+            r"; echo uiprobe-exit:\$\?\Z"
+        ),
+    )
     # What `input` prints with no arguments: before API 35 without `scroll`.
     USAGE_OLD = (
         "Usage: input [<source>] <command> [<arg>...]\n\n"
@@ -571,6 +583,7 @@ class FakeAndroid:
                 *self.SHELL_ALLOWED,
                 *(self.SWIPE_ALLOWED if self.general_swipes else ()),
                 *(self.WHEEL_ALLOWED if self.wheel else ()),
+                *(self.VIBRATE_ALLOWED if self.vibrator else ()),
                 *(self.CLIPBOARD_SHELL_ALLOWED if self.clipboard_enabled else ()),
                 *patterns,
             ),
@@ -599,6 +612,7 @@ class FakeAndroid:
         general_swipes: bool = False,
         wheel: bool = False,
         clipboard: bool = False,
+        vibrator: bool = False,
     ) -> None:
         """Create the device and register it with `server`.
 
@@ -634,6 +648,10 @@ class FakeAndroid:
                 clipboard into the focused EditText of the screen showing. See
                 `helper_fault`, `helper_timeout`, `paste_limit` and
                 `paste_transform` for what a test can change.
+            vibrator: Admit the commands `Device.vibrate` sends
+                (`VIBRATE_ALLOWED`) and answer them as the API level does
+                (see `_vibrate`); each one that vibrates is recorded in
+                `inputs` as kind ``vibrate``.
 
         Raises:
             ValueError: A component is malformed, a screen name is declared
@@ -661,6 +679,10 @@ class FakeAndroid:
         # What `input` prints with no arguments is a test's to change.
         self.general_swipes, self.wheel = general_swipes, wheel
         self.clipboard_enabled = clipboard
+        self.vibrator = vibrator
+        # The exit status the last vibrate command printed when the device
+        # answered it itself (a missing service); None: `answer_input` applies.
+        self._vibrate_status: int | None = None
         # The clipboard text (None: never set), and what happened to it.
         self.clipboard: str | None = None
         self.clipboard_log: list[str] = []
@@ -1019,15 +1041,23 @@ class FakeAndroid:
                 self.dropped[-1] = command  # as the server recorded it
             return result
         with self._lock:
-            if inner.startswith("am start "):
-                # am start prints its own status; answer_input does not apply.
-                return result + b"uiprobe-exit:%d\n" % self._start_status
-            if inner.startswith("cmd package "):
-                return result + b"uiprobe-exit:0\n"  # also for no activity found
+            own = self._own_status(inner)
+            if own is not None:
+                return result + b"uiprobe-exit:%d\n" % own
             out = result + self._input_output.encode()
             if self._input_marker:
                 out += b"uiprobe-exit:%d\n" % self._input_status
         return out
+
+    def _own_status(self, inner: str) -> int | None:
+        """The exit status a command prints by itself; None: `answer_input`'s."""
+        if inner.startswith("am start "):
+            return self._start_status  # am start prints its own status
+        if inner.startswith("cmd package "):
+            return 0  # also for no activity found
+        if inner.startswith("cmd vibrator"):
+            return self._vibrate_status  # None for a vibration that ran
+        return None
 
     def _cleanup_command(self, command: str) -> bytes:
         """The clean-up command: compare the identity, then ``rm -f`` and test."""
@@ -1107,6 +1137,8 @@ class FakeAndroid:
                     out = self._launch_command(words)
                 case ["screencap", "-p"]:
                     out = self._screencap()
+                case ["cmd", "vibrator" | "vibrator_manager" as service, *rest]:
+                    out = self._vibrate(service, rest)
             if len(self.inputs) > before and len(self.inputs) in self._drop_after:
                 self.dropped.append(command)
                 self.dropped_at.append(self._server.admitted)
@@ -1242,6 +1274,33 @@ class FakeAndroid:
                 # motionevent, draganddrop, a wrong argument count, and
                 # coordinates that are not integers (``input tap a b``).
                 self.inputs.append(Input("unknown", tuple(args), screen))
+
+    def _vibrate(self, service: str, args: list[str]) -> bytes:
+        """Answer a vibrate command as the API level does; record a vibration.
+
+        Captured on emulators (API 24, 26 to 31, 33, 35 to 37): API 24 has no
+        ``vibrator`` command (``No shell command implementation.``, exit
+        status 0); ``vibrator_manager`` exists from API 31, where
+        ``vibrator`` is gone (``Can't find service``, exit status 20; API 24
+        prints it without the ``cmd: `` prefix). ``-B`` is listed from API 33.
+        Assumed, not captured: what a vibration that worked prints (nothing,
+        exit status 0, so `answer_input` applies) and what API 31 and 32
+        print for ``-B`` (an error line, exit status 255).
+        """
+        self._vibrate_status = None
+        prefix = "" if self.api < 26 else "cmd: "
+        if service == "vibrator" and self.api < 26:
+            self._vibrate_status = 0
+            return b"No shell command implementation.\n"
+        if (service == "vibrator") != (self.api < 31):
+            self._vibrate_status = 20
+            return f"{prefix}Can't find service: {service}\n".encode()
+        if "-B" in args and self.api < 33:
+            self._vibrate_status = 255
+            return b"Error: Unknown option: -B\n"
+        ms = args[1] if service == "vibrator" else args[-1]
+        self.inputs.append(Input("vibrate", (ms,), self.stack[-1]))
+        return b""
 
     def _press(self, point: tuple[int, int], *, long: bool) -> None:
         x, y = point

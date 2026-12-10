@@ -453,6 +453,46 @@ With `--json` the result is a `uiprobe.action/1` object (see [Output formats](ou
 
 `uiprobe launch` stops the app only with `--restart`. A pressing crawl has the opposite default: `uiprobe crawl PACKAGE --press --out DIR` (or `uiprobe crawl PACKAGE --out DIR` with `press = true` in the settings file) force-stops the app and then starts its launcher activity; which screen the app then shows is up to the app (as with `other_activity` above: Settings on API 36 and 37 emulators brought back another package's search screen after a force-stop). `--no-restart` turns the force-stop off, but the launcher activity is still started, so many apps show the screen that was open and some go back to their first screen (Settings on an API 37 emulator did; see [Pressing crawl](crawl.md#pressing-crawl---press)). `--no-restart` is used only when the crawl presses (with `--press`, or with `press = true` in the settings file); given to a preview, it is a usage error.
 
+## Making the device vibrate
+
+`uiprobe vibrate [--ms N]` makes the selected device vibrate once, for example to find which phone it is. `--ms` is how long, a plain decimal integer from 1 to 5000 (default 500); anything else is a usage error (exit 2) before the adb server is contacted.
+
+```console
+$ uiprobe vibrate
+sent a 500 ms vibration: cmd vibrator_manager synced -B -d uiprobe oneshot 500
+$ uiprobe -s emulator-5554 vibrate --ms 2000
+sent a 2000 ms vibration: cmd vibrator_manager synced -B -d uiprobe oneshot 2000
+```
+
+**This is a device send of its own kind.** It is not input to the screen: no app receives it and the app in front does not matter. The crawl never sends it.
+
+uiprobe first reads the API level with `getprop ro.build.version.sdk` (this changes nothing on the device), then sends exactly one command, chosen by that level, followed by `; echo uiprobe-exit:$?`:
+
+| API level | Command sent (500 ms) |
+| --- | --- |
+| 24 and 25 | none: no shell command vibrates; the command is refused |
+| 26 to 30 | `cmd vibrator vibrate 500 uiprobe` |
+| 31 and 32 | `cmd vibrator_manager synced -d uiprobe oneshot 500` |
+| 33 and later | `cmd vibrator_manager synced -B -d uiprobe oneshot 500` |
+
+The forms follow the help text each service printed on emulators at API 24, 26, 28, 30, 31, 33, 35, 36 and 37: on API 24, `cmd vibrator` printed `No shell command implementation.`; API 26 to 30 had `vibrate duration [description]`; from API 31 the `vibrator` service was gone and `vibrator_manager` offered `synced [options] <effect>...` with the effect `oneshot <duration>` and the option `-d <description>`; `-B` ("Run in the background; without this option the shell cmd will block until the vibration has completed") is listed from API 33. API 25, 27, 29, 32 and 34 were not measured; levels above 37 get the API 33 form. `uiprobe` is the description the device records with the vibration.
+
+uiprobe never sends `-f` (force, ignore Do Not Disturb), so the device's silent mode, Do Not Disturb and vibration settings are respected. **Exit 0 does not prove that the device vibrated**: it means the command reported exit status 0 and printed nothing else. Those settings can suppress the vibration while the command still reports success, and an emulator has no physical vibrator.
+
+It exits with 14 (`input_failed`, `details.command` `vibrate`, `details.duration_ms`) in these cases:
+
+| `details.reason` | Meaning |
+| --- | --- |
+| `unsupported_api_level` | The device is below API 26 (`details.api_level`). Message, here for API 24: `vibrate needs Android API 26 or later and this device has API 24; nothing was sent`. Nothing was sent. |
+| `api_level_unknown` | The answer of `getprop ro.build.version.sdk` was not a number. Message: `the device's API level could not be read; nothing was sent`. Nothing was sent. |
+| `exit_status` | The command reported an exit status other than 0 (`details.exit_status`; `details.output` holds what it printed, cut to 200 characters). Message: `the vibrate command failed on the device with exit status N`. A missing service ends here, with exit status 20 on the emulators measured. |
+| `no_exit_status` | The output had no exit status marker at its end. Message: `the device did not report an exit status for the vibrate command`. |
+| `unexpected_output` | The exit status was 0 but the command printed another line (`details.output`). Message: `the vibrate command printed a line other than the exit status marker`. |
+
+The last three have `details.api_level` too, and the device may still have vibrated. A failed read of the API level (no adb server, no device, a lost connection) is reported as that error, as for any other command. The command is sent once and never resent, not even after a lost connection. The read timeout of that one call is the duration in seconds plus 10 seconds.
+
+With `--json` the result is `{"schema": "uiprobe.action/1", "action": "vibrate", "duration_ms": 500, "api_level": 36, "command": "cmd vibrator_manager synced -B -d uiprobe oneshot 500", "device": {"serial": "emulator-5554"}}`; `command` is the command sent, without the marker.
+
 ## Diagnosing the tap window check
 
 `uiprobe diagnose tap-window` tells why the crawl's tap window check (see [Crawling from Python](python.md#crawling-from-python-alpha)) cannot read a device, in a report you can share: by default it holds no text or number of the device's output at all, only what uiprobe's reader concluded and lengths. Use it when `uiprobe crawl --press` refuses taps with `cover_unknown` and the run folder's end line has `details.rule`: a rule identifies a refusal of the window list reader. Each end line has its own `details`; the crawl's note at the end of the run looks at the run's first `cover_unknown` only, and suggests this command when that one has a rule. In a run folder written by this version, a `cover_unknown` without `details.rule` was not made by the reader (older versions record no rule at all, so there it says nothing): either an earlier check of the gate refused (such as `rotation` from the gate's own dump, or `target_uid`), or the list read and the point check refused later (`no_window`, `portal`); this command can then rightly say `readable`.

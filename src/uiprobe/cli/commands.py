@@ -1,4 +1,5 @@
-"""The simple commands: devices, dump, find, tap, swipe, key, type, launch, init."""
+"""The simple commands: devices, dump, find, tap, swipe, key, type, launch,
+vibrate and init."""
 
 from __future__ import annotations
 
@@ -19,9 +20,11 @@ from uiprobe.device import (
     DEFAULT_LAUNCH_TIMEOUT,
     DEFAULT_PRESS_MS,
     DEFAULT_SWIPE_MS,
+    DEFAULT_VIBRATE_MS,
     JAR_MAY_REMAIN,
     MAX_LAUNCH_TIMEOUT,
     MAX_PRESS_MS,
+    MAX_VIBRATE_MS,
     Device,
     DeviceDetails,
     DisplaySizeUnknownError,
@@ -283,13 +286,15 @@ def _cmd_tap(args: argparse.Namespace) -> int:
     return 0
 
 
-def _parse_ms(value: str | None) -> int:
-    """Read ``--ms``: a plain decimal integer from 1 to 10000."""
+def _parse_ms(
+    value: str | None, *, default: int = DEFAULT_SWIPE_MS, high: int = _MAX_MS
+) -> int:
+    """Read ``--ms``: a plain decimal integer from 1 to `high` (10000 for swipe)."""
     if value is None:
-        return DEFAULT_SWIPE_MS
+        return default
     number = int(value) if re.fullmatch(r"[0-9]{1,5}", value) else 0
-    if not 1 <= number <= _MAX_MS:
-        msg = f"--ms needs an integer from 1 to {_MAX_MS}, not {value!r}"
+    if not 1 <= number <= high:
+        msg = f"--ms needs an integer from 1 to {high}, not {value!r}"
         raise _UsageError(msg)
     return number
 
@@ -575,6 +580,30 @@ def _cmd_launch(args: argparse.Namespace) -> int:
         _emit(dumps(payload))
     else:
         _emit(f"launched {package}")
+    return 0
+
+
+def _cmd_vibrate(args: argparse.Namespace) -> int:
+    duration = _parse_ms(args.ms, default=DEFAULT_VIBRATE_MS, high=MAX_VIBRATE_MS)
+    device = Device(
+        _single_serial(args),
+        adb_server=args.adb_server,
+        adb=args.adb,
+        start_server=args.start_server,
+    )
+    sent = device.vibrate(duration)
+    if args.json:
+        payload: dict[str, object] = {
+            "schema": ACTION_SCHEMA,
+            "action": "vibrate",
+            "duration_ms": duration,
+            "api_level": device.api_level(),
+            "command": sent,
+            "device": {"serial": device.serial},
+        }
+        _emit(dumps(payload))
+    else:
+        _emit(f"sent a {duration} ms vibration: {sent}")
     return 0
 
 
