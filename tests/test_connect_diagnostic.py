@@ -181,3 +181,30 @@ def test_thread_file_and_function_names_outside_the_allowlist_are_hidden() -> No
     assert "thread MainThread:" in text
     assert "<file>:2 in <func>" in text
     assert re.search(r"^thread \d+:$", text, re.MULTILINE)
+
+
+class _Outcome(BaseException):
+    """What `pytest.fail` raises: not an `Exception`."""
+
+
+def test_a_mocked_socket_is_never_asked_for_its_state(monkeypatch) -> None:
+    # A socket mock that fails the test on any option it does not expect must
+    # not be touched, so the timeout stays the one the test sees.
+    asked: list[object] = []
+
+    class Mock:
+        def getsockopt(self, *args: object) -> bytes:
+            asked.append(args)
+            raise _Outcome
+
+    def times_out(sock, address, timeout) -> None:
+        del sock, address, timeout
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(connect_diagnostic, "_original_connect", times_out)
+    with pytest.raises(TimeoutError):
+        adb._connect_sliced(Mock(), ("127.0.0.1", 1), 0.1)  # ty: ignore[invalid-argument-type]
+    assert asked == []
+    text = _section()
+    assert text is not None
+    assert "socket_state" not in text

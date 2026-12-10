@@ -264,6 +264,11 @@ def listen_queue(sock: socket.socket) -> dict[str, Value]:
 
 
 def _client_info(sock: socket.socket) -> dict[str, Value]:
+    # Only a real socket: a test's mock may fail the test on an option it does
+    # not expect (pytest's outcomes are not an Exception), which would replace
+    # the timeout the test sees.
+    if type(sock) is not socket.socket:
+        return {}
     info = tcp_info(sock)
     if info is None:
         return {}
