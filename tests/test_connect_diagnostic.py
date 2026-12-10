@@ -329,3 +329,18 @@ def test_a_test_patch_of_pathlib_is_never_hit(monkeypatch) -> None:
     assert text is not None
     if sys.platform.startswith("linux"):
         assert {"ListenDrops_delta", "time_wait_sockets"} <= set(_fields(text))
+
+
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        ("MainThread", "MainThread"),
+        ("fake-adb", "fake-adb"),
+        ("Thread-123", "Thread"),
+        ("Thread-123 (serve)", "Thread"),
+        ("Thread-123 (host:8080)", "Thread"),
+        ("/home/runner:45969", "7"),
+    ],
+)
+def test_a_thread_shows_by_an_allowed_name_or_its_number(name, shown) -> None:
+    assert connect_diagnostic.thread_name(name, 7) == shown

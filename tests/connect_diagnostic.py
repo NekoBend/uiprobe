@@ -335,14 +335,14 @@ def _time_wait_count() -> int | None:
 
 # What a thread, file or function name may show in a public log: anything
 # else (a path, a host, a port) is replaced by a placeholder.
-_THREAD_NAME = re.compile(r"(MainThread|fake-adb|Thread-\d+)(?: \(.*\))?")
+_THREAD_NAME = re.compile(r"(MainThread|fake-adb|Thread)(?:-\d+)?(?: \(.*\))?")
 _FILE_NAME = re.compile(r"[A-Za-z0-9_]+\.py")
 _FUNCTION_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_<>]*|<[a-z]+>")
 
 
 def thread_name(name: str, number: int) -> str:
-    """`name` when allowed (``Thread-N`` without its parenthesised target),
-    else `number`."""
+    """`name` when allowed (``Thread-N`` shows as ``Thread``, without its
+    number or parenthesised target), else `number`."""
     match = _THREAD_NAME.fullmatch(name)
     return match.group(1) if match else str(number)
 
