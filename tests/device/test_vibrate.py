@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
+import subprocess
+import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -27,6 +30,8 @@ from uiprobe.device.vibrate import _vibrate_script
 from uiprobe.errors import InputFailedError
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from tests.fake_adb_server import FakeAdbServer
 
 SERIAL = "emulator-5554"
@@ -174,6 +179,136 @@ def test_a_value_that_is_not_canonical_0_to_999_runs_nothing(fake_adb, value):
     }
     assert log(fake_adb) == one_request()
     assert android.inputs == []
+
+
+@pytest.mark.parametrize(
+    ("printed", "status"),
+    [
+        ("33", 0),  # no line feed at the end
+        ("33", 1),
+        ("33\n", 1),  # a failed getprop, even with a whole line
+        ("33\n", 127),
+        ("33\n\n", 0),
+        ("", 0),
+    ],
+)
+def test_a_level_without_a_whole_line_and_status_0_runs_nothing(
+    fake_adb, printed, status
+):
+    android = make_android(fake_adb, 33)
+    android.sdk_getprop = (printed, status)
+    with pytest.raises(InputFailedError) as info:
+        Device(adb_server=fake_adb.address).vibrate()
+    assert info.value.details == {
+        "command": "vibrate",
+        "duration_ms": 500,
+        "reason": "api_level_unknown",
+    }
+    assert log(fake_adb) == one_request()
+    assert android.inputs == []
+
+
+def test_a_level_with_one_line_feed_and_status_0_is_used(fake_adb):
+    android = make_android(fake_adb, 33)
+    android.sdk_getprop = ("33\n", 0)
+    sent = Device(adb_server=fake_adb.address).vibrate()
+    assert sent == VibrateResult(33, BACKGROUND.format(500))
+    assert log(fake_adb) == one_request()
+
+
+# --- the generated script in a real shell ---
+
+UNKNOWN = b"uiprobe-vibrate:unknown_api\n"
+
+
+def _octal(text: str) -> str:
+    """`text` as printf escapes, so a stand-in prints it byte for byte."""
+    return "".join(f"\\{ord(char):03o}" for char in text)
+
+
+def run_in_sh(directory: Path, printed: str, status: int) -> tuple[bytes, list[str]]:
+    """Run the generated 500 ms script with ``/bin/sh -c``, as the adb shell
+    service runs a command; return its output and the ``cmd`` runs.
+
+    The only programs it can find are two stand-ins in `directory`:
+    ``getprop`` prints `printed` and exits with `status`; ``cmd`` writes its
+    arguments, each in brackets, as one line of a log, and exits with 0.
+    """
+    log_file = directory.parent / "cmd.log"
+    stand_ins = {
+        "getprop": (
+            '[ "$*" = ro.build.version.sdk ] || exit 99\n'
+            f"printf '{_octal(printed)}'\nexit {status}\n"
+        ),
+        "cmd": f"printf '[%s]' \"$@\" >> {shlex.quote(str(log_file))}\n"
+        f"echo >> {shlex.quote(str(log_file))}\n",
+    }
+    for name, body in stand_ins.items():
+        path = directory / name
+        path.write_text("#!/bin/sh\n" + body, encoding="ascii")
+        path.chmod(0o755)
+    done = subprocess.run(
+        ["/bin/sh", "-c", _vibrate_script(500)],
+        env={"PATH": str(directory)},
+        capture_output=True,
+        check=False,
+        timeout=30,
+    )
+    assert done.returncode == 0
+    assert done.stderr == b""
+    runs = (
+        log_file.read_text(encoding="ascii").splitlines() if log_file.exists() else []
+    )
+    return done.stdout, runs
+
+
+def ran(form: str) -> list[str]:
+    """The ``cmd`` log line of `form` for 500 ms (without ``cmd``)."""
+    return ["".join(f"[{word}]" for word in form.format(500).split()[1:])]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs /bin/sh")
+@pytest.mark.parametrize(
+    ("printed", "status", "output", "runs"),
+    [
+        ("33\n", 0, b"uiprobe-api:33\nuiprobe-exit:0\n", ran(BACKGROUND)),
+        ("26\n", 0, b"uiprobe-api:26\nuiprobe-exit:0\n", ran(OLD)),
+        ("30\n", 0, b"uiprobe-api:30\nuiprobe-exit:0\n", ran(OLD)),
+        ("31\n", 0, b"uiprobe-api:31\nuiprobe-exit:0\n", ran(MANAGER)),
+        ("32\n", 0, b"uiprobe-api:32\nuiprobe-exit:0\n", ran(MANAGER)),
+        ("99\n", 0, b"uiprobe-api:99\nuiprobe-exit:0\n", ran(BACKGROUND)),
+        ("100\n", 0, b"uiprobe-api:100\nuiprobe-exit:0\n", ran(BACKGROUND)),
+        ("999\n", 0, b"uiprobe-api:999\nuiprobe-exit:0\n", ran(BACKGROUND)),
+        ("0\n", 0, b"uiprobe-api:0\nuiprobe-vibrate:unsupported\n", []),
+        ("25\n", 0, b"uiprobe-api:25\nuiprobe-vibrate:unsupported\n", []),
+        # A failed read, whether or not it printed a whole line.
+        ("33", 1, UNKNOWN, []),
+        ("33\n", 1, UNKNOWN, []),
+        # No line feed at the end, or one too many.
+        ("33", 0, UNKNOWN, []),
+        ("33\n\n", 0, UNKNOWN, []),
+        ("", 0, UNKNOWN, []),
+        ("1000\n", 0, UNKNOWN, []),
+        ("036\n", 0, UNKNOWN, []),
+        ("33\r\n", 0, UNKNOWN, []),
+    ],
+)
+def test_the_generated_script_in_the_local_shell(
+    local_sh, fake_adb, printed, status, output, runs
+):
+    assert run_in_sh(local_sh, printed, status) == (output, runs)
+    # The same reply, from the device, is read as the script means it.
+    android = make_android(fake_adb, 33)
+    android.override(re.compile(r"^nl="), output)
+    device = Device(adb_server=fake_adb.address)
+    if runs:
+        level = int(output.split(b"\n")[0].removeprefix(b"uiprobe-api:"))
+        assert device.vibrate().api_level == level
+    else:
+        with pytest.raises(InputFailedError) as info:
+            device.vibrate()
+        expected = "api_level_unknown" if output == UNKNOWN else "unsupported_api_level"
+        assert info.value.details["reason"] == expected
 
 
 # --- the level and the send are one request ---
@@ -428,6 +563,7 @@ def test_a_blank_line_gives_no_output_detail(fake_adb):
 @pytest.mark.parametrize(
     ("answer", "reason", "output"),
     [
+        # None: no ``output`` in the details at all.
         (b"", "no_exit_status", None),
         (b"uiprobe-exit:0\n", "unexpected_output", "uiprobe-exit:0"),
         (b"sh: syntax error\n", "unexpected_output", "sh: syntax error"),
@@ -447,7 +583,38 @@ def test_a_blank_line_gives_no_output_detail(fake_adb):
             "unexpected_output",
             "uiprobe-api:036\nuiprobe-exit:0",
         ),
-        (b"uiprobe-api:36\r\r\nuiprobe-exit:0\n", "unexpected_output", None),
+        # Two CRs before the line feed: one is removed, the other stays.
+        (
+            b"uiprobe-api:36\r\r\nuiprobe-exit:0\n",
+            "unexpected_output",
+            "uiprobe-api:36\r\nuiprobe-exit:0",
+        ),
+        # An empty line first, a cut reply, an empty line after.
+        (
+            b"\nuiprobe-api:36\nuiprobe-exit:0\n",
+            "unexpected_output",
+            "uiprobe-api:36\nuiprobe-exit:0",
+        ),
+        (
+            b"uiprobe-vibrate:unknown_api",
+            "unexpected_output",
+            "uiprobe-vibrate:unknown_api",
+        ),
+        (
+            b"uiprobe-vibrate:unknown_api\n\n",
+            "unexpected_output",
+            "uiprobe-vibrate:unknown_api",
+        ),
+        (
+            b"uiprobe-api:24\nuiprobe-vibrate:unsupported",
+            "unexpected_output",
+            "uiprobe-api:24\nuiprobe-vibrate:unsupported",
+        ),
+        (
+            b"uiprobe-api:24\nuiprobe-vibrate:unsupported\n\n",
+            "unexpected_output",
+            "uiprobe-api:24\nuiprobe-vibrate:unsupported",
+        ),
     ],
 )
 def test_output_without_the_script_shape_is_never_a_success(
@@ -459,8 +626,9 @@ def test_output_without_the_script_shape_is_never_a_success(
         Device(adb_server=fake_adb.address).vibrate()
     assert info.value.details["reason"] == reason
     assert "api_level" not in info.value.details
-    if output is not None:
-        assert info.value.details["output"] == output
+    assert info.value.details.get("output", None) == output
+    if output is None:
+        assert "output" not in info.value.details
     assert log(fake_adb) == one_request()
 
 
@@ -472,21 +640,42 @@ def test_ordinary_crlf_line_ends_are_read(fake_adb):
     assert log(fake_adb) == one_request()
 
 
+NO_STATUS = "the device did not report an exit status for the vibrate command"
+OTHER_LINE = "the vibrate command printed a line other than the exit status marker"
+
+
 @pytest.mark.parametrize(
-    ("answer", "reason"),
+    ("answer", "message", "output"),
     [
+        # Cut before the last line feed: at EOF, or after a lone CR.
+        (b"uiprobe-api:36\nuiprobe-exit:0", NO_STATUS, "uiprobe-exit:0"),
+        (b"uiprobe-api:36\nuiprobe-exit:0\r", NO_STATUS, "uiprobe-exit:0"),
+        (b"uiprobe-api:36\r\nuiprobe-exit:0\r", NO_STATUS, "uiprobe-exit:0"),
+        (b"uiprobe-api:36\nuiprobe-exit:1", NO_STATUS, "uiprobe-exit:1"),
+        (b"uiprobe-api:36\n", NO_STATUS, None),
         # Two CRs before the line feed: one is removed, the other stays.
-        (b"uiprobe-api:36\nuiprobe-exit:0\r\r\n", "no_exit_status"),
-        (b"uiprobe-api:36\n\r\r\nuiprobe-exit:0\n", "unexpected_output"),
+        (b"uiprobe-api:36\nuiprobe-exit:0\r\r\n", NO_STATUS, "uiprobe-exit:0"),
+        (b"uiprobe-api:36\n\r\r\nuiprobe-exit:0\n", OTHER_LINE, None),
+        # Empty lines.
+        (b"uiprobe-api:36\nuiprobe-exit:0\n\n", OTHER_LINE, None),
+        (b"uiprobe-api:36\n\nuiprobe-exit:0\n", OTHER_LINE, None),
+        (b"uiprobe-api:36\r\nuiprobe-exit:0\r\n\r\n", OTHER_LINE, None),
     ],
 )
-def test_a_second_cr_is_never_a_success(fake_adb, answer, reason):
+def test_after_the_level_only_one_complete_marker_line_is_success(
+    fake_adb, answer, message, output
+):
     android = make_android(fake_adb, 36)
     android.override(re.compile(r"^nl="), answer)
     with pytest.raises(InputFailedError) as info:
         Device(adb_server=fake_adb.address).vibrate()
-    assert info.value.details["reason"] == reason
-    assert info.value.details["api_level"] == 36
+    assert info.value.message == message
+    reason = "no_exit_status" if message == NO_STATUS else "unexpected_output"
+    expected = {"command": "vibrate", "duration_ms": 500, "api_level": 36}
+    expected["reason"] = reason
+    if output is not None:
+        expected["output"] = output
+    assert info.value.details == expected
     assert log(fake_adb) == one_request()
 
 
@@ -523,7 +712,14 @@ def test_help_says_what_is_sent_and_what_exit_0_means(capsys):
         "cmd vibrator vibrate MS uiprobe on API 26 to 30",
         "cmd vibrator_manager synced -d uiprobe oneshot MS on API 31 and 32",
         "cmd vibrator_manager synced -B -d uiprobe oneshot MS on API 33 to 999",
-        "a number from 0 to 999 written without leading zeros, it runs none",
+        "used only when getprop exits with 0 and its output ends in a line feed",
+        "kept exactly as printed, less that one line feed",
+        "when the level cannot be read as a number from 0 to 999 written"
+        " without leading zeros, it runs none",
+        "A reply that the device completed but that does not report success",
+        "a missing or cut marker line) also exits with 14",
+        "an adb error exits with its own code instead, for example 10"
+        " (adb_error) when the connection breaks",
         "uiprobe never requests force (-f)",
         "can suppress the vibration",
         "exit 0 does not prove that the device vibrated",

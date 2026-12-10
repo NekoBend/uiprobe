@@ -122,6 +122,8 @@ class _GuardState:
     processes: list[list[str]] | None = None
     tmp_root: Path | None = None
     blocked: list[str] | None = None
+    # The directory of stand-in commands while a test holds `local_sh`.
+    shell_path: Path | None = None
 
 
 _STATE = _GuardState()
@@ -268,6 +270,27 @@ def _is_under(program: object, tmp_root: Path) -> bool:
         return False
 
 
+def _is_local_sh(
+    command: list[str], env: object, executable: object, *, record: bool
+) -> bool:
+    """Return True for the one other launch a test may make with `local_sh`.
+
+    It is ``/bin/sh -c SCRIPT`` with an environment of ``PATH`` alone, set to
+    the fixture's directory of stand-in commands, so the script finds no
+    program but those (see `local_sh`). Not on Windows.
+    """
+    shell_path = _STATE.shell_path
+    if shell_path is None or sys.platform == "win32":
+        return False
+    if len(command) != 3 or command[:2] != ["/bin/sh", "-c"]:
+        return False
+    if executable not in (None, "/bin/sh", b"/bin/sh"):
+        return False
+    if not record:
+        return True  # ``os.posix_spawn`` after ``subprocess.Popen`` checked it
+    return isinstance(env, Mapping) and dict(env) == {"PATH": str(shell_path)}
+
+
 def _check_process(
     processes: list[list[str]],
     tmp_root: Path,
@@ -278,7 +301,7 @@ def _check_process(
     record: bool,
 ) -> None:
     """Allow only ``<adb under tmp_path> start-server`` with ``ADB_MDNS=0`` and no
-    address variables.
+    address variables (and, for a test with `local_sh`, `_is_local_sh`).
 
     `executable` is the program the launch names apart from the command line
     (the ``executable`` argument of ``subprocess.Popen``, the path of
@@ -297,6 +320,8 @@ def _check_process(
     command = _command_of(argv)
     if record:
         processes.append(command)
+    if _is_local_sh(command, env, executable, record=record):
+        return
     allowed = (
         len(command) == 2
         and command[1] == "start-server"
@@ -611,10 +636,27 @@ def _guards(
     finally:
         sys.dont_write_bytecode = bytecode_before
         _STATE.connections = _STATE.processes = _STATE.tmp_root = None
-        _STATE.blocked = None
+        _STATE.blocked = _STATE.shell_path = None
         reset_allowed_ports()
     if blocked:
         pytest.fail("the guards blocked: " + "; ".join(blocked), pytrace=False)
+
+
+@pytest.fixture
+def local_sh(_guards: None, tmp_path: Path) -> Iterator[Path]:
+    """Let the test run ``/bin/sh -c SCRIPT``; return the stand-ins' directory.
+
+    The launch is allowed only with ``env={"PATH": str(directory)}``: the
+    returned directory, empty and under `tmp_path`, where the test puts the
+    stand-in commands the script may run. Any other launch stays blocked.
+    """
+    directory = tmp_path / "local-sh-bin"
+    directory.mkdir()
+    _STATE.shell_path = resolved = directory.resolve()
+    try:
+        yield resolved
+    finally:
+        _STATE.shell_path = None
 
 
 @pytest.fixture

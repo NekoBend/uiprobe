@@ -33,7 +33,6 @@ from uiprobe.device.failure import (
     _OUTPUT_LIMIT,
     EXIT_MARKER,
     _judge_lines,
-    _lines,
 )
 from uiprobe.device.state import _DeviceState
 from uiprobe.errors import InputFailedError
@@ -82,16 +81,18 @@ _UNKNOWN_LINE: Final = "uiprobe-vibrate:unknown_api"
 _API_LINE: Final = re.compile(rf"{_API_MARKER}(0|[1-9][0-9]{{0,2}})")
 
 
-# The start of the script: it reads the level exactly as ``getprop`` printed
-# it, less one line feed. Command substitution drops every trailing line feed,
-# so ``$(getprop ...)`` would turn ``33`` followed by two line feeds into
-# ``33``; the ``.`` after the output keeps them, and only that ``.`` and one
-# line feed (``$nl``, made the same way from ``echo``) are removed. Listed in
-# `_CHANGING_COMMANDS`.
+# The start of the script: it reads the level as ``getprop`` printed it, and
+# only when ``getprop`` exited with 0 and its output ends in a line feed.
+# ``echo ".$?"`` after the output keeps every trailing line feed (command
+# substitution would drop them) and appends the exit status; the value is
+# used only when it ends in ``$nl.0`` (``$nl``: one line feed, made the same
+# way from ``echo``), and then with that suffix removed. Anything else empties
+# it, so it matches no level pattern. Listed in `_CHANGING_COMMANDS`.
 _SCRIPT_START: Final = (
     "nl=$(echo; echo .); nl=${nl%.};"
-    " sdk=$(getprop ro.build.version.sdk; echo .); sdk=${sdk%.};"
-    ' sdk=${sdk%"$nl"}; case "$sdk" in '
+    ' sdk=$(getprop ro.build.version.sdk; echo ".$?");'
+    ' case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac;'
+    ' case "$sdk" in '
 )
 
 
@@ -189,14 +190,54 @@ def _vibrate_script(ms: int) -> str:
     return _SCRIPT_START + " ".join(branches) + " esac"
 
 
-def _unexpected(where: dict[str, object], lines: list[str]) -> InputFailedError:
-    """The failure for output that does not have the script's shape."""
-    reason = "unexpected_output" if lines else "no_exit_status"
+def _reply(output: str) -> tuple[list[str], str]:
+    """Split the script's reply into its complete lines and the rest.
+
+    A complete line ends in a line feed, with one CR before it removed (a
+    CRLF reply); the rest is the text after the last line feed, empty when
+    the reply ends in one. Empty lines are kept.
+    """
+    *complete, rest = output.split("\n")
+    return [line.removesuffix("\r") for line in complete], rest
+
+
+def _unexpected(
+    where: dict[str, object], lines: list[str], rest: str
+) -> InputFailedError:
+    """The failure for a reply that does not have the script's shape."""
+    shown = "\n".join([*lines, rest]).strip()[:_OUTPUT_LIMIT].rstrip()
+    reason = "unexpected_output" if lines or rest else "no_exit_status"
     details: dict[str, object] = {**where, "reason": reason}
-    shown = "\n".join(lines).strip()[:_OUTPUT_LIMIT].rstrip()
     if shown:
         details["output"] = shown
     return InputFailedError(_VIBRATE_MESSAGES[reason], details=details)
+
+
+def _vibrated(
+    where: dict[str, object], lines: list[str], rest: str
+) -> InputFailedError | None:
+    """Judge what followed the API line of a level from 26; None is success.
+
+    Success is exactly one complete line, ``uiprobe-exit:0``. Text after the
+    last line feed means the reply was cut (``no_exit_status``); otherwise
+    the lines are judged as an input's are, and an empty line, which that
+    ignores, is ``unexpected_output``.
+    """
+    if rest:
+        details: dict[str, object] = {
+            "command": "vibrate",
+            **where,
+            "reason": "no_exit_status",
+        }
+        shown = "\n".join([*lines, rest]).strip()[:_OUTPUT_LIMIT].rstrip()
+        if shown:
+            details["output"] = shown
+        return InputFailedError(_VIBRATE_MESSAGES["no_exit_status"], details=details)
+    failure = _judge_lines("vibrate", where, lines, _VIBRATE_MESSAGES)
+    if failure is None and lines != [f"{EXIT_MARKER}0"]:
+        details = {"command": "vibrate", **where, "reason": "unexpected_output"}
+        return InputFailedError(_VIBRATE_MESSAGES["unexpected_output"], details=details)
+    return failure
 
 
 class _VibrateMixin(_DeviceState):
@@ -218,10 +259,12 @@ class _VibrateMixin(_DeviceState):
           oneshot MS`` (``-B``: the command does not wait for the vibration
           to end)
 
-        Below API 26, and for a value that is not 0 to 999 in canonical form
-        (no leading zero; nothing around it, a second line feed included), it
-        runs no vibrate command. Reading the level and vibrating in one request means
-        the level that chose the form is the level of the device that runs it,
+        Below API 26 it runs no vibrate command. Nor does it when the level
+        cannot be read: ``getprop`` did not exit with 0, its output does not
+        end in a line feed, or what comes before that one line feed is not 0
+        to 999 in canonical form (no leading zero; nothing around it, a second
+        line feed included). Reading the level and vibrating in one request
+        means the level that chose the form is the level of the device that runs it,
         whichever device is behind the serial at that moment; a level read
         earlier by `api_level` is not used. On a pinned `Device` the request is
         held to the rule of an input: it goes out only on the proven transport.
@@ -231,9 +274,10 @@ class _VibrateMixin(_DeviceState):
         never sent: uiprobe never requests force, and the device's settings
         and policy (silent mode, Do Not Disturb, vibration intensity) can
         suppress the vibration, so a return does not prove that the device
-        vibrated; an emulator has no physical vibrator. Success needs the
-        script's API line, then nothing but the marker line ``uiprobe-exit:0``
-        (empty lines are ignored).
+        vibrated; an emulator has no physical vibrator. Success needs a reply
+        of exactly two complete lines, each ending in a line feed (or CR and
+        line feed): the script's API line, then ``uiprobe-exit:0``. A reply
+        cut before its last line feed, or with an empty line, is a failure.
 
         Raises:
             TypeError: `ms` is not an int.
@@ -241,7 +285,7 @@ class _VibrateMixin(_DeviceState):
             InputFailedError: The vibration was not reported as sent.
                 ``details`` hold ``command`` (``"vibrate"``), ``duration_ms``
                 and ``reason``. No vibrate command ran: ``api_level_unknown``
-                (the device's value is not 0 to 999 in canonical form) or
+                (the level could not be read, see above) or
                 ``unsupported_api_level`` (below API 26, with ``api_level``).
                 Otherwise, with ``api_level`` only when the reply starts with
                 the line of a level from 26 to 999:
@@ -261,9 +305,9 @@ class _VibrateMixin(_DeviceState):
         output = self._shell_text(
             _vibrate_script(duration), timeout=duration / 1000 + _VIBRATE_SLACK
         )
-        lines = [line for line in _lines(output) if line]
+        lines, rest = _reply(output)
         where: dict[str, object] = {"command": "vibrate", "duration_ms": duration}
-        if lines == [_UNKNOWN_LINE]:
+        if lines == [_UNKNOWN_LINE] and not rest:
             msg = (
                 "the device's API level could not be read as a number;"
                 " no vibration command ran"
@@ -272,22 +316,19 @@ class _VibrateMixin(_DeviceState):
             raise InputFailedError(msg, details=details)
         found = _API_LINE.fullmatch(lines[0]) if lines else None
         if found is None:
-            raise self._doubt(_unexpected(where, lines))
+            raise self._doubt(_unexpected(where, lines, rest))
         level = int(found[1])
         if level < MIN_VIBRATE_API:
-            if lines[1:] != [_UNSUPPORTED_LINE]:
-                raise self._doubt(_unexpected(where, lines))
+            if lines[1:] != [_UNSUPPORTED_LINE] or rest:
+                raise self._doubt(_unexpected(where, lines, rest))
             msg = (
                 f"vibrate needs Android API {MIN_VIBRATE_API} or later and this"
                 f" device has API {level}; no vibration command ran"
             )
             details = {**where, "reason": "unsupported_api_level", "api_level": level}
             raise InputFailedError(msg, details=details)
-        failure = _judge_lines(
-            "vibrate",
-            {"duration_ms": duration, "api_level": level},
-            lines[1:],
-            _VIBRATE_MESSAGES,
+        failure = _vibrated(
+            {"duration_ms": duration, "api_level": level}, lines[1:], rest
         )
         if failure is not None:
             raise self._doubt(failure)

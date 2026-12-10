@@ -422,8 +422,9 @@ class FakeAndroid:
     # made with ``vibrator=True``.
     _VIBRATE_TEMPLATE = (
         "nl=$(echo; echo .); nl=${nl%.};"
-        " sdk=$(getprop ro.build.version.sdk; echo .); sdk=${sdk%.};"
-        ' sdk=${sdk%"$nl"}; case "$sdk" in'
+        ' sdk=$(getprop ro.build.version.sdk; echo ".$?");'
+        ' case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac;'
+        ' case "$sdk" in'
         " 2[6-9]|30) echo uiprobe-api:$sdk; cmd vibrator vibrate MS uiprobe;"
         " echo uiprobe-exit:$?;;"
         " 3[12]) echo uiprobe-api:$sdk; cmd vibrator_manager synced -d uiprobe"
@@ -697,6 +698,10 @@ class FakeAndroid:
         self.general_swipes, self.wheel = general_swipes, wheel
         self.clipboard_enabled = clipboard
         self.vibrator = vibrator
+        # What ``getprop ro.build.version.sdk`` prints in the script of
+        # `Device.vibrate`, and its exit status; None: the value in `props`
+        # and a line feed, status 0.
+        self.sdk_getprop: tuple[str, int] | None = None
         # The clipboard text (None: never set), and what happened to it.
         self.clipboard: str | None = None
         self.clipboard_log: list[str] = []
@@ -1285,20 +1290,30 @@ class FakeAndroid:
     def _vibrate_script(self, command: str) -> bytes:
         """Run the script of `Device.vibrate` as the device shell would.
 
-        ``getprop`` prints the property of `props` and a line feed. The
-        script's start (fixed by `VIBRATE_SCRIPT`) keeps that output exact:
-        command substitution drops every trailing line feed of ``getprop``'s
-        output followed by ``echo .``, which leaves them all before the ``.``;
-        then the ``.`` and one line feed are removed. A property that itself
-        ends in a line feed therefore keeps it, and matches no digit pattern.
-        The first case branch whose patterns match runs; its statements are
-        ``echo`` (``$sdk`` replaced), ``cmd ...`` (see `_vibrate`) and ``echo
-        uiprobe-exit:$?``.
+        ``getprop`` prints the property of `props` and a line feed, with exit
+        status 0, unless `sdk_getprop` says otherwise. The script's start
+        (fixed by `VIBRATE_SCRIPT`) keeps that output exact: command
+        substitution drops the trailing line feeds of ``getprop``'s output
+        followed by ``echo ".$?"``, which leaves them all before the ``.``;
+        the value is used only when it ends in a line feed, ``.`` and ``0``,
+        less those three characters, and is empty otherwise. A property that
+        itself ends in a line feed therefore keeps it, and matches no digit
+        pattern. The first branch of the second case statement whose patterns
+        match runs; its statements are ``echo`` (``$sdk`` replaced), ``cmd
+        ...`` (see `_vibrate`) and ``echo uiprobe-exit:$?``. This models the
+        shell; tests/device/test_vibrate.py also runs the script in one.
         """
-        printed = self.props.get("ro.build.version.sdk", "") + "\n"
-        substituted = (printed + ".\n").rstrip("\n")  # $(getprop ...; echo .)
-        sdk = substituted.removesuffix(".").removesuffix("\n")
-        body = command.split(" in ", 1)[1].removesuffix(" esac").removesuffix(";;")
+        printed, read_status = self.sdk_getprop or (
+            self.props.get("ro.build.version.sdk", "") + "\n",
+            0,
+        )
+        substituted = (printed + f".{read_status}\n").rstrip("\n")
+        sdk = substituted[:-3] if substituted.endswith("\n.0") else ""
+        body = (
+            command.rsplit(' case "$sdk" in ', 1)[1]
+            .removesuffix(" esac")
+            .removesuffix(";;")
+        )
         for branch in body.split(";; "):
             patterns, statements = branch.split(") ", 1)
             if any(fnmatchcase(sdk, p) for p in patterns.split("|")):
