@@ -269,6 +269,161 @@ def test_limit_a_divider_one_pixel_low_cut_by_two_pixels_is_accepted():
     assert decision(scrolled_up(low, "list", 3), "r0").switch_row is None
 
 
+# -- accepted limits of the flush rule (docs/safety.md, "The text part of a switch
+# row"): each case below is a cut row that passes; a change to the rule shows here
+
+
+def _flush_with_mark(kind, above, below):
+    """A flush first row whose mark has ``above`` pixels over it and ``below``
+    under it: the S26+ row (184 px) for Samsung, the fixture row for AOSP."""
+    if kind == "samsung":
+        return edited(
+            s26_connections(), "r0d", bounds=Bounds(861, 291 + above, 863, 475 - below)
+        )
+    screen = page(("aosp", "Alpha", False))
+    row = row_of(screen)
+    screen = edited(
+        screen, "r0s", bounds=Bounds(700, row.top + above, 960, row.bottom - below)
+    )
+    return list_from(screen, row.top)
+
+
+@pytest.mark.parametrize(
+    ("kind", "above", "below", "passing"),
+    [
+        # k is how far the mark's centre lies below the whole row's centre; the
+        # cuts that pass are 2k - 1 to 2k + 1 (0 is the whole row)
+        ("samsung", 61, 61, {0, 1}),  # k = 0
+        ("samsung", 62, 60, {1, 2, 3}),  # k = 1
+        ("samsung", 73, 49, {23, 24, 25}),  # k = 12
+        ("samsung", 60, 62, set()),  # k = -1: refused whole, and no cut passes
+        ("aosp", 20, 21, {0}),  # k = -1/2, the emulator's AOSP row
+        # k = 5 with a 158 px divider: a cut of 11 would leave 7 px above it
+        ("samsung", 18, 8, {9, 10}),
+    ],
+)
+def test_limit_a_mark_k_px_low_passes_a_top_cut_of_2k_minus_1_to_2k_plus_1(
+    kind, above, below, passing
+):
+    screen = _flush_with_mark(kind, above, below)
+    row = row_of(screen)
+    passed = set()
+    for cut in range(40):
+        found = decision(scrolled_up(screen, "list", cut), "r0")
+        if found.switch_row is None:
+            continue
+        passed.add(cut)
+        # the point is the centre of the visible part: up to half the cut,
+        # rounded up, below the centre of the whole (scrolled) row
+        whole = (row.top - cut + row.bottom - cut) // 2
+        assert 0 <= found.point[1] - whole <= (cut + 1) // 2
+    assert passed == passing
+
+
+def test_limit_a_mark_12_px_low_cut_by_24_px_moves_the_point_by_12_px():
+    screen = _flush_with_mark("samsung", 73, 49)
+    assert decision(screen, "r0").switch_row is None  # whole, flush: refused
+    found = decision(scrolled_up(screen, "list", 24), "r0")
+    assert found.switch_row is not None
+    # the whole row is now 267..451, centre 359; the visible part 291..451
+    assert found.point == (444, 371)
+
+
+def _viewed(screen, root, clip, *, dx=0, dy=0):
+    """The screen with every element below ``root`` moved by ``dx``, ``dy`` and
+    cut to ``clip`` (left, top, right, bottom), as a dump reports what a list
+    or container shows; an element left without an area is not dumped."""
+    parent = {e.id: e.parent for e in screen.elements}
+
+    def below(ident):
+        up = parent[ident]
+        while up is not None:
+            if up == root:
+                return True
+            up = parent[up]
+        return False
+
+    elements = []
+    for e in screen.elements:
+        if below(e.id):
+            b = e.bounds
+            b = Bounds(
+                max(b.left + dx, clip[0]),
+                max(b.top + dy, clip[1]),
+                min(b.right + dx, clip[2]),
+                min(b.bottom + dy, clip[3]),
+            )
+            if b.right <= b.left or b.bottom <= b.top:
+                continue
+            e = clone(e, bounds=b)
+        elements.append(e)
+    return with_elements(screen, elements)
+
+
+@pytest.mark.parametrize(
+    ("top_cut", "bottom_cut", "point"),
+    [
+        (20, 20, (444, 363)),  # 41 above the divider, 41 below
+        (20, 19, (444, 363)),
+        (21, 20, (444, 362)),
+        (19, 20, (444, 363)),
+        (22, 20, None),  # 39 above, 41 below
+        (20, 22, None),  # 41 above, 39 below
+    ],
+)
+def test_limit_a_row_cut_at_both_ends_by_a_list_with_bottom_padding_passes(
+    top_cut, bottom_cut, point
+):
+    # the 184 px S26+ row in a 164 px list (291..455) that cuts its rows at its
+    # 20 px bottom padding (435): scrolled up, the row loses pixels at both
+    # ends and still ends above the list's bottom edge
+    screen = edited(s26_connections(), "list", bounds=Bounds(0, 291, 1080, 455))
+    cut = _viewed(
+        screen, "list", (0, 291, 1080, 475 - top_cut - bottom_cut), dy=-top_cut
+    )
+    row = row_of(cut)
+    assert (row.top, row.bottom) == (291, 475 - top_cut - bottom_cut)
+    assert row.bottom < 455
+    found = decision(cut, "r0")
+    assert (found.switch_row is not None) is (point is not None)
+    if point is not None:
+        assert found.point == point
+
+
+def test_limit_a_row_wider_than_its_list_cut_at_both_sides_passes():
+    # the 28..1052 row in a list from 100 to 980 is shown as 100..980
+    screen = edited(s26_connections(), "list", bounds=Bounds(100, 291, 980, 2340))
+    cut = _viewed(screen, "list", (100, 291, 980, 2340))
+    assert (row_of(cut).left, row_of(cut).right) == (100, 980)
+    found = decision(cut, "r0")
+    assert found.switch_row is not None
+    assert found.point == (480, 383)  # halfway from 100 to the divider at 861
+
+
+def test_limit_a_full_width_row_cut_with_its_list_by_an_outer_scroll_passes():
+    # the row fills its list (20..980); an outer container scrolled 200 px
+    # sideways cuts the list and the row together, to 0..780
+    screen = page(("samsung", "Alpha", False))
+    screen = list_from(screen, row_of(screen).top, left=20, right=980)
+    cut = _viewed(screen, "scroll", (0, 0, 1000, 2000), dx=-200)
+    assert (row_of(cut, "list").left, row_of(cut, "list").right) == (0, 780)
+    assert (row_of(cut).left, row_of(cut).right) == (0, 780)
+    found = decision(cut, "r0")
+    assert found.switch_row is not None
+    assert found.point == (302, 415)
+
+
+def test_limit_a_row_cut_at_the_side_padding_of_its_list_passes():
+    # a list from 0 to 1080 that cuts its rows at 24 px of side padding: the
+    # 28..1052 row scrolled 100 px left is shown as 24..952, touching neither
+    # side of the list
+    cut = _viewed(s26_connections(), "list", (24, 291, 1056, 2340), dx=-100)
+    assert (row_of(cut).left, row_of(cut).right) == (24, 952)
+    found = decision(cut, "r0")
+    assert found.switch_row is not None
+    assert found.point == (392, 383)  # halfway from 24 to the divider at 761
+
+
 def _moved(element, dx, dy=0, *, width=1080):
     b = element.bounds
     return clone(
