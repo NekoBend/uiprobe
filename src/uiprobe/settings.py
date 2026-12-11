@@ -115,6 +115,12 @@ defaults version; ``uiprobe init`` writes it as a comment (like
 older uiprobe refuses a file that sets it (an unknown key), which fails closed.
 Any other value is refused.
 
+The table ``[notify]`` with its one key ``device`` (true or false) says
+whether ``uiprobe crawl --press`` makes the device vibrate once when a run
+stops and needs a person. The table and the key are optional in every file
+(missing reads false) and ``uiprobe init`` writes them as comments, like
+``on_unreadable_screen``, for the same reasons.
+
 ``[deny] except`` holds exception words (see `uiprobe.guards.word_matches`): a
 deny-word hit that lies completely inside one of them, where it stands as a
 whole word of a text, description or hint, does not count. The list is
@@ -468,6 +474,7 @@ _TABLE_KEYS: Final[dict[str, frozenset[str]]] = {
     | {"also_target", "on_unreadable_screen"},
     "limits": frozenset(_INT_RANGES["limits"]),
     "keys": frozenset({"refuse", "refuse_prefixes", "remove"}),
+    "notify": frozenset({"device"}),
 }
 
 
@@ -514,7 +521,8 @@ class Settings:
     `PRESS_ROW_PART_OF_SWITCH_ROWS`, False), added with defaults version 15,
     comes next, and last ``on_unreadable_screen`` (default
     `DEFAULT_ON_UNREADABLE_SCREEN`, ``"stop"``), an optional key that needed
-    no defaults version.
+    no defaults version, then ``notify_device`` (``[notify] device``, default
+    False), optional in the same way.
     """
 
     source: Path
@@ -589,6 +597,9 @@ class Settings:
     # The optional key ``[rules] on_unreadable_screen`` (no new defaults
     # version: a missing one reads "stop", as every run did before it).
     on_unreadable_screen: str = DEFAULT_ON_UNREADABLE_SCREEN
+    # The optional table ``[notify]`` (no new defaults version: a missing
+    # ``device`` reads false, as every run did before it).
+    notify_device: bool = False
 
 
 def _separators() -> str:
@@ -892,6 +903,12 @@ def render_default_settings() -> str:
         "# Every key whose name starts with one of these is refused too.",
         *_toml_list("refuse_prefixes", _current(_REFUSE_PREFIXES)),
         "remove = []",
+        "",
+        "# With device = true, a pressing crawl that stops and needs a person",
+        "# makes the device vibrate once (500 ms) after the run has ended.",
+        "# --notify-device and --no-notify-device override it for one run.",
+        "# [notify]",
+        "# device = false",
         "",
     ]
     return "\n".join(lines)
@@ -1675,6 +1692,7 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
     }
 
     keys = reader.table(parsed, "keys", _TABLE_KEYS["keys"])
+    notify = reader.table(parsed, "notify", _TABLE_KEYS["notify"], optional=True)
     key_listed = reader.strings(keys, "keys", "refuse", _key_identity)
     prefix_listed = reader.strings(keys, "keys", "refuse_prefixes", _key_identity)
     key_removed = reader.strings(keys, "keys", "remove", _key_identity, optional=True)
@@ -1748,6 +1766,7 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
         scroll_lists=flags["scroll_lists"],
         press_row_part_of_switch_rows=flags["press_row_part_of_switch_rows"],
         on_unreadable_screen=unreadable,
+        notify_device=reader.boolean(notify, "notify", "device", default=False),
         scrolls_per_screen=limits["scrolls_per_screen"],
         scroll_amount=limits["scroll_amount"],
         scroll_incidents=limits["scroll_incidents"],

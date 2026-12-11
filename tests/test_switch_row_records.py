@@ -246,6 +246,11 @@ class Stub:
         self.end_not_sent = MethodType(_LoopMixin.end_not_sent, self)
         self.unreadable_note = MethodType(_LoopMixin.unreadable_note, self)
         self.unreadable_screens = 0
+        # What `_end` reads for a stop that needs a person.
+        self.stop_refused = ""
+        self.last_foreground = None
+        self.package = "com.example.shop"
+        self.also = frozenset()
 
     def count(self):
         return 1, self.writer.starts_written

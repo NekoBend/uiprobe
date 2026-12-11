@@ -567,6 +567,7 @@ class RunWriter:
         deny_except_phrases: Iterable[str] = (),
         next_names: Iterator[str] | None = None,
         on_unreadable_screen: str | None = None,
+        notify_device: bool = False,
     ) -> RunWriter:
         """Make the run folder `out` and write ``run-start.json`` into it.
 
@@ -611,7 +612,10 @@ class RunWriter:
         is written as ``on_unreadable_screen``: ``"stop"`` or ``"relaunch"``.
         The crawl gives it only when it is not ``"stop"``, so a run
         folder without the key ended its runs on a screen that could not be
-        read, as every run did before the setting existed.
+        read, as every run did before the setting existed. `notify_device`
+        True is written as ``notify_device: true`` (``uiprobe crawl --press
+        --notify-device``: the device may get one vibration after the run
+        ends, when it needs a person); False writes nothing.
 
         Before anything is made, `out` gets the checks of
         `uiprobe.pngfile.check_new_path`: it must not be empty, hold a null
@@ -655,6 +659,9 @@ class RunWriter:
         if record_text is not None and not isinstance(record_text, bool):
             msg = "record_text must be a bool or None"
             raise TypeError(msg)
+        if not isinstance(notify_device, bool):
+            msg = "notify_device must be a bool"
+            raise TypeError(msg)
         also = _check_texts("also_target", also_target)
         words = _check_texts("deny_words", deny_words)
         exceptions = _check_texts("deny_exceptions", deny_exceptions)
@@ -695,6 +702,8 @@ class RunWriter:
             record["deny_except_phrases"] = phrases
         if on_unreadable_screen is not None:
             record["on_unreadable_screen"] = on_unreadable_screen
+        if notify_device:
+            record["notify_device"] = True
         if scrolls_per_screen is not None:
             record["scroll_lists"] = True
             record["scrolls_per_screen"] = _check_number(

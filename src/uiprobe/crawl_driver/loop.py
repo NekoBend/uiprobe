@@ -27,6 +27,7 @@ from uiprobe.crawl_driver.constants import (
     STOP_NOT_SENT,
 )
 from uiprobe.crawl_driver.helpers import Progress, _Ended, _kind, _seconds
+from uiprobe.crawl_driver.person import REFUSED_START
 from uiprobe.crawl_driver.state import _RunState
 from uiprobe.device import _monotonic
 from uiprobe.errors import LaunchFailedError, UiprobeError
@@ -162,8 +163,10 @@ class _LoopMixin(_RunState):
         refused, _ = self.send(self.engine.start(), None)
         if refused == NOT_SENT_RECONNECTED:
             self.notes.append(f"launch was not sent: {refused}")
+            self.stop_refused = REFUSED_START
             return STOP_NOT_SENT
         if refused == _HALF_RELAUNCH:
+            self.stop_refused = REFUSED_START
             return STOP_NOT_SENT  # the summary already says what happened
         if refused is not None:  # otherwise only stop() or the time limit
             return INTERRUPTED if self._stop_seen else MAX_DURATION
@@ -249,11 +252,12 @@ class _LoopMixin(_RunState):
             self.withdrawn = False
             return INTERRUPTED if self._stop_seen else None
         if refused == _HALF_RELAUNCH:
+            self.stop_refused = REFUSED_START
             return STOP_NOT_SENT  # the summary already says what happened
         if refused in (NOT_SENT_STOPPED, NOT_SENT_TIME_LIMIT, NOT_SENT_START):
             return INTERRUPTED if self._stop_seen else MAX_DURATION
         if refused is not None and isinstance(action, Back | Relaunch):
-            what = _kind(action)
+            what = self.stop_refused = _kind(action)
             if recovery:
                 what += " on a screen that could not be read"
             self.notes.append(f"{what} was not sent: {refused}")

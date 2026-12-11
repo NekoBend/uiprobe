@@ -86,6 +86,9 @@ class _RunState:
         self.started_at = started_at  # by `clock`
         self.limits = limits
         self.notes: list[str] = []
+        # What the last check refused when the run ends with not_sent (see
+        # `uiprobe.crawl_driver.person.REFUSED_START`); "" otherwise.
+        self.stop_refused = ""
         self.screens_seen: set[str] = set()  # target screens, when observed
         self.focus: FocusedWindow | None = None  # at the last observation
         self._stop_seen = False  # stop() once returned True: it stays so

@@ -371,7 +371,7 @@ What to know on the device:
 - Android 12 and later shows a notice such as "pasted from your clipboard" when an app reads a clipboard that another app set. Android 13 and later can also show a preview of the copied text when the clipboard is set, possibly twice (the clear sets an empty clip). These come from reading the Android source and have not been seen by uiprobe's tests.
 - The text is on the clipboard from step 3 to step 5, for as long as the app and the keyboard take to paste it. An app that may read the clipboard can read it then, and a keyboard's clipboard history (Gboard, Samsung) can keep it after the clear; delete it there if it matters. Do not paste a secret.
 - The key `KEYCODE_PASTE` goes to the focused view; an app can handle it in its own way. The settings file's `[keys] refuse` is not read by `type`.
-- The crawl never uses this route: it sends only taps, BACK, the app's start and stop and, if you ask, wheel scrolls.
+- The crawl never uses this route: it sends only taps, BACK, the app's start and stop and, if you ask, wheel scrolls and one vibration after the run (`--notify-device`).
 
 Tried so far: the whole route through uiprobe's own adb connection on emulators of API 24, 26 and 28 to 37 (the Settings search field: a first paste into the empty field and a second paste after it, both verified with exit 0 on every one of these; a paste after the clear inserted nothing; API 33 needs the activity-record fix that reads Android 13's `dumpsys` form). Not tried yet: API 25 and 27, real phones, and the Android 12+ "pasted from your clipboard" notice beyond seeing it appear on some emulators.
 
@@ -468,7 +468,7 @@ $ uiprobe -s emulator-5554 vibrate --ms 2000
 sent a 2000 ms vibration (API 36): cmd vibrator_manager synced -B -d uiprobe oneshot 2000
 ```
 
-**This is a device send of its own kind.** It is not input to the screen: no app receives it and the app in front does not matter. The crawl never sends it.
+**This is a device send of its own kind.** It is not input to the screen: no app receives it and the app in front does not matter. The crawl sends it only when you ask (see [When a crawl needs a person](#when-a-crawl-needs-a-person)).
 
 uiprobe sends one shell request, once, and never resends it, not even after a lost connection. In it the device reads its own API level and runs at most one vibrate command chosen by that level. For 500 ms the request is exactly this (one line):
 
@@ -521,6 +521,42 @@ It exits with 14 (`input_failed`, `details.command` `vibrate`, `details.duration
 For the last three, `details.api_level` is there only when the reply starts with the line of a level from 26 to 999 at which the request runs a vibrate command (on API 26 to 28 only for 200 ms or less), so one may have run; `details.output` is there only when the device printed text that is not blank (cut to 200 characters); and the device may have vibrated. The reply is split into lines once, at line feeds, with one carriage return removed from each line end: a line that still ends with a carriage return after that is read as it is, so it never counts as the exit status marker. A request the adb server refuses, or a connection error that adb reports (a reset, for example), is an adb error instead and exits with its own code, as for any other command: for example 10 (`adb_error`). A connection that ends in an orderly way (end of stream) after part of the reply is not an error to adb: uiprobe reads what arrived and judges it like any reply. A part that does not form a valid reply exits with 14, usually `no_exit_status`; a part that happens to form one, for example when the service's own output ends in a complete line `uiprobe-exit:0`, is read as that reply. Exit 14 therefore does not prove that the device completed the request. After either kind of break the device may have vibrated. The read timeout of the request is the duration in seconds plus 10 seconds.
 
 With `--json` the result is `{"schema": "uiprobe.action/1", "action": "vibrate", "duration_ms": 500, "api_level": 36, "command": "cmd vibrator_manager synced -B -d uiprobe oneshot 500", "device": {"serial": "emulator-5554"}}`; `api_level` is the level the device named in the request and `command` the vibrate command it ran, without the marker.
+
+### When a crawl needs a person
+
+Some stops of a pressing crawl leave the device in a state that a person must fix before a new run can start. When `uiprobe crawl --press` stops with one of them, it always prints one line on stderr (also with `--json` and `--quiet`), and puts a BEL (`\a`) before it only when stderr is a terminal, so a log file gets no BEL:
+
+```console
+uiprobe: the crawl stopped and needs a person: the keyboard did not go away; fix the device, then start a new run
+```
+
+| Stop reason | Words in the line |
+| --- | --- |
+| `keyboard_stuck` | `the keyboard did not go away` |
+| `relaunch_limit` | `another app stayed in front` when the app in front at the last read is known and is not the app (nor a package of `also_target`); otherwise `the app could not be brought back after 3 restarts` |
+| `dump_failed_repeatedly` | `the screen could not be read` |
+| `not_sent` | `a BACK was refused at the last check`, `an app restart was refused at the last check`, or `the app could not be started at the last check` (the first launch, or the start after a restart's force-stop, when the device had to be proven again) |
+
+Every other stop reason prints nothing new. `summary.txt` in the run folder has the same line as a note (see [summary.txt](run-folder.md#summarytxt)), and the `--json` result has the words as `needs_person` (`null` for the other stop reasons).
+
+`--notify-device`, or `[notify] device = true` in the settings file (see [Settings file](settings.md)), also makes the device vibrate once for 500 ms after the run has ended, only for these four stop reasons; it is off by default, and `--no-notify-device` turns it off for one run (both together are a usage error). Only a pressing run takes the two options. The plan says which it is:
+
+```console
+notify: ring the terminal when a person is needed
+notify: ring the terminal and vibrate the device once (500 ms) when a person is needed
+```
+
+The vibration is the one request of `uiprobe vibrate` above, sent once and never resent, to the run's own device only: it is held to the rule of an input, so it goes out only on the connection the run proved, and `run-start.json` says `"notify_device": true`. When it was not sent, or did not report success, one note follows the line on stderr; the exit code stays what the run gives (0):
+
+| Note | When |
+| --- | --- |
+| `note: the device could not be made to vibrate (no shell command on this Android version)` | Below API 26 (`unsupported_api_level`). |
+| `note: the device could not be made to vibrate (this Android version allows at most 200 ms)` | API 26 to 28, which accept at most 200 ms (`duration_over_limit`); nothing is shortened. |
+| `note: the device could not be made to vibrate (it could not be proven to be the device of this run)` | The run ended because the device had to be proven again (`the app could not be started at the last check`), or the connection the run proved no longer leads to the same device (renumbered, offline, or another device behind it); nothing was sent. |
+| `note: the device could not be made to vibrate (the command failed)` | Any other failure: the level could not be read, the command reported an error, the connection was lost. |
+| `note: the vibration was stopped by Ctrl+C` | Ctrl+C during the request; the result is still printed and the exit code stays 0, since the run had ended by itself. |
+
+As for `uiprobe vibrate`, a vibration that was sent does not prove that the device vibrated. `crawl_run()` from Python never vibrates (see [Python API](python.md)).
 
 ## Diagnosing the tap window check
 
