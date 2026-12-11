@@ -166,9 +166,10 @@ _VIBRATE_MESSAGES: Final = {
 class VibrateResult(NamedTuple):
     """What `Device.vibrate` sent.
 
-    ``api_level`` is the level the device read in the same request, and
-    ``command`` the vibrate command its script ran, without the exit status
-    marker.
+    ``api_level`` is the level the device read in the same request.
+    ``command`` is the vibrate command uiprobe rebuilt on this computer from
+    that level and the duration, without the exit status marker: the command
+    the script runs at that level, not text taken from the device's reply.
     """
 
     api_level: int
@@ -363,9 +364,11 @@ class _VibrateMixin(_DeviceState):
         line feed): the script's API line, then ``uiprobe-exit:0``. A reply
         cut before its last line feed, or with an empty line, is a failure.
         ``exit_status`` needs a last line ``uiprobe-exit:N`` with N from 1 to
-        255 in canonical digits. A reply over 65536 characters is not read
-        further: ``unexpected_output``, with only its start in ``output``.
-        A reply over 64 MiB is refused first by adb's transport (`AdbError`).
+        255 in canonical digits. The reply is read in full, up to the 64 MiB
+        that adb's transport accepts (a longer one raises `AdbError` there),
+        and its length is checked before it is split into lines: a reply over
+        65536 characters is ``unexpected_output``, with only its start in
+        ``output``.
 
         Raises:
             TypeError: `ms` is not an int.
