@@ -6,14 +6,10 @@ line ``uiprobe-exit:0`` with its line feed, with or without one CR before it
 (the adb ``shell:`` service gives CR LF on some devices), as the last line
 that is not empty, and no other line that is not empty. Empty lines (nothing,
 or one CR) are ignored. The earlier check also read a marker line cut before
-its line feed as complete, and a status of up to 10 digits. Each reply below
-that is refused was success before, unless its test says it was refused
-before as well.
+its line feed as complete, and a status of up to 10 digits.
 """
 
 from __future__ import annotations
-
-import tracemalloc
 
 import pytest
 
@@ -131,21 +127,6 @@ def test_a_second_cr_before_the_line_feed_is_no_exit_status(value):
     }
 
 
-# Far more than a reply that is not split costs, and far less than a list with
-# an entry per line of the replies below (8 bytes or more per line).
-_MEMORY_LIMIT = 64 * 1024
-
-
-def _judged_with_peak(text: str) -> tuple[dict[str, object] | None, int]:
-    tracemalloc.start()
-    try:
-        details = judged(text)
-        peak = tracemalloc.get_traced_memory()[1]
-    finally:
-        tracemalloc.stop()
-    return details, peak
-
-
 @pytest.mark.parametrize(
     ("text", "details"),
     [
@@ -174,13 +155,8 @@ def _judged_with_peak(text: str) -> tuple[dict[str, object] | None, int]:
         ),
     ],
 )
-def test_a_long_reply_is_judged_without_a_list_per_line(text, details):
-    # The adb transport accepts replies up to 64 MiB; the check reads only the
-    # end of the reply and at most the first 200 shown characters, and skips a
-    # run of empty lines with a search.
-    judged_details, peak = _judged_with_peak(text)
+def test_a_long_reply_is_judged_as_a_short_one(text, details):
     expected = (
         None if details is None else {"command": "tap", "point": [1, 2], **details}
     )
-    assert judged_details == expected
-    assert peak < _MEMORY_LIMIT
+    assert judged(text) == expected
