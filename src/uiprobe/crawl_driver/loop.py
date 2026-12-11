@@ -187,9 +187,9 @@ class _LoopMixin(_RunState):
                 else None
             )
             self.notes.append(
-                f"the reply of am start -W for {self.package} did not come within"
-                f" {seconds} seconds; whether the app started is unknown, so the"
-                " run ended"
+                f"the reply of am start -W --user current for {self.package} did"
+                f" not come within {seconds} seconds; whether the app started is"
+                " unknown, so the run ended"
             )
         with contextlib.suppress(RunFolderError):
             self.writer.write_transition_end(action_id, failed=reason)

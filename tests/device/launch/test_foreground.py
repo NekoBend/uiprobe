@@ -49,6 +49,10 @@ def test_a_start_that_stays_silent_fails_with_start_timeout(
         "reason": "start_timeout",
         "timeout": 0.05,
     }
+    # The message names the command that was sent, with its user.
+    assert str(info.value).startswith(
+        f"the reply of am start -W --user current for {SHOP} did not come within"
+    )
     assert info.value.exit_code == 15
     assert sent(fake_adb) == [RESOLVE, START]  # never resent
 

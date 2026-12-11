@@ -74,10 +74,11 @@ def test_the_crawl_reads_the_launcher_before_every_start(
         " echo uiprobe-exit:$?"
     )
     start = (
-        f"am start -W -a android.intent.action.MAIN -c {LAUNCHER} -n {SHOP}/.Main;"
+        f"am start -W --user current -a android.intent.action.MAIN -c {LAUNCHER}"
+        f" -n {SHOP}/.Main;"
         " echo uiprobe-exit:$?"
     )
-    stop = f"am force-stop {SHOP}; echo uiprobe-exit:$?"
+    stop = f"am force-stop --user current {SHOP}; echo uiprobe-exit:$?"
     changing = [c for c in sent if c.startswith(("am ", "monkey", "cmd "))]
     assert stop in changing  # there was a relaunch
     # Each start comes right after its own launcher read: the first launch
@@ -252,7 +253,9 @@ def test_a_start_whose_reply_does_not_come_ends_the_crawl(
         "stop_reason"
     ] == ("error")
     summary = (out / "summary.txt").read_text(encoding="utf-8")
-    assert f"the reply of am start -W for {SHOP} did not come within 10" in summary
+    assert (
+        f"the reply of am start -W --user current for {SHOP} did not come within 10"
+    ) in summary
     assert "whether the app started is unknown" in summary
 
 
@@ -473,7 +476,8 @@ def test_a_launch_that_cannot_find_the_app_still_ends_with_error(
 
 
 START = (
-    f"am start -W -a android.intent.action.MAIN -c {LAUNCHER} -n {SHOP}/.Main;"
+    f"am start -W --user current -a android.intent.action.MAIN -c {LAUNCHER}"
+    f" -n {SHOP}/.Main;"
     " echo uiprobe-exit:$?"
 )
 

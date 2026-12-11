@@ -311,10 +311,10 @@ class _SendMixin(_RunState):
 
         It starts the launcher activity its gate read (before the gate's last
         clock read and comparison; no component is kept between starts) with
-        ``am start -W`` and waits for the app to come to the front. No code of
-        the caller runs in that call; the start goes out only while the pin
-        epoch is still the one the gate approved and the time limit has not
-        passed.
+        ``am start -W --user current`` and waits for the app to come to the
+        front. No code of the caller runs in that call; the start goes out
+        only while the pin epoch is still the one the gate approved and the
+        time limit has not passed.
         ``not_in_front`` means the start reported success, but
         another package (a permission dialog, a splash screen) holds the
         focus; ``other_activity`` means the start reported success with an
