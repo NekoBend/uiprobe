@@ -214,10 +214,11 @@ def _typing_stopped(
 
 
 def _piece_failure(output: str, piece: int, pieces: int) -> InputFailedError | None:
-    """Judge the answer to one piece; None means exactly ``uiprobe-exit:0``.
+    """Judge the answer to one piece; None means exit status 0 and nothing else.
 
-    That is the marker line and one line feed (or CR and line feed), with no
-    other line (see `_input_failure`).
+    That is the line ``uiprobe-exit:0`` with its line feed as the last line
+    that is not empty, and no other line that is not empty (see
+    `_input_failure`).
 
     The answer itself never goes into the error, not even the exit status:
     the device prints the status line, and a reply can repeat the text in it.

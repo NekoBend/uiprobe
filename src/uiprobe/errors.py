@@ -150,9 +150,11 @@ class ElementNotVisibleError(UiprobeError):
 class InputFailedError(UiprobeError):
     """The device did not report success for an input command.
 
-    Success needs a reply of exactly the marker line ``uiprobe-exit:0`` and
-    one line feed (or CR and line feed), with no other line, not even an
-    empty one.
+    Success needs the marker line ``uiprobe-exit:0`` with its line feed (a
+    carriage return before the line feed is allowed) as the last line that is
+    not empty, and no other line that is not empty; empty lines are ignored. A
+    status that is not 0 to 255, or a marker line cut before its line feed, is
+    a failure.
 
     This does not prove that nothing was pressed: ``input`` may have acted
     before it failed, so the input must not be repeated blindly.

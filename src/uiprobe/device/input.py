@@ -228,12 +228,15 @@ class _InputMixin(_DeviceState):
         propagates unchanged), because a resend could press twice.
 
         ``input`` prints usage text or an exception when it fails, and its exit
-        status is not always nonzero then, so success needs a reply of exactly
-        the marker line ``uiprobe-exit:0`` and one line feed (or CR and line
-        feed), with no other line, not even an empty one. `InputFailedError`
-        does not prove that nothing was pressed (``input`` may have acted
-        before it failed), so callers must not blindly repeat the tap. The app
-        in front is not checked.
+        status is not always nonzero then, so success needs the marker line
+        ``uiprobe-exit:0`` with its line feed (a carriage return before the
+        line feed is allowed) as the last line that is not empty, and no other
+        line that is not empty (empty lines are ignored). A status that is not
+        0 to 255, or a marker line cut before its line feed, is a failure.
+        `InputFailedError` does not prove
+        that nothing was pressed (``input`` may have acted before it failed),
+        so callers must not blindly repeat the tap. The app in front is not
+        checked.
 
         Raises:
             TypeError: `target`, `long` or `press_ms` has the wrong type, or a
@@ -618,10 +621,11 @@ class _InputMixin(_DeviceState):
         into a space, so a piece never contains ``%`` directly followed by
         ``s``: the text is split between them. Each piece is sent once, in
         order, as exactly ``input text <quoted piece>; echo uiprobe-exit:$?``,
-        and its output must be exactly the marker line ``uiprobe-exit:0`` and
-        one line feed (or CR and line feed), with no other line, not even an
-        empty one, or typing stops. Exit status 0 does not prove that the text
-        arrived.
+        and must print the line ``uiprobe-exit:0`` with its line feed (a
+        carriage return before the line feed is allowed) as the last line that
+        is not empty, and no other line that is not empty, or typing stops; a
+        status that is not 0 to 255, or a marker line cut before its line feed,
+        stops it too. Exit status 0 does not prove that the text arrived.
 
         Raises:
             TypeError: `text` is not a str.

@@ -280,20 +280,22 @@ def test_cli_tap_input_failed(capsys, fake_adb, android):
     assert len(android.inputs) == 1
 
 
-def test_cli_tap_with_an_empty_line_in_the_reply_exits_14(capsys, fake_adb, android):
-    # Success before: empty lines were dropped.
-    android.override(re.compile(r"^input (?:tap|swipe)"), b"\nuiprobe-exit:0\n")
+def test_cli_tap_with_a_cut_marker_line_exits_14(capsys, fake_adb, android):
+    # Success before: a marker line cut before its line feed was read as
+    # complete.
+    android.override(re.compile(r"^input (?:tap|swipe)"), b"uiprobe-exit:0")
     code, out, err = invoke(capsys, fake_adb, "tap", "--xy", "80", "35", "--json")
     assert (code, err) == (14, "")
     payload = json.loads(out)
     assert payload["error"]["code"] == "input_failed"
     assert payload["error"]["message"] == (
-        "input printed a line other than the exit status marker"
+        "the device did not report an exit status for the input"
     )
     assert payload["error"]["details"] == {
         "command": "tap",
         "point": [80, 35],
-        "reason": "unexpected_output",
+        "reason": "no_exit_status",
+        "output": "uiprobe-exit:0",
     }
 
 

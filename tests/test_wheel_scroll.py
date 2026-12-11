@@ -50,16 +50,10 @@ def test_the_wheel_command_is_exact_and_sent_once(device, android, fake_adb):
     ]
 
 
-@pytest.mark.parametrize(
-    ("answer", "reason"),
-    [
-        # Success before: empty lines were dropped, and so was a last line feed.
-        (b"\r\nuiprobe-exit:0\r\n", "unexpected_output"),
-        (b"uiprobe-exit:0\n\n", "no_exit_status"),
-        (b"uiprobe-exit:0\r", "no_exit_status"),
-    ],
-)
-def test_the_wheel_needs_the_marker_line_alone(device, android, answer, reason):
+@pytest.mark.parametrize("answer", [b"uiprobe-exit:0", b"uiprobe-exit:0\r"])
+def test_the_wheel_refuses_a_cut_marker_line(device, android, answer):
+    # Success before: a marker line cut before its line feed was read as
+    # complete.
     android.override(re.compile(r"^input mouse"), answer)
     with pytest.raises(InputFailedError) as info:
         device._wheel_scroll((160, 320), 3)
@@ -67,8 +61,8 @@ def test_the_wheel_needs_the_marker_line_alone(device, android, answer, reason):
         "command": "wheel",
         "point": [160, 320],
         "amount": 3,
-        "reason": reason,
-        **({"output": "uiprobe-exit:0"} if reason == "no_exit_status" else {}),
+        "reason": "no_exit_status",
+        "output": "uiprobe-exit:0",
     }
 
 

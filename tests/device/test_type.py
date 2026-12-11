@@ -451,31 +451,28 @@ def test_a_piece_the_device_did_not_take_stops_typing(
     assert len([e for e in android.inputs if e.kind == "text"]) == 1
 
 
-@pytest.mark.parametrize(
-    ("answer", "reason"),
-    [
-        # Success before: empty lines were dropped, and so was a last line feed.
-        (b"\nuiprobe-exit:0\n", "unexpected_output"),
-        (b"uiprobe-exit:0\n\n", "no_exit_status"),
-        (b"uiprobe-exit:0", "no_exit_status"),
-    ],
-)
-def test_a_piece_needs_the_marker_line_alone(device, android, answer, reason):
+@pytest.mark.parametrize("answer", [b"uiprobe-exit:0", b"uiprobe-exit:0\r"])
+def test_a_piece_with_a_cut_marker_line_stops_typing(device, android, answer):
+    # Success before: a marker line cut before its line feed was read as
+    # complete.
     android.override(re.compile(r"^input text "), answer)
     with pytest.raises(InputFailedError) as info:
         device.type_text("a" * TYPE_PIECE_SIZE + TYPED_TEXT)
     _no_text_anywhere(info.value)
     assert info.value.details == {
         "command": "type",
-        "reason": reason,
+        "reason": "no_exit_status",
         "piece": 1,
         "pieces": 2,
         "pieces_done": 0,
     }
 
 
-@pytest.mark.parametrize("answer", [b"uiprobe-exit:0\n", b"uiprobe-exit:0\r\n"])
-def test_a_piece_with_the_marker_line_alone_is_typed(device, android, answer):
+@pytest.mark.parametrize(
+    "answer",
+    [b"uiprobe-exit:0\n", b"uiprobe-exit:0\r\n", b"\nuiprobe-exit:0\n\n"],
+)
+def test_a_piece_with_the_marker_line_is_typed(device, android, answer):
     android.override(re.compile(r"^input text "), answer)
     device.type_text("a" * TYPE_PIECE_SIZE + TYPED_TEXT)
 

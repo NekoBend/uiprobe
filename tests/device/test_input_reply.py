@@ -1,13 +1,14 @@
 """Tests for how the reply of an input command is judged (`_input_failure`).
 
 The command (``input ...`` or ``am force-stop ...``) prints nothing when it
-works and ``echo uiprobe-exit:$?`` prints the marker line, so success is
-exactly ``uiprobe-exit:0`` and one line feed, with or without one CR before
-it (the adb ``shell:`` service gives CR LF on some devices). The earlier check
-dropped empty lines before it looked, so a reply with an empty line, cut
-before its last line feed, or with a CR after it also counted as success, and
-it read a status of up to 10 digits. Each reply below that is refused was
-success before, unless its test says it was refused before as well.
+works and ``echo uiprobe-exit:$?`` prints the marker line, so success is the
+line ``uiprobe-exit:0`` with its line feed, with or without one CR before it
+(the adb ``shell:`` service gives CR LF on some devices), as the last line
+that is not empty, and no other line that is not empty. Empty lines (nothing,
+or one CR) are ignored. The earlier check also read a marker line cut before
+its line feed as complete, and a status of up to 10 digits. Each reply below
+that is refused was success before, unless its test says it was refused
+before as well.
 """
 
 from __future__ import annotations
@@ -18,7 +19,18 @@ import pytest
 
 from uiprobe.device.failure import _input_failure
 
-SUCCESS = ("uiprobe-exit:0\n", "uiprobe-exit:0\r\n")
+SUCCESS = (
+    "uiprobe-exit:0\n",
+    "uiprobe-exit:0\r\n",
+    # Empty lines are ignored, as before.
+    "\nuiprobe-exit:0\n",
+    "uiprobe-exit:0\n\n",
+    "\r\nuiprobe-exit:0\r\n\r\n",
+    "\n\nuiprobe-exit:0\n\n",
+    "\r\n\nuiprobe-exit:0\n",  # mixed endings
+    "uiprobe-exit:0\n\r",  # a CR alone after the last line feed is empty
+    "uiprobe-exit:0\r\n\r",
+)
 
 
 def judged(text: str) -> dict[str, object] | None:
@@ -27,47 +39,10 @@ def judged(text: str) -> dict[str, object] | None:
 
 
 @pytest.mark.parametrize("text", SUCCESS)
-def test_the_marker_line_alone_is_success(text):
-    # The success replies of the other tests: the fake device answers
-    # ``uiprobe-exit:0`` and a line feed; a CR LF device adds one CR.
+def test_the_marker_line_and_empty_lines_are_success(text):
+    # The fake device of the other tests answers ``uiprobe-exit:0`` and a line
+    # feed; a CR LF device adds one CR.
     assert judged(text) is None
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "\nuiprobe-exit:0\n",
-        "\r\nuiprobe-exit:0\r\n",
-        "\n\nuiprobe-exit:0\n",
-        "\r\n\nuiprobe-exit:0\n",  # mixed endings
-    ],
-)
-def test_an_empty_line_before_the_marker_is_unexpected_output(text):
-    assert judged(text) == {
-        "command": "tap",
-        "point": [1, 2],
-        "reason": "unexpected_output",
-    }
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "uiprobe-exit:0\n\n",
-        "uiprobe-exit:0\r\n\r\n",
-        "uiprobe-exit:0\n\r\n",
-        # Success in the earlier tap test that ignored empty lines.
-        "\r\nuiprobe-exit:0\r\n\r\n",
-        "\n\nuiprobe-exit:0\n\n",
-    ],
-)
-def test_an_empty_line_after_the_marker_is_no_exit_status(text):
-    assert judged(text) == {
-        "command": "tap",
-        "point": [1, 2],
-        "reason": "no_exit_status",
-        "output": "uiprobe-exit:0",
-    }
 
 
 @pytest.mark.parametrize(
@@ -76,11 +51,10 @@ def test_an_empty_line_after_the_marker_is_no_exit_status(text):
         "uiprobe-exit:0",  # cut before its line feed
         "uiprobe-exit:0\r",  # a CR without the line feed
         "\nuiprobe-exit:0",
-        "uiprobe-exit:0\n\r",  # a CR after the last line feed
-        "uiprobe-exit:0\r\n\r",
+        "\r\n\r\nuiprobe-exit:0\r",
     ],
 )
-def test_text_after_the_last_line_feed_is_no_exit_status(text):
+def test_a_marker_line_cut_before_its_line_feed_is_no_exit_status(text):
     assert judged(text) == {
         "command": "tap",
         "point": [1, 2],
@@ -175,13 +149,12 @@ def _judged_with_peak(text: str) -> tuple[dict[str, object] | None, int]:
 @pytest.mark.parametrize(
     ("text", "details"),
     [
+        ("\n" * (2 << 20) + "uiprobe-exit:0\n", None),
+        ("\r\n" * (1 << 20) + "uiprobe-exit:0\r\n", None),
+        ("uiprobe-exit:0\n" + "\n" * (2 << 20), None),
         (
-            "\n" * (2 << 20) + "uiprobe-exit:0\n",
-            {"reason": "unexpected_output"},
-        ),
-        (
-            "\r\n" * (1 << 20) + "uiprobe-exit:0\r\n",
-            {"reason": "unexpected_output"},
+            "x" + "\n" * (2 << 20) + "y\nuiprobe-exit:0\n",
+            {"reason": "unexpected_output", "output": "x\ny"},
         ),
         (
             "\n" * (2 << 20) + "uiprobe-exit:7\n",
@@ -203,7 +176,11 @@ def _judged_with_peak(text: str) -> tuple[dict[str, object] | None, int]:
 )
 def test_a_long_reply_is_judged_without_a_list_per_line(text, details):
     # The adb transport accepts replies up to 64 MiB; the check reads only the
-    # end of the reply and at most the first 200 shown characters.
+    # end of the reply and at most the first 200 shown characters, and skips a
+    # run of empty lines with a search.
     judged_details, peak = _judged_with_peak(text)
-    assert judged_details == {"command": "tap", "point": [1, 2], **details}
+    expected = (
+        None if details is None else {"command": "tap", "point": [1, 2], **details}
+    )
+    assert judged_details == expected
     assert peak < _MEMORY_LIMIT

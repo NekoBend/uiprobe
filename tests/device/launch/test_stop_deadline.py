@@ -44,14 +44,14 @@ def test_restart_stop_failure_sends_no_start(device, android, fake_adb, answer, 
 @pytest.mark.parametrize(
     ("answer", "extra"),
     [
-        # Success before: empty lines were dropped, and so was a last line feed.
-        (b"\nuiprobe-exit:0\n", {}),
-        (b"\r\nuiprobe-exit:0\r\n\r\n", {"output": "uiprobe-exit:0"}),
+        # Success before: a marker line cut before its line feed was read as
+        # complete.
         (b"uiprobe-exit:0", {"output": "uiprobe-exit:0"}),
         (b"uiprobe-exit:0\r", {"output": "uiprobe-exit:0"}),
+        (b"\nuiprobe-exit:0", {"output": "uiprobe-exit:0"}),
     ],
 )
-def test_restart_stop_needs_the_marker_line_alone(
+def test_restart_stop_refuses_a_cut_marker_line(
     device, android, fake_adb, answer, extra
 ):
     android.show("main")
@@ -63,10 +63,11 @@ def test_restart_stop_needs_the_marker_line_alone(
     assert sent(fake_adb, before) == [RESOLVE, STOP]
 
 
-@pytest.mark.parametrize("answer", [b"uiprobe-exit:0\n", b"uiprobe-exit:0\r\n"])
-def test_restart_stop_with_the_marker_line_alone_goes_on(
-    device, android, fake_adb, answer
-):
+@pytest.mark.parametrize(
+    "answer",
+    [b"uiprobe-exit:0\n", b"uiprobe-exit:0\r\n", b"\nuiprobe-exit:0\r\n\r\n"],
+)
+def test_restart_stop_with_the_marker_line_goes_on(device, android, fake_adb, answer):
     android.show("main")
     android.override(re.compile(r"^am force-stop "), answer)
     before = len(fake_adb.commands)
