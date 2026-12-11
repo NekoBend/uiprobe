@@ -873,6 +873,31 @@ def test_a_failing_paste_key_clears_removes_and_shows_nothing_of_the_device(
     assert caught.value.__cause__ is None
 
 
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        # Success before: empty lines were dropped, and so was a last line feed.
+        (b"\nuiprobe-exit:0\n", "unexpected_output"),
+        (b"uiprobe-exit:0\r\n\r\n", "no_exit_status"),
+        (b"uiprobe-exit:0", "no_exit_status"),
+    ],
+)
+def test_the_paste_key_needs_the_marker_line_alone(
+    android, fake_adb, capsys, answer, reason
+):
+    android.override(re.compile(r"^input keyevent KEYCODE_PASTE"), answer)
+    error = failure(capsys, fake_adb)
+    assert error["details"] == {
+        "command": "type",
+        "via": "clipboard",
+        "step": "paste",
+        "reason": reason,
+        "clip_cleared": True,
+    }
+    assert android.clipboard == ""
+    assert removed(fake_adb)
+
+
 def test_a_helper_that_fails_to_clear_leaves_the_text_and_says_so(
     android, fake_adb, capsys
 ):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -277,6 +278,23 @@ def test_cli_tap_input_failed(capsys, fake_adb, android):
         "output": "boom",
     }
     assert len(android.inputs) == 1
+
+
+def test_cli_tap_with_an_empty_line_in_the_reply_exits_14(capsys, fake_adb, android):
+    # Success before: empty lines were dropped.
+    android.override(re.compile(r"^input (?:tap|swipe)"), b"\nuiprobe-exit:0\n")
+    code, out, err = invoke(capsys, fake_adb, "tap", "--xy", "80", "35", "--json")
+    assert (code, err) == (14, "")
+    payload = json.loads(out)
+    assert payload["error"]["code"] == "input_failed"
+    assert payload["error"]["message"] == (
+        "input printed a line other than the exit status marker"
+    )
+    assert payload["error"]["details"] == {
+        "command": "tap",
+        "point": [80, 35],
+        "reason": "unexpected_output",
+    }
 
 
 def test_cli_tap_input_failed_text(capsys, fake_adb, android):

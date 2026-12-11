@@ -348,11 +348,30 @@ def test_output_is_stripped_after_the_cut(device, android):
     assert tap_failure(device).details["output"] == "x" * 199
 
 
-def test_empty_lines_are_ignored_and_a_trailing_cr_is_removed(device, android):
-    android.override(re.compile(r"^input (?:tap|swipe)"), b"\r\nuiprobe-exit:0\r\n\r\n")
+def test_a_crlf_marker_line_is_success(device, android):
+    android.override(re.compile(r"^input (?:tap|swipe)"), b"uiprobe-exit:0\r\n")
     assert device.tap((80, 35)) == (80, 35)
-    android.override(re.compile(r"^input (?:tap|swipe)"), b"\n\nuiprobe-exit:0\n\n")
-    assert device.tap((80, 35)) == (80, 35)
+
+
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        (b"\r\nuiprobe-exit:0\r\n", "unexpected_output"),
+        (b"\nuiprobe-exit:0\n", "unexpected_output"),
+        (b"\r\nuiprobe-exit:0\r\n\r\n", "no_exit_status"),
+        (b"\n\nuiprobe-exit:0\n\n", "no_exit_status"),
+        (b"uiprobe-exit:0", "no_exit_status"),
+        (b"uiprobe-exit:0\r", "no_exit_status"),
+    ],
+)
+def test_an_empty_line_or_a_cut_marker_line_is_a_failure(
+    device, android, answer, reason
+):
+    # Success before: empty lines were dropped, and so was a last line feed.
+    android.override(re.compile(r"^input (?:tap|swipe)"), answer)
+    error = tap_failure(device)
+    assert error.details["reason"] == reason
+    assert error.details["command"] == "tap"
 
 
 def test_a_whitespace_only_line_is_other_output(device, android):

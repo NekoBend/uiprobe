@@ -107,7 +107,7 @@ class _AppsMixin(_DeviceState):
         current user only (without ``--user``, ``am force-stop`` stops it for
         every user, work profiles included), so the next launch starts a fresh
         task; state the app has not saved is lost. It must report exit status
-        0 and print nothing else (empty lines are ignored), or nothing more is
+        0 and print nothing else, not even an empty line, or nothing more is
         sent. The launcher activity is then read again in
         the same way, and the start uses that second read (the launcher can
         change while the app stops); when it cannot be read, the start is not
