@@ -1,7 +1,7 @@
 """The desktop notification of ``uiprobe crawl --press --notify-desktop``.
 
 When a pressing run stops and needs a person, and only when asked, the CLI
-shows one notification on the PC through the system's own tool: the title
+shows one notification on the PC through a notification tool: the title
 ``uiprobe`` and the text ``the crawl stopped and needs a person: <words>``,
 where the words are the fixed words of `uiprobe.crawl_driver.person`. No
 package, serial, path or text of the app goes into it: a notification shows
@@ -11,15 +11,16 @@ history.
 This is the one place besides adb.py that starts a process. The tool gets an
 argument list, never a shell, and 10 seconds; its output is thrown away.
 
-- Linux: ``notify-send -- uiprobe TEXT``, with ``notify-send`` found in the
-  absolute folders of ``PATH``.
+- Linux: ``notify-send -- uiprobe TEXT``, with the first ``notify-send``
+  found in an absolute folder of ``PATH`` (the user's own choice of tool).
 - macOS: ``/usr/bin/osascript`` with a fixed AppleScript that takes the title
   and the text as its arguments (``on run argv``), so the text is never
   script.
-- Windows: Windows PowerShell 5.1 (under ``%SystemRoot%``; PowerShell 7 lacks
-  the WinRT types) with the fixed script `WINDOWS_SCRIPT`, which reads the
-  title and the text from two variables set only in the child's environment,
-  so the text is never quoted into a command line.
+- Windows: Windows PowerShell 5.1 (under ``%SystemRoot%``, only when that is
+  a local absolute path; PowerShell 7 lacks the WinRT types) with the fixed
+  script `WINDOWS_SCRIPT`, which reads the title and the text from two
+  variables set only in the child's environment, so the text is never quoted
+  into a command line.
 
 None of the three has been run on a real desktop: the forms come from the
 tools' documentation as remembered, not from a test.
@@ -28,6 +29,7 @@ tools' documentation as remembered, not from a test.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -46,7 +48,10 @@ _OSASCRIPT_LINES: Final = (
     "end run",
 )
 
-# Windows PowerShell 5.1, below %SystemRoot%.
+# Windows PowerShell 5.1, below %SystemRoot%, which must be a local absolute
+# path (a drive letter, then a separator): a relative one would find a program
+# in the folder the crawl was started from, a UNC one probe a network share.
+_LOCAL_ROOT: Final = re.compile(r"[A-Za-z]:[\\/]")
 _POWERSHELL_UNDER_ROOT: Final = "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
 TITLE_VARIABLE: Final = "UIPROBE_NOTIFY_TITLE"
 TEXT_VARIABLE: Final = "UIPROBE_NOTIFY_TEXT"
@@ -92,10 +97,12 @@ def notify(
 ) -> str | None:
     """Show that the crawl stopped and needs a person (`words`: why).
 
-    Return None when the tool reported success, else the note to print.
-    Nothing is retried. Ctrl+C is not caught: `run` stops the tool and the
-    caller decides. `platform`, `environ`, `is_program` (whether a path is a
-    file that can run) and `run` are there for the tests.
+    Return None when the tool reported success, else the note to print. A
+    file that cannot be probed is not the tool; any other OSError is a failed
+    tool, so the crawl's result is never replaced. Nothing is retried. Ctrl+C
+    is not caught: `run` stops the tool and the caller decides. `platform`,
+    `environ`, `is_program` (whether a path is a file that can run) and `run`
+    are there for the tests.
     """
     text = f"the crawl stopped and needs a person: {words}"
     found = _find(platform, environ, is_program)
@@ -123,14 +130,30 @@ def notify(
             check=False,
         )
     except subprocess.TimeoutExpired:
-        return _note(f"{name} did not finish within {TIMEOUT_SECONDS} seconds")
+        return _maybe(f"{name} did not finish within {TIMEOUT_SECONDS} seconds")
     except OSError:
-        return _note(f"{name} failed")
-    return None if done.returncode == 0 else _note(f"{name} failed")
+        return _maybe(f"{name} failed")
+    return None if done.returncode == 0 else _maybe(f"{name} failed")
 
 
 def _note(why: str) -> str:
+    """The note when no tool was started."""
     return f"note: no desktop notification was shown ({why})"
+
+
+def _maybe(why: str) -> str:
+    """The note when the tool was started (or tried) and did not report
+    success: it may have shown the notification all the same."""
+    return f"note: the desktop notification may not have been shown ({why})"
+
+
+def _probe(is_program: Callable[[str], bool], path: str) -> bool:
+    """`is_program(path)`, with a path that cannot be probed (a folder that
+    cannot be searched, for example) taken as not the tool."""
+    try:
+        return is_program(path)
+    except OSError:
+        return False
 
 
 def _osascript_options() -> list[str]:
@@ -145,11 +168,13 @@ def _find(
     if platform == "linux":
         return "notify-send", _on_path("notify-send", environ, is_program)
     if platform == "darwin":
-        return "osascript", OSASCRIPT if is_program(OSASCRIPT) else None
+        return "osascript", OSASCRIPT if _probe(is_program, OSASCRIPT) else None
     if platform == "win32":
-        root = environ.get("SystemRoot", "").rstrip("\\")
-        path = root + _POWERSHELL_UNDER_ROOT
-        return "powershell.exe", path if root and is_program(path) else None
+        root = environ.get("SystemRoot", "")
+        if not _LOCAL_ROOT.match(root):
+            return "powershell.exe", None
+        path = root.rstrip("\\/") + _POWERSHELL_UNDER_ROOT
+        return "powershell.exe", path if _probe(is_program, path) else None
     return None
 
 
@@ -162,6 +187,6 @@ def _on_path(
     for folder in environ.get("PATH", "").split(":"):
         if folder.startswith("/"):
             path = folder.rstrip("/") + "/" + name
-            if is_program(path):
+            if _probe(is_program, path):
                 return path
     return None

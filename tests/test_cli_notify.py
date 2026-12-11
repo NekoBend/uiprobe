@@ -6,10 +6,11 @@ device`` (fake adb server and fake device), ``--notify-desktop`` and
 from __future__ import annotations
 
 import dataclasses
+import functools
 import io
 import json
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 import pytest
 
@@ -666,8 +667,8 @@ def test_notify_desktop_shows_nothing_for_the_other_stops(
     "note",
     [
         "note: no desktop notification was shown (notify-send was not found)",
-        "note: no desktop notification was shown (osascript failed)",
-        "note: no desktop notification was shown"
+        "note: the desktop notification may not have been shown (osascript failed)",
+        "note: the desktop notification may not have been shown"
         " (powershell.exe did not finish within 10 seconds)",
         "note: no desktop notification was shown"
         " (no desktop notification tool on this system)",
@@ -770,3 +771,39 @@ def test_the_desktop_key_is_written_as_a_comment_and_read(here):
     path = _settings(here, "[notify]\ndesktop = true\n")
     loaded = load_settings(path)
     assert (loaded.notify_desktop, loaded.notify_device) == (True, False)
+
+
+@pytest.mark.usefixtures("here", "android")
+def test_a_probe_error_keeps_the_result(fake_adb, capsys, monkeypatch):
+    # The real `desktop.notify`, on Linux, with a PATH folder that cannot be
+    # searched: the folder is skipped, the note says so, the result stays.
+    started: list[list[str]] = []
+
+    def is_program(path: str) -> bool:
+        raise PermissionError(13, "Permission denied", path)
+
+    def run(argv: list[str], **_kwargs: object) -> NoReturn:
+        started.append(argv)
+        raise AssertionError
+
+    monkeypatch.setattr(
+        desktop,
+        "notify",
+        functools.partial(
+            desktop.notify,
+            platform="linux",
+            environ={"PATH": "/locked"},
+            is_program=is_program,
+            run=run,
+        ),
+    )
+    words = "the keyboard did not go away"
+    Ending(monkeypatch, fake_adb, "keyboard_stuck", words)
+    code, out, err = press(capsys, fake_adb, "--notify-desktop", "--json")
+    assert code == 0
+    assert json.loads(out)["schema"] == "uiprobe.crawl_run/1"
+    assert err.splitlines()[-2:] == [
+        person_line(words),
+        "note: no desktop notification was shown (notify-send was not found)",
+    ]
+    assert started == []

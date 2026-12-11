@@ -161,13 +161,89 @@ def test_a_missing_tool_is_a_note_and_nothing_runs(system):
     assert run.calls == []
 
 
-def test_windows_without_systemroot_finds_no_powershell():
+@pytest.mark.parametrize(
+    "root",
+    [
+        "",
+        ".",
+        "Windows",
+        "C:",  # the current folder of drive C
+        "C:Windows",
+        "\\Windows",
+        "\\\\server\\share",
+        "//server/share",
+        "\\\\?\\C:\\Windows",
+    ],
+)
+def test_windows_needs_a_local_absolute_systemroot(root):
     run = FakeRun()
+    probed: list[str] = []
+
+    def is_program(path: str) -> bool:
+        probed.append(path)
+        return True
+
+    environ = {"SystemRoot": root} if root else {}
     got = desktop.notify(
-        WORDS, platform="win32", environ={}, is_program=lambda _path: True, run=run
+        WORDS, platform="win32", environ=environ, is_program=is_program, run=run
     )
     assert got == (
         "note: no desktop notification was shown (powershell.exe was not found)"
+    )
+    assert (probed, run.calls) == ([], [])  # nothing probed, nothing started
+
+
+@pytest.mark.parametrize(
+    ("root", "program"),
+    [
+        ("C:\\Windows", POWERSHELL),
+        ("C:\\Windows\\", POWERSHELL),
+        ("d:/Win", "d:/Win\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"),
+    ],
+)
+def test_windows_takes_a_local_absolute_systemroot(root, program):
+    run = FakeRun()
+    got = desktop.notify(
+        WORDS,
+        platform="win32",
+        environ={"SystemRoot": root},
+        is_program=only(program),
+        run=run,
+    )
+    assert got is None
+    assert run.calls[0][0][0] == program
+
+
+def _unsearchable(*folders: str) -> Callable[[str], bool]:
+    """A probe that cannot search `folders` and finds the program elsewhere."""
+
+    def is_program(path: str) -> bool:
+        if path.startswith(folders):
+            raise PermissionError(13, "Permission denied", path)
+        return True
+
+    return is_program
+
+
+def test_a_candidate_that_cannot_be_probed_is_skipped():
+    run = FakeRun()
+    got = desktop.notify(
+        WORDS,
+        platform="linux",
+        environ={"PATH": "/locked:/usr/bin"},
+        is_program=_unsearchable("/locked/"),
+        run=run,
+    )
+    assert got is None
+    assert run.calls[0][0][0] == "/usr/bin/notify-send"
+
+
+@pytest.mark.parametrize("system", SYSTEMS)
+def test_a_probe_error_everywhere_is_not_found(system):
+    run = FakeRun()
+    got = notify(system, run, is_program=_unsearchable("/", "C:"))
+    assert got == (
+        f"note: no desktop notification was shown ({TOOL[system]} was not found)"
     )
     assert run.calls == []
 
@@ -203,7 +279,7 @@ def test_a_failure_is_a_note(system, run, why):
     run.calls.clear()
     got = notify(system, run)
     reason = why.format(tool=TOOL[system])
-    assert got == f"note: no desktop notification was shown ({reason})"
+    assert got == f"note: the desktop notification may not have been shown ({reason})"
     assert len(run.calls) == 1  # never retried
 
 

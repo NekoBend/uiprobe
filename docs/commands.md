@@ -567,23 +567,23 @@ notify: ring the terminal and show a desktop notification when a person is neede
 notify: ring the terminal, show a desktop notification and vibrate the device once (500 ms) when a person is needed
 ```
 
-The notification has the title `uiprobe` and the text `the crawl stopped and needs a person: WORDS`, with the words of the table above. Nothing else goes into it: no package, serial, path or text of the app, because a notification shows over other windows, can show on a locked screen and stays in the system's notification history. uiprobe starts the system's own tool once, with an argument list and never through a shell, with the environment of uiprobe, no input, its output thrown away, and 10 seconds to finish; nothing is retried and nothing is sent to the device:
+The notification has the title `uiprobe` and the text `the crawl stopped and needs a person: WORDS`, with the words of the table above. Nothing else goes into it: no package, serial, path or text of the app, because a notification shows over other windows, can show on a locked screen and stays in the system's notification history. uiprobe starts one notification tool once (on Linux the first `notify-send` found in an absolute folder of `PATH`, which is not necessarily the system's own), with an argument list and never through a shell, with the environment of uiprobe, no input, its output thrown away, and 10 seconds to finish; nothing is retried and nothing is sent to the device:
 
 | System | Tool | Arguments |
 | --- | --- | --- |
-| Linux | `notify-send`, the first one in an absolute folder of `PATH` (an empty or relative entry such as `.` is skipped) | `notify-send -- uiprobe TEXT` |
+| Linux | The first `notify-send` found in an absolute folder of `PATH` (an empty or relative entry such as `.` is skipped; an absolute folder that comes first, a project's own folder included, wins, so `PATH` decides which program runs; a folder that cannot be searched is skipped) | `notify-send -- uiprobe TEXT` |
 | macOS | `/usr/bin/osascript` | `osascript -e 'on run argv' -e 'display notification (item 2 of argv) with title (item 1 of argv)' -e 'end run' uiprobe TEXT`: the title and the text are the script's arguments, never script text |
-| Windows | Windows PowerShell 5.1, `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe` | `powershell.exe -NoProfile -NonInteractive -Command SCRIPT`, where SCRIPT is a fixed script that shows a toast through `Windows.UI.Notifications` (template `ToastText02`) with the AppUserModelID of Windows PowerShell's own Start menu entry, `{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe`, so uiprobe registers nothing. The title and the text are read from the variables `UIPROBE_NOTIFY_TITLE` and `UIPROBE_NOTIFY_TEXT`, set only in that program's environment, so the text is never put into the command line |
+| Windows | Windows PowerShell 5.1, `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`, only when `SystemRoot` is a local absolute path (a drive letter, then `\` or `/`, such as `C:\Windows`; not a relative or UNC path) | `powershell.exe -NoProfile -NonInteractive -Command SCRIPT`, where SCRIPT is a fixed script that shows a toast through `Windows.UI.Notifications` (template `ToastText02`) with the AppUserModelID of Windows PowerShell's own Start menu entry, `{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe`, so uiprobe registers nothing. The title and the text are read from the variables `UIPROBE_NOTIFY_TITLE` and `UIPROBE_NOTIFY_TEXT`, set only in that program's environment, so the text is never put into the command line |
 
 **None of the three forms has been tried on a real desktop.** They are written from the tools' documentation as remembered; whether each shows a notification (for example whether the toast appears with that AppUserModelID) is not known yet. The tool's exit status is all uiprobe sees: an exit status of 0 does not prove that a notification appeared.
 
-When no notification was shown, one note follows on stderr, TOOL being `notify-send`, `osascript` or `powershell.exe`; the exit code stays what the run gives (0):
+When the notification was not shown, or may not have been, one note follows on stderr, TOOL being `notify-send`, `osascript` or `powershell.exe`; the exit code stays what the run gives (0):
 
 | Note | When |
 | --- | --- |
-| `note: no desktop notification was shown (TOOL was not found)` | The tool is not there (on Windows also when `SystemRoot` is not set). Nothing was started. |
-| `note: no desktop notification was shown (TOOL failed)` | The tool could not be started, or ended with an exit status other than 0. |
-| `note: no desktop notification was shown (TOOL did not finish within 10 seconds)` | It was stopped after 10 seconds. |
+| `note: no desktop notification was shown (TOOL was not found)` | The tool is not there or could not be probed (on Windows also when `SystemRoot` is not set or not a local absolute path). Nothing was started. |
+| `note: the desktop notification may not have been shown (TOOL failed)` | The tool could not be started, or ended with an exit status other than 0. A tool that failed after it handed the notification on may have shown it. |
+| `note: the desktop notification may not have been shown (TOOL did not finish within 10 seconds)` | It was stopped after 10 seconds; the notification may have appeared before that. |
 | `note: no desktop notification was shown (no desktop notification tool on this system)` | Any system but Linux, macOS and Windows. Nothing was started. |
 | `note: the desktop notification was stopped by Ctrl+C` | Ctrl+C while the tool ran: it is stopped, the result is still printed and the exit code stays 0, as for the vibration. |
 
