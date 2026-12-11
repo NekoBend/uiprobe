@@ -7,7 +7,13 @@ from typing import TYPE_CHECKING, Final, NoReturn, override
 
 from uiprobe import __version__
 from uiprobe.cli.output import _emit
-from uiprobe.device import DEFAULT_PRESS_MS, DEFAULT_SWIPE_MS, MAX_PRESS_MS
+from uiprobe.device import (
+    DEFAULT_PRESS_MS,
+    DEFAULT_SWIPE_MS,
+    DEFAULT_VIBRATE_MS,
+    MAX_PRESS_MS,
+    MAX_VIBRATE_MS,
+)
 from uiprobe.guards import UNREADABLE_SCREEN_ACTIONS
 from uiprobe.settings import (
     _DEFAULT_ACTIONS,
@@ -268,6 +274,74 @@ def _add_launch_parser(add_parser: Callable[..., _Parser]) -> None:
     )
 
 
+def _add_vibrate_parser(add_parser: Callable[..., _Parser]) -> None:
+    vibrate = add_parser(
+        "vibrate",
+        allow_abbrev=False,
+        help="make the device vibrate once, for example to find it",
+        description=(
+            "Make the selected device vibrate once, for example to find which"
+            " phone it is. This is a device send of its own kind: it is not"
+            " input to the screen, and it reaches the device whatever app is in"
+            " front. uiprobe sends one shell request in which the device reads"
+            " its API level (getprop ro.build.version.sdk, used only when getprop"
+            " exits with 0 and its output ends in a line feed, and then kept as"
+            " the text getprop printed, less that one line feed; the shell drops"
+            " NUL bytes from it) and runs at most one"
+            " vibrate command chosen by it, followed by echo uiprobe-exit:$?:"
+            " cmd vibrator vibrate MS com.android.shell on API 26 to 30; cmd"
+            " vibrator_manager synced -d uiprobe oneshot MS on API 31 and 32; cmd"
+            " vibrator_manager synced -B -d uiprobe oneshot MS on API 33 to 999"
+            " (-B: the command does not wait for the vibration to end). Below API"
+            " 26, or when the level cannot be read as a number from 0 to 999"
+            " written without leading zeros, it runs none (exit 14, input_failed,"
+            " reason unsupported_api_level or api_level_unknown); nor does it on"
+            " API 26 to 28 for more than 200 ms (reason duration_over_limit)."
+            " A reply that does not report success (another exit status, other"
+            " output, an empty line, a missing or cut marker line, a reply over"
+            " 65536 characters) also exits with 14, and so does a reply cut by"
+            " an orderly end of the connection, so exit 14 does not prove that"
+            " the device completed the request; a connection error that adb"
+            " reports exits with its own code instead, for example 10"
+            " (adb_error). After such a reply or such an error the device may"
+            " have vibrated. A reply over 64 MiB is refused first by adb's"
+            " transport: exit 10 (adb_error). uiprobe never requests force"
+            " (-f); the device's settings and policy, such as silent mode, Do"
+            " Not Disturb or the vibration intensity, can suppress the"
+            " vibration, so exit 0 does not prove that the device vibrated, and"
+            " an emulator has no"
+            " physical vibrator. The request is sent once and never resent."
+        ),
+    )
+    _add_common_options(vibrate, in_command=True)
+    vibrate.add_argument(
+        "--ms",
+        metavar="N",
+        type=_vibrate_ms,
+        help=(
+            f"how long to vibrate in ms, 1 to {MAX_VIBRATE_MS}"
+            f" (default {DEFAULT_VIBRATE_MS}); every repeated value is checked"
+            " and the last one is used. API 26 to 28 accept at most 200 ms, so"
+            " there the default is refused and --ms 200 or less must be given"
+        ),
+    )
+
+
+def _vibrate_ms(text: str) -> int:
+    """Check one ``--ms`` of ``vibrate`` as it is read: a plain decimal integer
+    from 1 to 5000 (leading zeros allowed)."""
+    digits = text.lstrip("0") if text.isascii() and text.isdigit() else None
+    if digits is None or len(digits) > len(str(MAX_VIBRATE_MS)):
+        number = 0
+    else:
+        number = int(digits or "0")
+    if not 1 <= number <= MAX_VIBRATE_MS:
+        shown = repr(text[:40]) + ("..." if len(text) > 40 else "")
+        msg = f"--ms needs an integer from 1 to {MAX_VIBRATE_MS}, not {shown}"
+        raise _UsageError(msg)
+    return number
+
+
 def _build_parser() -> _Parser:
     parser = _Parser(prog="uiprobe", allow_abbrev=False)
     parser.add_argument(
@@ -451,6 +525,7 @@ def _build_parser() -> _Parser:
         help="the new PNG file to write (required)",
     )
     _add_launch_parser(commands.add_parser)
+    _add_vibrate_parser(commands.add_parser)
     _add_crawl_parser(commands.add_parser)
     _add_diagnose_parser(commands.add_parser)
     _add_tree_parser(commands.add_parser)

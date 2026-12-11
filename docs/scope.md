@@ -8,7 +8,7 @@ uiprobe is a command line tool and a Python library. It uses only the Python sta
 
 ## Commands
 
-Thirteen commands exist. The first group reads the device and sends no input, the second sends input or starts the app, then comes the pressing crawl, and the last group works on files.
+Fourteen commands exist. The first group reads the device and sends no input, the second sends input, starts the app or makes the device vibrate, then comes the pressing crawl, and the last group works on files.
 
 Reads the device and sends no input (`dump` writes one temporary file on the device and tries to remove it; see [Network and privacy](network.md)):
 
@@ -19,10 +19,11 @@ Reads the device and sends no input (`dump` writes one temporary file on the dev
 - `crawl PACKAGE` previews by default: it judges the screen showing now and presses nothing. It does not start the app (see [Crawling an app](crawl.md)).
 - `diagnose tap-window` tells why the tap window check cannot read a device, in a report that by default holds no device values (`--show-device-text` changes that; see [Diagnosing the tap window check](commands.md#diagnosing-the-tap-window-check)).
 
-Sends input or starts the app on whatever screen is showing, with no deny words:
+Sends input or starts the app on whatever screen is showing, or makes the device vibrate, with no deny words:
 
 - `tap` (also `--long`), `swipe` (also `--direction` to scroll), `key` and `type`. `key` refuses device-wide keys such as power and calls always, and volume, media and others by default (the settings file's `[keys]` can change those). `type` sends printable ASCII only.
 - `launch PACKAGE` starts the app through its launcher activity (`am start -W --user current`). With `--restart` it first stops the app with `am force-stop --user current`.
+- `vibrate` makes the device vibrate once (`--ms`, 1 to 5000, default 500), a device send of its own kind: not input to the screen, one shell request in which the device reads its API level and runs at most one `cmd vibrator` or `cmd vibrator_manager` command chosen by it, none below API 26. uiprobe never requests force; the device's settings and policy can suppress the vibration, so exit 0 does not prove that the device vibrated (see [Making the device vibrate](commands.md#making-the-device-vibrate)).
 
 Pressing crawl:
 

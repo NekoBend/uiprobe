@@ -20,6 +20,7 @@ from uiprobe.device.select import (
     _parse_identity,
 )
 from uiprobe.device.state import _DeviceState
+from uiprobe.device.vibrate import _SCRIPT_START
 from uiprobe.errors import (
     AdbError,
     AdbServerUnavailableError,
@@ -34,9 +35,15 @@ if TYPE_CHECKING:
 # A pinned transport that the adb server renumbered: how long to wait for the
 # device to come back, how often to look, and how many times one Device may
 # move its pin.
-# Commands that change the device (inputs, starting and stopping apps): their
-# request never follows a renumbered transport.
-_CHANGING_COMMANDS: Final = ("input ", "monkey ", "am ")
+# Commands that change the device (inputs, starting and stopping apps, the
+# script of `Device.vibrate`): their request never follows a renumbered
+# transport.
+_CHANGING_COMMANDS: Final = (
+    "input ",
+    "monkey ",
+    "am ",
+    _SCRIPT_START,
+)
 
 
 REPIN_WAIT: Final = 10.0

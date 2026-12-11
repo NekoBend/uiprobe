@@ -1,4 +1,5 @@
-"""The simple commands: devices, dump, find, tap, swipe, key, type, launch, init."""
+"""The simple commands: devices, dump, find, tap, swipe, key, type, launch,
+vibrate and init."""
 
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from uiprobe.device import (
     DEFAULT_LAUNCH_TIMEOUT,
     DEFAULT_PRESS_MS,
     DEFAULT_SWIPE_MS,
+    DEFAULT_VIBRATE_MS,
     JAR_MAY_REMAIN,
     MAX_LAUNCH_TIMEOUT,
     MAX_PRESS_MS,
@@ -604,6 +606,31 @@ def _cmd_launch(args: argparse.Namespace) -> int:
         _emit(dumps(payload))
     else:
         _emit(f"launched {package}")
+    return 0
+
+
+def _cmd_vibrate(args: argparse.Namespace) -> int:
+    # Every --ms was checked as it was read (`_vibrate_ms`); the last one counts.
+    duration: int = DEFAULT_VIBRATE_MS if args.ms is None else args.ms
+    device = Device(
+        _single_serial(args),
+        adb_server=args.adb_server,
+        adb=args.adb,
+        start_server=args.start_server,
+    )
+    sent = device.vibrate(duration)
+    if args.json:
+        payload: dict[str, object] = {
+            "schema": ACTION_SCHEMA,
+            "action": "vibrate",
+            "duration_ms": duration,
+            "api_level": sent.api_level,
+            "command": sent.command,
+            "device": {"serial": device.serial},
+        }
+        _emit(dumps(payload))
+    else:
+        _emit(f"sent a {duration} ms vibration (API {sent.api_level}): {sent.command}")
     return 0
 
 
