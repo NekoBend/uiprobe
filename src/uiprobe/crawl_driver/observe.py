@@ -13,27 +13,58 @@ from uiprobe.crawl_driver.helpers import (
     _skipped_element,
 )
 from uiprobe.crawl_driver.state import _RunState
+from uiprobe.device.reads import _NoDumpError
 from uiprobe.errors import DumpError, ScreenshotFailedError
 from uiprobe.guards import _WORD_REASONS
 from uiprobe.runlog import _only_own_package
 
 if TYPE_CHECKING:
     from uiprobe.crawl import Action
+    from uiprobe.device import FocusedWindow
     from uiprobe.model import Element, Screen
+
+
+def _failure_kind(error: DumpError) -> str:
+    """What kind of failed dump `error` is, for the stop hint: ``missing`` (no
+    dump came out), ``timeout`` or ``malformed`` (an XML the parser refused)."""
+    if isinstance(error, _NoDumpError):
+        return "missing"
+    if error.details.get("reason") == "timeout":
+        return "timeout"
+    return "malformed"
+
+
+def _window_name(focus: FocusedWindow | None) -> str | None:
+    """The focused window as `Observation.window` names it: its owner, title,
+    hash and user (None when it was not read)."""
+    if focus is None:
+        return None
+    return f"{focus.owner}|{focus.title}|{focus.window}|u{focus.user}"
 
 
 class _ObserveMixin(_RunState):
     """Reading the screen and recording the transitions."""
 
     def dump(self) -> Screen | None:
+        """The screen, or None for a failed dump; `dump_clean` then says
+        whether the failure may count toward Policy.on_unreadable_screen (no
+        dump came out; not a timeout or an XML the parser refuses)."""
+        self.dump_clean = True
         try:
             screen: Screen | None = self.device.dump()
-        except DumpError:
+        except DumpError as error:
+            # Only a dump that did not come out counts (uiautomator said it
+            # wrote none, or the file was missing or empty); a timeout or an
+            # XML the parser refuses never does.
+            self.dump_clean = isinstance(error, _NoDumpError)
+            self.failed_dumps.add(_failure_kind(error))
             return None
         if screen is not None and not _ids_unique(screen):
             # The engine counts a screen whose element ids are not unique as
             # a failed dump (judge refuses it), so it is recorded as one.
+            self.failed_dumps.add("ids")
             return None
+        self.failed_dumps.clear()  # a screen was read
         return screen
 
     def observe(self) -> Observation:
@@ -48,6 +79,11 @@ class _ObserveMixin(_RunState):
         foreground read are not crossed by an event (or the dump failed,
         which the engine counts toward its limit). A failed dump is handed
         on as it is, and `stop` or the time limit end the rereading.
+
+        With ``Policy.on_unreadable_screen`` ``"relaunch"`` the focused window
+        is also read before the dump: a failed dump counts as clean only when
+        it is the same window before and after (with ``"stop"``, the default,
+        nothing more is read).
         """
         # A step boundary: `stop` and the run's end are looked at when an
         # observation begins (as before each send); a read in progress then
@@ -58,6 +94,11 @@ class _ObserveMixin(_RunState):
         while True:
             self.device.check_pin(emulator=self.emulator)
             self.epoch_seen = self.device.pin_epoch
+            focus_before = (
+                self.device.focused_window()
+                if self.policy.on_unreadable_screen != "stop"
+                else None
+            )
             screen = self.dump()
             foreground = self.device.foreground()
             if screen is None or self.device.pin_epoch == self.epoch_seen:
@@ -70,11 +111,30 @@ class _ObserveMixin(_RunState):
                 or self.halt() is not None
             ):
                 break
+        # A failed dump is clean when uiautomator itself said it failed (or the
+        # ids were not unique) and nothing happened to the pin during these
+        # reads; a timeout always moves the epoch (`Device._call`).
+        intact = (
+            screen is None
+            and self.dump_clean
+            and self.device.pin_epoch == self.epoch_seen
+            and focus is not None
+            and focus_before == focus
+        )
         if screen is not None:
             self.last_screen_id = screen.screen_id
+            self.failed_after = None
         self.last_foreground = foreground
         self.check_row_part_epoch()
-        observation = Observation(screen, foreground, keyboard, self.now())
+        observation = Observation(
+            screen,
+            foreground,
+            keyboard,
+            self.now(),
+            reads_intact=intact,
+            epoch=self.epoch_seen if intact else None,
+            window=_window_name(focus) if intact else None,
+        )
         self.record(_Seen(observation, focus), self.epoch_seen)
         return observation
 
@@ -84,6 +144,7 @@ class _ObserveMixin(_RunState):
             action_id, self._open = self._open, None
             if screen is None:
                 self.writer.write_transition_end(action_id, dump_failed=True)
+                self.failed_after = action_id
             else:
                 # What a scroll did beyond scrolling (None for every other
                 # action and for a scroll that only scrolled).

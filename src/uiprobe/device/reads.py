@@ -18,6 +18,18 @@ from uiprobe.errors import AdbError, DumpError, UiprobeError
 from uiprobe.model import Screen, parse_uiautomator_dump
 from uiprobe.packageuid import PackageUid, parse_package_uid
 
+
+class _NoDumpError(DumpError):
+    """A `DumpError` where no dump came out: ``uiautomator dump`` did not say
+    it dumped, or the dump file it wrote was missing or empty.
+
+    The code, message and details are those of the `DumpError` raised there
+    before this class existed; only the crawl tells it apart (a timeout and an
+    XML the parser refuses are plain `DumpError`), to count the failure toward
+    ``Policy.on_unreadable_screen``.
+    """
+
+
 DUMP_DIRECTORY: Final = "/data/local/tmp"
 
 
@@ -164,7 +176,14 @@ class _ReadsMixin(_DeviceState):
             msg = f"details must be a bool, not {type(details).__name__}"
             raise TypeError(msg)
         xml = self._dump_xml()
-        parsed = parse_uiautomator_dump(xml)
+        try:
+            parsed = parse_uiautomator_dump(xml)
+        except DumpError as error:
+            if xml.strip():
+                raise  # an XML the parser refuses
+            # The dump file was missing or empty: the same error as before,
+            # told apart for the crawl (see `_NoDumpError`).
+            raise _NoDumpError(error.message, details=error.details) from error
         elements = parsed.elements
         tops = [e for e in elements if e.parent is None]
         package = tops[0].package if tops else ""
@@ -207,7 +226,7 @@ class _ReadsMixin(_DeviceState):
                 if reason:
                     details["device_reason"] = reason
                     message += f" (the device said: {reason})"
-                raise DumpError(message, details=details)
+                raise _NoDumpError(message, details=details)
             return self._call(
                 lambda pin: self._client.exec_out(
                     self.serial, quote_args("cat", path), **pin

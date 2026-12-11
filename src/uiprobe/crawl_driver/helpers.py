@@ -93,6 +93,15 @@ def _flag(name: str, value: object) -> bool:
     return value
 
 
+def _choice(name: str, value: object) -> str:
+    """A plain str read once from a policy field (the `Policy` built from it
+    checks the value)."""
+    if not isinstance(value, str):
+        msg = f"policy.{name} must be a str"
+        raise TypeError(msg)
+    return str.__str__(value)
+
+
 def _plain_policy(policy: Policy) -> Policy:
     """A `Policy` of the built-in class holding only plain values, read once.
 
@@ -146,6 +155,9 @@ def _plain_policy(policy: Policy) -> Policy:
             "press_row_part_of_switch_rows", policy.press_row_part_of_switch_rows
         ),
         added_deny_words=_words("added_deny_words", policy.added_deny_words),
+        on_unreadable_screen=_choice(
+            "on_unreadable_screen", policy.on_unreadable_screen
+        ),
     )
 
 
