@@ -22,8 +22,9 @@ argument list, never a shell, and 10 seconds; its output is thrown away.
   variables set only in the child's environment, so the text is never quoted
   into a command line.
 
-None of the three has been run on a real desktop: the forms come from the
-tools' documentation as remembered, not from a test.
+Only the Windows form has been tried: once, on one Windows 11 PC, where it
+exited 0 and the toast was in the notification center's history. The Linux
+and macOS forms come from the tools' documentation as remembered.
 """
 
 from __future__ import annotations
@@ -63,7 +64,7 @@ TEXT_VARIABLE: Final = "UIPROBE_NOTIFY_TEXT"
 # A toast needs the AppUserModelID of an app that Windows knows: the script
 # uses the one of Windows PowerShell's own Start menu entry
 # ({1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe),
-# so uiprobe registers nothing (from memory, not tried on Windows).
+# so uiprobe registers nothing (tried once on Windows 11, see above).
 _WINDOWS_LINES: Final = (
     "$ErrorActionPreference = 'Stop'",
     "$null = [Windows.UI.Notifications.ToastNotificationManager,"
