@@ -370,3 +370,131 @@ def flag_flipped(screen: Screen, switch_id: str, *, checked: bool) -> Screen:
 
 def retitled(screen: Screen, ident: str, text: str) -> Screen:
     return edited(screen, ident, text=text)
+
+
+# -- a list whose first row is flush with its top (Samsung One UI) ------------------
+
+S26_DISPLAY = (1080, 2340)
+S26_LIST_TOP = 291
+
+
+def s26_connections() -> Screen:
+    """The shape of One UI's Connections page on a 1080x2340 phone: the first
+    switch row (here "Alpha") starts at the list's top, whole. Bounds and classes
+    copy the reported dump of the first row; the second row's inner bounds are
+    invented (its divider centred). Texts and the package are invented."""
+    list_top = S26_LIST_TOP
+    on = ("checkable", "checked", "clickable")
+    elements = [
+        _el("root", None, "android.widget.FrameLayout", (0, 0, *S26_DISPLAY)),
+        _el(
+            "scroll",
+            "root",
+            "android.widget.ScrollView",
+            (0, 0, *S26_DISPLAY),
+            flags=("scrollable",),
+        ),
+        _el(
+            "list",
+            "scroll",
+            "androidx.recyclerview.widget.RecyclerView",
+            (0, list_top, *S26_DISPLAY),
+            rid="recycler_view",
+            flags=("focusable", "scrollable"),
+        ),
+        # the first row: 28,291,1052,475, flush with the list's top
+        _el("r0", "list", LAYOUT, (28, 291, 1052, 475), flags=CLICK),
+        _el("r0w", "r0", LAYOUT, (79, 291, 1052, 475)),
+        _el("r0t", "r0w", RELATIVE, (79, 325, 318, 441)),
+        _el("r0ti", "r0t", TEXT, (79, 325, 219, 391), text="Alpha", rid="title"),
+        _el("r0su", "r0t", TEXT, (79, 391, 318, 441), text="Home", rid="summary"),
+        _el("r0f", "r0w", LAYOUT, (855, 291, 1029, 475), rid="widget_frame"),
+        _el("r0g", "r0f", LAYOUT, (861, 291, 990, 475)),
+        _el(
+            "r0d",
+            "r0g",
+            VIEW,
+            (861, 352, 863, 414),
+            rid="switch_divider_normal",
+        ),
+        _el(
+            "r0s",
+            "r0g",
+            SWITCH,
+            (863, 291, 990, 475),
+            rid="switch_widget",
+            flags=on,
+        ),
+        # the second row: 28,475,1052,621, inside the list
+        _el("r1", "list", LAYOUT, (28, 475, 1052, 621), flags=CLICK),
+        _el("r1w", "r1", LAYOUT, (79, 475, 1052, 621)),
+        _el("r1t", "r1w", RELATIVE, (79, 500, 300, 596)),
+        _el("r1ti", "r1t", TEXT, (79, 500, 219, 548), text="Beta", rid="title"),
+        _el("r1su", "r1t", TEXT, (79, 548, 300, 596), text="Off", rid="summary"),
+        _el("r1f", "r1w", LAYOUT, (855, 475, 1029, 621), rid="widget_frame"),
+        _el("r1g", "r1f", LAYOUT, (861, 475, 990, 621)),
+        _el(
+            "r1d",
+            "r1g",
+            VIEW,
+            (861, 517, 863, 579),
+            rid="switch_divider_normal",
+        ),
+        _el(
+            "r1s",
+            "r1g",
+            SWITCH,
+            (863, 475, 990, 621),
+            rid="switch_widget",
+            flags=("checkable", "clickable"),
+        ),
+    ]
+    return Screen(
+        serial="emulator-5554",
+        captured_at=datetime(2026, 12, 3, tzinfo=UTC),
+        package=PKG,
+        activity=".connections",
+        api_level=37,
+        display=S26_DISPLAY,
+        elements=tuple(elements),
+    )
+
+
+def scrolled_up(screen: Screen, list_id: str, by: int) -> Screen:
+    """The screen with the list ``list_id`` scrolled up by ``by`` pixels, as
+    uiautomator reports it: every element below the list moves up, and its top
+    is clamped to the list's top (its bottom is kept even when that leaves it
+    above the top)."""
+    parent = {e.id: e.parent for e in screen.elements}
+
+    def below(ident: str) -> bool:
+        up = parent[ident]
+        while up is not None:
+            if up == list_id:
+                return True
+            up = parent[up]
+        return False
+
+    top = next(e for e in screen.elements if e.id == list_id).bounds.top
+    return Screen(
+        serial=screen.serial,
+        captured_at=screen.captured_at,
+        package=screen.package,
+        activity=screen.activity,
+        api_level=screen.api_level,
+        display=screen.display,
+        elements=tuple(
+            clone(
+                e,
+                bounds=Bounds(
+                    e.bounds.left,
+                    max(e.bounds.top - by, top),
+                    e.bounds.right,
+                    e.bounds.bottom - by,
+                ),
+            )
+            if below(e.id)
+            else e
+            for e in screen.elements
+        ),
+    )

@@ -17,6 +17,8 @@ from tests.switch_row_screens import (
     flag_flipped,
     page,
     retitled,
+    s26_connections,
+    scrolled_up,
     top_of,
 )
 from uiprobe.crawl import (
@@ -262,6 +264,22 @@ def test_a_row_that_changed_its_neighbours_before_the_send_is_not_pressed():
     assert tap.element_id == "r0"
     changed = retitled(screen, "r1ti", "Renamed")
     assert eng.recheck(tap, seen(changed, 0.1)) is False
+
+
+def test_a_first_row_flush_with_its_list_is_not_pressed_after_a_one_pixel_scroll():
+    # the S26+ first row is planned at its text part; in the read right before
+    # the send the list has moved by 1 px (still a centred divider, 60/61), so
+    # the row's bounds and point differ and the press is refused
+    screen = s26_connections()
+    eng = engine()
+    tap = eng.next(seen(screen))
+    assert isinstance(tap, Tap)
+    assert (tap.element_id, tap.point) == ("r0", (444, 383))
+    assert eng.recheck(tap, seen(scrolled_up(screen, "list", 1), 0.1)) is False
+    assert [
+        s.reasons for s in eng.records.skipped if s.fingerprint == tap.fingerprint
+    ] == [("changed_before_press",)]
+    assert results(eng) == ()
 
 
 # -- C: the screen id is not what finds the row -------------------------------------
