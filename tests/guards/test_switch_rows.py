@@ -445,25 +445,6 @@ def test_limit_a_row_cut_at_both_ends_by_a_list_with_bottom_padding_passes(
         assert found.point == point
 
 
-def test_limit_older_than_the_flush_rule_a_row_cut_at_the_top_padding_passes():
-    # known limit, the same on origin/main (a928645): a list from 267 with
-    # 24 px of top padding cuts its rows at 291, below its own top, so the cut
-    # row does not touch the list's top and its margins are never compared;
-    # scrolled up 40 px the row shows 21 px above the divider and 61 below
-    screen = edited(s26_connections(), "list", bounds=Bounds(0, 267, 1080, 2340))
-    for cut, y in ((40, 363), (99, 333)):
-        seen = _viewed(screen, "list", (0, 291, 1080, 2340), dy=-cut)
-        found = decision(seen, "r0")
-        assert found.switch_row is not None
-        assert found.point == (444, y)
-    seen = _viewed(screen, "list", (0, 291, 1080, 2340), dy=-40)
-    divider = row_of(seen, "r0d")
-    assert (divider.top - 291, row_of(seen).bottom - divider.bottom) == (21, 61)
-    # at 100 px the title has no area left, and another check refuses the row
-    seen = _viewed(screen, "list", (0, 291, 1080, 2340), dy=-100)
-    assert decision(seen, "r0").switch_row is None
-
-
 def test_limit_a_row_cut_only_at_its_right_keeps_its_press_point():
     # cutting the right side (1052 to 1040) keeps the left edge and the divider
     seen = _viewed(s26_connections(), "list", (0, 291, 1040, 2340))
@@ -662,6 +643,230 @@ def test_the_bottom_and_side_edges_and_a_top_above_the_list_are_refused_as_befor
     assert decision(list_from(screen, row.top + 1), "r0").switch_row is None
     assert decision(list_from(screen, 200, row.bottom + 1), "r0").switch_row
     assert decision(list_from(screen, row.top, left=30), "r0").switch_row is None
+
+
+# -- a row in the top-padding zone: only a centred mark lets it through ------------
+# A list that cuts its rows at its top padding shows a cut row from the padding's
+# edge, below the list's top; the dump shows no padding. So a row whose top lies at
+# most 96 px below the top of an element that holds it must pass the same centred
+# check as a flush row, and the same cut shapes pass.
+
+
+def _padded(kind, above, below, *, gap=24):
+    """The first row, whole, ``gap`` pixels below the top of its scrolling list
+    (where a top padding of ``gap`` pixels puts it), with ``above`` and
+    ``below`` pixels around its mark: the S26+ row (291..475) for Samsung, the
+    fixture row (340..490) for AOSP."""
+    if kind == "samsung":
+        screen = edited(
+            s26_connections(), "r0d", bounds=Bounds(861, 291 + above, 863, 475 - below)
+        )
+        return edited(screen, "list", bounds=Bounds(0, 291 - gap, 1080, 2340))
+    screen = page(("aosp", "Alpha", False))
+    row = row_of(screen)
+    screen = edited(
+        screen, "r0s", bounds=Bounds(700, row.top + above, 960, row.bottom - below)
+    )
+    return list_from(screen, row.top - gap)
+
+
+def _cut_at_padding(screen, top, bottom=0):
+    """The first row of `_padded` scrolled up by ``top`` pixels under its list's
+    top padding, so cut where the whole row started; with ``bottom``, the list
+    also cuts its rows at 20 px of bottom padding, placed so that the row loses
+    ``bottom`` pixels at its bottom too."""
+    row, area = row_of(screen), row_of(screen, "list")
+    end = area.bottom
+    if bottom:
+        end = row.bottom - top - bottom
+        screen = edited(
+            screen, "list", bounds=Bounds(area.left, area.top, area.right, end + 20)
+        )
+    return _viewed(screen, "list", (area.left, row.top, area.right, end), dy=-top)
+
+
+@pytest.mark.parametrize("gap", [1, 24, 96])
+@pytest.mark.parametrize(
+    ("kind", "above", "below", "accepted"),
+    [
+        ("samsung", 61, 61, True),  # k = 0, the S26+ row
+        ("samsung", 62, 61, True),  # k = 1/2
+        ("samsung", 61, 62, True),  # k = -1/2
+        ("samsung", 8, 8, True),
+        ("samsung", 62, 60, False),  # k = 1
+        ("samsung", 60, 62, False),  # k = -1
+        ("samsung", 73, 49, False),  # k = 12
+        ("samsung", 7, 7, False),  # fewer than 8 px above the divider
+        ("aosp", 20, 21, True),  # the emulator's AOSP row
+        ("aosp", 0, 0, False),  # a switch as tall as the row
+    ],
+)
+def test_a_whole_row_in_the_top_padding_zone_needs_a_centred_mark(
+    kind, above, below, accepted, gap
+):
+    screen = _padded(kind, above, below, gap=gap)
+    row = row_of(screen)
+    found = decision(screen, "r0")
+    assert (found.switch_row is not None) is accepted
+    if accepted:
+        assert found.reasons == ()
+        assert found.point[1] == (row.top + row.bottom) // 2
+    else:
+        assert "toggle" in found.reasons
+
+
+@pytest.mark.parametrize(
+    ("kind", "above", "below"),
+    [
+        ("samsung", 62, 60),
+        ("samsung", 60, 62),
+        ("samsung", 73, 49),
+        ("samsung", 7, 7),
+        ("aosp", 0, 0),
+    ],
+)
+def test_a_whole_row_just_outside_the_top_padding_zone_is_judged_as_before(
+    kind, above, below
+):
+    # 97 px below the list's top the mark is not compared, as on main; 96 px
+    # is still in the zone
+    outside = decision(_padded(kind, above, below, gap=97), "r0")
+    assert outside.switch_row is not None
+    assert outside.reasons == ()
+    assert decision(_padded(kind, above, below, gap=96), "r0").switch_row is None
+
+
+@pytest.mark.parametrize("cut", [2, 8, 20, 40, 61, 62, 99])
+def test_the_one_ui_first_row_cut_at_its_lists_top_padding_is_refused(cut):
+    # a list from 267 with 24 px of top padding cuts its rows at 291: the cut
+    # row starts below the list's top, and its divider shows 61 - cut px above
+    # and 61 below (main let every cut up to 99 px through)
+    found = decision(_cut_at_padding(_padded("samsung", 61, 61), cut), "r0")
+    assert found.switch_row is None
+    assert "toggle" in found.reasons
+
+
+def test_the_one_ui_first_row_cut_at_the_top_padding_by_one_pixel_passes_by_design():
+    # 60 above against 61 below is inside the 1 px tolerance, as for a flush
+    # row; the visible part is 291..474, the whole row 290..474
+    screen = _padded("samsung", 61, 61)
+    assert decision(screen, "r0").point == (444, 383)
+    found = decision(_cut_at_padding(screen, 1), "r0")
+    assert found.switch_row is not None
+    assert found.point == (444, 382)
+
+
+def test_a_row_cut_at_the_top_padding_of_a_list_that_does_not_scroll_is_refused():
+    # the list that cuts the rows is not the scrollable element (it lies in a
+    # scrolling page, as on the emulator's Settings first page); the zone is
+    # measured from every element that holds the row
+    screen = edited(_padded("samsung", 61, 61), "list", flags=("focusable",))
+    assert decision(screen, "r0").switch_row is not None
+    found = decision(_cut_at_padding(screen, 40), "r0")
+    assert found.switch_row is None
+    assert "toggle" in found.reasons
+    off_centre = edited(screen, "r0d", bounds=Bounds(861, 353, 863, 415))
+    assert decision(off_centre, "r0").switch_row is None
+
+
+def test_a_row_reaching_above_the_top_of_an_element_holding_it_needs_a_centred_mark():
+    # the row's parent is a group whose top lies 9 px below the row's top, far
+    # below the list's top (0): a row that starts above an element that holds
+    # it is in the zone too
+    def grouped(screen):
+        group = clone(
+            next(e for e in screen.elements if e.id == "list"),
+            id="group",
+            parent="list",
+            class_name="android.widget.FrameLayout",
+            resource_id="",
+            flags=(),
+            bounds=Bounds(0, 300, 1080, 2340),
+        )
+        elements = []
+        for e in screen.elements:
+            if e.id == "r0":
+                elements.append(group)
+                e = clone(e, parent="group")
+            elements.append(e)
+        return with_elements(screen, elements)
+
+    centred = _padded("samsung", 61, 61, gap=291)
+    off_centre = _padded("samsung", 62, 60, gap=291)
+    assert decision(off_centre, "r0").switch_row is not None  # outside the zone
+    assert decision(grouped(centred), "r0").switch_row is not None
+    assert decision(grouped(off_centre), "r0").switch_row is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "above", "below"),
+    [
+        # k is how far the mark's centre lies below the whole row's centre
+        ("samsung", 61, 61),  # k = 0
+        ("samsung", 62, 61),  # k = 1/2
+        ("samsung", 62, 60),  # k = 1
+        ("samsung", 73, 49),  # k = 12
+        ("samsung", 60, 62),  # k = -1: refused whole, passes a bottom cut
+        ("aosp", 20, 21),  # k = -1/2, the emulator's AOSP row
+        # k = 5 with a 158 px divider: 8 px must stay above it
+        ("samsung", 18, 8),
+    ],
+)
+def test_limit_a_row_cut_at_the_top_padding_passes_when_d_is_2k_plus_or_minus_1(
+    kind, above, below
+):
+    # the same rule as for a flush row: with d = top cut - bottom cut (signed),
+    # a cut row passes when d is 2k - 1 to 2k + 1 and at least 8 px stay above
+    # the mark, and the integer point lies at most ceil(|d| / 2) px from the
+    # whole row's integer centre
+    screen = _padded(kind, above, below)
+    row = row_of(screen)
+    passed, expected = set(), set()
+    for top in range(40):
+        for bottom in range(5):
+            d = top - bottom
+            if abs(above - below - d) <= 1 and above - top >= 8:
+                expected.add((top, bottom))
+            cut = _cut_at_padding(screen, top, bottom)
+            assert (row_of(cut).top, row_of(cut).bottom) == (
+                row.top,
+                row.bottom - top - bottom,
+            )
+            found = decision(cut, "r0")
+            if found.switch_row is None:
+                continue
+            passed.add((top, bottom))
+            whole = (row.top - top + row.bottom - top) // 2
+            assert abs(found.point[1] - whole) <= (abs(d) + 1) // 2
+    assert passed == expected
+
+
+def test_limit_a_mark_12_px_low_cut_at_the_top_padding_by_24_px_moves_the_point():
+    screen = _padded("samsung", 73, 49)
+    assert decision(screen, "r0").switch_row is None  # whole, in the zone
+    found = decision(_cut_at_padding(screen, 24), "r0")
+    assert found.switch_row is not None
+    # the whole row is now 267..451, centre 359; the visible part 291..451
+    assert found.point == (444, 371)
+    assert decision(_cut_at_padding(screen, 26), "r0").switch_row is None
+
+
+def test_limit_a_row_cut_under_a_top_padding_of_more_than_96_px_passes():
+    # the remaining limit: a list from 194 that cuts its rows at 97 px of top
+    # padding (291) shows a cut row outside the zone, so its margins are never
+    # compared; the same cut under 96 px of padding is refused
+    screen = _padded("samsung", 61, 61, gap=97)
+    for cut, y in ((40, 363), (99, 333)):
+        found = decision(_cut_at_padding(screen, cut), "r0")
+        assert found.switch_row is not None
+        assert found.point == (444, y)
+    seen = _cut_at_padding(screen, 40)
+    divider = row_of(seen, "r0d")
+    assert (divider.top - 291, row_of(seen).bottom - divider.bottom) == (21, 61)
+    # at 100 px the title has no area left, and another check refuses the row
+    assert decision(_cut_at_padding(screen, 100), "r0").switch_row is None
+    inside = _padded("samsung", 61, 61, gap=96)
+    assert decision(_cut_at_padding(inside, 40), "r0").switch_row is None
 
 
 # -- the setting, and the rules it depends on ---------------------------------------

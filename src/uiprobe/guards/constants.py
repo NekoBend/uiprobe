@@ -707,6 +707,14 @@ _ROW_PART_MIN_SWITCH_GAP_PERCENT: Final = 30
 # so a cut shrinks only the top margin, by D (a cut of 1 pixel cannot be told).
 _ROW_FLUSH_MIN_MARGIN_PX: Final = 8
 _ROW_FLUSH_TOLERANCE_PX: Final = 1
+# A row whose top lies at most this many pixels below the top of an element that
+# holds it (or above that top) may be cut at its top, so its centred mark must
+# be centred as for a flush row. A dump shows no padding: a list that clips its
+# rows at its top padding reports a row scrolled under that padding from the
+# padding's edge, below the list's top, which no element marks. 96 pixels cover
+# a top padding of up to 24 dp at every density up to xxxhdpi (4 pixels per dp);
+# a larger padding is not covered.
+_ROW_TOP_ZONE_PX: Final = 96
 # The default of `Policy.press_row_part_of_switch_rows` and of the settings key
 # `[rules] press_row_part_of_switch_rows`: the one place to change it.
 PRESS_ROW_PART_OF_SWITCH_ROWS: Final = False

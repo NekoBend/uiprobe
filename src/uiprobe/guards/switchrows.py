@@ -34,17 +34,20 @@ Both shapes (the ids and classes are fixed in code, not settings):
   neither or both of its sides, and the shape's centred mark (Samsung: D;
   AOSP: S) is centred in R: at least 8 pixels between the mark's top and R's
   top, and the mark's margins above and below within R differ by at most 1
-  pixel. These checks do not catch every row cut by the list; the accepted
-  limits are in docs/safety.md: with the mark's centre k pixels below the
-  whole row's centre (negative above it), a row whose top cut minus bottom
-  cut (signed) is 2k - 1 to 2k + 1 pixels passes, and the integer press
-  point then lies at most half that difference, without its sign and
-  rounded up, from the whole row's integer centre; so does a row cut at both
-  sides of the list or at its side padding, and a row cut at the list's top
-  padding, which does not touch the list's top at all. D and S have an area
-  and lie inside R; D ends at or left of S's left edge; the text part (R's
-  left edge to D's left edge) is at least 40% of R's width and at least 48
-  pixels.
+  pixel. A row whose top lies at most 96 pixels below the top of any element
+  that holds it, or above that top (the zone where a list's top padding,
+  which the dump does not show, could cut it), needs the same centred mark.
+  These checks do not catch every cut row; the accepted limits are in
+  docs/safety.md: with the mark's centre k pixels below the whole row's
+  centre (negative above it), a row flush with the list's top or in that
+  zone whose top cut minus bottom cut (signed) is 2k - 1 to 2k + 1 pixels
+  passes, and the integer press point then lies at most half that
+  difference, without its sign and rounded up, from the whole row's integer
+  centre; so does a row cut at both sides of the list or at its side
+  padding, and a row cut under a top padding of more than 96 pixels, which
+  starts outside the zone. D and S have an area and lie inside R; D ends at
+  or left of S's left edge; the text part (R's left edge to D's left edge)
+  is at least 40% of R's width and at least 48 pixels.
 
 The press point is halfway between R's left edge and D's left edge
 horizontally, and at R's vertical centre. It lies at least 24 pixels left of D
@@ -72,6 +75,7 @@ from uiprobe.guards.constants import (
     _ROW_PART_MIN_SHARE_PERCENT,
     _ROW_PART_MIN_SWITCH_GAP_PERCENT,
     _ROW_PART_POINT_GAP_PX,
+    _ROW_TOP_ZONE_PX,
     _SCROLLABLE,
     _SWITCH_CLASS,
     _SWITCH_DIVIDER_NORMAL,
@@ -259,6 +263,26 @@ def _edge_ok(tree: _Tree, i: int, mark: Bounds) -> bool:
     return True
 
 
+def _in_top_zone(tree: _Tree, i: int) -> bool:
+    """Whether the row's top lies at most `_ROW_TOP_ZONE_PX` pixels below the
+    top of one of its ancestors, or above it.
+
+    A list that clips its rows at its top padding reports a row scrolled under
+    that padding with its top (and its children's) clamped to the padding's
+    edge, below the list's own top; the dump shows no padding, so a row that
+    starts close below the top of any of its ancestors (the scrollable list, a
+    list inside a scrolling view, the window) may be cut there, like a row
+    flush with its list's top. Such a row must pass the same `_centred` check.
+    """
+    top = tree.elements[i].bounds.top
+    up = tree.parent[i]
+    while up != -1:
+        if top - tree.elements[up].bounds.top <= _ROW_TOP_ZONE_PX:
+            return True
+        up = tree.parent[up]
+    return False
+
+
 def _geometry_ok(
     tree: _Tree,
     i: int,
@@ -269,9 +293,10 @@ def _geometry_ok(
     mark: Bounds,
 ) -> bool:
     """The row is whole on the display and not cut by its list (``mark`` is the
-    shape's centred element, see `_edge_ok`), the switch and the divider have an
-    area and lie inside it, the divider is not right of the switch, and the
-    text part is wide enough."""
+    shape's centred element, see `_edge_ok`), ``mark`` is centred in it when
+    its top may be cut at a top padding (see `_in_top_zone`), the switch and
+    the divider have an area and lie inside it, the divider is not right of
+    the switch, and the text part is wide enough."""
     row = tree.elements[i].bounds
     width, height = display
     text_part = divider.left - row.left
@@ -292,6 +317,7 @@ def _geometry_ok(
         and text_part >= _ROW_PART_MIN_PX
         and text_part * 100 >= _ROW_PART_MIN_SHARE_PERCENT * row.width
         and _edge_ok(tree, i, mark)
+        and (not _in_top_zone(tree, i) or _centred(row, mark))
     )
 
 
