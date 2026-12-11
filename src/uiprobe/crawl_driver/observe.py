@@ -283,7 +283,8 @@ class _ObserveMixin(_RunState):
                     late=found.late,
                 )
             # Counted only once the line is on disk: an interrupt before the
-            # append leaves the result to be written when the run ends.
+            # append leaves the result to be written when the run ends, and
+            # one after it leaves a line the writer will not write again.
             self._row_parts_written = number + 1
 
     def check_row_part_epoch(self) -> None:
