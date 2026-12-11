@@ -46,6 +46,7 @@ on a real Mac (nobody has run it on macOS yet).
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import ipaddress
 import os
@@ -60,7 +61,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from tests.fake_adb_server import FakeAdbServer
+from tests import connect_diagnostic
+from tests.fake_adb_server import FakeAdbServer, running_on
 from tests.helpers import is_port_allowed, reset_allowed_ports
 from tests.offline_check import offline_violation
 
@@ -518,6 +520,11 @@ def _audit(event: str, args: tuple[object, ...]) -> None:
 # outside a test (see `_GuardState`).
 sys.addaudithook(_audit)
 
+# Note the state of the machine when a connect to a fake adb server times out
+# (shown in the failure report; see tests/connect_diagnostic.py).
+connect_diagnostic.find_server = running_on
+connect_diagnostic.install()
+
 
 def _bring_up_loopback() -> None:
     """Bring the 'lo' interface up on Linux (a fresh network namespace has it down).
@@ -600,6 +607,7 @@ def _guards(
 ) -> Iterator[None]:
     """Arm the network, process and file-change guards for one test."""
     reset_allowed_ports()
+    connect_diagnostic.start_test()
     _STATE.connections = connections
     _STATE.processes = processes
     _STATE.tmp_root = tmp_path.resolve()
@@ -640,12 +648,18 @@ def pytest_runtest_makereport(
     An error such as `AdbServerUnavailableError` keeps its cause (the socket
     error, for example) in `details`, which pytest does not show; the report
     then names it. Tests talk only to fakes, so no device value reaches it.
+    When a connect to a fake server timed out during the test, the state
+    noted then follows (`tests.connect_diagnostic`).
     """
     report = yield
     try:
         lines = _error_details(call)
     except Exception:  # noqa: BLE001 - never turn a report into an internal error
         lines = []
+    if report.failed:
+        # Never turn a report into an internal error.
+        with contextlib.suppress(Exception):
+            lines += connect_diagnostic.report_lines()
     if report.failed and lines:
         report.sections.append(("uiprobe error details", "\n".join(lines)))
     return report
