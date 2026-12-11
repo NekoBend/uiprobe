@@ -73,6 +73,15 @@ class CrawlResult:
     they could be). A run with a result that is ``True`` or ``"unknown"`` has
     this ending in its summary notes, and the switch that changed may stay
     changed until someone sets it back: the crawl never presses a switch.
+    ``unreadable_screens`` is 1 when a screen could not be read 3 times in a
+    row and the restart for it was decided (``Policy.on_unreadable_screen``;
+    one refused by the gate, or interrupted, included; one taken back after a
+    reconnect not), and ``unreadable_relaunches`` 1 when the device answered
+    its start; both 0 with the default ``"stop"``. A run that restarted the
+    app so ends with ``unreadable_restarted``. ``failed_dumps`` names the
+    kinds of the failed dumps since a screen was last read (``ids``,
+    ``malformed``, ``missing``, ``timeout``), sorted; empty when the last read
+    worked.
     """
 
     out: Path
@@ -90,6 +99,9 @@ class CrawlResult:
     other_apps: tuple[tuple[str, int], ...] = ()
     row_parts: tuple[RowPartResult, ...] = ()
     row_parts_stopped: str = ""
+    unreadable_screens: int = 0
+    unreadable_relaunches: int = 0
+    failed_dumps: tuple[str, ...] = ()
 
 
 def _check_flag(name: str, value: object) -> None:
@@ -432,6 +444,11 @@ def _crawl_on(
         scroll_amount=limits.scroll_amount,
         scroll_incidents=limits.scroll_incidents,
         scroll_input=wheel,
+        on_unreadable_screen=(
+            None
+            if policy.on_unreadable_screen == "stop"
+            else policy.on_unreadable_screen
+        ),
         next_names=next_names,
     )
     try:
@@ -577,7 +594,8 @@ def _end(
     with contextlib.suppress(RunFolderError):
         run.write_row_parts()
     screens, actions = run.count()
-    notes = list(run.notes)
+    unreadable = run.unreadable_note()
+    notes = [*([] if unreadable is None else [unreadable]), *run.notes]
     notes.extend(row_part_notes(run.engine.row_part_results))
     repins = run.device.repins[run.repins_before :]
     notes.extend(
@@ -626,4 +644,7 @@ def _result(run: _Run, writer: RunWriter, reason: str) -> CrawlResult:
         other_apps=_ranked(run.other_apps),
         row_parts=run.engine.row_part_results,
         row_parts_stopped=run.engine.row_parts_stopped,
+        unreadable_screens=run.unreadable_screens,
+        unreadable_relaunches=run.unreadable_relaunches,
+        failed_dumps=tuple(sorted(run.failed_dumps)),
     )

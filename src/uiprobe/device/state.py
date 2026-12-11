@@ -81,6 +81,9 @@ class _DeviceState:
         # Requests that did not succeed, pinned or not; and how many launches
         # are past their first request (no adb server is started for them).
         self._failed_requests = 0
+        # Starts (``am start -W``) the device answered: the crawl counts a
+        # restart when this grows, whatever happens after the answer.
+        self._starts_answered = 0
         self._launch_holds = 0
         if pin:
             # Right after the listing, so the identity is the chosen device's.
@@ -221,7 +224,7 @@ class _DeviceState:
             _epoch: int | None = None,
         ) -> str: ...
         def type_text(self, text: str) -> None: ...
-        def paste_text(self, text: str, *, package: str) -> PasteResult: ...
+        def paste_text(self, text: str, *, package: str | None) -> PasteResult: ...
         def _type_piece(
             self, piece: str, number: int, pieces: int
         ) -> UiprobeError | None: ...

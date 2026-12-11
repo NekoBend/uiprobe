@@ -561,3 +561,74 @@ def test_check_process_blocks_windows_relative_path_forms(monkeypatch, tmp_path,
             relative,
             record=True,
         )
+
+
+# --- the /bin/sh launch of `local_sh` ---
+
+SCRIPT = "echo uiprobe-guard-check"
+POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="runs /bin/sh")
+
+
+@POSIX_ONLY
+def test_local_sh_runs_only_the_registered_script(local_sh, processes):
+    command = local_sh.allow(SCRIPT)
+    done = subprocess.run(
+        command,
+        env={"PATH": str(local_sh.directory)},
+        capture_output=True,
+        check=True,
+    )
+    assert done.stdout == b"uiprobe-guard-check\n"
+    assert processes == [command]
+
+
+def _blocked(command: list[str], env: dict[str, str] | None) -> None:
+    with pytest.raises(ProcessLaunchBlockedError):
+        subprocess.run(command, env=env, capture_output=True, check=False)
+
+
+@POSIX_ONLY
+def test_local_sh_blocks_a_script_that_was_not_registered(local_sh):
+    env = {"PATH": str(local_sh.directory)}
+    _blocked(["/bin/sh", "-c", SCRIPT], env)  # nothing registered yet
+    local_sh.allow(SCRIPT)
+    _blocked(["/bin/sh", "-c", SCRIPT + " >/dev/null"], env)
+    _blocked(["/bin/sh", "-c", SCRIPT, "extra"], env)
+    _blocked(["/bin/sh", SCRIPT], env)
+    _blocked(["/bin/bash", "-c", SCRIPT], env)
+
+
+@POSIX_ONLY
+@pytest.mark.parametrize(
+    "env",
+    [
+        None,
+        {},
+        {"PATH": "/usr/bin:/bin"},
+        {"PATH": "LOCAL", "HOME": "/"},
+    ],
+)
+def test_local_sh_blocks_another_environment(local_sh, env):
+    command = local_sh.allow(SCRIPT)
+    if env is not None and env.get("PATH") == "LOCAL":
+        env = {**env, "PATH": str(local_sh.directory)}
+    _blocked(command, env)
+
+
+@POSIX_ONLY
+@pytest.mark.skipif(not hasattr(os, "posix_spawn"), reason="POSIX only")
+def test_local_sh_checks_the_environment_of_posix_spawn(local_sh):
+    command = local_sh.allow(SCRIPT)
+    spawn = posix_call(os, "posix_spawn")
+    with pytest.raises(ProcessLaunchBlockedError):
+        spawn("/bin/sh", command, {"PATH": "/usr/bin:/bin"})
+    with pytest.raises(ProcessLaunchBlockedError):
+        spawn("/bin/sh", ["/bin/sh", "-c", "true"], {"PATH": str(local_sh.directory)})
+    pid = spawn("/bin/sh", command, {"PATH": str(local_sh.directory)})
+    waited = posix_call(os, "waitpid")(pid, 0)
+    assert isinstance(waited, tuple)
+    assert waited[1] == 0
+
+
+def test_without_local_sh_the_shell_stays_blocked():
+    _blocked(["/bin/sh", "-c", SCRIPT], {"PATH": "/usr/bin:/bin"})

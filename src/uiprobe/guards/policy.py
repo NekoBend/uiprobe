@@ -17,10 +17,12 @@ from uiprobe.guards.constants import (
     CONFIRM_WORDS,
     DEFAULT_DENY_EXCEPTIONS,
     DEFAULT_DENY_WORDS,
+    DEFAULT_ON_UNREADABLE_SCREEN,
     DEFAULT_SCROLL_LISTS,
     DIALOG_ONLY_EXACT_LABELS,
     IRREVERSIBLE_PHRASES,
     PRESS_ROW_PART_OF_SWITCH_ROWS,
+    UNREADABLE_SCREEN_ACTIONS,
     Reason,
 )
 from uiprobe.guards.switchrows import SwitchRow  # noqa: TC001 (a dataclass field)
@@ -302,6 +304,17 @@ class Policy:
     screen whose rotation is not 0 stays refused. Every other reason still applies at
     that point, and a row of any other shape stays refused.
 
+    ``on_unreadable_screen`` (default `DEFAULT_ON_UNREADABLE_SCREEN`,
+    ``"stop"``) is read by the pressing crawl only, not by `judge`: what it
+    does once 3 reads in a row could not read the screen (no ``uiautomator
+    dump`` worked, and the device was not proven again during the reads).
+    ``"stop"`` ends the run with ``dump_failed_repeatedly``, as before the
+    field existed. ``"relaunch"`` restarts the app once (force-stop, then
+    start) and then ends the run with ``unreadable_restarted``, only when the
+    3 failed reads were clean, at one pin epoch, with one focused window and
+    with the app itself in front. One of
+    `UNREADABLE_SCREEN_ACTIONS`.
+
     ``edges`` holds the sizes in pixels ``(top, bottom, left, right)`` that
     `judge` turns into `edge_areas` of each screen's display when ``avoid`` is
     None; None keeps the API 36 sizes. An explicit ``avoid`` wins over
@@ -329,12 +342,14 @@ class Policy:
             punctuation), or an exception word is not one word of letters and
             digits or equals a deny word, or
             ``edges`` is not four non-negative integers, or ``min_visible_px``
-            is not an integer of at least 1.
+            is not an integer of at least 1, or ``on_unreadable_screen`` is
+            not one of `UNREADABLE_SCREEN_ACTIONS`.
         TypeError: ``edges`` is not a sequence, ``deny_exceptions`` is one
             string, or ``back_on_other_screens``, ``check_tap_window`` or
             ``replay_path``, ``scroll_lists`` or
             ``press_row_part_of_switch_rows`` is not a bool, or ``also_target``
-            is not a tuple of strings.
+            is not a tuple of strings, or ``on_unreadable_screen`` is not a
+            string.
     """
 
     deny_words: tuple[str, ...] = DEFAULT_DENY_WORDS
@@ -363,6 +378,7 @@ class Policy:
     word_start: bool = True
     press_row_part_of_switch_rows: bool = PRESS_ROW_PART_OF_SWITCH_ROWS
     added_deny_words: tuple[str, ...] = ()
+    on_unreadable_screen: str = DEFAULT_ON_UNREADABLE_SCREEN
 
     def __post_init__(self) -> None:
         for name, flag in (
@@ -376,6 +392,7 @@ class Policy:
             if type(flag) is not bool:
                 msg = f"{name} must be a bool"
                 raise TypeError(msg)
+        _check_unreadable_action(self.on_unreadable_screen)
         if not isinstance(self.also_target, tuple | list) or not all(
             type(name) is str for name in self.also_target
         ):
@@ -510,6 +527,7 @@ class Policy:
             word_start=self.word_start,
             press_row_part_of_switch_rows=self.press_row_part_of_switch_rows,
             added_deny_words=tuple(dict.fromkeys((*self.added_deny_words, *added))),
+            on_unreadable_screen=self.on_unreadable_screen,
         )
 
 
@@ -518,6 +536,19 @@ def _check_flag(name: str, value: object) -> None:
     if type(value) is not bool:
         msg = f"{name} must be a bool"
         raise TypeError(msg)
+
+
+def _check_unreadable_action(value: object) -> None:
+    """Check ``Policy.on_unreadable_screen``: one of `UNREADABLE_SCREEN_ACTIONS`."""
+    if type(value) is not str:
+        msg = "on_unreadable_screen must be a string"
+        raise TypeError(msg)
+    if value not in UNREADABLE_SCREEN_ACTIONS:
+        msg = (
+            "on_unreadable_screen must be one of"
+            f" {', '.join(UNREADABLE_SCREEN_ACTIONS)}, not {value!r}"
+        )
+        raise ValueError(msg)
 
 
 def _check_except_phrases(phrases: object) -> None:

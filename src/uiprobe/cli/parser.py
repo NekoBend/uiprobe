@@ -7,7 +7,14 @@ from typing import TYPE_CHECKING, Final, NoReturn, override
 
 from uiprobe import __version__
 from uiprobe.cli.output import _emit
-from uiprobe.device import DEFAULT_PRESS_MS, DEFAULT_SWIPE_MS, MAX_PRESS_MS
+from uiprobe.device import (
+    DEFAULT_PRESS_MS,
+    DEFAULT_SWIPE_MS,
+    DEFAULT_VIBRATE_MS,
+    MAX_PRESS_MS,
+    MAX_VIBRATE_MS,
+)
+from uiprobe.guards import UNREADABLE_SCREEN_ACTIONS
 from uiprobe.settings import (
     _DEFAULT_ACTIONS,
     _DEFAULT_DEPTH,
@@ -52,6 +59,7 @@ def _press_only(args: argparse.Namespace) -> list[tuple[str, bool]]:
         ("--allow-real-device", args.allow_real_device),
         ("--back-on-other-screens", args.back_on_other_screens),
         ("--no-back-on-other-screens", args.no_back_on_other_screens),
+        ("--on-unreadable-screen", args.on_unreadable_screen is not None),
         ("--scroll", args.scroll),
         ("--no-scroll", args.no_scroll),
         ("--no-tap-window-check", args.no_tap_window_check),
@@ -170,14 +178,18 @@ def _add_type_parser(add_parser: Callable[..., _Parser]) -> None:
             " --adb-server before the command (uiprobe -s SERIAL type TEXT):"
             " after it they are refused, so that no word of the text is ever"
             " read as one of them. With --via clipboard TEXT can be any text of"
-            " 1 to 1000 characters, such as Japanese, and --package is"
-            " required: the text is put on the device clipboard by a small"
-            " helper (pushed to /data/local/tmp/uiprobe-clip.jar, run with"
-            " app_process, removed afterwards), pasted with KEYCODE_PASTE, and"
+            " 1 to 1000 characters, such as Japanese: the text is put on the"
+            " device clipboard by a small helper (pushed to"
+            " /data/local/tmp/uiprobe-clip.jar, run with app_process, removed"
+            " afterwards), pasted with KEYCODE_PASTE, and"
             " the clipboard is cleared. WHAT WAS ON THE CLIPBOARD IS LOST. Nothing"
             " is sent unless PACKAGE is in front and exactly one element has"
-            " focus and is an EditText that is not a password field (exit 12);"
-            " after the paste the field is read again, and exit 14 means it does"
+            " focus and is an EditText that is not a password field (exit 12)."
+            " Without --package the app in front is read once, before anything"
+            " is sent, and used as PACKAGE; when it cannot be told, or is"
+            " com.android.systemui, no helper, clipboard text or input is sent"
+            " (exit 12). After the paste the field is"
+            " read again, and exit 14 means it does"
             " not show the text (reason text_cut, text_differs or not_verified)."
             " TEXT is in this computer's process list and shell history; with"
             " --text-stdin it is read from standard input instead. Android 12 and"
@@ -209,7 +221,10 @@ def _add_type_parser(add_parser: Callable[..., _Parser]) -> None:
         "--package",
         metavar="PACKAGE",
         default=None,
-        help="with --via clipboard: the app that must be in front",
+        help=(
+            "with --via clipboard: the app that must be in front (default: the"
+            " app in front, read before anything is sent)"
+        ),
     )
     type_.add_argument(
         "--text-stdin",
@@ -257,6 +272,74 @@ def _add_launch_parser(add_parser: Callable[..., _Parser]) -> None:
             " app to come to the front (default 10)"
         ),
     )
+
+
+def _add_vibrate_parser(add_parser: Callable[..., _Parser]) -> None:
+    vibrate = add_parser(
+        "vibrate",
+        allow_abbrev=False,
+        help="make the device vibrate once, for example to find it",
+        description=(
+            "Make the selected device vibrate once, for example to find which"
+            " phone it is. This is a device send of its own kind: it is not"
+            " input to the screen, and it reaches the device whatever app is in"
+            " front. uiprobe sends one shell request in which the device reads"
+            " its API level (getprop ro.build.version.sdk, used only when getprop"
+            " exits with 0 and its output ends in a line feed, and then kept as"
+            " the text getprop printed, less that one line feed; the shell drops"
+            " NUL bytes from it) and runs at most one"
+            " vibrate command chosen by it, followed by echo uiprobe-exit:$?:"
+            " cmd vibrator vibrate MS com.android.shell on API 26 to 30; cmd"
+            " vibrator_manager synced -d uiprobe oneshot MS on API 31 and 32; cmd"
+            " vibrator_manager synced -B -d uiprobe oneshot MS on API 33 to 999"
+            " (-B: the command does not wait for the vibration to end). Below API"
+            " 26, or when the level cannot be read as a number from 0 to 999"
+            " written without leading zeros, it runs none (exit 14, input_failed,"
+            " reason unsupported_api_level or api_level_unknown); nor does it on"
+            " API 26 to 28 for more than 200 ms (reason duration_over_limit)."
+            " A reply that does not report success (another exit status, other"
+            " output, an empty line, a missing or cut marker line, a reply over"
+            " 65536 characters) also exits with 14, and so does a reply cut by"
+            " an orderly end of the connection, so exit 14 does not prove that"
+            " the device completed the request; a connection error that adb"
+            " reports exits with its own code instead, for example 10"
+            " (adb_error). After such a reply or such an error the device may"
+            " have vibrated. A reply over 64 MiB is refused first by adb's"
+            " transport: exit 10 (adb_error). uiprobe never requests force"
+            " (-f); the device's settings and policy, such as silent mode, Do"
+            " Not Disturb or the vibration intensity, can suppress the"
+            " vibration, so exit 0 does not prove that the device vibrated, and"
+            " an emulator has no"
+            " physical vibrator. The request is sent once and never resent."
+        ),
+    )
+    _add_common_options(vibrate, in_command=True)
+    vibrate.add_argument(
+        "--ms",
+        metavar="N",
+        type=_vibrate_ms,
+        help=(
+            f"how long to vibrate in ms, 1 to {MAX_VIBRATE_MS}"
+            f" (default {DEFAULT_VIBRATE_MS}); every repeated value is checked"
+            " and the last one is used. API 26 to 28 accept at most 200 ms, so"
+            " there the default is refused and --ms 200 or less must be given"
+        ),
+    )
+
+
+def _vibrate_ms(text: str) -> int:
+    """Check one ``--ms`` of ``vibrate`` as it is read: a plain decimal integer
+    from 1 to 5000 (leading zeros allowed)."""
+    digits = text.lstrip("0") if text.isascii() and text.isdigit() else None
+    if digits is None or len(digits) > len(str(MAX_VIBRATE_MS)):
+        number = 0
+    else:
+        number = int(digits or "0")
+    if not 1 <= number <= MAX_VIBRATE_MS:
+        shown = repr(text[:40]) + ("..." if len(text) > 40 else "")
+        msg = f"--ms needs an integer from 1 to {MAX_VIBRATE_MS}, not {shown}"
+        raise _UsageError(msg)
+    return number
 
 
 def _build_parser() -> _Parser:
@@ -442,6 +525,7 @@ def _build_parser() -> _Parser:
         help="the new PNG file to write (required)",
     )
     _add_launch_parser(commands.add_parser)
+    _add_vibrate_parser(commands.add_parser)
     _add_crawl_parser(commands.add_parser)
     _add_diagnose_parser(commands.add_parser)
     _add_tree_parser(commands.add_parser)
@@ -665,6 +749,17 @@ def _add_press_options(crawl: argparse.ArgumentParser) -> None:
         help=(
             "when pressing: restart the app on a screen of another app for this"
             " run, whatever the settings file says"
+        ),
+    )
+    crawl.add_argument(
+        "--on-unreadable-screen",
+        choices=UNREADABLE_SCREEN_ACTIONS,
+        default=None,
+        help=(
+            "when pressing: what to do when uiautomator dump fails 3 times in a"
+            " row on one screen, for this run, whatever the settings file says:"
+            " stop the run (stop, the default) or restart the app once and then"
+            " end the run (relaunch)"
         ),
     )
     crawl.add_argument(

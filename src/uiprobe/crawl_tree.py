@@ -958,6 +958,33 @@ def _off_target_ok(line: dict[str, object]) -> bool:
     )
 
 
+def _unreadable_ok(line: dict[str, object]) -> bool:
+    """``unreadable_screen``, when present: on a relaunch decided on a screen
+    that could not be read (no ``from_screen_id``, no ``off_target``),
+    with ``failed_reads`` and, when known, ``foreground``, ``focus`` and
+    ``after_action_id``."""
+    if "unreadable_screen" not in line:
+        return True
+    found = line["unreadable_screen"]
+    action = line["action"]
+    kind = action["kind"] if isinstance(action, dict) else None  # type: ignore[index]
+    return (
+        kind == "relaunch"
+        and "from_screen_id" not in line
+        and "off_target" not in line
+        and isinstance(found, dict)
+        and _keys_ok(
+            found, {"failed_reads"}, {"foreground", "focus", "after_action_id"}
+        )
+        and all(
+            _is_int(found[k]) and int(str(found[k])) >= 1
+            for k in ("failed_reads", "after_action_id")
+            if k in found
+        )
+        and all(_is_text(found[k]) for k in ("foreground", "focus") if k in found)
+    )
+
+
 def _start_problem(line: dict[str, object]) -> str | None:
     """Why `line` is not a start line as uiprobe writes it, or None."""
     if not _keys_ok(
@@ -970,6 +997,7 @@ def _start_problem(line: dict[str, object]) -> str | None:
             "replay",
             "after_scroll",
             "except_phrase",
+            "unreadable_screen",
         },
     ):
         return "start line keys"
@@ -978,6 +1006,8 @@ def _start_problem(line: dict[str, object]) -> str | None:
     problem = _action_ok(line)
     if problem is None and not _off_target_ok(line):
         problem = "off_target"
+    if problem is None and not _unreadable_ok(line):
+        problem = "unreadable_screen"
     return problem
 
 
@@ -1109,6 +1139,17 @@ def _after_scroll_problem(
     return None
 
 
+def _unreadable_problem(line: dict[str, object], failed: set[int]) -> str | None:
+    """Why the ``after_action_id`` of an ``unreadable_screen`` (if the start line
+    has one) is not as uiprobe writes it: it names no earlier action whose end
+    line said the dump failed."""
+    found = line.get("unreadable_screen")
+    after = found.get("after_action_id") if isinstance(found, dict) else None
+    if after is None or int(str(after)) in failed:
+        return None
+    return "an after_action_id whose dump did not fail"
+
+
 def _sequence_problem(entries: list[dict[str, object]]) -> tuple[int, str] | None:
     """The first line (counted from 1) that breaks the strict alternation of
     start and end lines, ids rising: ``S1 E1 S2 E2 ...`` with a last start line
@@ -1116,12 +1157,16 @@ def _sequence_problem(entries: list[dict[str, object]]) -> tuple[int, str] | Non
     a scroll, and an ``after_scroll`` only naming a scroll that was sent before
     the tap and whose read is the screen the tap was decided on (the scroll's
     end line names that screen; when it names none, the read came on a later
-    try and nothing says otherwise)."""
+    try and nothing says otherwise). And an ``unreadable_screen`` whose
+    ``after_action_id`` names an earlier action whose end line said the dump
+    failed."""
     open_id: object = None
     open_kind: object = None
     last_id = 0
     # the sent scrolls, and the screen each one's end line says was read
     scrolls: dict[int, str | None] = {}
+    # the actions whose end line said the dump failed
+    failed: set[int] = set()
     for number, line in enumerate(entries, 1):
         action_id = int(str(line["action_id"]))
         if line["schema"] == _START:
@@ -1131,7 +1176,9 @@ def _sequence_problem(entries: list[dict[str, object]]) -> tuple[int, str] | Non
                 return number, "an action id that does not rise"
             action = line["action"]
             kind = action["kind"] if isinstance(action, dict) else None
-            problem = _after_scroll_problem(line, scrolls)
+            problem = _after_scroll_problem(line, scrolls) or _unreadable_problem(
+                line, failed
+            )
             if problem is not None:
                 return number, problem
             if kind == "scroll":
@@ -1143,6 +1190,8 @@ def _sequence_problem(entries: list[dict[str, object]]) -> tuple[int, str] | Non
         else:
             if "scroll_effect" in line and open_kind != "scroll":
                 return number, "a scroll_effect on the end line of another action"
+            if line.get("dump_failed") is True:
+                failed.add(action_id)
             if line.get("not_sent") or line.get("failed"):
                 scrolls.pop(action_id, None)  # a scroll that was not sent
             elif action_id in scrolls:

@@ -2415,6 +2415,7 @@ def test_settings_built_with_the_earlier_fields_still_work(tmp_path):
         "dialog_exact_labels",
         "word_start",
         "press_row_part_of_switch_rows",
+        "on_unreadable_screen",
     ]
 
 
@@ -2709,7 +2710,7 @@ def test_policy_replay_path_defaults_on_and_must_be_a_bool():
 
 def test_replay_path_comes_after_runs_dir_so_positional_settings_still_work(tmp_path):
     names = [f.name for f in dataclasses.fields(settings.Settings)]
-    assert names[-13:] == [
+    assert names[-14:] == [
         "runs_dir",
         "replay_path",
         "record_text",
@@ -2723,11 +2724,12 @@ def test_replay_path_comes_after_runs_dir_so_positional_settings_still_work(tmp_
         "dialog_exact_labels",
         "word_start",
         "press_row_part_of_switch_rows",
+        "on_unreadable_screen",
     ]
     loaded = load_settings(default_file(tmp_path))
     # Built by position with every field up to runs_dir, as before version 5:
     # replay_path takes its default and runs_dir keeps its place.
-    values = [getattr(loaded, name) for name in names[:-13]]
+    values = [getattr(loaded, name) for name in names[:-14]]
     by_position = settings.Settings(*values)
     assert by_position.replay_path is True
     assert by_position.record_text is True
@@ -3984,6 +3986,16 @@ ROW_PART_COMMENT = (
 )
 
 
+UNREADABLE_COMMENT = (
+    "# What a pressing crawl does when uiautomator dump fails 3 times in a row\n"
+    '# on one screen: "stop" ends the run (the default), "relaunch" restarts the\n'
+    "# app once and then ends the run (what it had not saved is lost; see\n"
+    "# docs/safety.md).\n"
+    "# --on-unreadable-screen overrides it for one run.\n"
+    '# on_unreadable_screen = "stop"\n'
+)
+
+
 def test_the_row_part_key_is_new_in_version_15_and_off():
     assert settings.DEFAULTS_VERSION == 16
     assert settings._LATER_RULES["press_row_part_of_switch_rows"] == 15
@@ -4353,8 +4365,13 @@ def test_the_generated_file_lists_the_version_16_words_last(tmp_path):
 def test_the_generated_file_differs_from_the_version_15_file_only_by_the_new_items():
     new = render_default_settings()
     assert FOLD_COMMENT in new
-    restored = new.replace(FOLD_COMMENT, "# anywhere.\n").replace(
-        "defaults_version = 16", "defaults_version = 15"
+    # The optional key on_unreadable_screen is written as a comment only and
+    # needed no defaults version.
+    assert UNREADABLE_COMMENT in new
+    restored = (
+        new.replace(FOLD_COMMENT, "# anywhere.\n")
+        .replace(UNREADABLE_COMMENT, "")
+        .replace("defaults_version = 16", "defaults_version = 15")
     )
     for item in (*V16_DENY, *V16_CONFIRM):
         line = f"    {json.dumps(item, ensure_ascii=False)},\n"

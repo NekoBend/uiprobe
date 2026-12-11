@@ -1,4 +1,5 @@
-"""The simple commands: devices, dump, find, tap, swipe, key, type, launch, init."""
+"""The simple commands: devices, dump, find, tap, swipe, key, type, launch,
+vibrate and init."""
 
 from __future__ import annotations
 
@@ -7,7 +8,7 @@ import contextlib
 import re
 import sys
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from uiprobe._json import dumps
 from uiprobe.cli.crawl_dry import _check_config_path, _is_missing, _load_settings
@@ -19,6 +20,7 @@ from uiprobe.device import (
     DEFAULT_LAUNCH_TIMEOUT,
     DEFAULT_PRESS_MS,
     DEFAULT_SWIPE_MS,
+    DEFAULT_VIBRATE_MS,
     JAR_MAY_REMAIN,
     MAX_LAUNCH_TIMEOUT,
     MAX_PRESS_MS,
@@ -465,23 +467,36 @@ def _cmd_type(args: argparse.Namespace) -> int:
     if via is None and package is not None:
         msg = "--package is only for --via clipboard"
         raise _UsageError(msg)
-    if via is not None and package is None:
-        msg = f"--via {via} needs --package PACKAGE, the app that must be in front"
-        raise _UsageError(msg)
     text = _type_text_argument(args)
     if via is None:
         _text_pieces(text)  # a bad text is a usage error before any server contact
     else:
         _clipboard_text(text)  # a bad text or package is a usage error, as above
-        check_package(package)
+        if package is not None:
+            package = check_package(package)
     device = _type_device(args)
     warnings: list[str] = []
+    pasted: _Pasted | None = None
     if via is None:
         device.type_text(text)
-    elif not device.paste_text(text, package=str(package)).jar_removed:
-        warnings.append(JAR_MAY_REMAIN)
-    _report_type(args, device, len(text), warnings)
+    else:
+        # without --package the route reads the app in front and uses it
+        result = device.paste_text(text, package=package)
+        if not result.jar_removed:
+            warnings.append(JAR_MAY_REMAIN)
+        origin = "given" if package is not None else "foreground"
+        pasted = _Pasted(result.package, origin)
+    _report_type(args, device, len(text), warnings, pasted)
     return 0
+
+
+class _Pasted(NamedTuple):
+    """The package a ``--via clipboard`` paste selected and checked, and where
+    it came from: ``given`` (``--package``) or ``foreground`` (the app in
+    front)."""
+
+    package: str
+    origin: str
 
 
 def _type_device(args: argparse.Namespace) -> Device:
@@ -504,9 +519,17 @@ def _type_device(args: argparse.Namespace) -> Device:
 
 
 def _report_type(
-    args: argparse.Namespace, device: Device, length: int, warnings: list[str]
+    args: argparse.Namespace,
+    device: Device,
+    length: int,
+    warnings: list[str],
+    pasted: _Pasted | None,
 ) -> None:
-    """Print the result of ``type``, and the warnings on standard error."""
+    """Print the result of ``type``, and the warnings on standard error.
+
+    `pasted` is set for ``--via clipboard``: the JSON names the package and
+    its origin, and the line names the package when it was the app in front.
+    """
     if args.json:
         payload: dict[str, object] = {
             "schema": ACTION_SCHEMA,
@@ -515,7 +538,10 @@ def _report_type(
         }
         if args.via is not None:
             payload["via"] = args.via
-        if args.via is None:  # the clipboard route prints no identifier
+        if pasted is not None:
+            payload["package"] = pasted.package
+            payload["package_from"] = pasted.origin
+        if args.via is None:  # the clipboard route prints no device identifier
             payload["device"] = {"serial": device.serial}
         payload["captured_at"] = (
             datetime.now(UTC).astimezone().isoformat(timespec="seconds")
@@ -525,6 +551,11 @@ def _report_type(
         _emit(dumps(payload))
     elif args.via is None:
         _emit(f"typed {length} characters")
+    elif pasted is not None and pasted.origin == "foreground":
+        _emit(
+            f"typed {length} characters via {args.via} into {pasted.package},"
+            " the app in front (checked)"
+        )
     else:
         _emit(f"typed {length} characters via {args.via} (checked)")
     for warning in warnings:
@@ -575,6 +606,31 @@ def _cmd_launch(args: argparse.Namespace) -> int:
         _emit(dumps(payload))
     else:
         _emit(f"launched {package}")
+    return 0
+
+
+def _cmd_vibrate(args: argparse.Namespace) -> int:
+    # Every --ms was checked as it was read (`_vibrate_ms`); the last one counts.
+    duration: int = DEFAULT_VIBRATE_MS if args.ms is None else args.ms
+    device = Device(
+        _single_serial(args),
+        adb_server=args.adb_server,
+        adb=args.adb,
+        start_server=args.start_server,
+    )
+    sent = device.vibrate(duration)
+    if args.json:
+        payload: dict[str, object] = {
+            "schema": ACTION_SCHEMA,
+            "action": "vibrate",
+            "duration_ms": duration,
+            "api_level": sent.api_level,
+            "command": sent.command,
+            "device": {"serial": device.serial},
+        }
+        _emit(dumps(payload))
+    else:
+        _emit(f"sent a {duration} ms vibration (API {sent.api_level}): {sent.command}")
     return 0
 
 

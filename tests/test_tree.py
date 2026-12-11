@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -2207,7 +2208,10 @@ def test_a_kept_refused_read_changes_nothing_in_the_tree(tmp_path, capsys):
     # Action 10, the tap on Blocked, was closed as not sent: its refused read
     # (screens/refused-10.json and a line of refused.jsonl) is not read.
     folder = full_run(tmp_path, finish=False)
-    folder.writer.write_refused_read(10, home_screen())
+    read = home_screen()
+    # every node of a kept read is of the screen's own package, as in a dump
+    own = tuple(replace(e, package=read.package) for e in read.elements)
+    folder.writer.write_refused_read(10, replace(read, elements=own))
     folder.finish()
     assert (folder.path / "screens" / "refused-10.json").is_file()
     assert (folder.path / "refused.jsonl").is_file()

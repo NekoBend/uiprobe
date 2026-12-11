@@ -55,6 +55,7 @@ from uiprobe.device.clipboard import (  # noqa: F401
     PASTE_KEY,
     PASTE_WINDOW,
     ROUTE_LIMIT,
+    SYSTEM_UI_PACKAGES,
     PasteInterrupted,
     PasteResult,
     _ClipboardMixin,
@@ -246,6 +247,13 @@ from uiprobe.device.text import (  # noqa: F401
     _text_pieces,
     _typing_stopped,
 )
+from uiprobe.device.vibrate import (
+    DEFAULT_VIBRATE_MS,
+    MAX_VIBRATE_MS,
+    MIN_VIBRATE_API,
+    VibrateResult,
+    _VibrateMixin,
+)
 from uiprobe.errors import (  # noqa: F401
     AdbError,
     AdbServerUnavailableError,
@@ -282,10 +290,13 @@ from uiprobe.windowdiag import (  # noqa: F401
 
 __all__ = [
     "CLIPBOARD_TEXT_LIMIT",
+    "DEFAULT_VIBRATE_MS",
     "DEVICE_WIDE_KEYS",
     "DEVICE_WIDE_KEY_PREFIXES",
     "FIXED_DEVICE_KEYS",
     "KEY_ALIASES",
+    "MAX_VIBRATE_MS",
+    "MIN_VIBRATE_API",
     "TYPE_PIECE_SIZE",
     "Device",
     "DeviceDetails",
@@ -293,6 +304,7 @@ __all__ = [
     "PasteResult",
     "RefusedKeys",
     "TextNotTypedError",
+    "VibrateResult",
     "device_details",
     "devices",
     "select_device",
@@ -300,7 +312,13 @@ __all__ = [
 
 
 class Device(
-    _PinMixin, _ReadsMixin, _ForegroundMixin, _InputMixin, _ClipboardMixin, _AppsMixin
+    _PinMixin,
+    _ReadsMixin,
+    _ForegroundMixin,
+    _InputMixin,
+    _ClipboardMixin,
+    _AppsMixin,
+    _VibrateMixin,
 ):
     """One connected Android device.
 
