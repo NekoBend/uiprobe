@@ -80,9 +80,9 @@ def test_press_runs_a_short_crawl_on_an_emulator(fake_adb, android, capsys, tmp_
     assert lines[4] == "BACK on screens of other apps: no (restart the app)"
     assert lines[5] == "check the window at each tap point: yes"
     assert lines[6] == (
-        "start: the app is stopped first (am force-stop), then its launcher"
-        " activity is started; what it had not saved is lost (--no-restart"
-        " skips the force-stop)"
+        "start: the app is stopped first (am force-stop --user current), then"
+        " its launcher activity is started; what it had not saved is lost"
+        " (--no-restart skips the force-stop)"
     )
     assert lines[7] == "scroll lists with the mouse wheel: no"
     assert lines[8].startswith("stopped: ")
@@ -384,7 +384,7 @@ def test_the_plan_is_out_before_the_app_is_started(
     plan = plan_err if as_json else plan_out
     assert plan.splitlines()[0] == f"pressing on {SERIAL} (emulator): {SHOP}"
     assert "check the window at each tap point: yes" in plan
-    assert "start: the app is stopped first (am force-stop)" in plan
+    assert "start: the app is stopped first (am force-stop --user current)" in plan
     if as_json:
         assert plan_out == ""
 
@@ -817,14 +817,14 @@ def test_by_default_the_app_is_stopped_before_the_first_start(
     argv = ["--press", "--out", str(out), "--actions", "1", "--json"]
     code, text, err = press(capsys, fake_adb, *argv)
     assert code == 0
-    assert "start: the app is stopped first (am force-stop)" in err
+    assert "start: the app is stopped first (am force-stop --user current)" in err
     result = json.loads(text)
     assert result["restart"] is True
     assert result["actions"] == 1  # force-stop and start are one action
     writes = device_writes(fake_adb)
     assert [w.split(";")[0] for w in writes] == [
-        f"shell:am force-stop {SHOP}",
-        f"shell:am start -W -a android.intent.action.MAIN -c"
+        f"shell:am force-stop --user current {SHOP}",
+        f"shell:am start -W --user current -a android.intent.action.MAIN -c"
         f" android.intent.category.LAUNCHER -n {SHOP}/.Main",
     ]
     assert android.screen.name == "main"  # the app's first screen
@@ -896,9 +896,9 @@ def test_the_plan_text_names_the_start_choice():
     kept = cli._press_plan_text({**plan, "restart": False}, settings=settings)
     kept = kept.splitlines()
     assert restart[-1] == (
-        "start: the app is stopped first (am force-stop), then its launcher"
-        " activity is started; what it had not saved is lost (--no-restart"
-        " skips the force-stop)"
+        "start: the app is stopped first (am force-stop --user current), then"
+        " its launcher activity is started; what it had not saved is lost"
+        " (--no-restart skips the force-stop)"
     )
     assert kept[-1] == (
         "start: the app is not stopped first; its launcher activity is started"

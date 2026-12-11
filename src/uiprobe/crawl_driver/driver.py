@@ -170,8 +170,8 @@ def crawl(
     passed (the device check itself reads one property).
 
     `restart` (the default True) makes the first action force-stop the app
-    (``am force-stop``) and then start its launcher activity (which screen
-    the app then shows is up to the app); what the app had not saved is
+    (``am force-stop --user current``) and then start its launcher activity
+    (which screen the app then shows is up to the app); what the app had not saved is
     lost. It is one action of kind ``launch``, counted once, whose start
     line has ``restart: true``, and it passes the checks of a relaunch: the
     force-stop goes out only after `stop`, the time limit and the pin were
@@ -185,8 +185,8 @@ def crawl(
     first screen. Earlier versions behaved
     as ``restart=False``. Every launch and relaunch reads the app's launcher
     activity with ``cmd package resolve-activity`` right before its start
-    and starts it with ``am start -W`` (`Device.launch`); when it cannot be
-    read, the start is not sent and the run ends with `LaunchFailedError`
+    and starts it with ``am start -W --user current`` (`Device.launch`); when
+    it cannot be read, the start is not sent and the run ends with `LaunchFailedError`
     (``launcher_unreadable``). With `restart` the launcher activity is also
     read before the force-stop: when that read fails, nothing is sent.
     Unless `allow_real_device` is True, the device must answer that it is an
