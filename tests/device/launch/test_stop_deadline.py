@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from tests.device.launch.helpers import (
@@ -37,6 +39,41 @@ def test_restart_stop_failure_sends_no_start(device, android, fake_adb, answer, 
     assert sent(fake_adb, before) == [RESOLVE, STOP]
     assert not any(c.startswith("am start") for _, _, c in fake_adb.commands)
     assert "\x1b" not in info.value.message
+
+
+@pytest.mark.parametrize(
+    ("answer", "extra"),
+    [
+        # Success before: a marker line cut before its line feed was read as
+        # complete.
+        (b"uiprobe-exit:0", {"output": "uiprobe-exit:0"}),
+        (b"uiprobe-exit:0\r", {"output": "uiprobe-exit:0"}),
+        (b"\nuiprobe-exit:0", {"output": "uiprobe-exit:0"}),
+    ],
+)
+def test_restart_stop_refuses_a_cut_marker_line(
+    device, android, fake_adb, answer, extra
+):
+    android.show("main")
+    android.override(re.compile(r"^am force-stop "), answer)
+    before = len(fake_adb.commands)
+    with pytest.raises(LaunchFailedError) as info:
+        device.launch(SHOP, restart=True)
+    assert info.value.details == {"package": SHOP, "reason": "stop_failed", **extra}
+    assert sent(fake_adb, before) == [RESOLVE, STOP]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [b"uiprobe-exit:0\n", b"uiprobe-exit:0\r\n", b"\nuiprobe-exit:0\r\n\r\n"],
+)
+def test_restart_stop_with_the_marker_line_goes_on(device, android, fake_adb, answer):
+    android.show("main")
+    android.override(re.compile(r"^am force-stop "), answer)
+    before = len(fake_adb.commands)
+    device.launch(SHOP, restart=True)
+    assert sent(fake_adb, before)[:2] == [RESOLVE, STOP]
+    assert any(c.startswith("am start") for _, _, c in fake_adb.commands)
 
 
 def test_a_fresh_start_keeps_the_screens_of_other_apps(device, android):
