@@ -164,9 +164,11 @@ class _LoopMixin(_RunState):
         if refused == NOT_SENT_RECONNECTED:
             self.notes.append(f"launch was not sent: {refused}")
             self.stop_refused = REFUSED_START
+            self.stop_after_reconnect = True
             return STOP_NOT_SENT
         if refused == _HALF_RELAUNCH:
             self.stop_refused = REFUSED_START
+            self.stop_after_reconnect = True
             return STOP_NOT_SENT  # the summary already says what happened
         if refused is not None:  # otherwise only stop() or the time limit
             return INTERRUPTED if self._stop_seen else MAX_DURATION
@@ -229,9 +231,11 @@ class _LoopMixin(_RunState):
         self.withdrawn = True
         if self.recovery_counted:
             # The relaunch on a screen that could not be read is taken back,
-            # and so is its count.
+            # and so is its count; the engine then ends the run with
+            # dump_failed_repeatedly, a stop that followed a reconnect.
             self.unreadable_screens -= 1
             self.recovery_counted = False
+            self.stop_after_reconnect = True
         # Skip rows written for the undone call stay written; the writer
         # drops repeats when the engine reports them again.
         self._skips_written = min(self._skips_written, len(self.engine.records.skipped))
@@ -253,6 +257,7 @@ class _LoopMixin(_RunState):
             return INTERRUPTED if self._stop_seen else None
         if refused == _HALF_RELAUNCH:
             self.stop_refused = REFUSED_START
+            self.stop_after_reconnect = True
             return STOP_NOT_SENT  # the summary already says what happened
         if refused in (NOT_SENT_STOPPED, NOT_SENT_TIME_LIMIT, NOT_SENT_START):
             return INTERRUPTED if self._stop_seen else MAX_DURATION

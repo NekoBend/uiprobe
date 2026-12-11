@@ -508,6 +508,9 @@ def test_a_recovery_taken_back_at_dispatch_is_not_counted(
     # counted for it
     assert result.stop_reason == "dump_failed_repeatedly"
     assert result.unreadable_screens == 0
+    # The stop followed a reconnect: the command sends no vibration for it.
+    assert result.stop_after_reconnect is True
+    assert result.needs_person == "the screen could not be read"
 
 
 # -- the streak is bound to the window; the restart's records --------------------------

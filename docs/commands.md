@@ -533,7 +533,7 @@ uiprobe: the crawl stopped and needs a person: the keyboard did not go away; fix
 | Stop reason | Words in the line |
 | --- | --- |
 | `keyboard_stuck` | `the keyboard did not go away` |
-| `relaunch_limit` | `another app stayed in front` when the app in front at the last read is known and is not the app (nor a package of `also_target`); otherwise `the app could not be brought back after 3 restarts` |
+| `relaunch_limit` | `another app stayed in front` when the app in front at the last read is known and is neither the app nor a package of `also_target` whose screens count as the app's own (a permission package listed there does not count so: when it stays in front, these are the words); otherwise `the app could not be brought back after 3 restarts` |
 | `dump_failed_repeatedly` | `the screen could not be read` |
 | `not_sent` | `a BACK was refused at the last check`, `an app restart was refused at the last check`, or `the app could not be started at the last check` (the first launch, or the start after a restart's force-stop, when the device had to be proven again) |
 
@@ -546,15 +546,15 @@ notify: ring the terminal when a person is needed
 notify: ring the terminal and vibrate the device once (500 ms) when a person is needed
 ```
 
-The vibration is the one request of `uiprobe vibrate` above, sent once and never resent, to the run's own device only: it is held to the rule of an input, so it goes out only on the connection the run proved, and `run-start.json` says `"notify_device": true`. When it was not sent, or did not report success, one note follows the line on stderr; the exit code stays what the run gives (0):
+The vibration is the one request of `uiprobe vibrate` above, sent once and never resent, to the run's own device only. First the device is proven as the crawl proves it before a tap: its identity, the boot id included, is read again through the run's pinned connection and must be the same (and an emulator, unless `--allow-real-device` was given); this read is the one more request besides the vibration. The vibration is then held to the rule of an input, so it goes out only on the connection just proven. `run-start.json` says `"notify_device": true`. When it was not sent, or did not report success, one note follows the line on stderr; the exit code stays what the run gives (0):
 
 | Note | When |
 | --- | --- |
 | `note: the device could not be made to vibrate (no shell command on this Android version)` | Below API 26 (`unsupported_api_level`). |
 | `note: the device could not be made to vibrate (this Android version allows at most 200 ms)` | API 26 to 28, which accept at most 200 ms (`duration_over_limit`); nothing is shortened. |
-| `note: the device could not be made to vibrate (it could not be proven to be the device of this run)` | The run ended because the device had to be proven again (`the app could not be started at the last check`), or the connection the run proved no longer leads to the same device (renumbered, offline, or another device behind it); nothing was sent. |
+| `note: the device could not be made to vibrate (it could not be proven to be the device of this run)` | The run's stop followed a reconnect: the device had to be proven again (`the app could not be started at the last check`), or the restart for a screen that could not be read was taken back for that reason (`the screen could not be read`). Or the proof before the vibration failed or could not be made: another device behind the connection (another boot id included), the connection renumbered or offline and not back, or Ctrl+C during the proof. Nothing was sent but the proof's read. |
 | `note: the device could not be made to vibrate (the command failed)` | Any other failure: the level could not be read, the command reported an error, the connection was lost. |
-| `note: the vibration was stopped by Ctrl+C` | Ctrl+C during the request; the result is still printed and the exit code stays 0, since the run had ended by itself. |
+| `note: the vibration request was stopped by Ctrl+C; the device may have vibrated` | Ctrl+C during the request: uiprobe stopped waiting for the reply, and the device may have taken the request. The result is still printed and the exit code stays 0, since the run had ended by itself. Ctrl+C during the proof before it sends nothing and gives the note above about the device of this run. |
 
 As for `uiprobe vibrate`, a vibration that was sent does not prove that the device vibrated. `crawl_run()` from Python never vibrates (see [Python API](python.md)).
 

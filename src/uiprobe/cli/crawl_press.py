@@ -30,7 +30,7 @@ from uiprobe.cli.parser import (
 from uiprobe.crawl import Limits
 from uiprobe.crawl_driver import CrawlResult, _check_device, row_part_notes
 from uiprobe.crawl_driver import crawl as crawl_run
-from uiprobe.crawl_driver.person import NOT_STARTED, needs_person_line
+from uiprobe.crawl_driver.person import needs_person_line
 from uiprobe.crawl_preview import preview as make_preview
 from uiprobe.device import (
     DEFAULT_VIBRATE_MS,
@@ -519,7 +519,7 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
     if result.needs_person is not None:
         _stderr_line(needs_person_line(result.needs_person), bell=True)
         if notify:
-            note = _vibrate_note(device, result.needs_person)
+            note = _vibrate_note(device, result, emulator=not args.allow_real_device)
             if note is not None:
                 _stderr_line(note)
     moves = result.repins  # as run.json counts them
@@ -565,32 +565,40 @@ _NO_VIBRATION: Final = {
 _PIN_IN_DOUBT: Final = "it could not be proven to be the device of this run"
 
 
-def _vibrate_note(device: Device, words: str) -> str | None:
-    """Make the device of the run vibrate once, for a run that needs a person
-    (`words`: why); return the note when it did not, None when the command
-    reported success.
+def _vibrate_note(device: Device, result: CrawlResult, *, emulator: bool) -> str | None:
+    """Make the device of the run vibrate once, for a run that needs a person;
+    return the note when it did not, None when the command reported success.
 
-    Nothing is sent when the run ended because the device had to be proven
-    again. Otherwise `Device.vibrate` holds the request to the rule of an
-    input: it goes out only on the transport the run proved, else it is
-    refused before anything is sent. Ctrl+C during the request ends only the
-    vibration: the run has ended and its result is still printed.
+    Nothing is sent when the run's stop followed a reconnect. Otherwise the
+    device is proven as the crawl proves it before a tap (`Device.check_pin`:
+    the identity read again through the pin, its boot id included, and with
+    `emulator` an emulator); when that proof fails or cannot be made, nothing
+    is sent. `Device.vibrate` then holds the request to the rule of an input:
+    it goes out only on the proven transport. Ctrl+C during the request ends
+    only the vibration: the run has ended and its result is still printed.
     """
+    pin_note = f"note: the device could not be made to vibrate ({_PIN_IN_DOUBT})"
+    if result.stop_after_reconnect:
+        return pin_note
+    try:
+        device.check_pin(emulator=emulator)
+    except (UiprobeError, KeyboardInterrupt):
+        return pin_note
     why = _PIN_IN_DOUBT
-    if words != NOT_STARTED:
-        try:
-            device.vibrate(DEFAULT_VIBRATE_MS)
-        except KeyboardInterrupt:
-            return "note: the vibration was stopped by Ctrl+C"
-        except DeviceNotFoundError as exc:
-            if exc.details.get("reason") not in (PIN_NOT_PROVEN, "device_changed"):
-                why = "the command failed"
-        except UiprobeError as exc:
-            why = _NO_VIBRATION.get(
-                str(exc.details.get("reason")), "the command failed"
-            )
-        else:
-            return None
+    try:
+        device.vibrate(DEFAULT_VIBRATE_MS)
+    except KeyboardInterrupt:
+        return (
+            "note: the vibration request was stopped by Ctrl+C;"
+            " the device may have vibrated"
+        )
+    except DeviceNotFoundError as exc:
+        if exc.details.get("reason") not in (PIN_NOT_PROVEN, "device_changed"):
+            why = "the command failed"
+    except UiprobeError as exc:
+        why = _NO_VIBRATION.get(str(exc.details.get("reason")), "the command failed")
+    else:
+        return None
     return f"note: the device could not be made to vibrate ({why})"
 
 

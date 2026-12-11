@@ -122,6 +122,7 @@ def test_a_screen_that_cannot_be_read(tmp_path, device, clock, monkeypatch):
     result = run(device, clock, out)
     assert result.stop_reason == "dump_failed_repeatedly"
     assert result.needs_person == "the screen could not be read"
+    assert result.stop_after_reconnect is False
     assert _notes(out) == [_note("the screen could not be read")]
 
 
@@ -166,4 +167,5 @@ def test_a_first_launch_on_a_device_proven_again(
     result = run(device, clock, out)
     assert result.stop_reason == "not_sent"
     assert result.needs_person == NOT_STARTED
+    assert result.stop_after_reconnect is True
     assert _notes(out)[-1] == _note(NOT_STARTED)

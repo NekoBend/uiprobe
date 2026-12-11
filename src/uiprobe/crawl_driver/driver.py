@@ -85,7 +85,10 @@ class CrawlResult:
     worked. ``needs_person`` says in words why the run needs a person before a
     new run can start (``keyboard_stuck``, ``relaunch_limit``,
     ``dump_failed_repeatedly`` and ``not_sent``; ``summary.txt`` has it as a
-    note), and is None for every other stop reason.
+    note), and is None for every other stop reason. ``stop_after_reconnect``
+    is True when the stop followed a reconnect: the start of the app, or the
+    restart for a screen that could not be read, was not sent because the
+    device had to be proven again.
     """
 
     out: Path
@@ -107,6 +110,7 @@ class CrawlResult:
     unreadable_relaunches: int = 0
     failed_dumps: tuple[str, ...] = ()
     needs_person: str | None = None
+    stop_after_reconnect: bool = False
 
 
 def _check_flag(name: str, value: object) -> None:
@@ -669,4 +673,5 @@ def _result(run: _Run, writer: RunWriter, reason: str) -> CrawlResult:
         unreadable_relaunches=run.unreadable_relaunches,
         failed_dumps=tuple(sorted(run.failed_dumps)),
         needs_person=_needs_person(run, reason),
+        stop_after_reconnect=run.stop_after_reconnect,
     )

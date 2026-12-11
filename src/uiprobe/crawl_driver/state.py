@@ -89,6 +89,10 @@ class _RunState:
         # What the last check refused when the run ends with not_sent (see
         # `uiprobe.crawl_driver.person.REFUSED_START`); "" otherwise.
         self.stop_refused = ""
+        # Whether the run's stop followed a reconnect: the start of the app, or
+        # the restart for a screen that could not be read, was not sent
+        # because the device had to be proven again.
+        self.stop_after_reconnect = False
         self.screens_seen: set[str] = set()  # target screens, when observed
         self.focus: FocusedWindow | None = None  # at the last observation
         self._stop_seen = False  # stop() once returned True: it stays so

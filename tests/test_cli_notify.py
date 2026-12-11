@@ -18,6 +18,7 @@ from uiprobe import cli
 from uiprobe.cli import crawl_press
 from uiprobe.crawl_driver.person import NOT_STARTED
 from uiprobe.device import Device
+from uiprobe.device.select import IDENTITY_COMMAND
 from uiprobe.errors import AdbError
 from uiprobe.settings import (
     SETTINGS_FILE,
@@ -99,6 +100,8 @@ class Ending:
         stop_reason: str,
         words: str | None,
         then: Callable[[], None] | None = None,
+        *,
+        after_reconnect: bool | None = None,
     ) -> None:
         self.fake_adb = fake_adb
         self.after: int | None = None
@@ -110,7 +113,13 @@ class Ending:
                 then()
             self.after = len(fake_adb.commands)
             return dataclasses.replace(
-                result, stop_reason=stop_reason, needs_person=words
+                result,
+                stop_reason=stop_reason,
+                needs_person=words,
+                # as the library says it for the start words, unless given
+                stop_after_reconnect=(
+                    words == NOT_STARTED if after_reconnect is None else after_reconnect
+                ),
             )
 
         monkeypatch.setattr(crawl_press, "crawl_run", ending)
@@ -239,7 +248,8 @@ def test_notify_device_vibrates_once(
     code, text, err = press(capsys, fake_adb, "--notify-device")
     assert (code, err) == (0, person_line(words) + "\n")
     assert PLAN_VIBRATE in text.splitlines()
-    assert ending.sent_after() == [FakeAndroid.vibrate_request(500)]
+    # The proof of the device (as before a tap), then the one request.
+    assert ending.sent_after() == [IDENTITY_COMMAND, FakeAndroid.vibrate_request(500)]
     assert len(vibrations(android)) == 1
     start = json.loads((tmp_path / "run" / "run-start.json").read_bytes())
     assert start["notify_device"] is True
@@ -325,7 +335,7 @@ def test_a_vibration_that_did_not_run_is_a_note(
     assert code == 0
     assert err == f"{person_line(words)}\n{NO_VIBRATION} ({why})\n"
     assert "stopped: dump_failed_repeatedly" in text
-    assert ending.sent_after() == [FakeAndroid.vibrate_request(500)]  # one request
+    assert ending.sent_after() == [IDENTITY_COMMAND, FakeAndroid.vibrate_request(500)]
     assert vibrations(android) == []
 
 
@@ -354,13 +364,21 @@ PIN_NOTE = f"{NO_VIBRATION} (it could not be proven to be the device of this run
 
 
 @pytest.mark.usefixtures("here")
-def test_a_run_that_ended_on_a_device_proven_again_gets_nothing(
-    fake_adb, android, capsys, monkeypatch
+@pytest.mark.parametrize(
+    ("stop_reason", "words"),
+    [
+        ("not_sent", NOT_STARTED),
+        # the restart for a screen that could not be read was taken back
+        ("dump_failed_repeatedly", "the screen could not be read"),
+    ],
+)
+def test_a_stop_that_followed_a_reconnect_gets_nothing(
+    fake_adb, android, capsys, monkeypatch, stop_reason, words
 ):
-    ending = Ending(monkeypatch, fake_adb, "not_sent", NOT_STARTED)
+    ending = Ending(monkeypatch, fake_adb, stop_reason, words, after_reconnect=True)
     code, _text, err = press(capsys, fake_adb, "--notify-device")
     assert code == 0
-    assert err == f"{person_line(NOT_STARTED)}\n{PIN_NOTE}\n"
+    assert err == f"{person_line(words)}\n{PIN_NOTE}\n"
     assert ending.sent_after() == []
     assert vibrations(android) == []
 
@@ -377,6 +395,8 @@ def test_a_run_that_ended_on_a_device_proven_again_gets_nothing(
 def test_a_transport_that_cannot_be_proven_gets_nothing(
     fake_adb, android, capsys, monkeypatch, listed
 ):
+    monkeypatch.setattr("uiprobe.device.pin.REPIN_WAIT", 0.0)  # no real wait
+
     def swap() -> None:
         fake_adb.devices[:] = [listed]
 
@@ -386,6 +406,43 @@ def test_a_transport_that_cannot_be_proven_gets_nothing(
     assert code == 0
     assert err == f"{person_line(words)}\n{PIN_NOTE}\n"
     assert "stopped: relaunch_limit" in text
+    assert ending.sent_after() == []
+    assert vibrations(android) == []
+
+
+@pytest.mark.usefixtures("here")
+def test_a_replacement_device_on_the_same_transport_gets_nothing(
+    fake_adb, android, capsys, monkeypatch
+):
+    # Same serial, same transport number, another boot: the proof before the
+    # vibration reads the identity again and refuses it.
+    def replace_device() -> None:
+        android.boot_id = "another-boot"
+
+    words = "the keyboard did not go away"
+    ending = Ending(monkeypatch, fake_adb, "keyboard_stuck", words, replace_device)
+    code, text, err = press(capsys, fake_adb, "--notify-device")
+    assert code == 0
+    assert err == f"{person_line(words)}\n{PIN_NOTE}\n"
+    assert "stopped: keyboard_stuck" in text
+    assert ending.sent_after() == [IDENTITY_COMMAND]  # the read, no vibration
+    assert vibrations(android) == []
+
+
+@pytest.mark.usefixtures("here")
+def test_ctrl_c_during_the_proof_sends_nothing(fake_adb, android, capsys, monkeypatch):
+    def interrupted(_self: Device, **_kwargs: object) -> None:
+        raise KeyboardInterrupt
+
+    def after_the_run() -> None:  # the command proves the device before it too
+        monkeypatch.setattr(Device, "check_pin", interrupted)
+
+    words = "the keyboard did not go away"
+    ending = Ending(monkeypatch, fake_adb, "keyboard_stuck", words, after_the_run)
+    code, text, err = press(capsys, fake_adb, "--notify-device")
+    assert code == 0
+    assert err == f"{person_line(words)}\n{PIN_NOTE}\n"
+    assert "stopped: keyboard_stuck" in text
     assert ending.sent_after() == []
     assert vibrations(android) == []
 
@@ -407,7 +464,8 @@ def test_ctrl_c_during_the_vibration_keeps_the_result(
     assert code == 0
     assert err.splitlines()[-2:] == [
         person_line(words),
-        "note: the vibration was stopped by Ctrl+C",
+        "note: the vibration request was stopped by Ctrl+C;"
+        " the device may have vibrated",
     ]
     if as_json:
         assert json.loads(out)["stop_reason"] == "keyboard_stuck"
