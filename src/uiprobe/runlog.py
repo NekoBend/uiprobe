@@ -159,6 +159,17 @@ def _json_text(value: dict[str, object], *, indent: int | None = None) -> str:
     return _encoded(dumps(value, indent=indent, allow_nan=False))
 
 
+def _only_own_package(screen: Screen) -> bool:
+    """Whether the screen names a package and every node of ``screen`` is of
+    it: the rule for a refused read (``screens/refused-<action_id>.json``),
+    which the crawl driver checks before it keeps one and
+    `RunWriter.write_refused_read` checks again. A node with no package is
+    not the screen's own, and a screen with no package has no own nodes."""
+    return bool(screen.package) and all(
+        e.package == screen.package for e in screen.elements
+    )
+
+
 def _check_details(details: Mapping[str, str | int]) -> dict[str, object]:
     checked: dict[str, object] = {}
     for key, value in details.items():
@@ -890,11 +901,15 @@ class RunWriter:
             line["unreadable_screen"] = _unreadable_field(
                 action["kind"], unreadable_screen, line
             )
-        self._append("transitions.jsonl", _json_text(line) + "\n", start=True)
-        if action["kind"] == "tap":
-            self._tap_starts.add(action_id)
-        elif action["kind"] == "scroll":
-            self._scroll_starts.add(action_id)
+        # The line and the writer's record of it are one write (see
+        # `critical`): an interrupt between them must not leave a start on
+        # disk that the writer does not know.
+        with self.critical():
+            self._append("transitions.jsonl", _json_text(line) + "\n", start=True)
+            if action["kind"] == "tap":
+                self._tap_starts.add(action_id)
+            elif action["kind"] == "scroll":
+                self._scroll_starts.add(action_id)
 
     def write_transition_end(  # noqa: PLR0912 - one branch per kind of end line
         self,
@@ -958,15 +973,21 @@ class RunWriter:
                 "not_sent": True,
                 "reason": not_sent,
             }
-            self._unsent.add(action_id)
-            self._unsent_reasons[action_id] = not_sent
             if details:
                 shown = _check_details(details)
                 if not self._record_text and shown.get("window"):
                     shown["window"] = ""
                     shown["hidden"] = ["window"]
                 skipped["details"] = shown
-            self._append("transitions.jsonl", _json_text(skipped) + "\n")
+            # Only a line that was written closes the action: a check or a
+            # write that failed leaves it open, so nothing can name it as not
+            # sent (`write_refused_read`, `can_write_switch_row`). The line
+            # and that record are one write (see `critical`), so an interrupt
+            # cannot come between them unnoticed.
+            with self.critical():
+                self._append("transitions.jsonl", _json_text(skipped) + "\n")
+                self._unsent.add(action_id)
+                self._unsent_reasons[action_id] = not_sent
             return
         line: dict[str, object] = {
             "schema": TRANSITION_END_SCHEMA,
@@ -1173,13 +1194,15 @@ class RunWriter:
         keeps the shape that earlier versions of ``uiprobe tree`` check.
 
         Raises:
-            ValueError: The action is not a tap or scroll whose start line was
-                written and that was then closed as not sent, or its refused
-                read was written already; nothing is written.
+            ValueError: A node of ``screen`` is not of the screen's own package
+                (one with no package included), the action is not a tap or
+                scroll whose start line was written and whose ``not_sent`` end
+                line was then written, or its refused read was written
+                already; nothing is written.
         """
         number = _check_action_id(action_id)
         screen_id = _check_screen_id(screen.screen_id)
-        if any(e.package and e.package != screen.package for e in screen.elements):
+        if not _only_own_package(screen):
             msg = "a refused read must hold no node of another package"
             raise ValueError(msg)
         with self.critical():

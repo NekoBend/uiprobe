@@ -16,6 +16,7 @@ from uiprobe.crawl_driver.state import _RunState
 from uiprobe.device.reads import _NoDumpError
 from uiprobe.errors import DumpError, ScreenshotFailedError
 from uiprobe.guards import _WORD_REASONS
+from uiprobe.runlog import _only_own_package
 
 if TYPE_CHECKING:
     from uiprobe.crawl import Action
@@ -223,7 +224,7 @@ class _ObserveMixin(_RunState):
         if (
             screen is None
             or not self.on_target(screen, seen.observation.foreground)
-            or any(e.package != screen.package for e in screen.elements)
+            or not _only_own_package(screen)
             or self.device.pin_epoch != self.gate_epoch
         ):
             return False
