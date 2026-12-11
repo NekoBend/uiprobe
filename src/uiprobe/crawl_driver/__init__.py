@@ -12,8 +12,8 @@ what `CrawlEngine.recheck` allowed for that very `Tap` or `Scroll` object, in
 the gate right before it is sent: the first launch (by default ``force-stop`` then
 start of the launcher activity, whose screen is up to the app; with
 ``restart=False`` only the start), a relaunch
-(``force-stop`` then start; a launch is ``am start -W`` of the launcher
-activity, read right before each start, never ``monkey``), a tap at the
+(``force-stop`` then start; a launch is ``am start -W --user current`` of the
+launcher activity, read right before each start, never ``monkey``), a tap at the
 point judge gave, with ``Policy.scroll_lists`` one turn of a mouse wheel at the
 point `uiprobe.guards.scroll_target` gave (a scroll; the wheel event goes to the
 window under the pointer, not to the focused window), and the BACK key. Text,

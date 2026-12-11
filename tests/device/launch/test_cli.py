@@ -201,7 +201,13 @@ def test_cli_launch_stop_failure_exits_15(capsys, fake_adb, android):
     android.answer_input(status=1)
     code, out, _ = invoke(capsys, fake_adb, "launch", SHOP, "--restart", "--json")
     assert code == 15
-    assert json.loads(out)["error"]["details"]["reason"] == "stop_failed"
+    error = json.loads(out)["error"]
+    assert error["details"]["reason"] == "stop_failed"
+    # The message names the command that was sent, with its user.
+    assert error["message"] == (
+        f"am force-stop --user current {SHOP} did not report success, so the"
+        " app was not launched"
+    )
     assert sent(fake_adb) == [RESOLVE, STOP]
 
 
