@@ -535,7 +535,7 @@ class FakeAndroid:
         extra = sorted(set(extra_packages))
         names = "|".join(re.escape(p) for p in [*packages, *extra])
         start = (
-            rf"^am start -W -a {re.escape(MAIN_ACTION)}"
+            rf"^am start -W --user current -a {re.escape(MAIN_ACTION)}"
             rf" -c {re.escape(LAUNCHER_CATEGORY)} -n"
         )
         patterns = [
@@ -550,7 +550,9 @@ class FakeAndroid:
                 + "|".join(re.escape(c) for c in components)
                 + r"); echo uiprobe-exit:\$\?\Z"
             ),
-            re.compile(rf"^am force-stop (?:{names}); echo uiprobe-exit:\$\?\Z"),
+            re.compile(
+                rf"^am force-stop --user current (?:{names}); echo uiprobe-exit:\$\?\Z"
+            ),
             # The read of the home app (a crawl that lists a package sends it).
             re.compile(
                 r"^cmd package resolve-activity --brief"
@@ -1145,10 +1147,22 @@ class FakeAndroid:
                 if self.home is None:
                     return RESOLVE_NONE.encode()
                 return (RESOLVE_INFO + f"{self.home}/.Home\n").encode()
-            case ["am", "force-stop", package]:
+            case ["am", "force-stop", "--user", "current", package]:
                 self._stop(package)
                 return b""
-            case ["am", "start", "-W", "-a", action, "-c", category, "-n", component]:
+            case [
+                "am",
+                "start",
+                "-W",
+                "--user",
+                "current",
+                "-a",
+                action,
+                "-c",
+                category,
+                "-n",
+                component,
+            ]:
                 if (action, category) == (MAIN_ACTION, LAUNCHER_CATEGORY):
                     return self._start(component).encode()
         # Any other start (lax mode only) starts nothing and fails.

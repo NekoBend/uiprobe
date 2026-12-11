@@ -170,7 +170,8 @@ class LaunchFailedError(UiprobeError):
     the output had another shape; ``details["output"]`` is the first line that
     is not blank, stripped, cut to 200 characters and escaped; nothing was
     sent that changes the device),
-    ``stop_failed`` (``am force-stop`` before the launch did not report success;
+    ``stop_failed`` (``am force-stop --user current`` before the launch did not
+    report success;
     ``details["exit_status"]`` and ``details["output"]``, each set only when
     known, say how, and the launch was not sent),
     ``start_failed`` (``am start`` printed a line starting with ``Error`` or
@@ -182,7 +183,8 @@ class LaunchFailedError(UiprobeError):
     activity of the package in the known shape); for these three,
     ``details["output"]`` is the line at fault, or the first line that is not
     blank, cut to 200 characters and escaped,
-    ``start_timeout`` (the reply of ``am start -W`` did not come: it stayed
+    ``start_timeout`` (the reply of ``am start -W --user current`` did not come:
+    it stayed
     silent for ``details["timeout"]`` seconds) or
     ``not_in_front`` (the start reported success but the app was not the
     foreground app within the timeout; ``details["foreground"]`` is the last

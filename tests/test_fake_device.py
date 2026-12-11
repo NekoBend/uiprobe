@@ -41,7 +41,10 @@ def resolve(package: str) -> str:
     return f"{RESOLVE}{package}{MARK}"
 
 
-START = f"am start -W -a android.intent.action.MAIN -c {LAUNCHER_CATEGORY} -n "
+START = (
+    f"am start -W --user current -a android.intent.action.MAIN"
+    f" -c {LAUNCHER_CATEGORY} -n "
+)
 
 
 def am_start(component: str) -> str:
@@ -425,7 +428,7 @@ VALID = (
     resolve(SHOP),
     am_start(f"{SHOP}/.Main"),
     am_start(f"{SHOP}/{SHOP}.Main"),
-    f"am force-stop {SHOP}; echo uiprobe-exit:$?",
+    f"am force-stop --user current {SHOP}; echo uiprobe-exit:$?",
     "screencap -p",
 )
 INJECTIONS = (
@@ -481,6 +484,10 @@ def test_strict_mode_rejects_chains_and_quoting_in_every_command_family(
         START + f"{SHOP}/.Main",  # without the exit marker
         f"am start -n {SHOP}/.Main",  # the plain form is not sent
         f"am start -W -n {SHOP}/.Main; echo uiprobe-exit:$?",
+        # The forms without --user current are not sent.
+        f"am start -W -a android.intent.action.MAIN -c {LAUNCHER_CATEGORY}"
+        f" -n {SHOP}/.Main; echo uiprobe-exit:$?",
+        f"am force-stop {SHOP}; echo uiprobe-exit:$?",
         f"monkey -p {SHOP} -c {LAUNCHER_CATEGORY} 1",  # monkey is never admitted
         f"monkey -p {SHOP} 1",
         "input tap 1 2;reboot",
