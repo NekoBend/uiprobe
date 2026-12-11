@@ -1092,14 +1092,15 @@ class RunWriter:
             line["late"] = True
         text = _json_text(line)
         key = _json_text({**line, "recorded_at": ""})
+        # The crawl driver offers a result again when an interrupt came before
+        # it counted the line: a line already on disk is not written twice.
+        self._check_usable()
+        if key in self._switch_rows:
+            return False
         # The line and the writer's record of it are one write (see
-        # `critical`): the crawl driver offers a result again when an
-        # interrupt came before it counted the line, and a line already on
-        # disk is not written twice.
+        # `critical`); the checks above stay outside it, so an interrupt
+        # there leaves the writer usable and the result to be written later.
         with self.critical():
-            self._check_usable()
-            if key in self._switch_rows:
-                return False
             self._append("transitions.jsonl", text + "\n")
             self._switch_rows.add(key)
         return True
