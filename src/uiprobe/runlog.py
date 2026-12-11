@@ -536,6 +536,8 @@ class RunWriter:
         # sent: a switch row line may name only a tap that was not closed so.
         self._tap_starts: set[int] = set()
         self._unsent: set[int] = set()
+        # The switch row lines written, each without its `recorded_at`.
+        self._switch_rows: set[str] = set()
         # Scrolls whose start line was written, the reason of each action
         # closed as not sent, and the actions whose refused read was written:
         # a refused read may name only a tap or scroll closed as not sent.
@@ -1028,7 +1030,7 @@ class RunWriter:
         after: bool | None = None,
         reason: str = "",
         late: bool = False,
-    ) -> None:
+    ) -> bool:
         """Write what a press on the text part of a switch row did to the row's
         switch or to another checkable element on that screen (a line of its
         own, schema ``uiprobe.switch_row/1``).
@@ -1049,7 +1051,9 @@ class RunWriter:
         the same tap. The line comes after the start line of the tap, possibly
         after later lines, and is not a start or end line: the alternation of
         those is not changed by it. With ``record_text`` off the title is
-        written as ``""`` and named in ``hidden``.
+        written as ``""`` and named in ``hidden``. Return False, writing
+        nothing, when the same line (its ``recorded_at`` aside) was written
+        already.
 
         Raises:
             ValueError: The action is not a tap whose start line was written
@@ -1086,7 +1090,19 @@ class RunWriter:
             line["reason"] = _check_text("reason", reason)
         if late:
             line["late"] = True
-        self._append("transitions.jsonl", _json_text(line) + "\n")
+        text = _json_text(line)
+        key = _json_text({**line, "recorded_at": ""})
+        # The line and the writer's record of it are one write (see
+        # `critical`): the crawl driver offers a result again when an
+        # interrupt came before it counted the line, and a line already on
+        # disk is not written twice.
+        with self.critical():
+            self._check_usable()
+            if key in self._switch_rows:
+                return False
+            self._append("transitions.jsonl", text + "\n")
+            self._switch_rows.add(key)
+        return True
 
     def write_skip(
         self,

@@ -415,6 +415,30 @@ def test_an_interrupt_before_the_append_does_not_lose_the_record(tmp_path, monke
     assert stub._row_parts_written == 1
 
 
+def test_an_interrupt_after_the_append_does_not_write_the_record_twice(
+    tmp_path, monkeypatch
+):
+    screen, stub, engine, writer = _pressed_and_flipped(tmp_path)
+    engine.next(seen(flag_flipped(screen, "r0s", checked=True), 1.0))
+    assert len(engine.row_part_results) == 1
+    real = writer.write_switch_row
+
+    def interrupted(*args, **kwargs):
+        real(*args, **kwargs)  # the line is on disk
+        raise KeyboardInterrupt  # before the driver counts it
+
+    with monkeypatch.context() as patch:
+        patch.setattr(writer, "write_switch_row", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            stub.write_row_parts()
+    assert stub._row_parts_written == 0
+    # what the driver does on KeyboardInterrupt: write what is left, then end
+    assert _end(stub, writer, "interrupted", quiet=True)
+    assert [x["toggled"] for x in rows_written(tmp_path)] == [True]
+    assert stub._row_parts_written == 1
+    assert (tmp_path / "run" / "run.json").is_file()
+
+
 def test_a_move_of_the_transport_between_the_agreeing_reads_is_unknown(tmp_path):
     screen, stub, engine, _writer = _pressed_and_flipped(tmp_path)
     engine.next(seen(screen, 1.0))  # the first agreeing read
