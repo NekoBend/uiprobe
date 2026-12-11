@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from datetime import UTC, datetime, timedelta
 from types import MethodType, SimpleNamespace
 
 import pytest
@@ -18,6 +19,7 @@ from tests.test_tree import (
     full_run,
     run_tree,
 )
+from uiprobe import runlog
 from uiprobe.crawl import Back, CrawlEngine, Limits, Observation, Relaunch, Tap
 from uiprobe.crawl_driver import _end
 from uiprobe.crawl_driver.loop import _LoopMixin
@@ -418,6 +420,88 @@ def test_an_interrupt_before_the_append_does_not_lose_the_record(tmp_path, monke
     stub.write_row_parts()  # what the run's end does
     assert [x["toggled"] for x in rows_written(tmp_path)] == [True]
     assert stub._row_parts_written == 1
+
+
+def test_an_interrupt_after_the_append_does_not_write_the_record_twice(
+    tmp_path, monkeypatch
+):
+    screen, stub, engine, writer = _pressed_and_flipped(tmp_path)
+    engine.next(seen(flag_flipped(screen, "r0s", checked=True), 1.0))
+    assert len(engine.row_part_results) == 1
+    real = writer.write_switch_row
+
+    def interrupted(*args, **kwargs):
+        real(*args, **kwargs)  # the line is on disk
+        raise KeyboardInterrupt  # before the driver counts it
+
+    with monkeypatch.context() as patch:
+        patch.setattr(writer, "write_switch_row", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            stub.write_row_parts()
+    assert stub._row_parts_written == 0
+    # what the driver does on KeyboardInterrupt: write what is left, then end
+    assert _end(stub, writer, "interrupted", quiet=True)
+    assert [x["toggled"] for x in rows_written(tmp_path)] == [True]
+    assert stub._row_parts_written == 1
+    assert (tmp_path / "run" / "run.json").is_file()
+
+
+def test_an_interrupt_right_after_the_append_leaves_one_line(tmp_path, monkeypatch):
+    screen, stub, engine, writer = _pressed_and_flipped(tmp_path)
+    engine.next(seen(flag_flipped(screen, "r0s", checked=True), 1.0))
+    real = writer._append
+
+    def interrupted(*args, **kwargs):
+        real(*args, **kwargs)  # the line is on disk
+        raise KeyboardInterrupt  # before the writer records it
+
+    with monkeypatch.context() as patch:
+        patch.setattr(writer, "_append", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            stub.write_row_parts()
+    _end(stub, writer, "interrupted", quiet=True)  # whatever the writer's state
+    assert [x["toggled"] for x in rows_written(tmp_path)] == [True]
+
+
+def test_an_interrupt_in_the_writers_checks_leaves_the_line_to_the_end(
+    tmp_path, monkeypatch
+):
+    screen, stub, engine, writer = _pressed_and_flipped(tmp_path)
+    engine.next(seen(flag_flipped(screen, "r0s", checked=True), 1.0))
+
+    def interrupted():
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(writer, "_check_usable", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            stub.write_row_parts()
+    assert _end(stub, writer, "interrupted", quiet=True)  # the writer is usable
+    assert [x["toggled"] for x in rows_written(tmp_path)] == [True]
+    assert (tmp_path / "run" / "run.json").is_file()
+
+
+def test_a_retry_a_second_later_does_not_write_the_line_again(tmp_path, monkeypatch):
+    clock = [datetime(2026, 12, 11, 12, 0, 0, tzinfo=UTC)]
+    monkeypatch.setattr(runlog, "_now", lambda: clock[0])
+    screen, stub, engine, writer = _pressed_and_flipped(tmp_path)
+    engine.next(seen(flag_flipped(screen, "r0s", checked=True), 1.0))
+    real = writer.write_switch_row
+
+    def interrupted(*args, **kwargs):
+        real(*args, **kwargs)  # the line is on disk
+        raise KeyboardInterrupt  # before the driver counts it
+
+    with monkeypatch.context() as patch:
+        patch.setattr(writer, "write_switch_row", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            stub.write_row_parts()
+    clock[0] += timedelta(seconds=1)  # the retry's recorded_at differs
+    assert _end(stub, writer, "interrupted", quiet=True)
+    rows = rows_written(tmp_path)
+    assert [(x["toggled"], x["recorded_at"]) for x in rows] == [
+        (True, "2026-12-11T12:00:00+00:00")
+    ]
 
 
 def test_a_move_of_the_transport_between_the_agreeing_reads_is_unknown(tmp_path):
