@@ -465,6 +465,7 @@ from uiprobe.guards.constants import (  # noqa: F401
     CONFIRM_WORDS,
     DEFAULT_DENY_EXCEPTIONS,
     DEFAULT_DENY_WORDS,
+    DEFAULT_ON_UNREADABLE_SCREEN,
     DEFAULT_SCROLL_AMOUNT,
     DEFAULT_SCROLL_INCIDENTS,
     DEFAULT_SCROLL_LISTS,
@@ -478,6 +479,7 @@ from uiprobe.guards.constants import (  # noqa: F401
     SCROLL_CONTAINER_CLASSES,
     SCROLL_POINT_CLASSES,
     SUBSTRING_DENY_WORDS,
+    UNREADABLE_SCREEN_ACTIONS,
     Reason,
 )
 from uiprobe.guards.judge import (  # noqa: F401
@@ -612,6 +614,7 @@ __all__ = [
     "CONFIRM_WORDS",
     "DEFAULT_DENY_EXCEPTIONS",
     "DEFAULT_DENY_WORDS",
+    "DEFAULT_ON_UNREADABLE_SCREEN",
     "DEFAULT_SCROLLS_PER_SCREEN",
     "DEFAULT_SCROLL_AMOUNT",
     "DEFAULT_SCROLL_INCIDENTS",
@@ -624,6 +627,7 @@ __all__ = [
     "REASONS",
     "SCROLL_CONTAINER_CLASSES",
     "SCROLL_POINT_CLASSES",
+    "UNREADABLE_SCREEN_ACTIONS",
     "Decision",
     "Detail",
     "Judgement",

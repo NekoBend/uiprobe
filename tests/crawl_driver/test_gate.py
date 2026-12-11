@@ -244,9 +244,21 @@ def test_the_clock_values_given_to_the_engine_stay_in_range(
         foreground: str | None,
         keyboard_shown: bool | None,  # noqa: FBT001 - the driver passes it so
         now: float,
+        *,
+        reads_intact: bool = False,
+        epoch: int | None = None,
+        window: str | None = None,
     ) -> Observation:
         nows.append(now)
-        return real(screen, foreground, keyboard_shown, now)
+        return real(
+            screen,
+            foreground,
+            keyboard_shown,
+            now,
+            reads_intact=reads_intact,
+            epoch=epoch,
+            window=window,
+        )
 
     # The gate and `observe` read `Observation` in their own modules.
     monkeypatch.setattr(gate_module, "Observation", observation)

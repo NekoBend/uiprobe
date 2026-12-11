@@ -244,6 +244,8 @@ class Stub:
         self.repins_before = 0
         self.write_row_parts = MethodType(_ObserveMixin.write_row_parts, self)
         self.end_not_sent = MethodType(_LoopMixin.end_not_sent, self)
+        self.unreadable_note = MethodType(_LoopMixin.unreadable_note, self)
+        self.unreadable_screens = 0
 
     def count(self):
         return 1, self.writer.starts_written

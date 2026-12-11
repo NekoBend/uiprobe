@@ -63,6 +63,7 @@ STOP_REASONS = {
     "relaunch_limit",
     "keyboard_stuck",
     "dump_failed_repeatedly",
+    "unreadable_restarted",
 }
 
 

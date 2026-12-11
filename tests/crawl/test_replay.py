@@ -841,6 +841,9 @@ def test_the_records_of_a_transition_keep_their_old_fields() -> None:
         "dump_failed",
         "amount",  # added with scrolling; None for everything but a scroll
         "scroll_effect",
+        # added with Policy.on_unreadable_screen; False unless a BACK or
+        # relaunch was decided on a screen that could not be read
+        "from_unreadable",
     ]
     eng, _phone, _log = crawl_run2(Policy())
     for transition in eng.records.transitions:

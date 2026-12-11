@@ -332,3 +332,75 @@ def test_random_observation_sequences_never_raise_and_keep_the_rules() -> None:
             assert eng.actions_sent <= limits.actions
         assert stopped
         assert eng.actions_sent <= limits.actions
+
+
+class _UnreadablePhone(Phone):
+    """A phone whose screens in `unreadable` never give a dump (a clean failure:
+    uiautomator said so, nothing happened to the connection)."""
+
+    def __init__(self, nodes, unreadable):
+        super().__init__(nodes)
+        self.unreadable = unreadable
+
+    def observe(self, *, dump_ok=True):
+        node = self.current()
+        if node is not None and node.name in self.unreadable:
+            return Observation(
+                None,
+                node.package,
+                keyboard_shown=False,
+                now=self.clock,
+                reads_intact=True,
+                epoch=0,
+                window=node.name,
+            )
+        return super().observe(dump_ok=dump_ok)
+
+
+def test_random_graphs_with_unreadable_screens_terminate_and_keep_the_rules() -> None:
+    from dataclasses import replace
+
+    rng = random.Random(20261207)  # noqa: S311
+    recoveries = 0
+    for _ in range(300):
+        nodes = random_graph(rng)
+        names = [n.name for n in nodes]
+        unreadable = {n for n in names if rng.random() < 0.3}
+        mode = rng.choice(["stop", "relaunch"])
+        policy = replace(POLICY, on_unreadable_screen=mode)
+        limits = Limits(depth=rng.randint(1, 6), actions=rng.randint(1, 80))
+        phone = _UnreadablePhone(nodes, unreadable)
+        eng = engine(limits, policy=policy)
+        action = eng.start()
+        phone.send(action)
+        failures = 0
+        for _ in range(3000):
+            observation = phone.observe()
+            action = eng.next(observation)
+            if isinstance(action, Stop):
+                break
+            if isinstance(action, Reread):
+                failures += 1
+                assert failures < 3  # the third failed read decides
+                continue
+            if observation.screen is None:
+                # decided on a screen that could not be read: never in "stop",
+                # and only a relaunch, with the app itself in front
+                assert mode != "stop"
+                assert isinstance(action, Relaunch)
+                assert observation.foreground == PKG
+            failures = 0
+            if isinstance(action, Tap):
+                check_tap(action, observation, policy)
+                assert eng.recheck(action, phone.observe())
+            phone.send(action)
+            if isinstance(action, Tap):
+                eng.tap_sent(action)
+        else:
+            msg = "the crawl did not stop"
+            raise AssertionError(msg)
+        assert eng.actions_sent <= limits.actions
+        if mode == "stop":
+            assert not any(t.from_unreadable for t in eng.records.transitions)
+        recoveries += sum(t.from_unreadable for t in eng.records.transitions)
+    assert recoveries  # the rule was exercised

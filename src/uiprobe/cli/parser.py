@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Final, NoReturn, override
 from uiprobe import __version__
 from uiprobe.cli.output import _emit
 from uiprobe.device import DEFAULT_PRESS_MS, DEFAULT_SWIPE_MS, MAX_PRESS_MS
+from uiprobe.guards import UNREADABLE_SCREEN_ACTIONS
 from uiprobe.settings import (
     _DEFAULT_ACTIONS,
     _DEFAULT_DEPTH,
@@ -52,6 +53,7 @@ def _press_only(args: argparse.Namespace) -> list[tuple[str, bool]]:
         ("--allow-real-device", args.allow_real_device),
         ("--back-on-other-screens", args.back_on_other_screens),
         ("--no-back-on-other-screens", args.no_back_on_other_screens),
+        ("--on-unreadable-screen", args.on_unreadable_screen is not None),
         ("--scroll", args.scroll),
         ("--no-scroll", args.no_scroll),
         ("--no-tap-window-check", args.no_tap_window_check),
@@ -672,6 +674,17 @@ def _add_press_options(crawl: argparse.ArgumentParser) -> None:
         help=(
             "when pressing: restart the app on a screen of another app for this"
             " run, whatever the settings file says"
+        ),
+    )
+    crawl.add_argument(
+        "--on-unreadable-screen",
+        choices=UNREADABLE_SCREEN_ACTIONS,
+        default=None,
+        help=(
+            "when pressing: what to do when uiautomator dump fails 3 times in a"
+            " row on one screen, for this run, whatever the settings file says:"
+            " stop the run (stop, the default) or restart the app once and then"
+            " end the run (relaunch)"
         ),
     )
     crawl.add_argument(

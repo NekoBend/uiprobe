@@ -25,6 +25,7 @@ from uiprobe.crawl.actions import (
     MAX_VOLATILE,
     RELAUNCH_LIMIT,
     TAP_NOT_SENT,
+    UNREADABLE_RESTARTED,
     Action,
     Back,
     Launch,
@@ -92,6 +93,9 @@ class _Pending:
     # What the scroll did beyond scrolling, once seen (see `scroll_effect`).
     effect: str | None = None
     effect_seen: bool = False
+    # A relaunch decided after 3 clean failed dumps in a row
+    # (Policy.on_unreadable_screen).
+    unreadable: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,6 +238,9 @@ class _State:
     after_scroll: str | None
     scroll_blocked: set[str]
     scroll_incidents: int
+    clean_failures: int
+    streak: tuple[int, str, str] | None
+    restarted: bool
 
 
 class _BadgeFree:
@@ -400,6 +407,7 @@ class CrawlEngine:
         # how many such scrolls there were in the run.
         self._scroll_blocked: set[str] = set()
         self._scroll_incidents = 0
+        self._init_unreadable()
 
     # -- what the driver can read ------------------------------------------------
 
@@ -552,8 +560,16 @@ class CrawlEngine:
         # The device had to be proven again: a watch without proof cannot be
         # answered. (The results and the stop are not part of the snapshot.)
         self._rowparts.interrupt("the device was proven again")
+        pending = self._pending
+        recovery = (
+            isinstance(action, Relaunch) and pending is not None and pending.unreadable
+        )
         self._restore(returned[1])
         self._returned = None
+        if recovery:
+            # The restart for a screen that could not be read was not sent:
+            # the run ends as it would have without the setting.
+            self._finish(DUMP_FAILED_REPEATEDLY)
 
     def _snapshot(self) -> _State:
         """Every field a decision can change, each container copied."""
@@ -607,9 +623,12 @@ class CrawlEngine:
             after_scroll=self._after_scroll,
             scroll_blocked=set(self._scroll_blocked),
             scroll_incidents=self._scroll_incidents,
+            clean_failures=self._clean_failures,
+            streak=self._streak,
+            restarted=self._restarted,
         )
 
-    def _restore(self, state: _State) -> None:
+    def _restore(self, state: _State) -> None:  # noqa: PLR0915 - one line per field
         self._started = state.started
         self._stop = state.stop
         self._sent = state.sent
@@ -659,6 +678,9 @@ class CrawlEngine:
         self._after_scroll = state.after_scroll
         self._scroll_blocked = set(state.scroll_blocked)
         self._scroll_incidents = state.scroll_incidents
+        self._clean_failures = state.clean_failures
+        self._streak = state.streak
+        self._restarted = state.restarted
 
     def _decide(self, observation: Observation) -> Action:
         """The body of `next`, after its checks."""
@@ -670,9 +692,11 @@ class CrawlEngine:
             # An invalid hierarchy (judge refuses it) counts as a failed dump.
             screen = None
         if screen is None:
-            self._note_failed_dump()
+            self._note_failed_dump(observation)
         else:
             self._failures = 0
+            self._clean_failures = 0
+            self._streak = None
             self._keyboard_back = False
         sid = None if screen is None else screen.screen_id
         on_target = screen is not None and self._is_target(screen, observation)
@@ -688,6 +712,10 @@ class CrawlEngine:
                     foreground_unknown=observation.foreground is None,
                 ),
             )
+        if self._restarted:
+            # The app was restarted for a screen that could not be read: the
+            # run ends here, and nothing more is sent.
+            return self._finish(UNREADABLE_RESTARTED)
         limit = self._limit_reached(observation.now)
         if limit is not None:
             return self._finish(limit)
@@ -921,16 +949,24 @@ class CrawlEngine:
         return None
 
     def _after_failed_dump(self) -> Action:
-        if self._failures >= MAX_DUMP_FAILURES:
+        if self._failures < MAX_DUMP_FAILURES:
+            return Reread()
+        if (
+            self._policy.on_unreadable_screen == "stop"
+            or self._clean_failures < MAX_DUMP_FAILURES
+        ):
+            # The default; or the 3 failed reads were not one clean streak:
+            # nothing is sent.
             return self._finish(DUMP_FAILED_REPEATEDLY)
-        return Reread()
+        return self._unreadable_action()
 
     def _finish(self, reason: StopReason) -> Stop:
         self._stop = Stop(reason)
         return self._stop
 
-    def _note_failed_dump(self) -> None:
+    def _note_failed_dump(self, observation: Observation) -> None:
         self._failures += 1
+        self._count_clean(observation)
         pending = self._pending
         if pending is not None and not pending.recorded:
             self._record(pending, None, dump_failed=True)
@@ -955,6 +991,7 @@ class CrawlEngine:
                 dump_failed=dump_failed,
                 amount=pending.amount,
                 scroll_effect=effect,
+                from_unreadable=pending.unreadable,
             )
         )
 
@@ -1289,7 +1326,7 @@ class CrawlEngine:
             return self._send_back(sid, off_target=True)
         return self._relaunch(sid)
 
-    def _relaunch(self, sid: str) -> Action:
+    def _relaunch(self, sid: str | None, *, unreadable: bool = False) -> Action:
         if self._relaunches >= MAX_RELAUNCHES:
             return self._finish(RELAUNCH_LIMIT)
         self._relaunches += 1
@@ -1298,8 +1335,66 @@ class CrawlEngine:
         self._label_run = 0
         self._relaunch_due = False
         self._sent += 1
-        self._pending = _Pending(self._sent, "relaunch", sid)
+        self._pending = _Pending(self._sent, "relaunch", sid, unreadable=unreadable)
         return Relaunch()
+
+    # -- a screen that cannot be read (Policy.on_unreadable_screen) ---------------
+    # After 3 failed dumps in a row that are one clean streak (see
+    # `_count_clean`), "relaunch" restarts the app once, and the next call of
+    # `next` ends the run with UNREADABLE_RESTARTED: nothing is sent after the
+    # restart. A restart taken back with `withdraw` ends the run as without the
+    # setting (DUMP_FAILED_REPEATEDLY). With "stop" (the default) none of this
+    # happens.
+
+    def _init_unreadable(self) -> None:
+        """The state of `Policy.on_unreadable_screen`: all empty."""
+        # Failed dumps in a row that are one clean streak, and its pin epoch,
+        # app in front and focused window (see `_count_clean`).
+        self._clean_failures = 0
+        self._streak: tuple[int, str, str] | None = None
+        # Whether the app was restarted for a screen that could not be read.
+        self._restarted = False
+
+    def _count_clean(self, observation: Observation) -> None:
+        """Count a failed read toward the clean streak, or end the streak.
+
+        A read counts when it is clean (`Observation.reads_intact`), names its
+        pin epoch (`Observation.epoch`) and focused window
+        (`Observation.window`) and has the app itself in front, and the epoch,
+        the app and the window are those of the reads before it in the streak;
+        a read with another epoch, app or window starts a new streak. Any
+        other read ends the streak.
+        """
+        epoch, front, window = (
+            observation.epoch,
+            observation.foreground,
+            observation.window,
+        )
+        if (
+            not observation.reads_intact
+            or epoch is None
+            or window is None
+            or front != self._package
+        ):
+            self._clean_failures = 0
+            self._streak = None
+            return
+        key = (epoch, front, window)
+        if self._clean_failures and self._streak == key:
+            self._clean_failures += 1
+        else:
+            self._clean_failures = 1
+            self._streak = key
+
+    def _unreadable_action(self) -> Action:
+        """The one relaunch for a screen that could not be read."""
+        self._failures = 0
+        self._clean_failures = 0
+        self._streak = None
+        action = self._relaunch(None, unreadable=True)
+        if isinstance(action, Relaunch):
+            self._restarted = True
+        return action
 
     def _on_target(  # noqa: PLR0911 - one return per way a screen is left
         self,

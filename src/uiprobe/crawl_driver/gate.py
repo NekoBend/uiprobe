@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from uiprobe.crawl import Back, Launch, Observation, Scroll, Tap
@@ -31,6 +32,7 @@ from uiprobe.crawl_driver.helpers import (
     _takes_named,
     _unreadable_launcher,
 )
+from uiprobe.crawl_driver.observe import _window_name
 from uiprobe.crawl_driver.state import _RunState
 from uiprobe.device import PIN_NOT_PROVEN, PIN_WAIT_STOPPED, displays_seen
 from uiprobe.errors import DeviceNotFoundError, LaunchFailedError, UiprobeError
@@ -294,7 +296,22 @@ class _GateMixin(_RunState):
         if self.device.pin_epoch != self.gate_epoch:
             return None  # the screenshot's reads saw an event
         self.epoch_seen = self.gate_epoch
-        return seen.observation
+        fresh = seen.observation.screen
+        if fresh is not None:
+            self.failed_after = None
+            return seen.observation
+        # The gate's own dump failed with nothing happening to the pin during
+        # its reads, and the focused window was the same before and after it:
+        # a clean failed dump (Policy.on_unreadable_screen).
+        before = self.gate_focus_before
+        if not self.dump_clean or seen.focus is None or before != seen.focus:
+            return seen.observation
+        return replace(
+            seen.observation,
+            reads_intact=True,
+            epoch=self.gate_epoch,
+            window=_window_name(seen.focus),
+        )
 
     def gate(
         self, action: Action, observation: Observation | None
@@ -330,6 +347,7 @@ class _GateMixin(_RunState):
         # must be the same window of the app, so the dump shows that window (uiautomator
         # dumps the focused window: seen on API 24, 30 and 36 with the shade).
         before = self.device.focused_window() if tap else None
+        self.gate_focus_before = before
         screen = self.dump() if tap else None
         foreground, focus, keyboard = self.read_state(action)
         self.gate_details = None
