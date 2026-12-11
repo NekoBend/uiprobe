@@ -36,18 +36,20 @@ Both shapes (the ids and classes are fixed in code, not settings):
   top, and the mark's margins above and below within R differ by at most 1
   pixel. A row whose top lies at most 96 pixels below the top of any element
   that holds it, or above that top (the zone where a list's top padding,
-  which the dump does not show, could cut it), needs the same centred mark.
-  These checks do not catch every cut row; the accepted limits are in
-  docs/safety.md: with the mark's centre k pixels below the whole row's
-  centre (negative above it), a row flush with the list's top or in that
-  zone whose top cut minus bottom cut (signed) is 2k - 1 to 2k + 1 pixels
-  passes, and the integer press point then lies at most half that
-  difference, without its sign and rounded up, from the whole row's integer
-  centre; so does a row cut at both sides of the list or at its side
-  padding, and a row cut under a top padding of more than 96 pixels, which
-  starts outside the zone. D and S have an area and lie inside R; D ends at
-  or left of S's left edge; the text part (R's left edge to D's left edge)
-  is at least 40% of R's width and at least 48 pixels.
+  which the dump does not show, could cut it), needs the same centred mark;
+  the direct-child and side checks stay for flush rows only. These checks do
+  not catch every cut row; the accepted limits are in docs/safety.md: with
+  the mark's centre k pixels below the whole row's centre (negative above
+  it), a row flush with the list's top or in that zone whose top cut minus
+  bottom cut (signed) is 2k - 1 to 2k + 1 pixels passes, and the integer
+  press point then lies at most half that difference, without its sign and
+  rounded up, from the whole row's integer centre; so does a flush row cut
+  at both sides of the list or at its side padding, a centred row in the
+  zone cut at one side, and a cut row that starts more than 96 pixels below
+  the top of every element that holds it (a top padding of more than 96
+  pixels with no closer holder). D and S have an area and lie inside R; D
+  ends at or left of S's left edge; the text part (R's left edge to D's left
+  edge) is at least 40% of R's width and at least 48 pixels.
 
 The press point is halfway between R's left edge and D's left edge
 horizontally, and at R's vertical centre. It lies at least 24 pixels left of D

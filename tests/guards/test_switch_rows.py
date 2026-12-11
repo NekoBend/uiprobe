@@ -739,8 +739,8 @@ def test_a_whole_row_just_outside_the_top_padding_zone_is_judged_as_before(
 @pytest.mark.parametrize("cut", [2, 8, 20, 40, 61, 62, 99])
 def test_the_one_ui_first_row_cut_at_its_lists_top_padding_is_refused(cut):
     # a list from 267 with 24 px of top padding cuts its rows at 291: the cut
-    # row starts below the list's top, and its divider shows 61 - cut px above
-    # and 61 below (main let every cut up to 99 px through)
+    # row starts below the list's top, and its divider shows max(0, 61 - cut)
+    # px above and 61 below (main let every cut up to 99 px through)
     found = decision(_cut_at_padding(_padded("samsung", 61, 61), cut), "r0")
     assert found.switch_row is None
     assert "toggle" in found.reasons
@@ -769,33 +769,74 @@ def test_a_row_cut_at_the_top_padding_of_a_list_that_does_not_scroll_is_refused(
     assert decision(off_centre, "r0").switch_row is None
 
 
-def test_a_row_reaching_above_the_top_of_an_element_holding_it_needs_a_centred_mark():
-    # the row's parent is a group whose top lies 9 px below the row's top, far
-    # below the list's top (0): a row that starts above an element that holds
-    # it is in the zone too
-    def grouped(screen):
-        group = clone(
-            next(e for e in screen.elements if e.id == "list"),
-            id="group",
-            parent="list",
-            class_name="android.widget.FrameLayout",
-            resource_id="",
-            flags=(),
-            bounds=Bounds(0, 300, 1080, 2340),
-        )
-        elements = []
-        for e in screen.elements:
-            if e.id == "r0":
-                elements.append(group)
-                e = clone(e, parent="group")
-            elements.append(e)
-        return with_elements(screen, elements)
+def _grouped(screen, top):
+    """The screen with the first row moved into a plain group, a child of the
+    list, whose top is ``top`` (the group does not move with the rows)."""
+    group = clone(
+        next(e for e in screen.elements if e.id == "list"),
+        id="group",
+        parent="list",
+        class_name="android.widget.FrameLayout",
+        resource_id="",
+        flags=(),
+        bounds=Bounds(0, top, 1080, 2340),
+    )
+    elements = []
+    for e in screen.elements:
+        if e.id == "r0":
+            elements.append(group)
+            e = clone(e, parent="group")
+        elements.append(e)
+    return with_elements(screen, elements)
 
+
+@pytest.mark.parametrize("group_top", [300, 388])
+def test_a_row_reaching_above_the_top_of_an_element_holding_it_needs_a_centred_mark(
+    group_top,
+):
+    # the row (291) starts 9 or 97 px above the top of its parent group, and
+    # every other holder starts at 0, far above it: a row that starts above an
+    # element that holds it is in the zone however far above it starts
     centred = _padded("samsung", 61, 61, gap=291)
     off_centre = _padded("samsung", 62, 60, gap=291)
     assert decision(off_centre, "r0").switch_row is not None  # outside the zone
-    assert decision(grouped(centred), "r0").switch_row is not None
-    assert decision(grouped(off_centre), "r0").switch_row is None
+    assert decision(_grouped(centred, group_top), "r0").switch_row is not None
+    found = decision(_grouped(off_centre, group_top), "r0")
+    assert found.switch_row is None
+    assert "toggle" in found.reasons
+
+
+@pytest.mark.parametrize("holder", ["scroll", "root"])
+def test_a_row_near_the_top_of_an_outer_holder_needs_a_centred_mark(holder):
+    # the row (291) and its parent list (0) are far apart, but an outer
+    # holder, the scrolling page or the window root, starts at 267, 24 px
+    # above the row: every holder counts, not only the row's parent
+    off_centre = _padded("samsung", 62, 60, gap=291)
+    assert decision(off_centre, "r0").switch_row is not None
+    near = edited(off_centre, holder, bounds=Bounds(0, 267, 1080, 2340))
+    found = decision(near, "r0")
+    assert found.switch_row is None
+    assert "toggle" in found.reasons
+    centred = _padded("samsung", 61, 61, gap=291)
+    near = edited(centred, holder, bounds=Bounds(0, 267, 1080, 2340))
+    assert decision(near, "r0").switch_row is not None
+
+
+def test_only_a_flush_row_must_touch_neither_or_both_sides_of_its_list():
+    # the centred S26+ row scrolled 100 px left in a list from 0 to 1080 is
+    # shown as 0..952, touching only the left side: refused when flush with
+    # the list's top, passed 24 px below it (in the zone the mark is checked,
+    # the sides are judged as before)
+    flush = _viewed(s26_connections(), "list", (0, 291, 1080, 2340), dx=-100)
+    assert (row_of(flush).left, row_of(flush).right) == (0, 952)
+    found = decision(flush, "r0")
+    assert found.switch_row is None
+    assert "toggle" in found.reasons
+    zone = _viewed(_padded("samsung", 61, 61), "list", (0, 291, 1080, 2340), dx=-100)
+    assert (row_of(zone).left, row_of(zone).right) == (0, 952)
+    found = decision(zone, "r0")
+    assert found.switch_row is not None
+    assert found.point == (380, 383)  # halfway from 0 to the divider at 761
 
 
 @pytest.mark.parametrize(
@@ -853,8 +894,10 @@ def test_limit_a_mark_12_px_low_cut_at_the_top_padding_by_24_px_moves_the_point(
 
 def test_limit_a_row_cut_under_a_top_padding_of_more_than_96_px_passes():
     # the remaining limit: a list from 194 that cuts its rows at 97 px of top
-    # padding (291) shows a cut row outside the zone, so its margins are never
-    # compared; the same cut under 96 px of padding is refused
+    # padding (291), with no other holder starting within 96 px above the
+    # row, shows a cut row outside the zone, so its margins are never
+    # compared; the same cut under 96 px of padding is refused, and so is the
+    # cut row inside a group that starts at 267, 24 px above it
     screen = _padded("samsung", 61, 61, gap=97)
     for cut, y in ((40, 363), (99, 333)):
         found = decision(_cut_at_padding(screen, cut), "r0")
@@ -867,6 +910,9 @@ def test_limit_a_row_cut_under_a_top_padding_of_more_than_96_px_passes():
     assert decision(_cut_at_padding(screen, 100), "r0").switch_row is None
     inside = _padded("samsung", 61, 61, gap=96)
     assert decision(_cut_at_padding(inside, 40), "r0").switch_row is None
+    found = decision(_grouped(_cut_at_padding(screen, 40), 267), "r0")
+    assert found.switch_row is None
+    assert "toggle" in found.reasons
 
 
 # -- the setting, and the rules it depends on ---------------------------------------
