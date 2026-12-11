@@ -17,8 +17,8 @@ argument list, never a shell, and 10 seconds; its output is thrown away.
   and the text as its arguments (``on run argv``), so the text is never
   script.
 - Windows: Windows PowerShell 5.1 (under ``%SystemRoot%``, only when that is
-  a local absolute path; PowerShell 7 lacks the WinRT types) with the fixed
-  script `WINDOWS_SCRIPT`, which reads the title and the text from two
+  a drive path such as ``C:\\Windows``; PowerShell 7 lacks the WinRT types)
+  with the fixed script `WINDOWS_SCRIPT`, which reads the title and the text from two
   variables set only in the child's environment, so the text is never quoted
   into a command line.
 
@@ -48,9 +48,10 @@ _OSASCRIPT_LINES: Final = (
     "end run",
 )
 
-# Windows PowerShell 5.1, below %SystemRoot%, which must be a local absolute
-# path (a drive letter, then a separator): a relative one would find a program
-# in the folder the crawl was started from, a UNC one probe a network share.
+# Windows PowerShell 5.1, below %SystemRoot%, which must be a drive path (a
+# drive letter, then a separator): a relative one would find a program in the
+# folder the crawl was started from, a UNC one probe a network share. Whether
+# the drive itself is local is not checked.
 _LOCAL_ROOT: Final = re.compile(r"[A-Za-z]:[\\/]")
 _POWERSHELL_UNDER_ROOT: Final = "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
 TITLE_VARIABLE: Final = "UIPROBE_NOTIFY_TITLE"
