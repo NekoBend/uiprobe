@@ -342,11 +342,13 @@ class _VibrateMixin(_DeviceState):
         cannot be read: ``getprop`` did not exit with 0, its output does not
         end in a line feed, or what comes before that one line feed is not 0
         to 999 in canonical form (no leading zero; nothing around it, a second
-        line feed included). Reading the level and vibrating in one request
-        means the level that chose the form is the level of the device that runs it,
-        whichever device is behind the serial at that moment; a level read
-        earlier by `api_level` is not used. On a pinned `Device` the request is
-        held to the rule of an input: it goes out only on the proven transport.
+        line feed included). That value is the property's text as the shell
+        reads it: command substitution drops NUL bytes. Reading the level and
+        vibrating in one request means the level that chose the form is the
+        level of the device that runs it, whichever device is behind the
+        serial at that moment; a level read earlier by `api_level` is not used.
+        On a pinned `Device` the request is held to the rule of an input: it
+        goes out only on the proven transport.
 
         The result holds the level the device reported and the vibrate command
         that ran. From API 31 ``uiprobe`` is the description the device
@@ -363,6 +365,7 @@ class _VibrateMixin(_DeviceState):
         ``exit_status`` needs a last line ``uiprobe-exit:N`` with N from 1 to
         255 in canonical digits. A reply over 65536 characters is not read
         further: ``unexpected_output``, with only its start in ``output``.
+        A reply over 64 MiB is refused first by adb's transport (`AdbError`).
 
         Raises:
             TypeError: `ms` is not an int.

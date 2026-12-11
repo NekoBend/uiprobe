@@ -295,10 +295,12 @@ def _add_vibrate_parser(add_parser: Callable[..., _Parser]) -> None:
             " the device completed the request; a connection error that adb"
             " reports exits with its own code instead, for example 10"
             " (adb_error). After such a reply or such an error the device may"
-            " have vibrated. uiprobe never requests force (-f); the"
-            " device's settings and policy, such as silent mode, Do Not Disturb"
-            " or the vibration intensity, can suppress the vibration, so exit 0"
-            " does not prove that the device vibrated, and an emulator has no"
+            " have vibrated. A reply over 64 MiB is refused first by adb's"
+            " transport: exit 10 (adb_error). uiprobe never requests force"
+            " (-f); the device's settings and policy, such as silent mode, Do"
+            " Not Disturb or the vibration intensity, can suppress the"
+            " vibration, so exit 0 does not prove that the device vibrated, and"
+            " an emulator has no"
             " physical vibrator. The request is sent once and never resent."
         ),
     )
