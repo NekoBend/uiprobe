@@ -16,6 +16,7 @@ import socketserver
 import struct
 import sys
 import threading
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self, cast
@@ -37,6 +38,17 @@ KINDS = ("shell", "exec")
 
 OKAY = b"OKAY"
 FAIL = b"FAIL"
+
+# The real clock, bound before any test can patch `time`.
+_perf_counter = time.perf_counter
+# The running servers by port, for the connect diagnostic
+# (`tests.connect_diagnostic`).
+_running: dict[int, FakeAdbServer] = {}
+
+
+def running_on(port: int) -> FakeAdbServer | None:
+    """The fake server listening on loopback `port`, if one is running."""
+    return _running.get(port)
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +197,11 @@ class _Server(socketserver.ThreadingTCPServer):
     def __init__(self, fake: FakeAdbServer, port: int) -> None:
         self.fake = fake
         super().__init__(("127.0.0.1", port), _Handler)
+
+    def get_request(self) -> tuple[socket.socket, object]:
+        request = super().get_request()
+        self.fake._note_accept()
+        return request
 
     def handle_error(self, request: object, client_address: object) -> None:
         """Keep a crashed handler's exception instead of printing it."""
@@ -530,6 +547,9 @@ class FakeAdbServer:
         self._connections: set[socket.socket] = set()
         self._server: _Server | None = None
         self._thread: threading.Thread | None = None
+        # The time of the last accept and the gap before it (real clock).
+        self._last_accept: float | None = None
+        self._accept_gap: float | None = None
 
     def add_device(self, serial: str, state: str = "device", **fields: object) -> None:
         """Add a device to the list; a field given as None is left out."""
@@ -785,11 +805,13 @@ class FakeAdbServer:
             daemon=True,
         )
         self._thread.start()
+        _running[self.port] = self
 
     def stop(self) -> None:
         """Stop the server and wait for every thread to end."""
         if self._server is None:
             return
+        _running.pop(self.port, None)
         self._stop.set()
         self._server.shutdown()
         with self._lock:
@@ -803,6 +825,36 @@ class FakeAdbServer:
             self._thread.join()
         self._server = None
         self._thread = None
+
+    def _note_accept(self) -> None:
+        now = _perf_counter()
+        if self._last_accept is not None:
+            self._accept_gap = now - self._last_accept
+        self._last_accept = now
+
+    def accept_state(self) -> dict[str, int | float | bool]:
+        """The accept loop's state, for the connect diagnostic: whether its
+        thread is alive, the seconds since the last accept and the gap before
+        that one, and the handler threads alive."""
+        state: dict[str, int | float | bool] = {
+            "accept_thread_alive": self._thread is not None and self._thread.is_alive()
+        }
+        if self._last_accept is not None:
+            state["since_last_accept_s"] = _perf_counter() - self._last_accept
+        if self._accept_gap is not None:
+            state["last_accept_gap_s"] = self._accept_gap
+        # socketserver keeps the handler threads it started (block_on_close)
+        # in an instance list, made at the first request.
+        threads = vars(self._server).get("_threads", []) if self._server else []
+        state["handler_threads"] = sum(1 for t in list(threads) if t.is_alive())
+        return state
+
+    def listening_socket(self) -> socket.socket:
+        """The listening socket (for its accept queue)."""
+        if self._server is None:
+            msg = "server is not running"
+            raise RuntimeError(msg)
+        return self._server.socket
 
     def _track(self, sock: socket.socket, *, add: bool) -> None:
         with self._lock:

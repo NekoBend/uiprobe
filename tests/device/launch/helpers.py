@@ -35,13 +35,15 @@ MARK = "; echo uiprobe-exit:$?"
 RESOLVE = RESOLVE_PREFIX + SHOP + MARK
 
 
-START_PREFIX = f"am start -W -a android.intent.action.MAIN -c {LAUNCHER} -n "
+START_PREFIX = (
+    f"am start -W --user current -a android.intent.action.MAIN -c {LAUNCHER} -n "
+)
 
 
 START = f"{START_PREFIX}{SHOP}/.Main; echo uiprobe-exit:$?"
 
 
-STOP = f"am force-stop {SHOP}; echo uiprobe-exit:$?"
+STOP = f"am force-stop --user current {SHOP}; echo uiprobe-exit:$?"
 
 
 DATA = Path(__file__).parents[2] / "data" / "launch"

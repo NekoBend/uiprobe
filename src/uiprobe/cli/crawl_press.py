@@ -744,9 +744,9 @@ def _press_limits_text(plan: dict[str, object]) -> str:
 # The plan line about the first action, by whether it force-stops the app.
 _RESTART_PLAN: Final = {
     True: (
-        "start: the app is stopped first (am force-stop), then its launcher"
-        " activity is started; what it had not saved is lost (--no-restart"
-        " skips the force-stop)"
+        "start: the app is stopped first (am force-stop --user current), then"
+        " its launcher activity is started; what it had not saved is lost"
+        " (--no-restart skips the force-stop)"
     ),
     False: (
         "start: the app is not stopped first; its launcher activity is started"

@@ -285,7 +285,7 @@ RESOLVE = (
 )
 
 
-FORCE_STOP = f"am force-stop {SHOP}; echo uiprobe-exit:$?"
+FORCE_STOP = f"am force-stop --user current {SHOP}; echo uiprobe-exit:$?"
 
 
 def changing_commands(fake_adb: FakeAdbServer) -> list[str]:
