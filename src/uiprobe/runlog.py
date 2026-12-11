@@ -50,7 +50,7 @@ from typing import IO, TYPE_CHECKING, Any, Final
 from uiprobe._json import dumps
 from uiprobe.crawl import Limits
 from uiprobe.errors import UiprobeError
-from uiprobe.guards import _WORD_REASONS, MAX_SCROLL_AMOUNT
+from uiprobe.guards import _WORD_REASONS, MAX_SCROLL_AMOUNT, UNREADABLE_SCREEN_ACTIONS
 from uiprobe.model import Element, Screen, _name, _quote
 from uiprobe.pngfile import check_new_path, depends_on_a_drive_folder
 
@@ -157,6 +157,17 @@ def _json_text(value: dict[str, object], *, indent: int | None = None) -> str:
     raised as they come. Text that cannot be encoded as UTF-8 is refused.
     """
     return _encoded(dumps(value, indent=indent, allow_nan=False))
+
+
+def _only_own_package(screen: Screen) -> bool:
+    """Whether the screen names a package and every node of ``screen`` is of
+    it: the rule for a refused read (``screens/refused-<action_id>.json``),
+    which the crawl driver checks before it keeps one and
+    `RunWriter.write_refused_read` checks again. A node with no package is
+    not the screen's own, and a screen with no package has no own nodes."""
+    return bool(screen.package) and all(
+        e.package == screen.package for e in screen.elements
+    )
 
 
 def _check_details(details: Mapping[str, str | int]) -> dict[str, object]:
@@ -313,6 +324,36 @@ def _after_scroll_field(kind: object, after_scroll: int | None) -> dict[str, obj
         msg = "after_scroll needs the kind tap"
         raise ValueError(msg)
     return {"after_scroll": _check_action_id(after_scroll)}
+
+
+def _unreadable_field(
+    kind: object, value: Mapping[str, str | int], line: Mapping[str, object]
+) -> dict[str, object]:
+    """The checked ``unreadable_screen`` of a start line (see
+    `RunWriter.write_transition_start`)."""
+    if kind != "relaunch":
+        msg = "unreadable_screen needs the kind relaunch"
+        raise ValueError(msg)
+    if "from_screen_id" in line or "off_target" in line:
+        msg = "unreadable_screen goes without from_screen_id and off_target"
+        raise ValueError(msg)
+    if not isinstance(value, Mapping) or not set(value) <= {
+        "failed_reads",
+        "foreground",
+        "focus",
+        "after_action_id",
+    }:
+        msg = "unreadable_screen has failed_reads, foreground, focus, after_action_id"
+        raise ValueError(msg)
+    found: dict[str, object] = {
+        "failed_reads": _check_action_id(value.get("failed_reads"))
+    }
+    for key in ("foreground", "focus"):
+        if key in value:
+            found[key] = _check_text(f"unreadable_screen.{key}", value[key])
+    if "after_action_id" in value:
+        found["after_action_id"] = _check_action_id(value["after_action_id"])
+    return found
 
 
 def _limits_dict(limits: Limits | dict[str, int]) -> dict[str, int]:
@@ -525,6 +566,7 @@ class RunWriter:
         scroll_input: bool | None = None,
         deny_except_phrases: Iterable[str] = (),
         next_names: Iterator[str] | None = None,
+        on_unreadable_screen: str | None = None,
     ) -> RunWriter:
         """Make the run folder `out` and write ``run-start.json`` into it.
 
@@ -565,6 +607,11 @@ class RunWriter:
         besides `package` whose screens the crawl counted as the app's own.
         `deny_except_phrases` (``Policy.except_phrases``) is written as
         ``deny_except_phrases``, a list, only when it is not empty.
+        `on_unreadable_screen` (``Policy.on_unreadable_screen``), when given,
+        is written as ``on_unreadable_screen``: ``"stop"`` or ``"relaunch"``.
+        The crawl gives it only when it is not ``"stop"``, so a run
+        folder without the key ended its runs on a screen that could not be
+        read, as every run did before the setting existed.
 
         Before anything is made, `out` gets the checks of
         `uiprobe.pngfile.check_new_path`: it must not be empty, hold a null
@@ -612,6 +659,15 @@ class RunWriter:
         words = _check_texts("deny_words", deny_words)
         exceptions = _check_texts("deny_exceptions", deny_exceptions)
         phrases = _check_texts("deny_except_phrases", deny_except_phrases)
+        if on_unreadable_screen is not None and (
+            not isinstance(on_unreadable_screen, str)
+            or on_unreadable_screen not in UNREADABLE_SCREEN_ACTIONS
+        ):
+            msg = (
+                "on_unreadable_screen must be one of"
+                f" {', '.join(UNREADABLE_SCREEN_ACTIONS)} or None"
+            )
+            raise ValueError(msg)
         limit_values = _limits_dict(limits)
         when = _check_moment("started_at", _now() if started_at is None else started_at)
         folder = _first_free_folder(out, next_names)
@@ -637,6 +693,8 @@ class RunWriter:
             record["also_target"] = also
         if phrases:
             record["deny_except_phrases"] = phrases
+        if on_unreadable_screen is not None:
+            record["on_unreadable_screen"] = on_unreadable_screen
         if scrolls_per_screen is not None:
             record["scroll_lists"] = True
             record["scrolls_per_screen"] = _check_number(
@@ -715,7 +773,7 @@ class RunWriter:
 
     # -- the records --
 
-    def write_transition_start(  # noqa: PLR0912 - one check per optional key
+    def write_transition_start(  # noqa: PLR0912, PLR0915 - one check per optional key
         self,
         action_id: int,
         kind: str,
@@ -731,6 +789,7 @@ class RunWriter:
         amount: int | None = None,
         after_scroll: int | None = None,
         except_phrase: str = "",
+        unreadable_screen: Mapping[str, str | int] | None = None,
     ) -> None:
         """Write the line that says an action is about to be sent.
 
@@ -768,6 +827,14 @@ class RunWriter:
         that let a tap through a deny word: the line then has ``except_phrase``.
         It needs the kind ``tap`` and is left out when empty.
 
+        `unreadable_screen` is given for a relaunch decided on a screen that
+        could not be read (``Policy.on_unreadable_screen``): written as
+        ``unreadable_screen`` with ``failed_reads`` (an int of at least 1) and,
+        when known, ``foreground`` and ``focus`` (packages) and
+        ``after_action_id`` (the action whose end line said the dump failed).
+        It needs the kind ``relaunch`` and no `from_screen_id` or
+        `off_target_package`.
+
         Raises:
             TypeError: `restart` or `replay` is not a bool, or `except_phrase`
                 is not a str.
@@ -776,7 +843,8 @@ class RunWriter:
                 other than ``tap``, or `amount` is given for a kind other
                 than ``scroll`` (or missing for it), or `after_scroll` is
                 given for a kind other than ``tap``, or `except_phrase` is not
-                empty for a kind other than ``tap``.
+                empty for a kind other than ``tap``, or `unreadable_screen`
+                is not as described above.
         """
         line: dict[str, object] = {
             "schema": TRANSITION_START_SCHEMA,
@@ -829,11 +897,19 @@ class RunWriter:
                 raise ValueError(msg)
             line["except_phrase"] = _check_text("except_phrase", except_phrase)
         line.update(_after_scroll_field(action["kind"], after_scroll))
-        self._append("transitions.jsonl", _json_text(line) + "\n", start=True)
-        if action["kind"] == "tap":
-            self._tap_starts.add(action_id)
-        elif action["kind"] == "scroll":
-            self._scroll_starts.add(action_id)
+        if unreadable_screen is not None:
+            line["unreadable_screen"] = _unreadable_field(
+                action["kind"], unreadable_screen, line
+            )
+        # The line and the writer's record of it are one write (see
+        # `critical`): an interrupt between them must not leave a start on
+        # disk that the writer does not know.
+        with self.critical():
+            self._append("transitions.jsonl", _json_text(line) + "\n", start=True)
+            if action["kind"] == "tap":
+                self._tap_starts.add(action_id)
+            elif action["kind"] == "scroll":
+                self._scroll_starts.add(action_id)
 
     def write_transition_end(  # noqa: PLR0912 - one branch per kind of end line
         self,
@@ -897,15 +973,21 @@ class RunWriter:
                 "not_sent": True,
                 "reason": not_sent,
             }
-            self._unsent.add(action_id)
-            self._unsent_reasons[action_id] = not_sent
             if details:
                 shown = _check_details(details)
                 if not self._record_text and shown.get("window"):
                     shown["window"] = ""
                     shown["hidden"] = ["window"]
                 skipped["details"] = shown
-            self._append("transitions.jsonl", _json_text(skipped) + "\n")
+            # Only a line that was written closes the action: a check or a
+            # write that failed leaves it open, so nothing can name it as not
+            # sent (`write_refused_read`, `can_write_switch_row`). The line
+            # and that record are one write (see `critical`), so an interrupt
+            # cannot come between them unnoticed.
+            with self.critical():
+                self._append("transitions.jsonl", _json_text(skipped) + "\n")
+                self._unsent.add(action_id)
+                self._unsent_reasons[action_id] = not_sent
             return
         line: dict[str, object] = {
             "schema": TRANSITION_END_SCHEMA,
@@ -1112,13 +1194,15 @@ class RunWriter:
         keeps the shape that earlier versions of ``uiprobe tree`` check.
 
         Raises:
-            ValueError: The action is not a tap or scroll whose start line was
-                written and that was then closed as not sent, or its refused
-                read was written already; nothing is written.
+            ValueError: A node of ``screen`` is not of the screen's own package
+                (one with no package included), the action is not a tap or
+                scroll whose start line was written and whose ``not_sent`` end
+                line was then written, or its refused read was written
+                already; nothing is written.
         """
         number = _check_action_id(action_id)
         screen_id = _check_screen_id(screen.screen_id)
-        if any(e.package and e.package != screen.package for e in screen.elements):
+        if not _only_own_package(screen):
             msg = "a refused read must hold no node of another package"
             raise ValueError(msg)
         with self.critical():

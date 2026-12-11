@@ -5,7 +5,15 @@ from __future__ import annotations
 import contextlib
 from typing import TYPE_CHECKING
 
-from uiprobe.crawl import RELAUNCH_LIMIT, Back, Observation, Relaunch, Reread, Stop
+from uiprobe.crawl import (
+    MAX_DUMP_FAILURES,
+    RELAUNCH_LIMIT,
+    Back,
+    Observation,
+    Relaunch,
+    Reread,
+    Stop,
+)
 from uiprobe.crawl_driver.constants import (
     _HALF_RELAUNCH,
     INTERRUPTED,
@@ -65,6 +73,8 @@ class _LoopMixin(_RunState):
                 self.write_row_parts()
                 return INTERRUPTED
             action = engine.next(observation)
+            # Counted the moment it is decided, before anything else runs.
+            self.note_recovery(action, observation)
             self.write_row_parts()
             # A tap refused on reads an event crossed is released here: its
             # rows name elements of the screen it was chosen on.
@@ -214,6 +224,11 @@ class _LoopMixin(_RunState):
         """Have the engine take back `action`, which was not sent."""
         self.engine.withdraw(action)
         self.withdrawn = True
+        if self.recovery_counted:
+            # The relaunch on a screen that could not be read is taken back,
+            # and so is its count.
+            self.unreadable_screens -= 1
+            self.recovery_counted = False
         # Skip rows written for the undone call stay written; the writer
         # drops repeats when the engine reports them again.
         self._skips_written = min(self._skips_written, len(self.engine.records.skipped))
@@ -228,6 +243,7 @@ class _LoopMixin(_RunState):
         counted it, so rather than go on from a wrong count the run ends
         (alpha: the safe side).
         """
+        recovery, self.recovery = self.recovery, False
         if self.withdrawn:
             # Taken back by the engine: the crawl goes on from a fresh read.
             self.withdrawn = False
@@ -237,9 +253,27 @@ class _LoopMixin(_RunState):
         if refused in (NOT_SENT_STOPPED, NOT_SENT_TIME_LIMIT, NOT_SENT_START):
             return INTERRUPTED if self._stop_seen else MAX_DURATION
         if refused is not None and isinstance(action, Back | Relaunch):
-            self.notes.append(f"{_kind(action)} was not sent: {refused}")
+            what = _kind(action)
+            if recovery:
+                what += " on a screen that could not be read"
+            self.notes.append(f"{what} was not sent: {refused}")
             return STOP_NOT_SENT
         return INTERRUPTED if self._stop_seen else None
+
+    def unreadable_note(self) -> str | None:
+        """The summary note about screens that could not be read
+        (``Policy.on_unreadable_screen``), or None when there were none."""
+        if not self.unreadable_screens:
+            return None
+        what = f"a screen could not be read ({MAX_DUMP_FAILURES} failed dumps in a row)"
+        if self.unreadable_relaunches:
+            return (
+                f"{what}: the app was restarted once and the run ended there;"
+                " a new run continues the crawl"
+            )
+        return (
+            f"{what}: the restart of the app was decided but not sent or not answered"
+        )
 
     def waiting_stopped(self) -> bool:
         """Whether a wait for the device should end: the time limit, or a

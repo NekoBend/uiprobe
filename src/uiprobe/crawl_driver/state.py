@@ -135,6 +135,27 @@ class _RunState:
         # the reads after scrolls, with the elements, in the order written. A
         # tap decided on a screen that equals one of them says which.
         self.reads: dict[str, list[tuple[int | None, tuple[Element, ...]]]] = {}
+        # A screen that could not be read (Policy.on_unreadable_screen): the
+        # action whose end line said the dump failed since a screen was last
+        # read, whether the
+        # action in `send` was decided on a screen that could not be read, and
+        # the counts for the summary.
+        self.failed_after: int | None = None
+        self.recovery = False
+        # The action `note_recovery` looked at last (each action once).
+        self.noted: Action | None = None
+        # Whether the last failed dump may count as clean (not a timeout).
+        self.dump_clean = True
+        # The kinds of the failed dumps since a screen was last read
+        # (``missing``, ``ids``, ``timeout``, ``malformed``), for the hint.
+        self.failed_dumps: set[str] = set()
+        # Whether the screen of the recovery relaunch in `send` was counted.
+        self.recovery_counted = False
+        # The focused window the gate read before its own dump (a tap or a
+        # scroll), to tell a clean failed dump there.
+        self.gate_focus_before: FocusedWindow | None = None
+        self.unreadable_screens = 0
+        self.unreadable_relaunches = 0
 
     if TYPE_CHECKING:
         # What the other mixins define, for the type checker only (these
@@ -158,6 +179,9 @@ class _RunState:
             screen: Screen | None,
             package: str | None = None,
         ) -> str | None: ...
+        def note_recovery(
+            self, action: Action, observation: Observation | None
+        ) -> None: ...
         def refused_tap(
             self, action: Tap | Scroll, screen: Screen | None, seen: _Seen
         ) -> Observation | None: ...

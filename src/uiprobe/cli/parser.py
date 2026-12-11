@@ -14,6 +14,7 @@ from uiprobe.device import (
     MAX_PRESS_MS,
     MAX_VIBRATE_MS,
 )
+from uiprobe.guards import UNREADABLE_SCREEN_ACTIONS
 from uiprobe.settings import (
     _DEFAULT_ACTIONS,
     _DEFAULT_DEPTH,
@@ -58,6 +59,7 @@ def _press_only(args: argparse.Namespace) -> list[tuple[str, bool]]:
         ("--allow-real-device", args.allow_real_device),
         ("--back-on-other-screens", args.back_on_other_screens),
         ("--no-back-on-other-screens", args.no_back_on_other_screens),
+        ("--on-unreadable-screen", args.on_unreadable_screen is not None),
         ("--scroll", args.scroll),
         ("--no-scroll", args.no_scroll),
         ("--no-tap-window-check", args.no_tap_window_check),
@@ -176,14 +178,18 @@ def _add_type_parser(add_parser: Callable[..., _Parser]) -> None:
             " --adb-server before the command (uiprobe -s SERIAL type TEXT):"
             " after it they are refused, so that no word of the text is ever"
             " read as one of them. With --via clipboard TEXT can be any text of"
-            " 1 to 1000 characters, such as Japanese, and --package is"
-            " required: the text is put on the device clipboard by a small"
-            " helper (pushed to /data/local/tmp/uiprobe-clip.jar, run with"
-            " app_process, removed afterwards), pasted with KEYCODE_PASTE, and"
+            " 1 to 1000 characters, such as Japanese: the text is put on the"
+            " device clipboard by a small helper (pushed to"
+            " /data/local/tmp/uiprobe-clip.jar, run with app_process, removed"
+            " afterwards), pasted with KEYCODE_PASTE, and"
             " the clipboard is cleared. WHAT WAS ON THE CLIPBOARD IS LOST. Nothing"
             " is sent unless PACKAGE is in front and exactly one element has"
-            " focus and is an EditText that is not a password field (exit 12);"
-            " after the paste the field is read again, and exit 14 means it does"
+            " focus and is an EditText that is not a password field (exit 12)."
+            " Without --package the app in front is read once, before anything"
+            " is sent, and used as PACKAGE; when it cannot be told, or is"
+            " com.android.systemui, no helper, clipboard text or input is sent"
+            " (exit 12). After the paste the field is"
+            " read again, and exit 14 means it does"
             " not show the text (reason text_cut, text_differs or not_verified)."
             " TEXT is in this computer's process list and shell history; with"
             " --text-stdin it is read from standard input instead. Android 12 and"
@@ -215,7 +221,10 @@ def _add_type_parser(add_parser: Callable[..., _Parser]) -> None:
         "--package",
         metavar="PACKAGE",
         default=None,
-        help="with --via clipboard: the app that must be in front",
+        help=(
+            "with --via clipboard: the app that must be in front (default: the"
+            " app in front, read before anything is sent)"
+        ),
     )
     type_.add_argument(
         "--text-stdin",
@@ -740,6 +749,17 @@ def _add_press_options(crawl: argparse.ArgumentParser) -> None:
         help=(
             "when pressing: restart the app on a screen of another app for this"
             " run, whatever the settings file says"
+        ),
+    )
+    crawl.add_argument(
+        "--on-unreadable-screen",
+        choices=UNREADABLE_SCREEN_ACTIONS,
+        default=None,
+        help=(
+            "when pressing: what to do when uiautomator dump fails 3 times in a"
+            " row on one screen, for this run, whatever the settings file says:"
+            " stop the run (stop, the default) or restart the app once and then"
+            " end the run (relaunch)"
         ),
     )
     crawl.add_argument(

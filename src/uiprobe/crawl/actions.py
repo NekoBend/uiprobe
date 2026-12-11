@@ -16,7 +16,7 @@ from uiprobe.guards import (
 from uiprobe.model import Screen
 
 # A stop reason is a plain string so the driver can add its own (``interrupted``
-# and ``error``); the engine produces only the six below.
+# and ``error``); the engine produces only the seven below.
 StopReason = str
 
 EXHAUSTED: Final = "exhausted"
@@ -25,6 +25,9 @@ MAX_DURATION: Final = "max_duration"
 RELAUNCH_LIMIT: Final = "relaunch_limit"
 KEYBOARD_STUCK: Final = "keyboard_stuck"
 DUMP_FAILED_REPEATEDLY: Final = "dump_failed_repeatedly"
+# The run restarted the app once for a screen that could not be read
+# (``Policy.on_unreadable_screen`` ``"relaunch"``) and ended there.
+UNREADABLE_RESTARTED: Final = "unreadable_restarted"
 
 # The reason recorded when a re-check refuses a press.
 CHANGED_BEFORE_PRESS: Final = "changed_before_press"
@@ -131,6 +134,20 @@ class Observation:
     is a monotonic clock in seconds, on the same clock as ``started_at``, at
     least 0 and below 2**40.
 
+    ``reads_intact`` (default False) says that a failed dump failed cleanly:
+    no dump came out (``uiautomator dump`` did not report a dump, or the dump
+    file was missing or empty) or the hierarchy had element ids that are not
+    unique, and nothing happened to the device's connection during the reads
+    (the driver sets it; a timeout, or an XML the parser refuses, is never
+    clean). ``epoch`` (default None) is the pin epoch sampled before the
+    reads began and unchanged after them, and ``window`` (default None) names
+    the window that had the input focus (the driver: its owner, title and
+    hash), so a streak tells one activity's window from another's. Only 3
+    clean failed dumps in a row with the same ``epoch``, the same ``window``
+    and the target app itself as ``foreground`` let
+    ``Policy.on_unreadable_screen`` act; with the defaults the engine stops as
+    it always did. All three are ignored when the screen was read.
+
     Raises (on construction):
         TypeError: a field has the wrong type.
         ValueError: ``now`` is below 0, not finite, or not below 2**40.
@@ -140,6 +157,9 @@ class Observation:
     foreground: str | None
     keyboard_shown: bool | None
     now: float
+    reads_intact: bool = False
+    epoch: int | None = None
+    window: str | None = None
 
     def __post_init__(self) -> None:
         if self.screen is not None and not isinstance(self.screen, Screen):
@@ -154,6 +174,17 @@ class Observation:
             msg = "keyboard_shown must be a bool or None"
             raise TypeError(msg)
         _check_clock("now", self.now)
+        if not isinstance(self.reads_intact, bool):
+            msg = "reads_intact must be a bool"
+            raise TypeError(msg)
+        if self.epoch is not None and (
+            isinstance(self.epoch, bool) or not isinstance(self.epoch, int)
+        ):
+            msg = "epoch must be an int or None"
+            raise TypeError(msg)
+        if self.window is not None and not isinstance(self.window, str):
+            msg = "window must be a string or None"
+            raise TypeError(msg)
 
 
 @dataclass(frozen=True, slots=True)
@@ -277,7 +308,9 @@ class Transition:
     are set for scrolls, and ``scroll_effect`` says what a scroll did beyond
     scrolling (``changed``, ``navigation``; None when nothing).
     ``to_screen_id`` is the first screen seen afterwards, or None when that dump
-    failed (``dump_failed`` is then True).
+    failed (``dump_failed`` is then True). ``from_unreadable`` is True for a
+    relaunch decided after 3 clean failed dumps in a row
+    (``Policy.on_unreadable_screen``); its ``from_screen_id`` is None.
     When the next action is withdrawn (`CrawlEngine.withdraw`), the screen
     seen before it does not count: ``to_screen_id`` is the screen of the
     fresh observation that `next` gets after the withdrawal (a driver's own
@@ -293,6 +326,7 @@ class Transition:
     dump_failed: bool = False
     amount: int | None = None
     scroll_effect: str | None = None
+    from_unreadable: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -6,7 +6,15 @@ import contextlib
 import re
 from typing import TYPE_CHECKING
 
-from uiprobe.crawl import Back, Launch, Observation, Relaunch, Scroll, Tap
+from uiprobe.crawl import (
+    MAX_DUMP_FAILURES,
+    Back,
+    Launch,
+    Observation,
+    Relaunch,
+    Scroll,
+    Tap,
+)
 from uiprobe.crawl_driver.constants import (
     _COVER_REASONS,
     _FIRST_ACTION,
@@ -112,6 +120,7 @@ class _SendMixin(_RunState):
         self._next_id += 1
         action_id = self._next_id
         screen = None if observation is None else observation.screen
+        self.note_recovery(action, observation)  # unless the loop did already
         self.write_start(action_id, action, observation)
         if isinstance(action, Tap):
             self.engine.note_action_id(action_id)
@@ -172,6 +181,35 @@ class _SendMixin(_RunState):
             return refused, None
         self.sent(action, action_id, screen, seen)
         return None, None
+
+    def forced_stop(self, action: Launch | Relaunch) -> None:
+        """The force-stop of a relaunch decided on a screen that could not be
+        read went out: an open switch-row watch ends now. An ordinary relaunch
+        and the first launch are left as they were."""
+        if isinstance(action, Relaunch) and self.recovery:
+            self.engine.interrupt_row_parts("the app was started again")
+
+    def note_recovery(self, action: Action, observation: Observation | None) -> None:
+        """Note whether `action` is a relaunch decided on a screen that could
+        not be read (Policy.on_unreadable_screen). Its screen is counted now,
+        when it was decided (`withdraw` takes the count back with the
+        relaunch), its start when the device answered it (`launch`), and
+        `ending` names it in a refusal. The screen a scroll led to was never
+        read, so no later read is that scroll's result. The loop calls it as
+        soon as the engine decided, and `send` again: each action is noted
+        once."""
+        if self.noted is action:
+            return
+        self.noted = action
+        self.recovery = (
+            isinstance(action, Relaunch)
+            and observation is not None
+            and observation.screen is None
+        )
+        self.recovery_counted = self.recovery
+        if self.recovery:
+            self.unreadable_screens += 1
+            self.scrolled = None
 
     def sent(
         self,
@@ -244,7 +282,31 @@ class _SendMixin(_RunState):
             except_phrase=(
                 self.engine.except_phrase_of(action) if isinstance(action, Tap) else ""
             ),
+            unreadable_screen=self.unreadable_of(action, observation),
         )
+
+    def unreadable_of(
+        self, action: Action, observation: Observation | None
+    ) -> dict[str, str | int] | None:
+        """What the start line of a relaunch decided on a screen that
+        could not be read says about it (``unreadable_screen``), or None: the
+        failed reads, the app in front and the owner of the focused window at
+        the last read, and the action whose end line said the dump failed
+        (none when the gate's own dump of a refused tap was the first)."""
+        if (
+            not isinstance(action, Relaunch)
+            or observation is None
+            or observation.screen is not None
+        ):
+            return None
+        found: dict[str, str | int] = {"failed_reads": MAX_DUMP_FAILURES}
+        if observation.foreground is not None:
+            found["foreground"] = observation.foreground
+        if self.focus is not None:
+            found["focus"] = self.focus.owner
+        if self.failed_after is not None:
+            found["after_action_id"] = self.failed_after
+        return found
 
     def read_of(self, action: Action, screen: Screen | None) -> int | None:
         """The scroll whose result screen is the screen a tap was decided on
@@ -330,6 +392,7 @@ class _SendMixin(_RunState):
         if component is None:  # every gate of a start reads it first
             msg = "no launcher activity was read for this start"
             raise RuntimeError(msg)
+        answered = self.device._starts_answered  # noqa: SLF001 - internal
         try:
             self.device._launch_component(  # noqa: SLF001 - internal to uiprobe
                 self.package, component, _send_by=self.send_by, _epoch=self.approved
@@ -345,6 +408,11 @@ class _SendMixin(_RunState):
             else:
                 raise
             self.notes.append(f"{self.package} was not in front after launch ({seen})")
+        finally:
+            # A start the device answered is counted, also when the wait for
+            # the app in front after it ends with an error or an interrupt.
+            if self.recovery and self.device._starts_answered > answered:  # noqa: SLF001
+                self.unreadable_relaunches += 1
 
     def relaunch(self, action_id: int, action: Launch | Relaunch) -> str | None:
         """Force-stop the app, then, unless told to stop meanwhile, start it.
@@ -359,6 +427,7 @@ class _SendMixin(_RunState):
         unsent = self.relaunch_stop(action_id, action)
         if unsent is not None:
             return unsent
+        self.forced_stop(action)
         try:
             reason = self.relaunch_halt(action_id)
             # The last comparison before the start, inside the region: nothing

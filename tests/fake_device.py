@@ -230,6 +230,8 @@ class Input:
 @dataclass(slots=True)
 class _Faults:
     fail_dumps: set[int] = field(default_factory=set)
+    # Screens whose every dump fails (``uiautomator dump`` reports a failure).
+    unreadable: set[str] = field(default_factory=set)
     before_dump: dict[int, str] = field(default_factory=dict)
     after_dump: dict[int, str] = field(default_factory=dict)
 
@@ -912,6 +914,17 @@ class FakeAndroid:
         with self._lock:
             self.faults.fail_dumps.update(attempts)
 
+    def make_unreadable(self, *names: str) -> None:
+        """Make every dump fail while one of the screens `names` is on top.
+
+        Raises:
+            ValueError: A name is not a declared screen.
+        """
+        for name in names:
+            self._require(name)
+        with self._lock:
+            self.faults.unreadable.update(names)
+
     def switch_before_dump(self, attempt: int, name: str) -> None:
         """Bring `name` to the front just before dump attempt `attempt`.
 
@@ -1268,7 +1281,10 @@ class FakeAndroid:
         attempt = self.dumps
         if attempt in self.faults.before_dump:
             self.show(self.faults.before_dump[attempt])
-        failed = attempt in self.faults.fail_dumps
+        failed = (
+            attempt in self.faults.fail_dumps
+            or self.stack[-1] in self.faults.unreadable
+        )
         if not failed:
             self._files[path] = self.render_xml()
         if attempt in self.faults.after_dump:

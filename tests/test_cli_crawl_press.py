@@ -78,16 +78,19 @@ def test_press_runs_a_short_crawl_on_an_emulator(fake_adb, android, capsys, tmp_
     )
     assert lines[3] == f"run folder: {out} (--out)"
     assert lines[4] == "BACK on screens of other apps: no (restart the app)"
-    assert lines[5] == "check the window at each tap point: yes"
-    assert lines[6] == (
+    assert lines[5] == (
+        "screen that cannot be read (3 failed dumps in a row): stop the run (default)"
+    )
+    assert lines[6] == "check the window at each tap point: yes"
+    assert lines[7] == (
         "start: the app is stopped first (am force-stop --user current), then"
         " its launcher activity is started; what it had not saved is lost"
         " (--no-restart skips the force-stop)"
     )
-    assert lines[7] == "scroll lists with the mouse wheel: no"
-    assert lines[8].startswith("stopped: ")
+    assert lines[8] == "scroll lists with the mouse wheel: no"
+    assert lines[9].startswith("stopped: ")
     assert any(line.startswith("actions: ") for line in lines)
-    assert f"run folder: {out}" in lines[9:]
+    assert f"run folder: {out}" in lines[10:]
     assert [i for i in android.inputs if i.kind == "tap"]
     begin = json.loads((out / "run-start.json").read_bytes())
     assert begin["limits"] == {"depth": 5, "actions": 300, "minutes": 30}
@@ -843,7 +846,7 @@ def test_no_restart_starts_the_app_without_a_force_stop(
     argv = ["--press", "--out", str(out), "--actions", "1", "--no-restart"]
     code, text, _err = press(capsys, fake_adb, *argv)
     assert code == 0
-    assert text.splitlines()[6] == (
+    assert text.splitlines()[7] == (
         "start: the app is not stopped first; its launcher activity is started"
         " (the app may show its first screen)"
     )
