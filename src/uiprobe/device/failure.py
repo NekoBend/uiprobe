@@ -35,6 +35,23 @@ _INPUT_STATUS: Final = re.compile(r"0|[1-9][0-9]{0,2}")
 _MAX_INPUT_STATUS: Final = 255
 
 
+# The only replies of an input command that are success: the marker line with
+# status 0, ended by a line feed, with or without one CR before it.
+_INPUT_SUCCESS: Final = (f"{EXIT_MARKER}0\n", f"{EXIT_MARKER}0\r\n")
+
+
+# The longest last line, CR included, that can hold a marker with a status.
+_MARKER_LINE_MAX: Final = len(f"{EXIT_MARKER}{_MAX_INPUT_STATUS}\r")
+
+
+# Where one shown line ends and the next starts: a line feed with one CR
+# before it, and the empty lines after it (each with or without one CR).
+_LINE_BREAKS: Final = re.compile(r"\r?\n(?:\r?\n)*")
+
+
+_NOT_SPACE: Final = re.compile(r"\S")
+
+
 def _escaped(text: str, limit: int = 200) -> str:
     """Return `text` cut to `limit` characters and escaped to printable ASCII."""
     return ascii(text[:limit])[1:-1]
@@ -64,6 +81,35 @@ def _input_status(line: str) -> int | None:
     return int(value)
 
 
+def _shown_output(text: str, end: int) -> str:
+    """The ``output`` detail for ``text[:end]``, built from a bounded part.
+
+    It is the text's lines (one CR removed from each line end, empty lines
+    left out) joined with line feeds, stripped, cut to `_OUTPUT_LIMIT`
+    characters and stripped again on the right. The text is never split into
+    a list: what comes before its first character that is not white space
+    is skipped, and reading stops once the cut is full.
+    """
+    found = _NOT_SPACE.search(text, 0, end)
+    if found is None:
+        return ""
+    shown: list[str] = []
+    size = 0
+    position = found.start()
+    for brk in _LINE_BREAKS.finditer(text, position, end):
+        piece = text[position : min(brk.start(), position + _OUTPUT_LIMIT - size)]
+        shown.append(piece)
+        size += len(piece)
+        if size >= _OUTPUT_LIMIT:
+            break
+        shown.append("\n")
+        size += 1
+        position = brk.end()
+    else:
+        shown.append(text[position : min(end, position + _OUTPUT_LIMIT - size)])
+    return "".join(shown)[:_OUTPUT_LIMIT].rstrip()
+
+
 def _input_failure(
     command: str, where: Mapping[str, object], text: str
 ) -> InputFailedError | None:
@@ -74,32 +120,38 @@ def _input_failure(
 
     The command prints nothing when it works, and ``echo`` prints the marker
     line, so success is exactly ``uiprobe-exit:0`` and one line feed, with
-    or without one CR before it. The output is split at line feeds, with one
-    CR removed from each line end; empty lines are kept. The last line must
-    be a marker whose status is 0 to 255 in canonical digits, followed by the
-    output's last line feed, or the reason is ``no_exit_status`` (text after
-    the last line feed is a cut reply). A nonzero status is ``exit_status``;
-    status 0 after any other line, an empty one included, is
-    ``unexpected_output``.
+    or without one CR before it. Otherwise the last line (one CR removed from
+    its end) must be a marker whose status is 0 to 255 in canonical digits,
+    followed by the output's last line feed, or the reason is
+    ``no_exit_status`` (text after the last line feed is a cut reply). A
+    nonzero status is ``exit_status``; status 0 after any other line, an empty
+    one included, is ``unexpected_output``.
+
+    Only the end of the output is read to judge it, and ``output`` is built
+    from at most its first `_OUTPUT_LIMIT` characters that are shown, so a
+    long reply costs no list with an entry per line.
     """
-    *complete, rest = text.split("\n")
-    lines = [line.removesuffix("\r") for line in complete]
+    if text in _INPUT_SUCCESS:
+        return None
     details: dict[str, object] = {"command": command, **where}
-    status = _input_status(lines[-1]) if lines and not rest else None
-    others = lines[:-1]
+    status = None
+    shown_end = len(text)
+    if text.endswith("\n"):
+        line_end = len(text) - 1
+        line_start = text.rfind("\n", 0, line_end) + 1
+        if line_end - line_start <= _MARKER_LINE_MAX:
+            status = _input_status(text[line_start:line_end].removesuffix("\r"))
+        if status is not None:
+            shown_end = line_start
     if status is None:
         reason = "no_exit_status"
-        others = [*lines, rest]
     elif status:
         reason = "exit_status"
         details["exit_status"] = status
-    elif others:
-        reason = "unexpected_output"
     else:
-        return None
+        reason = "unexpected_output"
     details["reason"] = reason
-    shown = "\n".join(line for line in others if line)
-    output = shown.strip()[:_OUTPUT_LIMIT].rstrip()
+    output = _shown_output(text, shown_end)
     if output:
         details["output"] = output
     messages = {

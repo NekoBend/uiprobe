@@ -12,6 +12,8 @@ success before, unless its test says it was refused before as well.
 
 from __future__ import annotations
 
+import tracemalloc
+
 import pytest
 
 from uiprobe.device.failure import _input_failure
@@ -142,3 +144,66 @@ def test_other_output_and_an_empty_line_keep_the_output_without_it():
         "reason": "unexpected_output",
         "output": "Usage: input\nmore",
     }
+
+
+@pytest.mark.parametrize("value", ["0", "1"])
+def test_a_second_cr_before_the_line_feed_is_no_exit_status(value):
+    # Refused before as well: only one CR is removed from the line end.
+    assert judged(f"uiprobe-exit:{value}\r\r\n") == {
+        "command": "tap",
+        "point": [1, 2],
+        "reason": "no_exit_status",
+        "output": f"uiprobe-exit:{value}",
+    }
+
+
+# Far more than a reply that is not split costs, and far less than a list with
+# an entry per line of the replies below (8 bytes or more per line).
+_MEMORY_LIMIT = 64 * 1024
+
+
+def _judged_with_peak(text: str) -> tuple[dict[str, object] | None, int]:
+    tracemalloc.start()
+    try:
+        details = judged(text)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    return details, peak
+
+
+@pytest.mark.parametrize(
+    ("text", "details"),
+    [
+        (
+            "\n" * (2 << 20) + "uiprobe-exit:0\n",
+            {"reason": "unexpected_output"},
+        ),
+        (
+            "\r\n" * (1 << 20) + "uiprobe-exit:0\r\n",
+            {"reason": "unexpected_output"},
+        ),
+        (
+            "\n" * (2 << 20) + "uiprobe-exit:7\n",
+            {"reason": "exit_status", "exit_status": 7},
+        ),
+        (
+            "\n" * (2 << 20) + "uiprobe-exit:0",
+            {"reason": "no_exit_status", "output": "uiprobe-exit:0"},
+        ),
+        (
+            "x\n" * (1 << 20) + "uiprobe-exit:0\n",
+            {"reason": "unexpected_output", "output": "x\n" * 99 + "x"},
+        ),
+        (
+            "y" * (2 << 20) + "\nuiprobe-exit:0\n",
+            {"reason": "unexpected_output", "output": "y" * 200},
+        ),
+    ],
+)
+def test_a_long_reply_is_judged_without_a_list_per_line(text, details):
+    # The adb transport accepts replies up to 64 MiB; the check reads only the
+    # end of the reply and at most the first 200 shown characters.
+    judged_details, peak = _judged_with_peak(text)
+    assert judged_details == {"command": "tap", "point": [1, 2], **details}
+    assert peak < _MEMORY_LIMIT

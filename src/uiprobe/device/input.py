@@ -618,8 +618,10 @@ class _InputMixin(_DeviceState):
         into a space, so a piece never contains ``%`` directly followed by
         ``s``: the text is split between them. Each piece is sent once, in
         order, as exactly ``input text <quoted piece>; echo uiprobe-exit:$?``,
-        and must report exit status 0 and print nothing else, or typing stops.
-        Exit status 0 does not prove that the text arrived.
+        and its output must be exactly the marker line ``uiprobe-exit:0`` and
+        one line feed (or CR and line feed), with no other line, not even an
+        empty one, or typing stops. Exit status 0 does not prove that the text
+        arrived.
 
         Raises:
             TypeError: `text` is not a str.

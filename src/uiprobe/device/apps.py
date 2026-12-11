@@ -106,11 +106,12 @@ class _AppsMixin(_DeviceState):
         PACKAGE; echo uiprobe-exit:$?`` is sent next. It stops the app for the
         current user only (without ``--user``, ``am force-stop`` stops it for
         every user, work profiles included), so the next launch starts a fresh
-        task; state the app has not saved is lost. It must report exit status
-        0 and print nothing else, not even an empty line, or nothing more is
-        sent. The launcher activity is then read again in
-        the same way, and the start uses that second read (the launcher can
-        change while the app stops); when it cannot be read, the start is not
+        task; state the app has not saved is lost. Its output must be exactly
+        the marker line ``uiprobe-exit:0`` and one line feed (or CR and line
+        feed), with no other line, not even an empty one, or nothing more is
+        sent. The launcher activity is then read again in the same way, and
+        the start uses that second read (the launcher can change while the app
+        stops); when it cannot be read, the start is not
         sent and the error says ``force_stopped`` (stopped, not started).
         Then exactly ``am start -W --user current -a
         android.intent.action.MAIN -c android.intent.category.LAUNCHER -n
