@@ -176,6 +176,7 @@ def crawl(
     _on_checked: Callable[[bool | None], None] | None = None,
     _next_names: Iterator[str] | None = None,
     _notify_device: bool = False,
+    _notify_desktop: bool = False,
 ) -> CrawlResult:
     """Crawl `package` on `device`, pressing what the guards allow, into `out`.
 
@@ -376,6 +377,7 @@ def crawl(
             on_checked=_on_checked,
             next_names=_next_names,
             notify_device=_notify_device,
+            notify_desktop=_notify_desktop,
         )
     finally:
         device.set_pin_watch(caller_watch)
@@ -401,6 +403,7 @@ def _crawl_on(
     on_checked: Callable[[bool | None], None] | None,
     next_names: Iterator[str] | None,
     notify_device: bool,
+    notify_desktop: bool,
 ) -> CrawlResult:
     """`crawl` after its arguments were checked: pin, check, run."""
     forget_displays(device)  # several displays seen count within one run
@@ -463,6 +466,7 @@ def _crawl_on(
         ),
         next_names=next_names,
         notify_device=notify_device,
+        notify_desktop=notify_desktop,
     )
     try:
         run = _Run(

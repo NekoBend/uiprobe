@@ -558,6 +558,35 @@ The vibration is the one request of `uiprobe vibrate` above, sent once and never
 
 As for `uiprobe vibrate`, a vibration that was sent does not prove that the device vibrated. `crawl_run()` from Python never vibrates (see [Python API](python.md)).
 
+#### A desktop notification
+
+`--notify-desktop`, or `[notify] desktop = true` in the settings file, also shows one notification on this computer, after the line and after the vibration (when that is on too), and before the result; only for the four stop reasons above. It is off by default, `--no-notify-desktop` turns it off for one run (both together are a usage error), and only a pressing run takes the two options. Without it no program is started. The plan says which it is:
+
+```console
+notify: ring the terminal and show a desktop notification when a person is needed
+notify: ring the terminal, show a desktop notification and vibrate the device once (500 ms) when a person is needed
+```
+
+The notification has the title `uiprobe` and the text `the crawl stopped and needs a person: WORDS`, with the words of the table above. Nothing else goes into it: no package, serial, path or text of the app, because a notification shows over other windows, can show on a locked screen and stays in the system's notification history. uiprobe starts the system's own tool once, with an argument list and never through a shell, with the environment of uiprobe, no input, its output thrown away, and 10 seconds to finish; nothing is retried and nothing is sent to the device:
+
+| System | Tool | Arguments |
+| --- | --- | --- |
+| Linux | `notify-send`, the first one in an absolute folder of `PATH` (an empty or relative entry such as `.` is skipped) | `notify-send -- uiprobe TEXT` |
+| macOS | `/usr/bin/osascript` | `osascript -e 'on run argv' -e 'display notification (item 2 of argv) with title (item 1 of argv)' -e 'end run' uiprobe TEXT`: the title and the text are the script's arguments, never script text |
+| Windows | Windows PowerShell 5.1, `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe` | `powershell.exe -NoProfile -NonInteractive -Command SCRIPT`, where SCRIPT is a fixed script that shows a toast through `Windows.UI.Notifications` (template `ToastText02`) with the AppUserModelID of Windows PowerShell's own Start menu entry, `{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe`, so uiprobe registers nothing. The title and the text are read from the variables `UIPROBE_NOTIFY_TITLE` and `UIPROBE_NOTIFY_TEXT`, set only in that program's environment, so the text is never put into the command line |
+
+**None of the three forms has been tried on a real desktop.** They are written from the tools' documentation as remembered; whether each shows a notification (for example whether the toast appears with that AppUserModelID) is not known yet. The tool's exit status is all uiprobe sees: an exit status of 0 does not prove that a notification appeared.
+
+When no notification was shown, one note follows on stderr, TOOL being `notify-send`, `osascript` or `powershell.exe`; the exit code stays what the run gives (0):
+
+| Note | When |
+| --- | --- |
+| `note: no desktop notification was shown (TOOL was not found)` | The tool is not there (on Windows also when `SystemRoot` is not set). Nothing was started. |
+| `note: no desktop notification was shown (TOOL failed)` | The tool could not be started, or ended with an exit status other than 0. |
+| `note: no desktop notification was shown (TOOL did not finish within 10 seconds)` | It was stopped after 10 seconds. |
+| `note: no desktop notification was shown (no desktop notification tool on this system)` | Any system but Linux, macOS and Windows. Nothing was started. |
+| `note: the desktop notification was stopped by Ctrl+C` | Ctrl+C while the tool ran: it is stopped, the result is still printed and the exit code stays 0, as for the vibration. |
+
 ## Diagnosing the tap window check
 
 `uiprobe diagnose tap-window` tells why the crawl's tap window check (see [Crawling from Python](python.md#crawling-from-python-alpha)) cannot read a device, in a report you can share: by default it holds no text or number of the device's output at all, only what uiprobe's reader concluded and lengths. Use it when `uiprobe crawl --press` refuses taps with `cover_unknown` and the run folder's end line has `details.rule`: a rule identifies a refusal of the window list reader. Each end line has its own `details`; the crawl's note at the end of the run looks at the run's first `cover_unknown` only, and suggests this command when that one has a rule. In a run folder written by this version, a `cover_unknown` without `details.rule` was not made by the reader (older versions record no rule at all, so there it says nothing): either an earlier check of the gate refused (such as `rotation` from the gate's own dump, or `target_uid`), or the list read and the point check refused later (`no_window`, `portal`); this command can then rightly say `readable`.

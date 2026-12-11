@@ -570,6 +570,7 @@ class RunWriter:
         next_names: Iterator[str] | None = None,
         on_unreadable_screen: str | None = None,
         notify_device: bool = False,
+        notify_desktop: bool = False,
     ) -> RunWriter:
         """Make the run folder `out` and write ``run-start.json`` into it.
 
@@ -617,7 +618,9 @@ class RunWriter:
         read, as every run did before the setting existed. `notify_device`
         True is written as ``notify_device: true`` (``uiprobe crawl --press
         --notify-device``: the device may get one vibration after the run
-        ends, when it needs a person); False writes nothing.
+        ends, when it needs a person); False writes nothing. `notify_desktop`
+        True is written as ``notify_desktop: true`` (``--notify-desktop``: a
+        desktop notification may show on the PC then); False writes nothing.
 
         Before anything is made, `out` gets the checks of
         `uiprobe.pngfile.check_new_path`: it must not be empty, hold a null
@@ -664,6 +667,9 @@ class RunWriter:
         if not isinstance(notify_device, bool):
             msg = "notify_device must be a bool"
             raise TypeError(msg)
+        if not isinstance(notify_desktop, bool):
+            msg = "notify_desktop must be a bool"
+            raise TypeError(msg)
         also = _check_texts("also_target", also_target)
         words = _check_texts("deny_words", deny_words)
         exceptions = _check_texts("deny_exceptions", deny_exceptions)
@@ -706,6 +712,8 @@ class RunWriter:
             record["on_unreadable_screen"] = on_unreadable_screen
         if notify_device:
             record["notify_device"] = True
+        if notify_desktop:
+            record["notify_desktop"] = True
         if scrolls_per_screen is not None:
             record["scroll_lists"] = True
             record["scrolls_per_screen"] = _check_number(

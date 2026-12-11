@@ -64,6 +64,8 @@ def _press_only(args: argparse.Namespace) -> list[tuple[str, bool]]:
         ("--no-scroll", args.no_scroll),
         ("--notify-device", args.notify_device),
         ("--no-notify-device", args.no_notify_device),
+        ("--notify-desktop", args.notify_desktop),
+        ("--no-notify-desktop", args.no_notify_desktop),
         ("--no-tap-window-check", args.no_tap_window_check),
         ("--no-restart", args.no_restart),
         ("--no-record-text", args.no_record_text),
@@ -797,6 +799,23 @@ def _add_press_options(crawl: argparse.ArgumentParser) -> None:
         help=(
             "when pressing: send no vibration for this run, whatever the"
             " settings file says"
+        ),
+    )
+    crawl.add_argument(
+        "--notify-desktop",
+        action="store_true",
+        help=(
+            "when pressing: also show a desktop notification (notify-send,"
+            " osascript or PowerShell) when the run stops and needs a person,"
+            " for this run, whatever the settings file says (off by default)"
+        ),
+    )
+    crawl.add_argument(
+        "--no-notify-desktop",
+        action="store_true",
+        help=(
+            "when pressing: show no desktop notification for this run, whatever"
+            " the settings file says"
         ),
     )
     crawl.add_argument(
