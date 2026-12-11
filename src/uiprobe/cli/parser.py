@@ -238,14 +238,14 @@ def _add_launch_parser(add_parser: Callable[..., _Parser]) -> None:
         help="start an app and wait until it is in front",
         description=(
             "Start the app PACKAGE through its launcher activity (read with"
-            " cmd package resolve-activity, started with am start -W) and wait"
-            " until it is the foreground app. With --restart the app is"
-            " stopped first (am force-stop), so it starts a fresh task; state"
-            " it has not saved is lost. It starts the app on whatever device is"
-            " selected. Exit 15 (launch_failed) when the launcher activity"
-            " cannot be read (nothing is started then), the stop of --restart"
-            " fails, am start does not report success, or the app is not in"
-            " front within the timeout."
+            " cmd package resolve-activity, started with am start -W --user"
+            " current) and wait until it is the foreground app. With --restart"
+            " the app is stopped first (am force-stop --user current), so it"
+            " starts a fresh task; state it has not saved is lost. It starts"
+            " the app on whatever device is selected. Exit 15 (launch_failed)"
+            " when the launcher activity cannot be read (nothing is started"
+            " then), the stop of --restart fails, am start does not report"
+            " success, or the app is not in front within the timeout."
         ),
     )
     _add_common_options(launch, in_command=True)
@@ -775,7 +775,7 @@ def _add_press_options(crawl: argparse.ArgumentParser) -> None:
             "when pressing: do not force-stop the app first; its launcher"
             " activity is still started, and some apps then go back to their"
             " first screen (by default the app is stopped first with am"
-            " force-stop; what it had not saved is lost)"
+            " force-stop --user current; what it had not saved is lost)"
         ),
     )
     crawl.add_argument(

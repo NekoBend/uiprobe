@@ -44,7 +44,8 @@ MULTIPLE_DISPLAYS_WARNING: Final = (
 LAUNCH_POLL_INTERVAL: Final = 0.5
 
 
-# An app is started with ``am start -W`` of its launcher activity, read first
+# An app is started with ``am start -W --user current`` of its launcher
+# activity, read first
 # with ``cmd package resolve-activity --brief``. ``monkey -p PACKAGE -c
 # android.intent.category.LAUNCHER 1`` is not used: it switched the system
 # setting accelerometer_rotation (auto-rotate) from 0 to 1 on a Samsung API 36
@@ -101,20 +102,22 @@ class _AppsMixin(_DeviceState):
         happened to the pin during it (`pin_epoch` moved) nothing more is sent
         (`DeviceNotFoundError` with ``pin_not_proven``). When the activity
         cannot be read, nothing is sent that changes the device.
-        With ``restart=True`` the command ``am force-stop PACKAGE; echo
-        uiprobe-exit:$?`` is sent next. It stops the app, so the next launch
-        starts a fresh task; state the app has not saved is lost. It must
-        report exit status 0 and print nothing else (empty lines are ignored),
-        or nothing more is sent. The launcher activity is then read again in
+        With ``restart=True`` the command ``am force-stop --user current
+        PACKAGE; echo uiprobe-exit:$?`` is sent next. It stops the app for the
+        current user only (without ``--user``, ``am force-stop`` stops it for
+        every user, work profiles included), so the next launch starts a fresh
+        task; state the app has not saved is lost. It must report exit status
+        0 and print nothing else (empty lines are ignored), or nothing more is
+        sent. The launcher activity is then read again in
         the same way, and the start uses that second read (the launcher can
         change while the app stops); when it cannot be read, the start is not
         sent and the error says ``force_stopped`` (stopped, not started).
-        Then exactly ``am start -W -a android.intent.action.MAIN -c
-        android.intent.category.LAUNCHER -n PACKAGE/CLASS; echo
-        uiprobe-exit:$?`` is sent. It succeeds only when no line holds a
-        control character (after one CR at its end is cut), no line starts
-        with ``Error``, the exit status is 0, and the other lines are, each
-        at most once: exactly one ``Starting: Intent {
+        Then exactly ``am start -W --user current -a
+        android.intent.action.MAIN -c android.intent.category.LAUNCHER -n
+        PACKAGE/CLASS; echo uiprobe-exit:$?`` is sent. It succeeds only when
+        no line holds a control character (after one CR at its end is cut),
+        no line starts with ``Error``, the exit status is 0, and the other
+        lines are, each at most once: exactly one ``Starting: Intent {
         act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER]
         cmp=PACKAGE/CLASS }`` naming the component sent (short or full
         spelling), one of the two ``Warning:`` lines seen when the app was
@@ -170,7 +173,8 @@ class _AppsMixin(_DeviceState):
                 cut to 200 characters and escaped; nothing was sent, or, with
                 ``force_stopped`` True, the read after the force-stop failed:
                 the app was stopped and not started),
-                ``stop_failed`` (``am force-stop`` did not report success;
+                ``stop_failed`` (``am force-stop --user current`` did not
+                report success;
                 ``exit_status`` when it reported a status other than 0,
                 ``output`` when it printed something else, escaped; with no
                 status and no output neither is set; the start was not sent),
@@ -185,11 +189,12 @@ class _AppsMixin(_DeviceState):
                 described above), these three with ``output``, the
                 line at fault or else the first line that is not blank, cut to
                 200 characters and escaped, ``start_timeout`` (the reply of
-                ``am start -W`` did not come: it was silent for ``timeout``
-                seconds, the read timeout used) or ``not_in_front`` (the app
-                was not the foreground app in time; ``foreground`` is the last
-                package seen (escaped; past 1000 characters cut and ended with
-                ``...``), or None, and ``timeout`` the limit). After
+                ``am start -W --user current`` did not come: it was silent
+                for ``timeout`` seconds, the read timeout used) or
+                ``not_in_front`` (the app was not the foreground app in time;
+                ``foreground`` is the last package seen (escaped; past 1000
+                characters cut and ended with ``...``), or None, and
+                ``timeout`` the limit). After
                 ``start_failed``, ``other_activity``, ``unexpected_output``,
                 ``start_timeout`` and ``not_in_front`` the app may still have
                 started.
@@ -451,7 +456,8 @@ class _AppsMixin(_DeviceState):
         force_stopped: bool,
         dispatch: _Dispatch | None = None,
     ) -> LaunchFailedError | None:
-        """Send ``am start -W`` of `activity` once and require it to succeed.
+        """Send ``am start -W --user current`` of `activity` once; require
+        success.
 
         Return the ``other_activity`` error, not raised, when a reply that is
         a success in every other way named an activity of another app: the
@@ -462,6 +468,8 @@ class _AppsMixin(_DeviceState):
                 "am",
                 "start",
                 "-W",
+                "--user",
+                "current",
                 "-a",
                 MAIN_ACTION,
                 "-c",
@@ -493,8 +501,8 @@ class _AppsMixin(_DeviceState):
             # The request failed, so the pin was already doubted.
             details.update(reason="start_timeout", timeout=wait)
             msg = (
-                f"the reply of am start -W for {package} did not come within"
-                f" {wait:g} seconds; whether the app started is unknown"
+                f"the reply of am start -W --user current for {package} did not"
+                f" come within {wait:g} seconds; whether the app started is unknown"
             )
             raise LaunchFailedError(msg, details=details) from None
         failure = _start_failure(output, package, activity)
@@ -518,7 +526,7 @@ class _AppsMixin(_DeviceState):
         _send_by: float | None = None,
         _epoch: int | None = None,
     ) -> None:
-        """Send ``am force-stop PACKAGE`` once and require it to report success.
+        """Send ``am force-stop --user current PACKAGE`` once; require success.
 
         It is the first half of ``launch(package, restart=True)``, for a caller
         that wants to decide between the stop and the start. State the app has
@@ -544,7 +552,8 @@ class _AppsMixin(_DeviceState):
 
     def _force_stop(self, package: str, dispatch: _Dispatch | None = None) -> None:
         stop = self._shell_text(
-            quote_args("am", "force-stop", package) + _EXIT_SUFFIX, dispatch=dispatch
+            quote_args("am", "force-stop", "--user", "current", package) + _EXIT_SUFFIX,
+            dispatch=dispatch,
         )
         failure = _input_failure("force-stop", {}, stop)
         if failure is None:
@@ -557,8 +566,8 @@ class _AppsMixin(_DeviceState):
         if isinstance(output, str):
             details["output"] = _escaped(output)
         msg = (
-            f"am force-stop {package} did not report success, so the app was not"
-            " launched"
+            f"am force-stop --user current {package} did not report success, so"
+            " the app was not launched"
         )
         raise LaunchFailedError(msg, details=details)
 
