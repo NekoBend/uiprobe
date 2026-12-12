@@ -44,6 +44,13 @@ NOT_SENT_NOTE = (
 )
 
 
+def person_line(words: str) -> str:
+    return (
+        f"uiprobe: the crawl stopped and needs a person: {words};"
+        " fix the device, then start a new run"
+    )
+
+
 def _starts(out: Path) -> list[dict[str, Any]]:
     return [
         r
@@ -82,7 +89,8 @@ def test_by_default_an_unreadable_screen_ends_the_run_as_before(
     assert "on_unreadable_screen" not in start
     assert all("unreadable_screen" not in s for s in _starts(out))
     assert (result.unreadable_screens, result.unreadable_relaunches) == (0, 0)
-    assert not [n for n in _summary_notes(out) if "could not be read" in n]
+    # No note about a restart: only the line that says a person is needed.
+    assert _summary_notes(out) == [person_line("the screen could not be read")]
     skipped = (out / "skipped.jsonl").read_text(encoding="utf-8")
     assert "unreadable_next_screen" not in skipped
 
@@ -164,6 +172,7 @@ def test_a_refused_recovery_relaunch_ends_the_run_with_its_note(
     assert _summary_notes(out) == [
         NOT_SENT_NOTE,
         "relaunch on a screen that could not be read was not sent: changed_before_send",
+        person_line("an app restart was refused at the last check"),
     ]
     assert read_tree(out).warnings == []
 
@@ -499,6 +508,9 @@ def test_a_recovery_taken_back_at_dispatch_is_not_counted(
     # counted for it
     assert result.stop_reason == "dump_failed_repeatedly"
     assert result.unreadable_screens == 0
+    # The stop followed a reconnect: the command sends no vibration for it.
+    assert result.stop_after_reconnect is True
+    assert result.needs_person == "the screen could not be read"
 
 
 # -- the streak is bound to the window; the restart's records --------------------------

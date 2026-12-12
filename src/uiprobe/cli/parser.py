@@ -62,6 +62,8 @@ def _press_only(args: argparse.Namespace) -> list[tuple[str, bool]]:
         ("--on-unreadable-screen", args.on_unreadable_screen is not None),
         ("--scroll", args.scroll),
         ("--no-scroll", args.no_scroll),
+        ("--notify-device", args.notify_device),
+        ("--no-notify-device", args.no_notify_device),
         ("--no-tap-window-check", args.no_tap_window_check),
         ("--no-restart", args.no_restart),
         ("--no-record-text", args.no_record_text),
@@ -777,6 +779,23 @@ def _add_press_options(crawl: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "when pressing: send no mouse wheel input for this run, whatever the"
+            " settings file says"
+        ),
+    )
+    crawl.add_argument(
+        "--notify-device",
+        action="store_true",
+        help=(
+            "when pressing: make the device vibrate once (500 ms) when the run"
+            " stops and needs a person, for this run, whatever the settings file"
+            " says (off by default)"
+        ),
+    )
+    crawl.add_argument(
+        "--no-notify-device",
+        action="store_true",
+        help=(
+            "when pressing: send no vibration for this run, whatever the"
             " settings file says"
         ),
     )
