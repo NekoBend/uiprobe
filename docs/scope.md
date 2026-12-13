@@ -66,7 +66,7 @@ What it does not press:
 - Confirm buttons (`[confirm] words`: "OK", "Yes", "Allow", ...) when a deny word is anywhere on the screen, and the positive button of a dialog (`refuse_dialog_confirm`, default `true`).
 - Every element of a screen that holds an irreversibility phrase (`[irreversible] phrases`: "cannot be undone", `元に戻せません`, ...), while `refuse_irreversible_screens` is `true` (the default).
 - By default, switches, checkboxes and radio buttons and rows that hold one (`skip_toggles`), and sliders and rows that hold one (`skip_sliders`), because a tap changes a value.
-- Text fields and password fields, always: no setting turns this off. The crawl never types: it sends only taps, BACK, the app's start and stop, and, if you ask, wheel scrolls.
+- Text fields and password fields, always: no setting turns this off. The crawl never types: it sends only taps, BACK, the app's start and stop, and, if you ask, wheel scrolls and one vibration after the run (`--notify-device`).
 - By default, elements with no label (`tap_unlabeled`, `--tap-unlabeled`), elements whose label is only a number (`skip_number_only`) and toolbar up buttons (`skip_navigate_up`). Disabled elements, covered elements and permission dialogs are not pressed either.
 
 When it sends BACK:

@@ -49,6 +49,11 @@ def here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+PERSON_LINE = (
+    "uiprobe: the crawl stopped and needs a person: {};"
+    " fix the device, then start a new run\n"
+)
+
 NOT_PRESSING = (
     "is used only when the crawl presses: add --press, or set press = true in"
     f" the settings file {SETTINGS_FILE}"
@@ -88,9 +93,10 @@ def test_press_runs_a_short_crawl_on_an_emulator(fake_adb, android, capsys, tmp_
         " (--no-restart skips the force-stop)"
     )
     assert lines[8] == "scroll lists with the mouse wheel: no"
-    assert lines[9].startswith("stopped: ")
+    assert lines[9] == "notify: ring the terminal when a person is needed"
+    assert lines[10].startswith("stopped: ")
     assert any(line.startswith("actions: ") for line in lines)
-    assert f"run folder: {out}" in lines[10:]
+    assert f"run folder: {out}" in lines[11:]
     assert [i for i in android.inputs if i.kind == "tap"]
     begin = json.loads((out / "run-start.json").read_bytes())
     assert begin["limits"] == {"depth": 5, "actions": 300, "minutes": 30}
@@ -655,7 +661,9 @@ def test_a_relaunch_limit_on_another_app_points_to_back(
     code, text, err = press(
         capsys, fake_adb, "--press", "--out", str(tmp_path / "r"), "--quiet"
     )
-    assert (code, err) == (0, "")  # the stop reason and exit code are unchanged
+    # The stop reason and exit code are unchanged; --quiet keeps the line that
+    # says a person is needed.
+    assert (code, err) == (0, PERSON_LINE.format("another app stayed in front"))
     assert "stopped: relaunch_limit" in text
     [note] = [line for line in text.splitlines() if "--back-on-other-screens" in line]
     assert note.startswith("note: ")

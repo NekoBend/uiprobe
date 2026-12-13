@@ -482,7 +482,7 @@ def _runs_dir_parent(args: argparse.Namespace, runs_dir: str, shown_file: str) -
     return parent
 
 
-def _crawl_policy(args: argparse.Namespace) -> _CrawlSetup:
+def _crawl_policy(args: argparse.Namespace) -> _CrawlSetup:  # noqa: PLR0912 - one check per option that the file cannot decide
     """Check the crawl options, read the settings, decide whether it presses.
 
     A run presses when --press is given, or when the settings file says
@@ -499,6 +499,9 @@ def _crawl_policy(args: argparse.Namespace) -> _CrawlSetup:
         raise _UsageError(msg)
     if args.scroll and args.no_scroll:
         msg = "--scroll and --no-scroll cannot be combined"
+        raise _UsageError(msg)
+    if args.notify_device and args.no_notify_device:
+        msg = "--notify-device and --no-notify-device cannot be combined"
         raise _UsageError(msg)
     # A plain str, whatever the subclass (as crawl_run does), for the check,
     # the run folder's name and the run itself.

@@ -28,6 +28,7 @@ from uiprobe.crawl_driver.helpers import (
     _seconds,
     row_part_notes,
 )
+from uiprobe.crawl_driver.person import needs_person, needs_person_line
 from uiprobe.crawl_driver.run import _Run
 from uiprobe.crawl_preview import check_package
 from uiprobe.device import PIN_WAIT_STOPPED, _monotonic, forget_displays
@@ -81,7 +82,13 @@ class CrawlResult:
     app so ends with ``unreadable_restarted``. ``failed_dumps`` names the
     kinds of the failed dumps since a screen was last read (``ids``,
     ``malformed``, ``missing``, ``timeout``), sorted; empty when the last read
-    worked.
+    worked. ``needs_person`` says in words why the run needs a person before a
+    new run can start (``keyboard_stuck``, ``relaunch_limit``,
+    ``dump_failed_repeatedly`` and ``not_sent``; ``summary.txt`` has it as a
+    note), and is None for every other stop reason. ``stop_after_reconnect``
+    is True when the stop followed a reconnect: the start of the app, or the
+    restart for a screen that could not be read, was not sent because the
+    device had to be proven again.
     """
 
     out: Path
@@ -102,6 +109,8 @@ class CrawlResult:
     unreadable_screens: int = 0
     unreadable_relaunches: int = 0
     failed_dumps: tuple[str, ...] = ()
+    needs_person: str | None = None
+    stop_after_reconnect: bool = False
 
 
 def _check_flag(name: str, value: object) -> None:
@@ -166,6 +175,7 @@ def crawl(
     on_progress: Callable[[Progress], None] | None = None,
     _on_checked: Callable[[bool | None], None] | None = None,
     _next_names: Iterator[str] | None = None,
+    _notify_device: bool = False,
 ) -> CrawlResult:
     """Crawl `package` on `device`, pressing what the guards allow, into `out`.
 
@@ -365,6 +375,7 @@ def crawl(
             on_progress=on_progress,
             on_checked=_on_checked,
             next_names=_next_names,
+            notify_device=_notify_device,
         )
     finally:
         device.set_pin_watch(caller_watch)
@@ -389,6 +400,7 @@ def _crawl_on(
     on_progress: Callable[[Progress], None] | None,
     on_checked: Callable[[bool | None], None] | None,
     next_names: Iterator[str] | None,
+    notify_device: bool,
 ) -> CrawlResult:
     """`crawl` after its arguments were checked: pin, check, run."""
     forget_displays(device)  # several displays seen count within one run
@@ -450,6 +462,7 @@ def _crawl_on(
             else policy.on_unreadable_screen
         ),
         next_names=next_names,
+        notify_device=notify_device,
     )
     try:
         run = _Run(
@@ -605,6 +618,9 @@ def _end(
     )
     if error_code is not None:
         notes.append(f"error: {error_code}")
+    words = _needs_person(run, reason)
+    if words is not None:
+        notes.append(needs_person_line(words))
     try:
         with writer.critical():
             writer.finish(
@@ -619,6 +635,15 @@ def _end(
             raise
         return False
     return True
+
+
+def _needs_person(run: _Run, reason: str) -> str | None:
+    return needs_person(
+        reason,
+        refused=run.stop_refused,
+        front=run.last_foreground,
+        own={run.package, *run.also},
+    )
 
 
 def _ranked(counts: dict[str, int]) -> tuple[tuple[str, int], ...]:
@@ -647,4 +672,6 @@ def _result(run: _Run, writer: RunWriter, reason: str) -> CrawlResult:
         unreadable_screens=run.unreadable_screens,
         unreadable_relaunches=run.unreadable_relaunches,
         failed_dumps=tuple(sorted(run.failed_dumps)),
+        needs_person=_needs_person(run, reason),
+        stop_after_reconnect=run.stop_after_reconnect,
     )

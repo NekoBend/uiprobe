@@ -30,9 +30,20 @@ from uiprobe.cli.parser import (
 from uiprobe.crawl import Limits
 from uiprobe.crawl_driver import CrawlResult, _check_device, row_part_notes
 from uiprobe.crawl_driver import crawl as crawl_run
+from uiprobe.crawl_driver.person import needs_person_line
 from uiprobe.crawl_preview import preview as make_preview
-from uiprobe.device import PIN_WAIT_STOPPED, Device
-from uiprobe.errors import INTERRUPTED, NotEmulatorError, UiprobeError
+from uiprobe.device import (
+    DEFAULT_VIBRATE_MS,
+    PIN_NOT_PROVEN,
+    PIN_WAIT_STOPPED,
+    Device,
+)
+from uiprobe.errors import (
+    INTERRUPTED,
+    DeviceNotFoundError,
+    NotEmulatorError,
+    UiprobeError,
+)
 from uiprobe.settings import (
     _DEFAULT_SCROLL_AMOUNT,
     _DEFAULT_SCROLL_INCIDENTS,
@@ -61,6 +72,9 @@ _ScrollSource = Literal["option", "file", "default"]
 # Where the action on a screen that cannot be read came from (the
 # "on_unreadable_screen_source" values).
 _UnreadableSource = Literal["option", "file", "default"]
+# Where the vibration when a person is needed came from (the
+# "notify_device_source" values).
+_NotifySource = Literal["option", "file", "default"]
 
 
 def _cmd_crawl(args: argparse.Namespace) -> int:
@@ -181,6 +195,23 @@ def _press_scroll(
     if args.no_scroll:
         return False, "option"
     if policy.scroll_lists:
+        return True, "file"
+    return False, "default"
+
+
+def _press_notify(
+    args: argparse.Namespace, settings: Settings
+) -> tuple[bool, _NotifySource]:
+    """Whether the device vibrates once when the run needs a person, and why.
+
+    An option decides when given (the parser refuses both together), else the
+    settings file's ``[notify] device``, else off.
+    """
+    if args.notify_device:
+        return True, "option"
+    if args.no_notify_device:
+        return False, "option"
+    if settings.notify_device:
         return True, "file"
     return False, "default"
 
@@ -333,6 +364,7 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
     back, back_source = _press_back(args, setup.policy)
     scroll, scroll_source = _press_scroll(args, setup.policy)
     unreadable, unreadable_source = _press_unreadable(args, setup.policy)
+    notify, notify_source = _press_notify(args, setup.settings)
     policy = replace(
         setup.policy,
         back_on_other_screens=back,
@@ -409,6 +441,8 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
         "scrolls_per_screen": limits.scrolls_per_screen,
         "scroll_amount": limits.scroll_amount,
         "scroll_incidents": limits.scroll_incidents,
+        "notify_device": notify,
+        "notify_device_source": notify_source,
     }
     # The plan is out (and flushed) before the first request that changes the
     # device; with --json it goes to stderr, so stdout stays one JSON document.
@@ -447,6 +481,7 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
             on_progress=None if args.quiet else _ProgressPrinter(sys.stderr),
             _on_checked=show_plan,
             _next_names=setup.next_names,
+            _notify_device=notify,
         )
     except KeyboardInterrupt as exc:
         # crawl_run wrote run.json with "interrupted" when it still could.
@@ -481,6 +516,12 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
         if _made_by_this_run(exc):
             hidden.details["out"] = made_out()
         raise hidden from None
+    if result.needs_person is not None:
+        _stderr_line(needs_person_line(result.needs_person), bell=True)
+        if notify:
+            note = _vibrate_note(device, result, emulator=not args.allow_real_device)
+            if note is not None:
+                _stderr_line(note)
     moves = result.repins  # as run.json counts them
     hints = _press_hints(
         result,
@@ -498,6 +539,67 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
             )
         )
     return 0
+
+
+def _stderr_line(text: str, *, bell: bool = False) -> None:
+    """Print `text` on stderr, after a BEL when `bell` and stderr is a
+    terminal. Best effort: a closed or broken stderr loses the line, not the
+    result."""
+    stream = sys.stderr
+    if stream is None:
+        return
+    with contextlib.suppress(OSError, ValueError):
+        _emit(("\a" if bell and stream.isatty() else "") + text, stream=stream)
+        _flush(stream)
+
+
+# Why `Device.vibrate` ran no command, by its reason, as the note says it;
+# any other failure is "the command failed".
+_NO_VIBRATION: Final = {
+    "unsupported_api_level": "no shell command on this Android version",
+    "duration_over_limit": "this Android version allows at most 200 ms",
+}
+
+
+# Why nothing was sent when the device of the run could not be proven.
+_PIN_IN_DOUBT: Final = "it could not be proven to be the device of this run"
+
+
+def _vibrate_note(device: Device, result: CrawlResult, *, emulator: bool) -> str | None:
+    """Make the device of the run vibrate once, for a run that needs a person;
+    return the note when it did not, None when the command reported success.
+
+    Nothing is sent when the run's stop followed a reconnect. Otherwise the
+    device is proven as the crawl proves it before a tap (`Device.check_pin`:
+    the identity read again through the pin, its boot id included, and with
+    `emulator` an emulator); when that proof fails or cannot be made, nothing
+    is sent. `Device.vibrate` then holds the request to the rule of an input:
+    it goes out only on the proven transport. Ctrl+C during the request ends
+    only the vibration: the run has ended and its result is still printed.
+    """
+    pin_note = f"note: the device could not be made to vibrate ({_PIN_IN_DOUBT})"
+    if result.stop_after_reconnect:
+        return pin_note
+    try:
+        device.check_pin(emulator=emulator)
+    except (UiprobeError, KeyboardInterrupt):
+        return pin_note
+    why = _PIN_IN_DOUBT
+    try:
+        device.vibrate(DEFAULT_VIBRATE_MS)
+    except KeyboardInterrupt:
+        return (
+            "note: the vibration request was stopped by Ctrl+C;"
+            " the device may have vibrated"
+        )
+    except DeviceNotFoundError as exc:
+        if exc.details.get("reason") not in (PIN_NOT_PROVEN, "device_changed"):
+            why = "the command failed"
+    except UiprobeError as exc:
+        why = _NO_VIBRATION.get(str(exc.details.get("reason")), "the command failed")
+    else:
+        return None
+    return f"note: the device could not be made to vibrate ({why})"
 
 
 _DEVICE_TEXT_HIDDEN: Final = "(device text not shown: record_text = false)"
@@ -611,6 +713,7 @@ def _press_plan_text(plan: dict[str, object], *, settings: str) -> str:
             *_also_target_plan(plan),
             *_except_phrases_plan(plan),
             *_press_scroll_text(plan),
+            *_notify_plan_text(plan),
             *_row_part_text(plan),
             *(
                 []
@@ -709,6 +812,19 @@ def _press_scroll_text(plan: dict[str, object]) -> list[str]:
     else:
         answer = "no"
     return [f"scroll lists with the mouse wheel: {answer}"]
+
+
+def _notify_plan_text(plan: dict[str, object]) -> list[str]:
+    """The plan line about what happens when the run needs a person (none
+    for a plan without the key)."""
+    if "notify_device" not in plan:
+        return []
+    if plan["notify_device"]:
+        return [
+            "notify: ring the terminal and vibrate the device once"
+            f" ({DEFAULT_VIBRATE_MS} ms) when a person is needed"
+        ]
+    return ["notify: ring the terminal when a person is needed"]
 
 
 def _press_because_text(plan: dict[str, object], settings: str) -> str:
@@ -954,5 +1070,6 @@ def _press_json(
                 }
             }
         ),
+        "needs_person": result.needs_person,
         "notes": hints,
     }
