@@ -5,8 +5,6 @@ from __future__ import annotations
 from typing import Final
 
 from uiprobe.adb import quote_args
-from uiprobe.also_target import HOME_COMMAND
-from uiprobe.crawl_preview import check_package
 from uiprobe.device.displays import parse_active_display
 from uiprobe.device.failure import _EXIT_SUFFIX, _escaped, _escaped_line, _input_failure
 from uiprobe.device.launch import (
@@ -18,7 +16,7 @@ from uiprobe.device.launch import (
     _start_failure,
 )
 from uiprobe.device.select import PIN_NOT_PROVEN, _Dispatch, _dispatch
-from uiprobe.device.state import _DeviceState
+from uiprobe.device.sendstate import _SendState
 from uiprobe.errors import (
     AdbError,
     DeviceNotFoundError,
@@ -26,9 +24,19 @@ from uiprobe.errors import (
     ScreenshotFailedError,
     UiprobeError,
 )
+from uiprobe.packagename import check_package
 from uiprobe.pngfile import check_png
 
 DEFAULT_LAUNCH_TIMEOUT: Final = 10.0
+
+
+# The read-only command that names the device's home activity (``pkg/.Activity``
+# on its last line); sent through the shell path of `Device`, once at the start
+# of a run that lists a package.
+HOME_COMMAND: Final = (
+    "cmd package resolve-activity --brief"
+    " -a android.intent.action.MAIN -c android.intent.category.HOME"
+)
 
 
 # The first line `screencap` prints, as text before the image, on a device with
@@ -74,7 +82,7 @@ def _png_error(data: bytes) -> ValueError | None:
     return None
 
 
-class _AppsMixin(_DeviceState):
+class _AppsMixin(_SendState):
     """Starting and stopping apps, and screenshots."""
 
     def launch(

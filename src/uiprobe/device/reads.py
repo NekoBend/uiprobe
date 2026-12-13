@@ -9,13 +9,13 @@ from datetime import UTC, datetime
 from typing import Final
 
 from uiprobe.adb import ascii_int, quote_args
-from uiprobe.crawl_preview import check_package
 from uiprobe.device.focus import _read_input_shown, _several_displays
 from uiprobe.device.parse import _activity_name, _parse_wm_size
 from uiprobe.device.select import _OPTIONAL_ERRORS
 from uiprobe.device.state import _DeviceState
 from uiprobe.errors import AdbError, DumpError, UiprobeError
 from uiprobe.model import Screen, parse_uiautomator_dump
+from uiprobe.packagename import check_package
 from uiprobe.packageuid import PackageUid, parse_package_uid
 
 

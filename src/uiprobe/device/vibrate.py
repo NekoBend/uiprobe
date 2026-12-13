@@ -41,7 +41,8 @@ from uiprobe.device.failure import (
     _OUTPUT_LIMIT,
     EXIT_MARKER,
 )
-from uiprobe.device.state import _DeviceState
+from uiprobe.device.pin import _SCRIPT_START
+from uiprobe.device.sendstate import _SendState
 from uiprobe.errors import InputFailedError
 
 DEFAULT_VIBRATE_MS: Final = 500
@@ -117,24 +118,6 @@ _UNKNOWN_LINE: Final = "uiprobe-vibrate:unknown_api"
 
 
 _API_LINE: Final = re.compile(rf"{_API_MARKER}(0|[1-9][0-9]{{0,2}})")
-
-
-# The start of the script: it reads the level as ``getprop`` printed it, and
-# only when ``getprop`` exited with 0 and its output ends in a line feed.
-# ``echo ".$?"`` after the output keeps every trailing line feed (command
-# substitution would drop them) and appends the exit status; the value is
-# used only when it ends in ``$nl.0`` (``$nl``: one line feed, made the same
-# way from ``echo``), and then with that suffix removed. Anything else empties
-# it, so it matches no level pattern. ``getprop``'s error output is
-# discarded: the ``shell:`` service sends it in the same stream as the rest,
-# where a failed read's message would make the reply unreadable. Listed in
-# `_CHANGING_COMMANDS`.
-_SCRIPT_START: Final = (
-    "nl=$(echo; echo .); nl=${nl%.};"
-    ' sdk=$(getprop ro.build.version.sdk 2>/dev/null; echo ".$?");'
-    ' case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac;'
-    ' case "$sdk" in '
-)
 
 
 # The levels each form of the script runs at, as shell case patterns, with a
@@ -317,7 +300,7 @@ def _vibrated(
     return None
 
 
-class _VibrateMixin(_DeviceState):
+class _VibrateMixin(_SendState):
     """Making the device vibrate once."""
 
     def vibrate(self, ms: int = DEFAULT_VIBRATE_MS) -> VibrateResult:

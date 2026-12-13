@@ -23,7 +23,7 @@ from uiprobe.device.gestures import (
 from uiprobe.device.keys import RefusedKeys, _key_code
 from uiprobe.device.parse import _parse_display_size
 from uiprobe.device.select import PIN_NOT_PROVEN, _dispatch
-from uiprobe.device.state import _DeviceState
+from uiprobe.device.sendstate import _SendState
 from uiprobe.device.text import (
     _piece_failure,
     _single_quoted,
@@ -184,7 +184,7 @@ def _lists_wheel(usage: str) -> bool:
     )
 
 
-class _InputMixin(_DeviceState):
+class _InputMixin(_SendState):
     """Sending taps, swipes, scrolls, keys and text."""
 
     def tap(

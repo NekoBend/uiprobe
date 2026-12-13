@@ -20,14 +20,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from uiprobe.adb import DeviceInfo
-    from uiprobe.device.apps import DEFAULT_LAUNCH_TIMEOUT
-    from uiprobe.device.clipboard import PasteResult
     from uiprobe.device.focus import FocusedWindow
-    from uiprobe.device.gestures import DEFAULT_PRESS_MS, DEFAULT_SWIPE_MS
-    from uiprobe.device.keys import RefusedKeys
-    from uiprobe.errors import DeviceNotFoundError, LaunchFailedError, UiprobeError
+    from uiprobe.errors import DeviceNotFoundError
     from uiprobe.inputwindows import InputWindow
-    from uiprobe.model import Element, Screen
+    from uiprobe.model import Screen
     from uiprobe.packageuid import PackageUid
     from uiprobe.windowdiag import TapWindowDiagnosis
 
@@ -180,113 +176,8 @@ class _DeviceState:
         ) -> TapWindowDiagnosis: ...
         def _trusted_component(self) -> tuple[str, str] | None: ...
         def _focused_component(self, package: str) -> tuple[str, str] | None: ...
-        def tap(
-            self,
-            target: Element | tuple[int, int] | list[int],
-            *,
-            long: bool = False,
-            press_ms: int = DEFAULT_PRESS_MS,
-            _send_by: float | None = None,
-            _epoch: int | None = None,
-        ) -> tuple[int, int]: ...
-        def _wheel_scroll(
-            self,
-            point: tuple[int, int],
-            amount: int,
-            *,
-            _send_by: float | None = None,
-            _epoch: int | None = None,
-        ) -> tuple[int, int]: ...
-        def _wheel_supported(self) -> bool: ...
-        def swipe(
-            self,
-            start: tuple[int, int] | list[int],
-            end: tuple[int, int] | list[int],
-            *,
-            duration_ms: int = DEFAULT_SWIPE_MS,
-        ) -> tuple[tuple[int, int], tuple[int, int]]: ...
-        def scroll(
-            self,
-            direction: str,
-            *,
-            within: Element | None = None,
-            duration_ms: int = DEFAULT_SWIPE_MS,
-        ) -> tuple[tuple[int, int], tuple[int, int]]: ...
-        def scroll_display(
-            self, direction: str, *, duration_ms: int = DEFAULT_SWIPE_MS
-        ) -> tuple[tuple[int, int], tuple[int, int]]: ...
-        def key(
-            self,
-            name: str,
-            *,
-            refused: RefusedKeys | None = None,
-            _send_by: float | None = None,
-            _epoch: int | None = None,
-        ) -> str: ...
-        def type_text(self, text: str) -> None: ...
-        def paste_text(self, text: str, *, package: str | None) -> PasteResult: ...
-        def _type_piece(
-            self, piece: str, number: int, pieces: int
-        ) -> UiprobeError | None: ...
-        def launch(
-            self,
-            package: str,
-            *,
-            restart: bool = False,
-            timeout: float = DEFAULT_LAUNCH_TIMEOUT,
-            _send_by: float | None = None,
-            _epoch: int | None = None,
-        ) -> None: ...
-        def _launch(
-            self,
-            package: str,
-            limit: float,
-            *,
-            restart: bool,
-            dispatch: _Dispatch | None,
-            activity: str | None = None,
-        ) -> None: ...
-        def _launch_component(
-            self,
-            package: str,
-            activity: str,
-            *,
-            _send_by: float | None = None,
-            _epoch: int | None = None,
-        ) -> None: ...
-        def _start_component(self, package: str) -> str: ...
-        def _start_component_after_stop(self, package: str) -> str: ...
-        def _check_no_failure(self, failed: int) -> None: ...
-        def _launch_steps(
-            self,
-            package: str,
-            limit: float,
-            *,
-            restart: bool,
-            dispatch: _Dispatch | None,
-            activity: str | None = None,
-        ) -> None: ...
         def launcher_activity(self, package: str) -> str: ...
         def _launcher_activity(self, package: str, *, strict: bool = False) -> str: ...
-        def _start(
-            self,
-            package: str,
-            activity: str,
-            limit: float,
-            *,
-            force_stopped: bool,
-            dispatch: _Dispatch | None = None,
-        ) -> LaunchFailedError | None: ...
-        def stop_app(
-            self,
-            package: str,
-            *,
-            _send_by: float | None = None,
-            _epoch: int | None = None,
-        ) -> None: ...
-        def _force_stop(
-            self, package: str, dispatch: _Dispatch | None = None
-        ) -> None: ...
         def screenshot(self) -> bytes: ...
         def _screenshot_and_display(self) -> tuple[bytes, int | None]: ...
         def display_for_image(
