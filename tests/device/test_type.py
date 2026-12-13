@@ -421,7 +421,8 @@ def test_a_failure_after_the_first_piece_names_the_pieces(device, android):
     ("answer", "reason", "extra"),
     [
         ({"status": 1}, "exit_status", {}),
-        ({"status": 1000}, "exit_status", {}),
+        # No shell reports a status over 255: it is not read as one.
+        ({"status": 1000}, "no_exit_status", {}),
         ({"output": "input: permission denied\n"}, "unexpected_output", {}),
         ({"output": TYPED_TEXT + "\n"}, "unexpected_output", {}),
         (
@@ -448,6 +449,32 @@ def test_a_piece_the_device_did_not_take_stops_typing(
         **extra,
     }
     assert len([e for e in android.inputs if e.kind == "text"]) == 1
+
+
+@pytest.mark.parametrize("answer", [b"uiprobe-exit:0", b"uiprobe-exit:0\r"])
+def test_a_piece_with_a_cut_marker_line_stops_typing(device, android, answer):
+    # Success before: a marker line cut before its line feed was read as
+    # complete.
+    android.override(re.compile(r"^input text "), answer)
+    with pytest.raises(InputFailedError) as info:
+        device.type_text("a" * TYPE_PIECE_SIZE + TYPED_TEXT)
+    _no_text_anywhere(info.value)
+    assert info.value.details == {
+        "command": "type",
+        "reason": "no_exit_status",
+        "piece": 1,
+        "pieces": 2,
+        "pieces_done": 0,
+    }
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [b"uiprobe-exit:0\n", b"uiprobe-exit:0\r\n", b"\nuiprobe-exit:0\n\n"],
+)
+def test_a_piece_with_the_marker_line_is_typed(device, android, answer):
+    android.override(re.compile(r"^input text "), answer)
+    device.type_text("a" * TYPE_PIECE_SIZE + TYPED_TEXT)
 
 
 def test_cli_device_failure_exits_14_without_the_text(capsys, fake_adb, android):

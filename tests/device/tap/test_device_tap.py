@@ -355,6 +355,16 @@ def test_empty_lines_are_ignored_and_a_trailing_cr_is_removed(device, android):
     assert device.tap((80, 35)) == (80, 35)
 
 
+@pytest.mark.parametrize("answer", [b"uiprobe-exit:0", b"uiprobe-exit:0\r"])
+def test_a_marker_line_cut_before_its_line_feed_is_a_failure(device, android, answer):
+    # Success before: a marker line cut before its line feed was read as
+    # complete.
+    android.override(re.compile(r"^input (?:tap|swipe)"), answer)
+    error = tap_failure(device)
+    assert error.details["reason"] == "no_exit_status"
+    assert error.details["command"] == "tap"
+
+
 def test_a_whitespace_only_line_is_other_output(device, android):
     android.override(re.compile(r"^input (?:tap|swipe)"), b" \nuiprobe-exit:0\n")
     assert tap_failure(device).details["reason"] == "unexpected_output"

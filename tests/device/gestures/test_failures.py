@@ -90,6 +90,38 @@ def test_key_extra_output_before_a_zero_marker(device, android):
     assert len(android.inputs) == 1
 
 
+# Success before: a marker line cut before its line feed was read as complete.
+CUT_MARKER_LINES = [b"uiprobe-exit:0", b"uiprobe-exit:0\r", b"\nuiprobe-exit:0"]
+
+
+@pytest.mark.parametrize("answer", CUT_MARKER_LINES)
+def test_swipe_refuses_a_cut_marker_line(device, android, answer):
+    android.override(re.compile(r"^input swipe"), answer)
+    with pytest.raises(InputFailedError) as info:
+        device.swipe((10, 20), (30, 40))
+    assert info.value.details["reason"] == "no_exit_status"
+    assert info.value.details["command"] == "swipe"
+
+
+@pytest.mark.parametrize("answer", CUT_MARKER_LINES)
+def test_key_refuses_a_cut_marker_line(device, android, answer):
+    android.override(re.compile(r"^input keyevent"), answer)
+    with pytest.raises(InputFailedError) as info:
+        device.key("back")
+    assert info.value.details["reason"] == "no_exit_status"
+    assert info.value.details["command"] == "key"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [b"uiprobe-exit:0\n", b"uiprobe-exit:0\r\n", b"\nuiprobe-exit:0\r\n\r\n"],
+)
+def test_swipe_and_key_accept_the_marker_line(device, android, answer):
+    android.override(re.compile(r"^input (swipe|keyevent)"), answer)
+    assert device.swipe((10, 20), (30, 40)) == ((10, 20), (30, 40))
+    assert device.key("back") == "KEYCODE_BACK"
+
+
 # --- never resent ---
 
 

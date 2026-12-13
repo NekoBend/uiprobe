@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -16,7 +17,7 @@ from uiprobe.device import (
     Device,
     _monotonic,
 )
-from uiprobe.errors import DeviceNotFoundError
+from uiprobe.errors import DeviceNotFoundError, InputFailedError
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer
@@ -47,6 +48,22 @@ def test_the_wheel_command_is_exact_and_sent_once(device, android, fake_adb):
     assert [(i.kind, i.args) for i in android.inputs] == [
         ("wheel", ("mouse", "scroll", "160", "320", "--axis", "VSCROLL,-3"))
     ]
+
+
+@pytest.mark.parametrize("answer", [b"uiprobe-exit:0", b"uiprobe-exit:0\r"])
+def test_the_wheel_refuses_a_cut_marker_line(device, android, answer):
+    # Success before: a marker line cut before its line feed was read as
+    # complete.
+    android.override(re.compile(r"^input mouse"), answer)
+    with pytest.raises(InputFailedError) as info:
+        device._wheel_scroll((160, 320), 3)
+    assert info.value.details == {
+        "command": "wheel",
+        "point": [160, 320],
+        "amount": 3,
+        "reason": "no_exit_status",
+        "output": "uiprobe-exit:0",
+    }
 
 
 @pytest.mark.parametrize("amount", [1, 2, MAX_WHEEL_AMOUNT])

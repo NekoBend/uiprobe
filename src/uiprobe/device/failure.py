@@ -27,6 +27,10 @@ _OUTPUT_LIMIT: Final = 200
 _EXIT_VALUE: Final = re.compile(r"0|[1-9][0-9]{0,9}")
 
 
+# The largest exit status a shell reports.
+_MAX_STATUS: Final = 255
+
+
 def _escaped(text: str, limit: int = 200) -> str:
     """Return `text` cut to `limit` characters and escaped to printable ASCII."""
     return ascii(text[:limit])[1:-1]
@@ -53,14 +57,23 @@ def _input_failure(
 
     `where` names what was sent (``point``, or ``from``, ``to`` and
     ``duration_ms``, or ``key``) and goes into the details after ``command``.
+    Empty lines are ignored; a status over 255, or a marker line cut before its
+    line feed, is ``no_exit_status``.
     """
     lines = [line.removesuffix("\r") for line in text.split("\n")]
+    # Text after the last line feed is a cut reply: its marker is not read.
+    cut = lines[-1] != ""
     lines = [line for line in lines if line]
     details: dict[str, object] = {"command": command, **where}
     marker = lines[-1] if lines and lines[-1].startswith(EXIT_MARKER) else None
     others = lines[:-1] if marker is not None else lines
     value = None if marker is None else marker[len(EXIT_MARKER) :]
-    if value is None or not _EXIT_VALUE.fullmatch(value):
+    if (
+        value is None
+        or cut
+        or not _EXIT_VALUE.fullmatch(value)
+        or int(value) > _MAX_STATUS
+    ):
         reason = "no_exit_status"
         others = lines
     elif int(value) != 0:
