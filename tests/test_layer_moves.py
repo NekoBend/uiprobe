@@ -1,10 +1,14 @@
-"""Pins where four moved pieces live.
+"""Pins where the moved pieces live.
 
-For each piece it checks the values and that the old module re-exports the
-same object, and, by parsing the source files, which module defines or assigns
-it. It also checks that `device/state.py` imports none of `apps`, `clipboard`,
-`gestures` and `keys`, absolute or relative, and that the 20 send methods are
-declared by `_SendState` and not by `_DeviceState`.
+For the package rule, the home command, `_CHANGING_COMMANDS` and the send
+methods it checks the values, the defining module by parsing the source, and
+that `device/state.py` imports none of `apps`, `clipboard`, `gestures` and
+`keys` and the 20 send methods are declared by `_SendState`. For the screen
+layer it checks that `device/screen.py` defines the eight `_ScreenMixin`
+methods, the two functions, the four constants and the launcher parsers and
+their constants, and imports no send module; that `Device` uses the very
+function objects of those methods and `_AppsMixin` has none of them; and that
+`apps.py` and `launch.py` re-export the names they promise as the same objects.
 """
 
 from __future__ import annotations
@@ -77,6 +81,22 @@ SCREEN_CONSTANTS = {
     "LAUNCHER_CATEGORY",
     "SCREENSHOT_TIMEOUT",
 }
+APPS_RE_EXPORTS = (
+    "HOME_COMMAND",
+    "LAUNCHER_CATEGORY",
+    "MULTIPLE_DISPLAYS_WARNING",
+    "SCREENSHOT_TIMEOUT",
+    "_png_error",
+    "_stock_screenshot",
+)
+LAUNCH_RE_EXPORTS = (
+    "_launcher_component",
+    "_home_package",
+    "_is_component",
+    "_RESOLVE_INFO",
+    "_CLASS_NAME",
+    "_MAX_CLASS_NAME",
+)
 
 
 def test_package_rule_is_one_object_under_both_names() -> None:
@@ -213,14 +233,28 @@ def test_screen_imports_no_send_module() -> None:
     assert not imported_modules(source) & SCREEN_SEND_MODULES
 
 
-def test_old_apps_paths_still_lead_to_the_moved_objects() -> None:
-    for name in (*SCREEN_FUNCTIONS, *SCREEN_CONSTANTS):
+def test_device_uses_the_screen_mixin_methods() -> None:
+    mixin, apps_mixin = (
+        uiprobe.device.screen._ScreenMixin,
+        vars(uiprobe.device.apps._AppsMixin),
+    )
+    for name in SCREEN_METHODS:
+        assert getattr(uiprobe.device.Device, name) is getattr(mixin, name), name
+        assert name not in apps_mixin, name
+
+
+def test_apps_re_exports_the_screen_names() -> None:
+    for name in APPS_RE_EXPORTS:
         assert getattr(uiprobe.device.apps, name) is getattr(
             uiprobe.device.screen, name
-        )
-    assert uiprobe.device.Device.screenshot is (
-        uiprobe.device.screen._ScreenMixin.screenshot
-    )
+        ), name
+
+
+def test_launch_re_exports_the_launcher_parsers() -> None:
+    for name in LAUNCH_RE_EXPORTS:
+        assert getattr(uiprobe.device.launch, name) is getattr(
+            uiprobe.device.screen, name
+        ), name
 
 
 def test_launcher_parsers_are_defined_in_screen_only() -> None:
@@ -229,10 +263,6 @@ def test_launcher_parsers_are_defined_in_screen_only() -> None:
     assert not SCREEN_PARSERS & module_defs(launch)
     assert module_assigns(screen) >= SCREEN_PARSER_CONSTANTS
     assert not SCREEN_PARSER_CONSTANTS & module_assigns(launch)
-    for name in (*SCREEN_PARSERS, *SCREEN_PARSER_CONSTANTS):
-        assert getattr(uiprobe.device.launch, name) is getattr(
-            uiprobe.device.screen, name
-        )
 
 
 def test_screen_import_checker_forbids_launch() -> None:
