@@ -116,6 +116,7 @@ from uiprobe.device.focus import (  # noqa: F401
     displays_seen,
     forget_displays,
 )
+from uiprobe.device.foreground import _ForegroundMixin  # noqa: F401
 from uiprobe.device.gestures import (  # noqa: F401
     _DIRECTIONS,
     _MAX_COORDINATE,
@@ -206,6 +207,7 @@ from uiprobe.device.reads import (  # noqa: F401
     DUMP_TIMEOUT,
     _ReadsMixin,
 )
+from uiprobe.device.screen import _ScreenMixin  # noqa: F401
 from uiprobe.device.select import (  # noqa: F401
     _BOOT_ID,
     _OPTIONAL_ERRORS,

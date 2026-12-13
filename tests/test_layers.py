@@ -15,6 +15,8 @@ a new module has to pick a layer.
 from __future__ import annotations
 
 import ast
+import inspect
+import typing
 from importlib.util import resolve_name
 from pathlib import Path
 
@@ -22,8 +24,12 @@ import uiprobe
 from uiprobe.device import Device
 from uiprobe.device.apps import _AppsMixin
 from uiprobe.device.clipboard import _ClipboardMixin
+from uiprobe.device.foreground import _ForegroundMixin
 from uiprobe.device.input import _InputMixin
+from uiprobe.device.pin import _PinMixin
 from uiprobe.device.readdevice import _ReadDevice
+from uiprobe.device.reads import _ReadsMixin
+from uiprobe.device.screen import _ScreenMixin
 from uiprobe.device.vibrate import _VibrateMixin
 
 SOURCE_DIR = Path(uiprobe.__file__).parent
@@ -165,6 +171,16 @@ SEND_METHODS = frozenset(
     }
 )
 SEND_MIXINS = (_InputMixin, _ClipboardMixin, _AppsMixin, _VibrateMixin)
+READ_MIXINS = (_PinMixin, _ReadsMixin, _ForegroundMixin, _ScreenMixin)
+
+
+def vars_of(cls: type, name: str) -> object:
+    """Return the attribute `name` as stored in the class that defines it."""
+    return next(vars(c)[name] for c in cls.__mro__ if name in vars(c))
+
+
+def is_method_or_property(value: object) -> bool:
+    return inspect.isfunction(value) or isinstance(value, property)
 
 
 def module_name(path: Path) -> str:
@@ -194,6 +210,9 @@ def imported_modules(source: str, name: str, *, package: bool) -> set[str]:
                 base = resolve_name("." * node.level + base, anchor)
             targets = [base, *(f"{base}.{alias.name}" for alias in node.names)]
         for target in targets:
+            # ``uiprobe.x.__init__`` is the package ``uiprobe.x`` itself.
+            while target.endswith(".__init__"):
+                target = target.removesuffix(".__init__")
             if target == "uiprobe":
                 found.add("")
             elif target.startswith("uiprobe."):
@@ -257,6 +276,20 @@ def test_the_checker_catches_each_kind_of_import() -> None:
     for source in cases:
         assert violations(source, "device.screen", package=False), source
     assert violations("from uiprobe.crawl import Policy", "device.pin", package=False)
+    # The package's own __init__ is the package (above), by name or relatively.
+    for source in (
+        "from uiprobe.__init__ import Device",
+        "from ..__init__ import Device",
+        "import uiprobe.device.__init__",
+    ):
+        assert violations(source, "device.screen", package=False), source
+    # A submodule named in a from-import is itself a target.
+    assert "device.clipboard" in imported_modules(
+        "from uiprobe.device import clipboard", "device.screen", package=False
+    )
+    assert "device.keys" in imported_modules(
+        "from . import keys", "device.screen", package=False
+    )
     # Allowed directions.
     assert not violations(
         "from .state import _DeviceState", "device.screen", package=False
@@ -278,8 +311,13 @@ def test_read_device_is_built_from_the_pin_and_the_read_mixins() -> None:
         "_DeviceState",
         "object",
     ]
+    assert _ReadDevice.__bases__ == READ_MIXINS
     public = {name for name in dir(_ReadDevice) if not name.startswith("_")}
     assert public == READ_DEVICE_METHODS
+    for name in READ_DEVICE_METHODS:
+        owner = next(cls for cls in _ReadDevice.__mro__ if name in vars(cls))
+        assert owner in READ_MIXINS, name
+        assert is_method_or_property(vars(owner)[name]), name
 
 
 def test_device_is_the_read_device_plus_the_send_mixins() -> None:
@@ -289,3 +327,18 @@ def test_device_is_the_read_device_plus_the_send_mixins() -> None:
     for name in SEND_METHODS:
         owner = next(cls for cls in Device.__mro__ if name in vars(cls))
         assert owner in SEND_MIXINS, name
+        assert is_method_or_property(vars(owner)[name]), name
+    for name in READ_DEVICE_METHODS:
+        assert vars_of(Device, name) is vars_of(_ReadDevice, name), name
+
+
+def test_device_type_hints_still_resolve() -> None:
+    # The latest screen is typed only for the type checker, so the class has
+    # no run-time annotation that could fail to resolve.
+    assert typing.get_type_hints(Device) == {}
+    # `info` names a type imported only for the type checker; its hints did
+    # not resolve before the layers either.
+    for name in sorted((READ_DEVICE_METHODS | SEND_METHODS) - {"info"}):
+        value = vars_of(Device, name)
+        function = value.fget if isinstance(value, property) else value
+        typing.get_type_hints(function)

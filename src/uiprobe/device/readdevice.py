@@ -1,8 +1,11 @@
 """`_ReadDevice`: a device that can only be read.
 
-It is built from the pin and the read mixins alone, so none of its methods
-sends input, starts or stops an app, pastes or vibrates. `Device` adds the
-send mixins on top of it. The class is private while the layers settle.
+It is built from the pin and the read mixins alone, so none of its public
+methods sends input, starts or stops an app, pastes or vibrates. Its private
+transport (`_shell_text`, from the pin) can still carry any command; the
+layer rule (tests/test_layers.py) keeps send code out of the read modules.
+`Device` adds the send mixins on top of it. The class is private while the
+layers settle.
 """
 
 from __future__ import annotations
