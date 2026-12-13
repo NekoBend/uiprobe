@@ -560,7 +560,7 @@ As for `uiprobe vibrate`, a vibration that was sent does not prove that the devi
 
 #### A desktop notification
 
-`--notify-desktop`, or `[notify] desktop = true` in the settings file, also shows one notification on this computer, after the line and after the vibration (when that is on too), and before the result; only for the four stop reasons above. It is off by default, `--no-notify-desktop` turns it off for one run (both together are a usage error), and only a pressing run takes the two options. Without it no program is started. The plan says which it is:
+`--notify-desktop`, or `[notify] desktop = true` in the settings file, also shows one notification on this computer, after the line and after the vibration (when that is on too), and before the result; only for the four stop reasons above. It is off by default, `--no-notify-desktop` turns it off for one run (both together are a usage error), and only a pressing run takes the two options. Without it no desktop notification tool is started. The plan says which it is:
 
 ```console
 notify: ring the terminal and show a desktop notification when a person is needed
