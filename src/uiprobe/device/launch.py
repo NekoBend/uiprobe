@@ -6,26 +6,17 @@ import re
 from typing import Final, NamedTuple
 
 from uiprobe.device.failure import _EXIT_VALUE, EXIT_MARKER, _escaped, _lines
+from uiprobe.device.screen import (  # noqa: F401
+    _CLASS_NAME,
+    _MAX_CLASS_NAME,
+    _RESOLVE_INFO,
+    _home_package,
+    _is_component,
+    _launcher_component,
+)
 from uiprobe.packagename import MAX_PACKAGE_LENGTH, PACKAGE_PATTERN
 
 MAX_LAUNCH_TIMEOUT: Final = 600.0
-
-
-# The lines ``resolve-activity --brief`` prints before the component (captured
-# on API 24 and 36 emulators and a Samsung API 36 phone:
-# ``priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true``).
-_RESOLVE_INFO = re.compile(
-    r"priority=-?[0-9]{1,10} preferredOrder=-?[0-9]{1,10}"
-    r" match=0x[0-9a-f]{1,8} specificIndex=-?[0-9]{1,10} isDefault=(?:true|false)"
-)
-
-
-# The class part of a component: dot-separated names of ASCII letters, digits,
-# ``_`` and ``$``, optionally starting with ``.`` (short for the package).
-_CLASS_NAME = re.compile(r"\.?[A-Za-z0-9_$]+(?:\.[A-Za-z0-9_$]+)*")
-
-
-_MAX_CLASS_NAME: Final = 255
 
 
 # The lines ``am start -W`` prints, as captured on API 24 and 36 emulators and
@@ -98,70 +89,6 @@ def _check_launch_timeout(timeout: object) -> float:
         msg = f"timeout must be from 0 to {MAX_LAUNCH_TIMEOUT:g} seconds, not {value!r}"
         raise ValueError(msg)
     return value
-
-
-def _is_component(text: str, package: str) -> bool:
-    """Whether `text` is ``PACKAGE/CLASS`` with exactly `package` before the
-    slash and a class name of the accepted shape and length after it."""
-    owner, slash, name = text.partition("/")
-    return (
-        slash == "/"
-        and owner == package
-        and len(name) <= _MAX_CLASS_NAME
-        and _CLASS_NAME.fullmatch(name) is not None
-    )
-
-
-def _launcher_component(output: str, package: str) -> str | None:
-    """Read the component from ``cmd package resolve-activity --brief ...;
-    echo uiprobe-exit:$?`` output.
-
-    Accepted: zero or more lines of the `_RESOLVE_INFO` form, then exactly one
-    line ``PACKAGE/CLASS`` of `package`, then the line ``uiprobe-exit:0``,
-    last (empty lines and one CR at each line end are ignored). Anything
-    else is None: ``No activity found``, another exit status, and output that
-    ends early (no marker line, so a component cut off at the end of the
-    output is never taken).
-    """
-    lines = [line for line in _lines(output) if line]
-    if len(lines) < 2 or lines[-1] != f"{EXIT_MARKER}0":
-        return None
-    *info, last = lines[:-1]
-    if not all(_RESOLVE_INFO.fullmatch(line) for line in info):
-        return None
-    return last if _is_component(last, package) else None
-
-
-def _home_package(output: str) -> str | None:
-    """Read the home app's package from ``cmd package resolve-activity --brief
-    -a android.intent.action.MAIN -c android.intent.category.HOME; echo
-    uiprobe-exit:$?`` output.
-
-    Accepted: zero or more lines of the `_RESOLVE_INFO` form, then exactly one
-    line ``PACKAGE/CLASS`` with a valid package name (two or more segments)
-    and class, then the line ``uiprobe-exit:0`` last (empty lines and one CR
-    at each line end are ignored). The package is returned. Anything else is
-    None, and the run is refused: no component, ``No activity found``, more
-    than one component or any other line, another exit status, output that
-    ends early (no marker), and ``android/...ResolverActivity`` (the answer
-    when the system asks which home app to use), whose package has one
-    segment.
-    """
-    lines = [line for line in _lines(output) if line]
-    if len(lines) < 2 or lines[-1] != f"{EXIT_MARKER}0":
-        return None
-    *info, last = lines[:-1]
-    if not all(_RESOLVE_INFO.fullmatch(line) for line in info):
-        return None
-    owner, slash, name = last.partition("/")
-    valid = (
-        slash == "/"
-        and len(owner) <= MAX_PACKAGE_LENGTH
-        and PACKAGE_PATTERN.fullmatch(owner) is not None
-        and len(name) <= _MAX_CLASS_NAME
-        and _CLASS_NAME.fullmatch(name) is not None
-    )
-    return owner if valid else None
 
 
 def _spellings(component: str) -> frozenset[str]:

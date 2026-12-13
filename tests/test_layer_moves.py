@@ -16,6 +16,7 @@ from pathlib import Path
 import uiprobe.also_target
 import uiprobe.crawl_preview
 import uiprobe.device.apps
+import uiprobe.device.launch
 import uiprobe.device.pin
 import uiprobe.device.screen
 import uiprobe.packagename
@@ -52,6 +53,7 @@ SEND_MODULES = {
 }
 SCREEN_SEND_MODULES = SEND_MODULES | {
     "uiprobe.device.sendstate",
+    "uiprobe.device.launch",
     "uiprobe.device.input",
     "uiprobe.device.vibrate",
     "uiprobe.device.text",
@@ -67,6 +69,8 @@ SCREEN_METHODS = {
     "home_package",
 }
 SCREEN_FUNCTIONS = {"_png_error", "_stock_screenshot"}
+SCREEN_PARSERS = {"_launcher_component", "_home_package", "_is_component"}
+SCREEN_PARSER_CONSTANTS = {"_RESOLVE_INFO", "_CLASS_NAME", "_MAX_CLASS_NAME"}
 SCREEN_CONSTANTS = {
     "HOME_COMMAND",
     "MULTIPLE_DISPLAYS_WARNING",
@@ -216,4 +220,22 @@ def test_old_apps_paths_still_lead_to_the_moved_objects() -> None:
         )
     assert uiprobe.device.Device.screenshot is (
         uiprobe.device.screen._ScreenMixin.screenshot
+    )
+
+
+def test_launcher_parsers_are_defined_in_screen_only() -> None:
+    screen, launch = DEVICE_DIR / "screen.py", DEVICE_DIR / "launch.py"
+    assert module_defs(screen) >= SCREEN_PARSERS
+    assert not SCREEN_PARSERS & module_defs(launch)
+    assert module_assigns(screen) >= SCREEN_PARSER_CONSTANTS
+    assert not SCREEN_PARSER_CONSTANTS & module_assigns(launch)
+    for name in (*SCREEN_PARSERS, *SCREEN_PARSER_CONSTANTS):
+        assert getattr(uiprobe.device.launch, name) is getattr(
+            uiprobe.device.screen, name
+        )
+
+
+def test_screen_import_checker_forbids_launch() -> None:
+    assert imported_modules("from .launch import _is_component\n") & (
+        SCREEN_SEND_MODULES
     )
