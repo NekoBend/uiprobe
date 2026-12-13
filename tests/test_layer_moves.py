@@ -1,8 +1,16 @@
-"""Pins four pieces that were moved to the layer they belong to."""
+"""Pins where four moved pieces live.
+
+For each piece it checks the values and that the old module re-exports the
+same object, and, by parsing the source files, which module defines or assigns
+it. It also checks that `device/state.py` imports none of `apps`, `clipboard`,
+`gestures` and `keys`, absolute or relative, and that the 20 send methods are
+declared by `_SendState` and not by `_DeviceState`.
+"""
 
 from __future__ import annotations
 
 import ast
+from importlib.util import resolve_name
 from pathlib import Path
 
 import uiprobe.also_target
@@ -11,7 +19,30 @@ import uiprobe.device.apps
 import uiprobe.device.pin
 import uiprobe.packagename
 
-STATE_FILE = Path(uiprobe.__file__).parent / "device" / "state.py"
+PACKAGE_DIR = Path(uiprobe.__file__).parent
+DEVICE_DIR = PACKAGE_DIR / "device"
+SEND_NAMES = {
+    "tap",
+    "_wheel_scroll",
+    "_wheel_supported",
+    "swipe",
+    "scroll",
+    "scroll_display",
+    "key",
+    "type_text",
+    "paste_text",
+    "_type_piece",
+    "launch",
+    "_launch",
+    "_launch_component",
+    "_start_component",
+    "_start_component_after_stop",
+    "_check_no_failure",
+    "_launch_steps",
+    "_start",
+    "stop_app",
+    "_force_stop",
+}
 SEND_MODULES = {
     "uiprobe.device.apps",
     "uiprobe.device.clipboard",
@@ -51,13 +82,88 @@ def test_home_command_is_the_one_in_apps() -> None:
     )
 
 
-def test_state_imports_no_send_module() -> None:
-    tree = ast.parse(STATE_FILE.read_text(encoding="utf-8"))
+def imported_modules(source: str, package: str = "uiprobe.device") -> set[str]:
+    """Every module and imported name `source` imports, relative imports resolved."""
     imported: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module:
-            imported.add(node.module)
-            imported.update(f"{node.module}.{a.name}" for a in node.names)
-        elif isinstance(node, ast.Import):
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
             imported.update(a.name for a in node.names)
-    assert not imported & SEND_MODULES
+        elif isinstance(node, ast.ImportFrom):
+            base = (
+                resolve_name("." * node.level + (node.module or ""), package)
+                if node.level
+                else node.module or ""
+            )
+            imported.add(base)
+            imported.update(f"{base}.{a.name}" for a in node.names)
+    return imported
+
+
+def test_state_imports_no_send_module() -> None:
+    source = (DEVICE_DIR / "state.py").read_text(encoding="utf-8")
+    assert not imported_modules(source) & SEND_MODULES
+
+
+def test_import_checker_catches_relative_imports() -> None:
+    assert "uiprobe.device.apps" in imported_modules(
+        "from .apps import DEFAULT_LAUNCH_TIMEOUT\n"
+    )
+    assert "uiprobe.device.clipboard" in imported_modules("from . import clipboard\n")
+    assert imported_modules("from uiprobe.device.keys import X\n") & SEND_MODULES
+    assert not imported_modules("from .pin import X\n") & SEND_MODULES
+
+
+def module_assigns(path: Path) -> set[str]:
+    """Names assigned at module level in the file."""
+    names: set[str] = set()
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign):
+            names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            names.add(node.target.id)
+    return names
+
+
+def module_defs(path: Path) -> set[str]:
+    """Functions and classes defined at module level in the file."""
+    return {
+        n.name
+        for n in ast.parse(path.read_text(encoding="utf-8")).body
+        if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
+    }
+
+
+def class_declared(path: Path, class_name: str) -> set[str]:
+    """Method names declared anywhere in the class body, TYPE_CHECKING included."""
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.ClassDef) and node.name == class_name:
+            return {
+                n.name
+                for n in ast.walk(node)
+                if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)
+            }
+    raise AssertionError(f"{class_name} not found in {path}")
+
+
+def test_script_start_is_assigned_in_pin_only() -> None:
+    assert "_SCRIPT_START" in module_assigns(DEVICE_DIR / "pin.py")
+    assert "_SCRIPT_START" not in module_assigns(DEVICE_DIR / "vibrate.py")
+
+
+def test_home_command_is_assigned_in_apps_only() -> None:
+    assert "HOME_COMMAND" in module_assigns(DEVICE_DIR / "apps.py")
+    assert "HOME_COMMAND" not in module_assigns(PACKAGE_DIR / "also_target.py")
+
+
+def test_package_rule_is_defined_in_packagename_only() -> None:
+    home, old = PACKAGE_DIR / "packagename.py", PACKAGE_DIR / "crawl_preview.py"
+    assert "check_package" in module_defs(home)
+    assert {"PACKAGE_PATTERN", "MAX_PACKAGE_LENGTH"} <= module_assigns(home)
+    assert "check_package" not in module_defs(old)
+    assert not {"PACKAGE_PATTERN", "MAX_PACKAGE_LENGTH"} & module_assigns(old)
+
+
+def test_send_declarations_are_in_sendstate_only() -> None:
+    declared = class_declared(DEVICE_DIR / "sendstate.py", "_SendState")
+    assert declared == SEND_NAMES
+    assert not SEND_NAMES & class_declared(DEVICE_DIR / "state.py", "_DeviceState")

@@ -31,9 +31,6 @@ from uiprobe.errors import (
 if TYPE_CHECKING:
     from uiprobe.adb import DeviceInfo
 
-# A pinned transport that the adb server renumbered: how long to wait for the
-# device to come back, how often to look, and how many times one Device may
-# move its pin.
 # The start of the script: it reads the level as ``getprop`` printed it, and
 # only when ``getprop`` exited with 0 and its output ends in a line feed.
 # ``echo ".$?"`` after the output keeps every trailing line feed (command
@@ -63,6 +60,9 @@ _CHANGING_COMMANDS: Final = (
 )
 
 
+# A pinned transport that the adb server renumbered: how long to wait for the
+# device to come back, how often to look, and how many times one Device may
+# move its pin.
 REPIN_WAIT: Final = 10.0
 
 
