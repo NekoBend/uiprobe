@@ -116,7 +116,6 @@ from uiprobe.device.focus import (  # noqa: F401
     displays_seen,
     forget_displays,
 )
-from uiprobe.device.foreground import _ForegroundMixin
 from uiprobe.device.gestures import (  # noqa: F401
     _DIRECTIONS,
     _MAX_COORDINATE,
@@ -199,6 +198,7 @@ from uiprobe.device.pin import (  # noqa: F401
     _monotonic,
     _PinMixin,
 )
+from uiprobe.device.readdevice import _ReadDevice
 from uiprobe.device.reads import (  # noqa: F401
     DUMP_DIRECTORY,
     DUMP_MESSAGE_LIMIT,
@@ -206,7 +206,6 @@ from uiprobe.device.reads import (  # noqa: F401
     DUMP_TIMEOUT,
     _ReadsMixin,
 )
-from uiprobe.device.screen import _ScreenMixin
 from uiprobe.device.select import (  # noqa: F401
     _BOOT_ID,
     _OPTIONAL_ERRORS,
@@ -313,12 +312,9 @@ __all__ = [
 
 
 class Device(
-    _PinMixin,
-    _ReadsMixin,
-    _ForegroundMixin,
+    _ReadDevice,
     _InputMixin,
     _ClipboardMixin,
-    _ScreenMixin,
     _AppsMixin,
     _VibrateMixin,
 ):

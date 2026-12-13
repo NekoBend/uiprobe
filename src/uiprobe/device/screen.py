@@ -8,7 +8,7 @@ from typing import Final
 from uiprobe.adb import quote_args
 from uiprobe.device.displays import parse_active_display
 from uiprobe.device.failure import _EXIT_SUFFIX, EXIT_MARKER, _escaped_line, _lines
-from uiprobe.device.state import _DeviceState
+from uiprobe.device.readstate import _ReadState
 from uiprobe.errors import LaunchFailedError, ScreenshotFailedError
 from uiprobe.packagename import MAX_PACKAGE_LENGTH, PACKAGE_PATTERN, check_package
 from uiprobe.pngfile import check_png
@@ -135,7 +135,7 @@ def _png_error(data: bytes) -> ValueError | None:
     return None
 
 
-class _ScreenMixin(_DeviceState):
+class _ScreenMixin(_ReadState):
     """Reading the screen: screenshots and the launcher activity."""
 
     def screenshot(self) -> bytes:

@@ -1,0 +1,291 @@
+"""The layers of uiprobe and the direction of their imports.
+
+Every module under src/uiprobe has a layer in `LAYERS`: base (the adb
+transport and the pin), read (reads the device and the screen), send (changes
+the device) or above (the crawl, the CLI and the rest). A module may import
+only modules of its own layer or of a layer before it in that order. Every
+import counts: at run time, inside a function, and for type checking only;
+relative imports are resolved first. A module missing from the table fails, so
+a new module has to pick a layer.
+
+`_ReadDevice` is built from the pin and the read mixins only, and `Device` is
+`_ReadDevice` plus the send mixins.
+"""
+
+from __future__ import annotations
+
+import ast
+from importlib.util import resolve_name
+from pathlib import Path
+
+import uiprobe
+from uiprobe.device import Device
+from uiprobe.device.apps import _AppsMixin
+from uiprobe.device.clipboard import _ClipboardMixin
+from uiprobe.device.input import _InputMixin
+from uiprobe.device.readdevice import _ReadDevice
+from uiprobe.device.vibrate import _VibrateMixin
+
+SOURCE_DIR = Path(uiprobe.__file__).parent
+
+ORDER = ("base", "read", "send", "above")
+
+BASE = (
+    "_json",
+    "adb",
+    "device.failure",
+    "device.pin",
+    "device.select",
+    "device.state",
+    "errors",
+    "packagename",
+)
+READ = (
+    "device.displays",
+    "device.focus",
+    "device.foreground",
+    "device.parse",
+    "device.readdevice",
+    "device.reads",
+    "device.readstate",
+    "device.screen",
+    "inputwindows",
+    "model",
+    "packageuid",
+    "pngfile",
+    "windowdiag",
+)
+SEND = (
+    "clipjar",
+    "device.apps",
+    "device.clipboard",
+    "device.gestures",
+    "device.input",
+    "device.keys",
+    "device.launch",
+    "device.sendstate",
+    "device.text",
+    "device.vibrate",
+)
+ABOVE = (
+    "",  # the package itself
+    "also_target",
+    "cli",
+    "cli.commands",
+    "cli.crawl_dry",
+    "cli.crawl_press",
+    "cli.diagnose",
+    "cli.output",
+    "cli.parser",
+    "cli.tree",
+    "cli.tree_html",
+    "cli.tree_texts",
+    "crawl",
+    "crawl.actions",
+    "crawl.engine",
+    "crawl.prints",
+    "crawl.rowpart",
+    "crawl_driver",
+    "crawl_driver.constants",
+    "crawl_driver.driver",
+    "crawl_driver.gate",
+    "crawl_driver.helpers",
+    "crawl_driver.loop",
+    "crawl_driver.observe",
+    "crawl_driver.person",
+    "crawl_driver.run",
+    "crawl_driver.send",
+    "crawl_driver.state",
+    "crawl_preview",
+    "crawl_tree",
+    "desktop",
+    "device",
+    "guards",
+    "guards.constants",
+    "guards.judge",
+    "guards.matching",
+    "guards.policy",
+    "guards.scroll",
+    "guards.switchrows",
+    "guards.tree",
+    "guards.words",
+    "htmlfile",
+    "runlog",
+    "settings",
+)
+LAYERS = {
+    **dict.fromkeys(BASE, "base"),
+    **dict.fromkeys(READ, "read"),
+    **dict.fromkeys(SEND, "send"),
+    **dict.fromkeys(ABOVE, "above"),
+}
+
+READ_DEVICE_METHODS = frozenset(
+    {
+        "api_level",
+        "can_repin",
+        "check_pin",
+        "diagnose_tap_window",
+        "display_for_image",
+        "dump",
+        "focused_window",
+        "foreground",
+        "home_package",
+        "identity",
+        "info",
+        "is_emulator",
+        "keyboard_shown",
+        "launcher_activity",
+        "package_uid",
+        "pin_epoch",
+        "pin_transport",
+        "pin_watch",
+        "pinned_identity",
+        "reconnects",
+        "repins",
+        "screenshot",
+        "serial",
+        "set_pin_watch",
+        "transport_id",
+        "window_at",
+    }
+)
+SEND_METHODS = frozenset(
+    {
+        "key",
+        "launch",
+        "paste_text",
+        "scroll",
+        "scroll_display",
+        "stop_app",
+        "swipe",
+        "tap",
+        "type_text",
+        "vibrate",
+    }
+)
+SEND_MIXINS = (_InputMixin, _ClipboardMixin, _AppsMixin, _VibrateMixin)
+
+
+def module_name(path: Path) -> str:
+    """Return the dotted name of `path` below uiprobe ("" for the package)."""
+    parts = list(path.relative_to(SOURCE_DIR).with_suffix("").parts)
+    if parts[-1] == "__init__":
+        parts.pop()
+    return ".".join(parts)
+
+
+def imported_modules(source: str, name: str, *, package: bool) -> set[str]:
+    """Return every uiprobe module that `source` (module `name`) imports.
+
+    Names come back below uiprobe ("device.pin"); ``from a import b`` counts
+    both ``a`` and ``a.b``, since ``b`` may be a module.
+    """
+    full = f"uiprobe.{name}" if name else "uiprobe"
+    anchor = full if package else full.rpartition(".")[0]
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        targets: list[str] = []
+        if isinstance(node, ast.Import):
+            targets = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            if node.level:
+                base = resolve_name("." * node.level + base, anchor)
+            targets = [base, *(f"{base}.{alias.name}" for alias in node.names)]
+        for target in targets:
+            if target == "uiprobe":
+                found.add("")
+            elif target.startswith("uiprobe."):
+                found.add(target.removeprefix("uiprobe."))
+    return found
+
+
+def layer_of(module: str) -> str | None:
+    """Return the layer of `module`, or of the module that holds a name in it."""
+    while module not in LAYERS and "." in module:
+        module = module.rpartition(".")[0]
+    return LAYERS.get(module)
+
+
+def violations(source: str, name: str, *, package: bool) -> list[str]:
+    """Return the imports of `source` that reach a later layer."""
+    own = ORDER.index(LAYERS[name])
+    bad = []
+    for target in sorted(imported_modules(source, name, package=package)):
+        layer = layer_of(target)
+        if layer is not None and ORDER.index(layer) > own:
+            bad.append(
+                f"{name or 'uiprobe'} ({LAYERS[name]}) imports {target} ({layer})"
+            )
+    return bad
+
+
+def sources() -> list[Path]:
+    return sorted(SOURCE_DIR.rglob("*.py"))
+
+
+def test_every_module_has_a_layer() -> None:
+    names = {module_name(path) for path in sources()}
+    assert names == set(LAYERS), (
+        f"missing: {sorted(names - set(LAYERS))}, gone: {sorted(set(LAYERS) - names)}"
+    )
+
+
+def test_no_module_imports_a_later_layer() -> None:
+    bad = []
+    for path in sources():
+        name = module_name(path)
+        bad += violations(
+            path.read_text(encoding="utf-8"), name, package=path.name == "__init__.py"
+        )
+    assert bad == []
+
+
+def test_the_checker_catches_each_kind_of_import() -> None:
+    # A read module that reaches the send layer in each way an import can.
+    cases = [
+        "from uiprobe.device.input import _InputMixin",
+        "import uiprobe.device.vibrate",
+        "from uiprobe.device import clipboard",
+        "from .apps import _AppsMixin",
+        "from . import keys",
+        "def f():\n    from uiprobe.clipjar import DEVICE_JAR",
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n"
+        "    from uiprobe.device.sendstate import _SendState",
+    ]
+    for source in cases:
+        assert violations(source, "device.screen", package=False), source
+    assert violations("from uiprobe.crawl import Policy", "device.pin", package=False)
+    # Allowed directions.
+    assert not violations(
+        "from .state import _DeviceState", "device.screen", package=False
+    )
+    assert not violations(
+        "from uiprobe.model import Screen", "device.input", package=False
+    )
+
+
+def test_read_device_is_built_from_the_pin_and_the_read_mixins() -> None:
+    names = [cls.__name__ for cls in _ReadDevice.__mro__]
+    assert names == [
+        "_ReadDevice",
+        "_PinMixin",
+        "_ReadsMixin",
+        "_ForegroundMixin",
+        "_ScreenMixin",
+        "_ReadState",
+        "_DeviceState",
+        "object",
+    ]
+    public = {name for name in dir(_ReadDevice) if not name.startswith("_")}
+    assert public == READ_DEVICE_METHODS
+
+
+def test_device_is_the_read_device_plus_the_send_mixins() -> None:
+    assert Device.__bases__ == (_ReadDevice, *SEND_MIXINS)
+    public = {name for name in dir(Device) if not name.startswith("_")}
+    assert public == READ_DEVICE_METHODS | SEND_METHODS
+    for name in SEND_METHODS:
+        owner = next(cls for cls in Device.__mro__ if name in vars(cls))
+        assert owner in SEND_MIXINS, name

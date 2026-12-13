@@ -7,7 +7,7 @@ import re
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 if TYPE_CHECKING:
-    from uiprobe.device import Device
+    from uiprobe.device.readstate import _ReadState
 
 
 # Android gives each user this many uids: uid = user * 100000 + app id.
@@ -381,7 +381,7 @@ _WINDOW_OWNER: Final = re.compile(
 )
 
 
-def displays_seen(device: Device) -> bool:
+def displays_seen(device: _ReadState) -> bool:
     """Whether a ``dumpsys window`` read (the full dump or ``windows``) or a
     `Device.window_at` read of `device` has shown several displays since
     `forget_displays`.
@@ -393,7 +393,7 @@ def displays_seen(device: Device) -> bool:
     return device._several_seen  # noqa: SLF001 - uiprobe's own state
 
 
-def forget_displays(device: Device) -> None:
+def forget_displays(device: _ReadState) -> None:
     """Start a new run: no read of `device` has shown several displays yet."""
     device._several_seen = False  # noqa: SLF001 - uiprobe's own state
 
