@@ -2417,6 +2417,7 @@ def test_settings_built_with_the_earlier_fields_still_work(tmp_path):
         "press_row_part_of_switch_rows",
         "on_unreadable_screen",
         "notify_device",
+        "notify_desktop",
     ]
 
 
@@ -2711,7 +2712,7 @@ def test_policy_replay_path_defaults_on_and_must_be_a_bool():
 
 def test_replay_path_comes_after_runs_dir_so_positional_settings_still_work(tmp_path):
     names = [f.name for f in dataclasses.fields(settings.Settings)]
-    assert names[-15:] == [
+    assert names[-16:] == [
         "runs_dir",
         "replay_path",
         "record_text",
@@ -2727,11 +2728,12 @@ def test_replay_path_comes_after_runs_dir_so_positional_settings_still_work(tmp_
         "press_row_part_of_switch_rows",
         "on_unreadable_screen",
         "notify_device",
+        "notify_desktop",
     ]
     loaded = load_settings(default_file(tmp_path))
     # Built by position with every field up to runs_dir, as before version 5:
     # replay_path takes its default and runs_dir keeps its place.
-    values = [getattr(loaded, name) for name in names[:-15]]
+    values = [getattr(loaded, name) for name in names[:-16]]
     by_position = settings.Settings(*values)
     assert by_position.replay_path is True
     assert by_position.record_text is True
@@ -3993,8 +3995,12 @@ NOTIFY_COMMENT = (
     "# With device = true, a pressing crawl that stops and needs a person\n"
     "# makes the device vibrate once (500 ms) after the run has ended.\n"
     "# --notify-device and --no-notify-device override it for one run.\n"
+    "# With desktop = true, the crawl also shows a desktop notification on this PC\n"
+    "# (notify-send, osascript or PowerShell); --notify-desktop and\n"
+    "# --no-notify-desktop override it for one run.\n"
     "# [notify]\n"
     "# device = false\n"
+    "# desktop = false\n"
 )
 UNREADABLE_COMMENT = (
     "# What a pressing crawl does when uiautomator dump fails 3 times in a row\n"

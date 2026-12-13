@@ -115,10 +115,11 @@ defaults version; ``uiprobe init`` writes it as a comment (like
 older uiprobe refuses a file that sets it (an unknown key), which fails closed.
 Any other value is refused.
 
-The table ``[notify]`` with its one key ``device`` (true or false) says
-whether ``uiprobe crawl --press`` makes the device vibrate once when a run
-stops and needs a person. The table and the key are optional in every file
-(missing reads false) and ``uiprobe init`` writes them as comments, like
+The table ``[notify]`` with its keys ``device`` and ``desktop`` (true or
+false) says whether ``uiprobe crawl --press`` makes the device vibrate once,
+and whether it shows a desktop notification, when a run stops and needs a
+person. The table and the keys are optional in every file (missing reads
+false) and ``uiprobe init`` writes them as comments, like
 ``on_unreadable_screen``, for the same reasons.
 
 ``[deny] except`` holds exception words (see `uiprobe.guards.word_matches`): a
@@ -474,7 +475,7 @@ _TABLE_KEYS: Final[dict[str, frozenset[str]]] = {
     | {"also_target", "on_unreadable_screen"},
     "limits": frozenset(_INT_RANGES["limits"]),
     "keys": frozenset({"refuse", "refuse_prefixes", "remove"}),
-    "notify": frozenset({"device"}),
+    "notify": frozenset({"device", "desktop"}),
 }
 
 
@@ -522,7 +523,8 @@ class Settings:
     comes next, and last ``on_unreadable_screen`` (default
     `DEFAULT_ON_UNREADABLE_SCREEN`, ``"stop"``), an optional key that needed
     no defaults version, then ``notify_device`` (``[notify] device``, default
-    False), optional in the same way.
+    False) and ``notify_desktop`` (``[notify] desktop``, default False),
+    optional in the same way.
     """
 
     source: Path
@@ -600,6 +602,8 @@ class Settings:
     # The optional table ``[notify]`` (no new defaults version: a missing
     # ``device`` reads false, as every run did before it).
     notify_device: bool = False
+    # ``[notify] desktop``, in the same way.
+    notify_desktop: bool = False
 
 
 def _separators() -> str:
@@ -907,8 +911,12 @@ def render_default_settings() -> str:
         "# With device = true, a pressing crawl that stops and needs a person",
         "# makes the device vibrate once (500 ms) after the run has ended.",
         "# --notify-device and --no-notify-device override it for one run.",
+        "# With desktop = true, the crawl also shows a desktop notification on this PC",
+        "# (notify-send, osascript or PowerShell); --notify-desktop and",
+        "# --no-notify-desktop override it for one run.",
         "# [notify]",
         "# device = false",
+        "# desktop = false",
         "",
     ]
     return "\n".join(lines)
@@ -1767,6 +1775,7 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
         press_row_part_of_switch_rows=flags["press_row_part_of_switch_rows"],
         on_unreadable_screen=unreadable,
         notify_device=reader.boolean(notify, "notify", "device", default=False),
+        notify_desktop=reader.boolean(notify, "notify", "desktop", default=False),
         scrolls_per_screen=limits["scrolls_per_screen"],
         scroll_amount=limits["scroll_amount"],
         scroll_incidents=limits["scroll_incidents"],

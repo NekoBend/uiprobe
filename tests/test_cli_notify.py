@@ -1,20 +1,22 @@
 """Tests for ``uiprobe crawl --press`` when a run stops and needs a person: the
 stderr line (BEL only on a terminal), ``--notify-device`` and ``[notify]
-device`` (fake adb server and fake device)."""
+device`` (fake adb server and fake device), ``--notify-desktop`` and
+``[notify] desktop`` (a fake `uiprobe.desktop.notify`: no process starts)."""
 
 from __future__ import annotations
 
 import dataclasses
+import functools
 import io
 import json
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 import pytest
 
 from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT
 from tests.fake_device import FakeAndroid
-from uiprobe import cli
+from uiprobe import cli, desktop
 from uiprobe.cli import crawl_press
 from uiprobe.crawl_driver.person import NOT_STARTED
 from uiprobe.device import Device
@@ -532,7 +534,8 @@ def test_the_device_key_is_read(here, table, value):
     [
         ('[notify]\ndevice = "yes"\n', "[notify] device: must be true or false"),
         ("[notify]\ndevice = 1\n", "[notify] device: must be true or false"),
-        ("[notify]\ndesktop = true\n", "[notify] desktop: unknown key"),
+        ('[notify]\ndesktop = "yes"\n', "[notify] desktop: must be true or false"),
+        ("[notify]\nsound = true\n", "[notify] sound: unknown key"),
         ("notify = true\n", "[notify]: must be a table"),
     ],
 )
@@ -547,3 +550,260 @@ def test_a_wrong_value_is_refused(here, table, message):
     with pytest.raises(SettingsError) as caught:
         load_settings(path)
     assert message in str(caught.value)
+
+
+# -- the desktop notification ---------------------------------------------------------
+
+PLAN_DESKTOP = (
+    "notify: ring the terminal and show a desktop notification when a person is needed"
+)
+PLAN_BOTH = (
+    "notify: ring the terminal, show a desktop notification and vibrate the device"
+    " once (500 ms) when a person is needed"
+)
+
+
+class Desktop:
+    """Stands in for `desktop.notify`: records the words and what had happened
+    by then, and answers with `answer` (a note, or None: shown) or raises it."""
+
+    def __init__(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        android: FakeAndroid | None = None,
+        answer: str | BaseException | None = None,
+    ) -> None:
+        self.words: list[str] = []
+        self.vibrations_before: list[int] = []
+        self.out_before: list[str] = []
+
+        def fake(words: str) -> str | None:
+            self.words.append(words)
+            if android is not None:
+                self.vibrations_before.append(len(vibrations(android)))
+            captured = capsys.readouterr()
+            self.out_before.append(captured.out)
+            # what was on stderr so far goes back, for the test's own read
+            sys.stderr.write(captured.err)
+            if isinstance(answer, BaseException):
+                raise answer
+            return answer
+
+        monkeypatch.setattr(desktop, "notify", fake)
+
+
+@pytest.mark.usefixtures("here", "android")
+@pytest.mark.parametrize(
+    ("stop_reason", "words"), [*NEEDS_PERSON, ("not_sent", NOT_STARTED)]
+)
+@pytest.mark.parametrize(
+    "switch",
+    [(), ("--no-notify-desktop",), ("--notify-device",)],
+    ids=["default", "option_off", "device_only"],
+)
+def test_without_notify_desktop_no_process_is_started(
+    fake_adb, capsys, monkeypatch, processes, stop_reason, words, switch
+):
+    # Off unless asked: the one module that may start a process besides adb.py
+    # is never called, and no process launch was even attempted.
+    shown = Desktop(monkeypatch, capsys)
+    Ending(monkeypatch, fake_adb, stop_reason, words)
+    code, text, err = press(capsys, fake_adb, *switch)
+    assert code == 0
+    assert shown.words == []
+    assert processes == []
+    assert "desktop" not in err
+    assert PLAN_BOTH not in text.splitlines()
+    assert PLAN_DESKTOP not in text.splitlines()
+
+
+@pytest.mark.usefixtures("here")
+@pytest.mark.parametrize(("stop_reason", "words"), NEEDS_PERSON)
+def test_notify_desktop_shows_once_after_the_line(
+    fake_adb, android, capsys, monkeypatch, tmp_path, stop_reason, words
+):
+    shown = Desktop(monkeypatch, capsys, android)
+    ending = Ending(monkeypatch, fake_adb, stop_reason, words)
+    code, text, err = press(capsys, fake_adb, "--notify-desktop")
+    assert (code, err) == (0, person_line(words) + "\n")
+    assert shown.words == [words]
+    assert PLAN_DESKTOP in shown.out_before[0].splitlines()
+    assert "stopped:" not in shown.out_before[0]  # the result comes after
+    assert f"stopped: {stop_reason}" in text
+    assert ending.sent_after() == []  # nothing goes to the device for it
+    assert vibrations(android) == []
+    start = json.loads((tmp_path / "run" / "run-start.json").read_bytes())
+    assert start["notify_desktop"] is True
+    assert "notify_device" not in start
+
+
+@pytest.mark.usefixtures("here")
+def test_with_both_the_vibration_comes_first(fake_adb, android, capsys, monkeypatch):
+    shown = Desktop(monkeypatch, capsys, android, answer="note: x")
+    words = "the keyboard did not go away"
+    Ending(monkeypatch, fake_adb, "keyboard_stuck", words)
+    code, _text, err = press(capsys, fake_adb, "--notify-desktop", "--notify-device")
+    assert code == 0
+    assert PLAN_BOTH in shown.out_before[0].splitlines()
+    assert shown.vibrations_before == [1]
+    assert err == f"{person_line(words)}\nnote: x\n"
+
+
+@pytest.mark.usefixtures("here")
+@pytest.mark.parametrize("stop_reason", NO_PERSON)
+def test_notify_desktop_shows_nothing_for_the_other_stops(
+    fake_adb, android, capsys, monkeypatch, stop_reason
+):
+    shown = Desktop(monkeypatch, capsys, android)
+    Ending(monkeypatch, fake_adb, stop_reason, None)
+    code, _text, err = press(capsys, fake_adb, "--notify-desktop")
+    assert (code, err) == (0, "")
+    assert shown.words == []
+
+
+@pytest.mark.usefixtures("here", "android")
+@pytest.mark.parametrize(
+    "note",
+    [
+        "note: no desktop notification was shown (notify-send was not found)",
+        "note: the desktop notification may not have been shown (osascript failed)",
+        "note: the desktop notification may not have been shown"
+        " (powershell.exe did not finish within 10 seconds)",
+        "note: no desktop notification was shown"
+        " (no desktop notification tool on this system)",
+    ],
+)
+def test_a_note_goes_to_stderr_and_the_exit_code_stays(
+    fake_adb, capsys, monkeypatch, note
+):
+    Desktop(monkeypatch, capsys, answer=note)
+    words = "the screen could not be read"
+    Ending(monkeypatch, fake_adb, "dump_failed_repeatedly", words)
+    code, out, err = press(capsys, fake_adb, "--notify-desktop", "--json")
+    assert code == 0
+    assert err.splitlines()[-2:] == [person_line(words), note]
+    result = json.loads(out)  # one document
+    assert result["stop_reason"] == "dump_failed_repeatedly"
+
+
+@pytest.mark.usefixtures("here", "android")
+@pytest.mark.parametrize("as_json", [False, True])
+def test_ctrl_c_during_the_desktop_notification_keeps_the_result(
+    fake_adb, capsys, monkeypatch, as_json
+):
+    Desktop(monkeypatch, capsys, answer=KeyboardInterrupt())
+    words = "the keyboard did not go away"
+    Ending(monkeypatch, fake_adb, "keyboard_stuck", words)
+    code, out, err = press(
+        capsys, fake_adb, "--notify-desktop", *(["--json"] if as_json else [])
+    )
+    assert code == 0
+    assert err.splitlines()[-2:] == [
+        person_line(words),
+        "note: the desktop notification was stopped by Ctrl+C",
+    ]
+    if as_json:
+        assert json.loads(out)["stop_reason"] == "keyboard_stuck"
+    else:
+        assert "stopped: keyboard_stuck" in out
+
+
+@pytest.mark.usefixtures("here", "android")
+def test_the_settings_file_turns_the_desktop_on_and_the_option_off(
+    fake_adb, capsys, monkeypatch, here
+):
+    shown = Desktop(monkeypatch, capsys)
+    text = render_default_settings() + "[notify]\ndesktop = true\n"
+    (here / SETTINGS_FILE).write_text(text, encoding="utf-8")
+    words = "the keyboard did not go away"
+    Ending(monkeypatch, fake_adb, "keyboard_stuck", words)
+    code, out, _err = press(capsys, fake_adb, "--json")
+    assert code == 0
+    result = json.loads(out)
+    assert (result["notify_desktop"], result["notify_desktop_source"]) == (
+        True,
+        "file",
+    )
+    assert shown.words == [words]
+    Ending(monkeypatch, fake_adb, "keyboard_stuck", words)
+    code, out, _err = press(capsys, fake_adb, "--no-notify-desktop", "--out", "run2")
+    assert code == 0
+    assert PLAN_RING in out.splitlines()
+    assert shown.words == [words]  # none more
+    start = json.loads((here / "run2" / "run-start.json").read_bytes())
+    assert "notify_desktop" not in start
+
+
+@pytest.mark.usefixtures("here", "android")
+def test_json_says_the_desktop_is_off_by_default(fake_adb, capsys, monkeypatch):
+    Ending(monkeypatch, fake_adb, "exhausted", None)
+    code, out, _err = press(capsys, fake_adb, "--json")
+    assert code == 0
+    result = json.loads(out)
+    assert (result["notify_desktop"], result["notify_desktop_source"]) == (
+        False,
+        "default",
+    )
+
+
+@pytest.mark.usefixtures("here", "android")
+def test_both_desktop_options_together_are_a_usage_error(fake_adb, capsys):
+    code, _out, err = press(capsys, fake_adb, "--notify-desktop", "--no-notify-desktop")
+    assert code == 2
+    assert "--notify-desktop and --no-notify-desktop cannot be combined" in err
+
+
+@pytest.mark.usefixtures("here", "android")
+@pytest.mark.parametrize("option", ["--notify-desktop", "--no-notify-desktop"])
+def test_the_desktop_options_are_used_only_when_pressing(fake_adb, capsys, option):
+    code = cli.run(["--adb-server", fake_adb.address, "crawl", SHOP, option])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert f"{option} is used only when the crawl presses" in err
+
+
+def test_the_desktop_key_is_written_as_a_comment_and_read(here):
+    assert "# [notify]\n# device = false\n# desktop = false\n" in (
+        render_default_settings()
+    )
+    assert load_settings(here / SETTINGS_FILE).notify_desktop is False
+    path = _settings(here, "[notify]\ndesktop = true\n")
+    loaded = load_settings(path)
+    assert (loaded.notify_desktop, loaded.notify_device) == (True, False)
+
+
+@pytest.mark.usefixtures("here", "android")
+def test_a_probe_error_keeps_the_result(fake_adb, capsys, monkeypatch):
+    # The real `desktop.notify`, on Linux, with a PATH folder that cannot be
+    # searched: the folder is skipped, the note says so, the result stays.
+    started: list[list[str]] = []
+
+    def is_program(path: str) -> bool:
+        raise PermissionError(13, "Permission denied", path)
+
+    def run(argv: list[str], **_kwargs: object) -> NoReturn:
+        started.append(argv)
+        raise AssertionError
+
+    monkeypatch.setattr(
+        desktop,
+        "notify",
+        functools.partial(
+            desktop.notify,
+            platform="linux",
+            environ={"PATH": "/locked"},
+            is_program=is_program,
+            run=run,
+        ),
+    )
+    words = "the keyboard did not go away"
+    Ending(monkeypatch, fake_adb, "keyboard_stuck", words)
+    code, out, err = press(capsys, fake_adb, "--notify-desktop", "--json")
+    assert code == 0
+    assert json.loads(out)["schema"] == "uiprobe.crawl_run/1"
+    assert err.splitlines()[-2:] == [
+        person_line(words),
+        "note: no desktop notification was shown (notify-send was not found)",
+    ]
+    assert started == []

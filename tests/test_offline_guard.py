@@ -1,7 +1,8 @@
 """Static checks: the package talks only to local adb and only creates new files.
 
 Network and process rules: no network library anywhere, `socket` and
-`subprocess` only in adb.py, no import by name, no process started through `os`.
+`subprocess` only in adb.py, and `subprocess` also in desktop.py (the desktop
+notification), no import by name, no process started through `os`.
 
 Rules for files (an allowlist, not a denylist):
 
@@ -145,6 +146,9 @@ FORBIDDEN_MODULES = frozenset(
 )
 ADB_ONLY_MODULES = frozenset({"socket", "_socket", "subprocess"})
 ADB_MODULE = "adb.py"
+# desktop.py starts the desktop notification tool: `subprocess`, not `socket`.
+DESKTOP_MODULE = "desktop.py"
+DESKTOP_ALLOWED = ["subprocess"]
 
 DYNAMIC_IMPORTS = frozenset({"__import__", "import_module"})
 # `os` functions that start a process or replace this one.
@@ -243,7 +247,10 @@ APPROVED_IMPORTS: dict[str, str] = {
     "shlex": "string quoting",
     "socket": "network, not files (adb.py only, see the test of that name)",
     "stat": "mode constants",
-    "subprocess": "starts processes, not files (adb.py only, and the process guard)",
+    "subprocess": (
+        "starts processes, not files (adb.py and desktop.py only, and the process"
+        " guard)"
+    ),
     "sys": (
         "streams; .write/.truncate are flagged on any receiver (sys.stdout.write "
         "too), but print(..., file=sys.stdout) is not flagged and only reaches "
@@ -610,7 +617,9 @@ def test_no_network_libraries(path):
 @pytest.mark.parametrize("path", SOURCES, ids=lambda p: p.name)
 def test_socket_and_subprocess_only_in_adb(path):
     found = banned_imports(path.read_text(encoding="utf-8"), ADB_ONLY_MODULES)
-    if path.name != ADB_MODULE:
+    if path == SOURCE_DIR / DESKTOP_MODULE:
+        assert found == DESKTOP_ALLOWED, f"{path.name} imports {found}"
+    elif path.name != ADB_MODULE:
         assert not found, f"{path.name} imports {found}; only adb.py may"
 
 

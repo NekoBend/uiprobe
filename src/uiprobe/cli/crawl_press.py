@@ -9,6 +9,7 @@ import time
 from dataclasses import replace
 from typing import TYPE_CHECKING, Final, Literal
 
+from uiprobe import desktop
 from uiprobe._json import dumps
 from uiprobe.also_target import AlsoTargetError
 from uiprobe.cli.commands import _single_serial
@@ -72,8 +73,8 @@ _ScrollSource = Literal["option", "file", "default"]
 # Where the action on a screen that cannot be read came from (the
 # "on_unreadable_screen_source" values).
 _UnreadableSource = Literal["option", "file", "default"]
-# Where the vibration when a person is needed came from (the
-# "notify_device_source" values).
+# Where the vibration or the desktop notification when a person is needed
+# came from (the "notify_device_source" and "notify_desktop_source" values).
 _NotifySource = Literal["option", "file", "default"]
 
 
@@ -212,6 +213,21 @@ def _press_notify(
     if args.no_notify_device:
         return False, "option"
     if settings.notify_device:
+        return True, "file"
+    return False, "default"
+
+
+def _press_notify_desktop(
+    args: argparse.Namespace, settings: Settings
+) -> tuple[bool, _NotifySource]:
+    """Whether a desktop notification shows when the run needs a person, and
+    why: an option, else the settings file's ``[notify] desktop``, else off.
+    """
+    if args.notify_desktop:
+        return True, "option"
+    if args.no_notify_desktop:
+        return False, "option"
+    if settings.notify_desktop:
         return True, "file"
     return False, "default"
 
@@ -365,6 +381,7 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
     scroll, scroll_source = _press_scroll(args, setup.policy)
     unreadable, unreadable_source = _press_unreadable(args, setup.policy)
     notify, notify_source = _press_notify(args, setup.settings)
+    on_desktop, on_desktop_source = _press_notify_desktop(args, setup.settings)
     policy = replace(
         setup.policy,
         back_on_other_screens=back,
@@ -443,6 +460,8 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
         "scroll_incidents": limits.scroll_incidents,
         "notify_device": notify,
         "notify_device_source": notify_source,
+        "notify_desktop": on_desktop,
+        "notify_desktop_source": on_desktop_source,
     }
     # The plan is out (and flushed) before the first request that changes the
     # device; with --json it goes to stderr, so stdout stays one JSON document.
@@ -482,6 +501,7 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
             _on_checked=show_plan,
             _next_names=setup.next_names,
             _notify_device=notify,
+            _notify_desktop=on_desktop,
         )
     except KeyboardInterrupt as exc:
         # crawl_run wrote run.json with "interrupted" when it still could.
@@ -520,6 +540,10 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
         _stderr_line(needs_person_line(result.needs_person), bell=True)
         if notify:
             note = _vibrate_note(device, result, emulator=not args.allow_real_device)
+            if note is not None:
+                _stderr_line(note)
+        if on_desktop:
+            note = _desktop_note(result.needs_person)
             if note is not None:
                 _stderr_line(note)
     moves = result.repins  # as run.json counts them
@@ -600,6 +624,17 @@ def _vibrate_note(device: Device, result: CrawlResult, *, emulator: bool) -> str
     else:
         return None
     return f"note: the device could not be made to vibrate ({why})"
+
+
+def _desktop_note(words: str) -> str | None:
+    """Show the desktop notification that the run needs a person (`words`:
+    why); return the note when it was not shown. Ctrl+C during it ends only
+    the notification, as during the vibration: the run has ended and its
+    result is still printed."""
+    try:
+        return desktop.notify(words)
+    except KeyboardInterrupt:
+        return "note: the desktop notification was stopped by Ctrl+C"
 
 
 _DEVICE_TEXT_HIDDEN: Final = "(device text not shown: record_text = false)"
@@ -819,12 +854,15 @@ def _notify_plan_text(plan: dict[str, object]) -> list[str]:
     for a plan without the key)."""
     if "notify_device" not in plan:
         return []
-    if plan["notify_device"]:
-        return [
-            "notify: ring the terminal and vibrate the device once"
-            f" ({DEFAULT_VIBRATE_MS} ms) when a person is needed"
-        ]
-    return ["notify: ring the terminal when a person is needed"]
+    vibrate = f"vibrate the device once ({DEFAULT_VIBRATE_MS} ms)"
+    show = "show a desktop notification"
+    steps = {
+        (False, False): "",
+        (True, False): f" and {vibrate}",
+        (False, True): f" and {show}",
+        (True, True): f", {show} and {vibrate}",
+    }[bool(plan["notify_device"]), bool(plan.get("notify_desktop"))]
+    return [f"notify: ring the terminal{steps} when a person is needed"]
 
 
 def _press_because_text(plan: dict[str, object], settings: str) -> str:

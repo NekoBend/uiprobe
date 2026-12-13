@@ -503,6 +503,9 @@ def _crawl_policy(args: argparse.Namespace) -> _CrawlSetup:  # noqa: PLR0912 - o
     if args.notify_device and args.no_notify_device:
         msg = "--notify-device and --no-notify-device cannot be combined"
         raise _UsageError(msg)
+    if args.notify_desktop and args.no_notify_desktop:
+        msg = "--notify-desktop and --no-notify-desktop cannot be combined"
+        raise _UsageError(msg)
     # A plain str, whatever the subclass (as crawl_run does), for the check,
     # the run folder's name and the run itself.
     args.package = str.__str__(args.package)
