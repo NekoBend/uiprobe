@@ -1178,16 +1178,16 @@ def test_no_state_is_stored_on_the_device(device, android):
 def test_the_display_text_is_parsed_once_before_the_recapture(
     device, android, fake_adb, monkeypatch
 ):
-    from uiprobe.device import apps
+    from uiprobe.device import screen
 
     calls: list[list[str]] = []
-    real = apps.parse_active_display
+    real = screen.parse_active_display
 
     def counting(text):
         calls.append(commands(fake_adb))
         return real(text)
 
-    monkeypatch.setattr(apps, "parse_active_display", counting)
+    monkeypatch.setattr(screen, "parse_active_display", counting)
     two_displays(android, dumpsys=two_display_text(folded=True))
     device.screenshot()
     assert len(calls) == 1

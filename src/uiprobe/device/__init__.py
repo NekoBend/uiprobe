@@ -206,6 +206,7 @@ from uiprobe.device.reads import (  # noqa: F401
     DUMP_TIMEOUT,
     _ReadsMixin,
 )
+from uiprobe.device.screen import _ScreenMixin
 from uiprobe.device.select import (  # noqa: F401
     _BOOT_ID,
     _OPTIONAL_ERRORS,
@@ -317,6 +318,7 @@ class Device(
     _ForegroundMixin,
     _InputMixin,
     _ClipboardMixin,
+    _ScreenMixin,
     _AppsMixin,
     _VibrateMixin,
 ):

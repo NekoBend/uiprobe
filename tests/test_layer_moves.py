@@ -17,6 +17,7 @@ import uiprobe.also_target
 import uiprobe.crawl_preview
 import uiprobe.device.apps
 import uiprobe.device.pin
+import uiprobe.device.screen
 import uiprobe.packagename
 
 PACKAGE_DIR = Path(uiprobe.__file__).parent
@@ -49,6 +50,29 @@ SEND_MODULES = {
     "uiprobe.device.gestures",
     "uiprobe.device.keys",
 }
+SCREEN_SEND_MODULES = SEND_MODULES | {
+    "uiprobe.device.sendstate",
+    "uiprobe.device.input",
+    "uiprobe.device.vibrate",
+    "uiprobe.device.text",
+}
+SCREEN_METHODS = {
+    "screenshot",
+    "_screenshot_and_display",
+    "_screencap",
+    "_screenshot_failure",
+    "display_for_image",
+    "launcher_activity",
+    "_launcher_activity",
+    "home_package",
+}
+SCREEN_FUNCTIONS = {"_png_error", "_stock_screenshot"}
+SCREEN_CONSTANTS = {
+    "HOME_COMMAND",
+    "MULTIPLE_DISPLAYS_WARNING",
+    "LAUNCHER_CATEGORY",
+    "SCREENSHOT_TIMEOUT",
+}
 
 
 def test_package_rule_is_one_object_under_both_names() -> None:
@@ -74,8 +98,8 @@ def test_changing_commands_keep_their_four_entries() -> None:
     )
 
 
-def test_home_command_is_the_one_in_apps() -> None:
-    assert uiprobe.also_target.HOME_COMMAND == uiprobe.device.apps.HOME_COMMAND
+def test_home_command_is_the_one_in_screen() -> None:
+    assert uiprobe.also_target.HOME_COMMAND == uiprobe.device.screen.HOME_COMMAND
     assert uiprobe.also_target.HOME_COMMAND == (
         "cmd package resolve-activity --brief"
         " -a android.intent.action.MAIN -c android.intent.category.HOME"
@@ -150,8 +174,9 @@ def test_script_start_is_assigned_in_pin_only() -> None:
     assert "_SCRIPT_START" not in module_assigns(DEVICE_DIR / "vibrate.py")
 
 
-def test_home_command_is_assigned_in_apps_only() -> None:
-    assert "HOME_COMMAND" in module_assigns(DEVICE_DIR / "apps.py")
+def test_home_command_is_assigned_in_screen_only() -> None:
+    assert "HOME_COMMAND" in module_assigns(DEVICE_DIR / "screen.py")
+    assert "HOME_COMMAND" not in module_assigns(DEVICE_DIR / "apps.py")
     assert "HOME_COMMAND" not in module_assigns(PACKAGE_DIR / "also_target.py")
 
 
@@ -167,3 +192,28 @@ def test_send_declarations_are_in_sendstate_only() -> None:
     declared = class_declared(DEVICE_DIR / "sendstate.py", "_SendState")
     assert declared == SEND_NAMES
     assert not SEND_NAMES & class_declared(DEVICE_DIR / "state.py", "_DeviceState")
+
+
+def test_screen_reads_are_defined_in_screen_only() -> None:
+    screen, apps = DEVICE_DIR / "screen.py", DEVICE_DIR / "apps.py"
+    assert class_declared(screen, "_ScreenMixin") == SCREEN_METHODS
+    assert not SCREEN_METHODS & class_declared(apps, "_AppsMixin")
+    assert module_defs(screen) >= SCREEN_FUNCTIONS
+    assert not SCREEN_FUNCTIONS & module_defs(apps)
+    assert module_assigns(screen) >= SCREEN_CONSTANTS
+    assert not SCREEN_CONSTANTS & module_assigns(apps)
+
+
+def test_screen_imports_no_send_module() -> None:
+    source = (DEVICE_DIR / "screen.py").read_text(encoding="utf-8")
+    assert not imported_modules(source) & SCREEN_SEND_MODULES
+
+
+def test_old_apps_paths_still_lead_to_the_moved_objects() -> None:
+    for name in (*SCREEN_FUNCTIONS, *SCREEN_CONSTANTS):
+        assert getattr(uiprobe.device.apps, name) is getattr(
+            uiprobe.device.screen, name
+        )
+    assert uiprobe.device.Device.screenshot is (
+        uiprobe.device.screen._ScreenMixin.screenshot
+    )

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
-from uiprobe.device.apps import HOME_COMMAND
+from uiprobe.device.screen import HOME_COMMAND
 from uiprobe.guards.policy import (
     FIXED_HOME_APPS,
     SYSTEM_UI,
