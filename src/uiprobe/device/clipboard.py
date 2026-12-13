@@ -11,12 +11,11 @@ from typing import TYPE_CHECKING, Final, NamedTuple, NoReturn
 
 from uiprobe.adb import STREAM_RESET, ExecStream, quote_args
 from uiprobe.clipjar import DEVICE_JAR, pinned_jar, require_pinned
-from uiprobe.crawl_preview import check_package
 from uiprobe.device.failure import _EXIT_SUFFIX, _input_failure
 from uiprobe.device.keys import _key_code
 from uiprobe.device.pin import SEND_STOPPED, _monotonic
 from uiprobe.device.select import PIN_NOT_PROVEN, _Dispatch
-from uiprobe.device.state import _DeviceState
+from uiprobe.device.sendstate import _SendState
 from uiprobe.device.text import _clipboard_text
 from uiprobe.errors import (
     AdbError,
@@ -31,6 +30,7 @@ from uiprobe.errors import (
     UiprobeError,
 )
 from uiprobe.model import Element, parse_uiautomator_dump
+from uiprobe.packagename import check_package
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -470,7 +470,7 @@ def _fixed_error(error: UiprobeError) -> UiprobeError:
     return fixed
 
 
-class _ClipboardMixin(_DeviceState):
+class _ClipboardMixin(_SendState):
     """Pasting text through the device clipboard."""
 
     def paste_text(self, text: str, *, package: str | None) -> PasteResult:

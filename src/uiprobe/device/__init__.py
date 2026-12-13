@@ -28,11 +28,6 @@ from uiprobe.adb import (  # noqa: F401
     resolve_server_address,
     start_blocked_by_environment,
 )
-from uiprobe.crawl_preview import (  # noqa: F401
-    MAX_PACKAGE_LENGTH,
-    PACKAGE_PATTERN,
-    check_package,
-)
 from uiprobe.device.apps import (  # noqa: F401
     DEFAULT_LAUNCH_TIMEOUT,
     LAUNCH_POLL_INTERVAL,
@@ -277,6 +272,11 @@ from uiprobe.model import (  # noqa: F401
     Screen,
     parse_uiautomator_dump,
     shorten_activity,
+)
+from uiprobe.packagename import (  # noqa: F401
+    MAX_PACKAGE_LENGTH,
+    PACKAGE_PATTERN,
+    check_package,
 )
 from uiprobe.packageuid import (  # noqa: F401
     PackageUid,

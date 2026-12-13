@@ -5,8 +5,8 @@ from __future__ import annotations
 import re
 from typing import Final, NamedTuple
 
-from uiprobe.crawl_preview import MAX_PACKAGE_LENGTH, PACKAGE_PATTERN
 from uiprobe.device.failure import _EXIT_VALUE, EXIT_MARKER, _escaped, _lines
+from uiprobe.packagename import MAX_PACKAGE_LENGTH, PACKAGE_PATTERN
 
 MAX_LAUNCH_TIMEOUT: Final = 600.0
 

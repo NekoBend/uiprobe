@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
+from uiprobe.device.apps import HOME_COMMAND
 from uiprobe.guards.policy import (
     FIXED_HOME_APPS,
     SYSTEM_UI,
@@ -40,13 +41,6 @@ __all__ = [
 HOME_UNREADABLE: Final = (
     "also_target: could not read this device's home app, which also_target"
     " needs in order to refuse it; nothing was pressed"
-)
-# The read-only command that names the device's home activity (``pkg/.Activity``
-# on its last line); sent through the shell path of `Device`, once at the start
-# of a run that lists a package.
-HOME_COMMAND: Final = (
-    "cmd package resolve-activity --brief"
-    " -a android.intent.action.MAIN -c android.intent.category.HOME"
 )
 
 
