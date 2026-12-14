@@ -8,8 +8,9 @@ stdout, stderr, the exit code and the commands the server received.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, tzinfo
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self
 
 import pytest
 
@@ -19,6 +20,7 @@ from tests.device.launch.helpers import MISSING, SCREENS, SERIAL, SHOP, Clock
 from tests.fake_adb_server import FakeAdbServer
 from tests.fake_device import FakeAndroid
 from uiprobe import __version__, cli
+from uiprobe.cli import commands as cli_commands
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -26,6 +28,14 @@ if TYPE_CHECKING:
     from uiprobe.cli.parser import _Parser
 
 Result = tuple[int, str, str, list[tuple[str, str, str]]]
+
+
+class FrozenDatetime(datetime):
+    """The wall clock the commands print as ``captured_at``, always one value."""
+
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> Self:
+        return cls(2026, 12, 14, 9, 0, 0, tzinfo=UTC).astimezone(tz)
 
 
 def run_as(
@@ -41,6 +51,7 @@ def run_as(
     fake_time = SimpleNamespace(monotonic=clock.monotonic, sleep=clock.sleep)
     monkeypatch.setattr(device_pin, "time", fake_time)
     monkeypatch.setattr(device_state, "time", fake_time)
+    monkeypatch.setattr(cli_commands, "datetime", FrozenDatetime)
     with FakeAdbServer() as server:
         FakeAndroid(
             server,
@@ -117,6 +128,7 @@ def test_launch_options_before_and_after_the_command(capsys, monkeypatch):
     code, out, err, _ = both(capsys, monkeypatch, argv)
     assert (code, err) == (0, "")
     assert json.loads(out)["restart"] is True
+    assert json.loads(out)["captured_at"].startswith("2026-12-14T")
 
 
 def test_vibrate_success(capsys, monkeypatch):
@@ -124,6 +136,12 @@ def test_vibrate_success(capsys, monkeypatch):
     assert (code, err) == (0, "")
     assert out.startswith("sent a 200 ms vibration")
     assert len(commands) == 1
+
+
+def test_vibrate_success_json(capsys, monkeypatch):
+    code, out, err, _ = both(capsys, monkeypatch, ["vibrate", "--json"])
+    assert (code, err) == (0, "")
+    assert json.loads(out)["action"] == "vibrate"
 
 
 def test_vibrate_usage_error(capsys, monkeypatch):

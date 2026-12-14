@@ -69,6 +69,10 @@ from uiprobe.adb import (  # noqa: F401
     resolve_server_address,
     start_blocked_by_environment,
 )
+
+# The old module paths of the moved modules stay attributes of this package,
+# as when they were real modules (`uiprobe.device.apps` after `import uiprobe`).
+from uiprobe.device import apps, launch, vibrate  # noqa: F401
 from uiprobe.device.clipboard import (  # noqa: F401
     CLEANUP_CLEAR_TIMEOUT,
     EDIT_TEXT,

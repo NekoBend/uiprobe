@@ -13,6 +13,8 @@ had one. Every name is the same object as in the new module.
 from __future__ import annotations
 
 import importlib
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -501,3 +503,23 @@ def test_a_star_import_gives_the_old_names(old: str) -> None:
     scope: dict[str, object] = {}
     exec(f"from {old} import *", scope)  # noqa: S102
     assert sorted(set(scope) - {"__builtins__"}) == sorted(ALL[old])
+
+
+def test_the_moved_modules_are_attributes_of_the_device_package_after_import(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # As on main at fb133c9: after a bare ``import uiprobe`` (nothing else
+    # imported yet) every module of `uiprobe.device` is an attribute of it,
+    # the three re-exporting ones included. Unload the four packages first;
+    # monkeypatch puts the loaded modules back when the test ends.
+    mine = {"uiprobe", "stateset", "adbwire", "adbguest"}
+    for name in [n for n in sys.modules if n.split(".")[0] in mine]:
+        monkeypatch.delitem(sys.modules, name)
+    uiprobe = importlib.import_module("uiprobe")
+    device = uiprobe.device
+    for name in ("apps", "launch", "vibrate"):
+        assert getattr(device, name) is sys.modules[f"uiprobe.device.{name}"], name
+    folder = Path(device.__file__).parent
+    for path in sorted(folder.glob("*.py")):
+        if path.name != "__init__.py":
+            assert hasattr(device, path.stem), path.stem
