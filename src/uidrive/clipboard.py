@@ -440,6 +440,11 @@ def _fixed_error(error: UiprobeError) -> UiprobeError:
 class _ClipboardMixin(_SendState, _ClipboardSetMixin):
     """Pasting text through the device clipboard."""
 
+    # How the commands this mixin sends that change the device start (see
+    # `adbwire.pin._PinMixin`): the paste key. The helper's requests go
+    # through `_call` with `changing` given (`stateset.clipboard`).
+    _CHANGING_PREFIXES = ("input ",)
+
     def paste_text(self, text: str, *, package: str | None) -> PasteResult:
         """Enter `text` into the focused field of `package` by pasting it.
 

@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 import uiprobe
-from adbwire.pin import _CHANGING_COMMANDS, _PinMixin
+from adbwire.pin import _FIXED_FLOOR, _PinMixin
 
 SOURCE_DIR = Path(uiprobe.__file__).parent
 SRC = (
@@ -151,7 +151,7 @@ class _Recorder(_PinMixin):
         ("input tap 1 2", True, True),  # the prefix wins over the mark
         ("am force-stop pkg", True, True),
         ("monkey -p pkg 1", True, True),
-        (_CHANGING_COMMANDS[3] + "x", True, True),  # the vibrate script
+        (_FIXED_FLOOR[3] + "x", True, True),  # the vibrate script
     ],
 )
 def test_shell_text_counts_unmarked_requests_as_changing(

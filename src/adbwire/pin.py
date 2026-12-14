@@ -29,6 +29,8 @@ from adbwire.select import (
 from adbwire.state import _DeviceState
 
 if TYPE_CHECKING:
+    from typing import ClassVar
+
     from adbwire.adb import DeviceInfo
 
 # The start of the script: it reads the level as ``getprop`` printed it, and
@@ -40,7 +42,7 @@ if TYPE_CHECKING:
 # it, so it matches no level pattern. ``getprop``'s error output is
 # discarded: the ``shell:`` service sends it in the same stream as the rest,
 # where a failed read's message would make the reply unreadable. Listed in
-# `_CHANGING_COMMANDS`.
+# `_FIXED_FLOOR`.
 _SCRIPT_START: Final = (
     "nl=$(echo; echo .); nl=${nl%.};"
     ' sdk=$(getprop ro.build.version.sdk 2>/dev/null; echo ".$?");'
@@ -49,11 +51,13 @@ _SCRIPT_START: Final = (
 )
 
 
-# Commands that change the device (inputs, starting and stopping apps, the
-# script of `Device.vibrate`): their request never follows a renumbered
-# transport, even when the caller marks it read-only. Any other request
-# counts as changing too unless it is marked read-only (`_shell_text`).
-_CHANGING_COMMANDS: Final = (
+# The fixed floor: commands that change the device (inputs, starting and
+# stopping apps, the script of `Device.vibrate`), whose request never follows a
+# renumbered transport, even when the caller marks it read-only. It holds for
+# every class of `_PinMixin`, whatever its mixins declare; a sending mixin adds
+# its own prefixes with `_CHANGING_PREFIXES` (see `_PinMixin`). Any other
+# request counts as changing too unless it is marked read-only (`_shell_text`).
+_FIXED_FLOOR: Final = (
     "input ",
     "monkey ",
     "am ",
@@ -91,6 +95,26 @@ PIN_WAIT_STOPPED: Final = "pin_wait_stopped"
 SEND_STOPPED: Final = "send_stopped"
 
 
+def _checked_prefixes(klass: type, prefixes: object) -> tuple[str, ...]:
+    """The `_CHANGING_PREFIXES` that `klass` declares, checked: a tuple of
+    non-empty plain str (a str subclass could answer ``startswith`` its own
+    way)."""
+    name = f"{klass.__qualname__}._CHANGING_PREFIXES"
+    if type(prefixes) is not tuple:
+        msg = f"{name} must be a tuple, not {type(prefixes).__name__}"
+        raise TypeError(msg)
+    checked: list[str] = []
+    for prefix in prefixes:
+        if type(prefix) is not str:
+            msg = f"{name} must hold plain str, not {type(prefix).__name__}"
+            raise TypeError(msg)
+        if not prefix:
+            msg = f"{name} must not hold an empty str"
+            raise ValueError(msg)
+        checked.append(prefix)
+    return tuple(checked)
+
+
 def _monotonic() -> float:
     """uiprobe's own clock for the last check before a request goes out.
 
@@ -101,7 +125,42 @@ def _monotonic() -> float:
 
 
 class _PinMixin(_DeviceState):
-    """The pinned connection, its re-pinning, and the calls that go through it."""
+    """The pinned connection, its re-pinning, and the calls that go through it.
+
+    A mixin that sends a command which changes the device declares how such
+    commands start in its own `_CHANGING_PREFIXES` (a tuple of non-empty
+    plain str). Each subclass gets the floor of its whole class hierarchy in
+    `_floor`, once, when the class is made: `_FIXED_FLOOR` plus the prefixes
+    every class of its MRO declares in its own body. A class that declares
+    ``()`` removes nothing of its bases, and a class that declares nothing
+    keeps the fixed floor. A request through `_shell_text` whose command
+    starts with an entry of the floor counts as changing even when marked
+    read-only.
+    """
+
+    if TYPE_CHECKING:
+        # Declared for the type checker only, so that no class annotation
+        # exists at run time (typing.get_type_hints of Device keeps working);
+        # `_CHANGING_PREFIXES` is declared in `_DeviceState`, for every mixin.
+        _floor: ClassVar[tuple[str, ...]]
+
+    _CHANGING_PREFIXES = ()
+    _floor = _FIXED_FLOOR
+
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        super().__init_subclass__(**kwargs)
+        floor = list(_FIXED_FLOOR)
+        # What each class of the MRO sees is its own declaration or one it
+        # inherits from a class that is in the MRO too, so this is the union
+        # of what every class declares (no class namespace is read: the
+        # offline guard allows none in src). Bases come first, so a malformed
+        # declaration is reported under the class that wrote it.
+        for klass in reversed(cls.__mro__):
+            prefixes = getattr(klass, "_CHANGING_PREFIXES", ())
+            for prefix in _checked_prefixes(klass, prefixes):
+                if prefix not in floor:
+                    floor.append(prefix)
+        cls._floor = tuple(floor)
 
     @property
     def serial(self) -> str:
@@ -655,10 +714,13 @@ class _PinMixin(_DeviceState):
         a renumbered transport, and its connection is checked once more right
         before it is written) unless the caller marks it `read_only`. A
         command that starts like an input, an app start or stop, or the
-        vibrate script (`_CHANGING_COMMANDS`) counts as changing even when it
-        is marked `read_only`.
+        vibrate script (the floor of the class: `_FIXED_FLOOR` and what its
+        mixins declare, see `_PinMixin`) counts as changing even when it is
+        marked `read_only`.
         """
-        changing = not read_only or command.startswith(_CHANGING_COMMANDS)
+        # The class's floor, never an attribute of the instance.
+        floor = type(self)._floor  # noqa: SLF001
+        changing = not read_only or command.startswith(floor)
         strict = strict or changing
         raw = self._call(
             lambda pin, guard=None: self._client.shell(

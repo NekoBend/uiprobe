@@ -18,6 +18,7 @@ from adbwire.select import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from typing import ClassVar
 
     from adbwire.adb import DeviceInfo
     from adbwire.errors import DeviceNotFoundError
@@ -82,6 +83,11 @@ class _DeviceState:
             self.pin_transport()
 
     if TYPE_CHECKING:
+        # How the commands a mixin sends that change the device start: each
+        # sending mixin assigns its own in its class body, and `_PinMixin`
+        # gathers them into the floor of every Device class.
+        _CHANGING_PREFIXES: ClassVar[tuple[str, ...]]
+
         # What the mixins define, for the type checker only (these lines do not
         # run).
         @property

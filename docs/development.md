@@ -53,6 +53,8 @@ Until the later change that stops `uiprobe.Device` from importing `stateset` and
 
 `Device` is `_ReadDevice` plus the send mixins. `_ReadDevice` is private. It is the pin plus the read mixins. Its public methods send reads only: no input, no app start or stop, no clipboard change and no vibration. Its private transport can still carry any command.
 
+The pin counts every request as one that changes the device unless it is marked as a read, and a command that starts with an entry of the class's floor counts as changing even when marked. The floor is the fixed list in `adbwire.pin` (`_FIXED_FLOOR`: `input `, `monkey `, `am ` and the start of the vibrate script), which every class keeps, plus the prefixes that each send mixin declares in its own class body (`_CHANGING_PREFIXES`). `_PinMixin.__init_subclass__` gathers them over the class's MRO into `_floor` when the class is made, so a declaration adds to the floor and never removes from it (`tests/test_pin_floor.py`).
+
 The public CLI and Python API are unchanged by the layers.
 
 ## File access in the tests

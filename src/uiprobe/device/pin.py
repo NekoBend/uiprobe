@@ -1,6 +1,7 @@
 """Re-exports from `adbwire.pin` for now."""
 
 # ruff: noqa: I001 (generated list of names, sorted)
+from adbwire.pin import _FIXED_FLOOR as _CHANGING_COMMANDS  # noqa: F401
 from adbwire.pin import (
     AdbError as AdbError,
     AdbServerUnavailableError as AdbServerUnavailableError,
@@ -21,7 +22,6 @@ from adbwire.pin import (
     SEND_STOPPED as SEND_STOPPED,
     TYPE_CHECKING as TYPE_CHECKING,
     UiprobeError as UiprobeError,
-    _CHANGING_COMMANDS as _CHANGING_COMMANDS,
     _DeviceState as _DeviceState,
     _Dispatch as _Dispatch,
     _OPTIONAL_ERRORS as _OPTIONAL_ERRORS,

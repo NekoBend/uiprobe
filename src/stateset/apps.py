@@ -43,6 +43,11 @@ START_MIN_WAIT: Final = 1.0
 class _AppsMixin(_StateSetState):
     """Starting and stopping apps."""
 
+    # How the commands this mixin sends that change the device start (see
+    # `adbwire.pin._PinMixin`): ``am start`` and ``am force-stop``. ``monkey``
+    # is never sent any more; an earlier launch used it, so it stays here.
+    _CHANGING_PREFIXES = ("am ", "monkey ")
+
     def launch(
         self,
         package: str,

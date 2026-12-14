@@ -93,6 +93,8 @@ NEW_PATHS = {
 OTHER_HOMES = {
     "uiprobe.device.apps": {"_SendState": "uidrive.sendstate"},
     "uiprobe.device.vibrate": {"_SendState": "uidrive.sendstate"},
+    # The fixed floor of the pin has its own name in adbwire now.
+    "uiprobe.device.pin": {"_CHANGING_COMMANDS": "adbwire.pin:_FIXED_FLOOR"},
     # The key lists moved out of the settings reader before it moved (a name
     # may be given as "module:name" when it has another name there).
     "uiprobe.settings": {
