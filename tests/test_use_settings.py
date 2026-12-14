@@ -1499,3 +1499,45 @@ def test_deny_option_with_a_leading_space_stays_a_substring(
     FakeAndroid(fake_adb, SERIAL, (screen,), start="space")
     payload = crawl_json(capsys, fake_adb, "--deny= ship")
     assert skipped(payload) == {"Reship": ["deny_word"]}
+
+
+# -- key and a broken section other than [keys] ----------------------------------
+
+
+def _broken_other_section(case: str) -> str:
+    text = render_default_settings()
+    if case == "unknown_key":
+        assert text.count("[limits]\n") == 1
+        return text.replace("[limits]\n", "[limits]\nsurprise = 1\n")
+    if case == "wrong_type":
+        assert text.count("depth = 5") == 1
+        return text.replace("depth = 5", 'depth = "five"')
+    return text + "\n[deny\n"
+
+
+@pytest.mark.parametrize("case", ["unknown_key", "wrong_type", "syntax"])
+def test_key_reads_the_whole_file_so_any_broken_section_is_a_usage_error(
+    capsys, fake_adb, android, folder, case
+) -> None:
+    # `key` only needs [keys], but it reads the file with the same loader as
+    # `crawl`: a broken section anywhere refuses the file, before any contact
+    # with the device, with exit code 2 and the loader's message.
+    write(folder, _broken_other_section(case))
+    code, out, err = invoke(capsys, fake_adb, "key", "back")
+    assert (code, out) == (2, "")
+    assert err.startswith(f"uiprobe: error: {SETTINGS_FILE}: ")
+    detail = {
+        "unknown_key": "[limits] surprise: unknown key\n",
+        "wrong_type": "[limits] depth: must be an integer\n",
+        "syntax": "the TOML could not be parsed: ",
+    }[case]
+    assert detail in err
+    assert err.endswith("\n")
+    assert fake_adb.requests == []
+    assert android.inputs == []
+    code, out, err2 = invoke(capsys, fake_adb, "key", "back", "--json")
+    assert code == 2
+    assert json.loads(out)["error"]["message"] == err.removeprefix(
+        "uiprobe: error: "
+    ).removesuffix("\n")
+    assert err2 == ""
