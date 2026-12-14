@@ -47,20 +47,6 @@ From the GitHub repository:
 pip install git+https://github.com/NekoBend/uiprobe.git
 ```
 
-or, to install the `uiprobe` command in its own environment:
-
-```sh
-uv tool install git+https://github.com/NekoBend/uiprobe.git
-```
-
-## Installation
-
-From the GitHub repository:
-
-```sh
-pip install git+https://github.com/NekoBend/uiprobe.git
-```
-
 or, to install the commands (`uiprobe`, `uidrive`, `stateset`, `uicrawl`) in their own environment:
 
 ```sh

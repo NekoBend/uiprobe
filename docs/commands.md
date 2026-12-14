@@ -229,7 +229,7 @@ The report does not name `PKG`: it is your own input and is not echoed, in text 
 
 ## Options
 
-These options are shared by every tool (`uiprobe`, `uidrive`, `stateset`, `uicrawl`). They work before or after the command, except for `uicrawl init` and `uicrawl tree`, which accept only `--json` from this table (see [Settings file](settings.md)), and `diagnose`, which takes them after its check (`uiprobe diagnose tap-window --json`) or before `diagnose`.
+These options are shared by every tool (`uiprobe`, `uidrive`, `stateset`, `uicrawl`). They work before or after the command, except for `uicrawl init` and `uicrawl tree`, which accept only `--json` from this table (see [Settings file](settings.md)); `uidrive type`, which takes `-s`, `--serial`, `--adb` and `--adb-server` only before the command and refuses them after it (so that no word of the text is read as one of them; `--no-start-server` and `--json` work after it too, see [Typing text](uidrive/commands.md#typing-text)); and `diagnose`, which takes them after its check (`uiprobe diagnose tap-window --json`) or before `diagnose`.
 
 | Option | Meaning |
 | --- | --- |
@@ -259,4 +259,4 @@ The adb server address is taken from `--adb-server`, then `ADB_SERVER_SOCKET`, t
 
 `ANDROID_ADB_SERVER_ADDRESS` holds only a host. A host name (uiprobe never makes a DNS lookup), an IPv6 address without brackets (`::1`), a bracketed IPv4 address or `[localhost]`, and a value with a port (`192.0.2.1:5038`) are a usage error (exit 2) before anything is contacted; write the server's IP address there, or give the whole address as `ADB_SERVER_SOCKET=tcp:IP:PORT` or `--adb-server`. If `ANDROID_ADB_SERVER_PORT` is wrong too, its error is the one reported.
 
-uiprobe starts the adb server (`adb start-server`, once) only when the server is not running, you did not choose an address (by option or environment variable, `ANDROID_ADB_SERVER_ADDRESS` included), `--no-start-server` was not given, and adb can be found. While `ANDROID_ADB_SERVER_ADDRESS` has a non-empty value, uiprobe connects to the address it names and never starts a server; when that server cannot be reached, the error's `details.start_skipped` is `address_not_default`. An empty value counts as unset.
+The tools start the adb server (`adb start-server`, once) only when the server is not running, you did not choose an address (by option or environment variable, `ANDROID_ADB_SERVER_ADDRESS` included), `--no-start-server` was not given, and adb can be found. A non-empty `ANDROID_ADB_SERVER_ADDRESS` names the address only when neither `--adb-server` nor a non-empty `ADB_SERVER_SOCKET` is given (those win, as above); either way the address is a chosen one, so no server is started for it. When that server cannot be reached, the error's `details.start_skipped` is `disabled` with `--no-start-server` (`start_server=False` in Python), and otherwise `address_not_default`. An empty value counts as unset.
