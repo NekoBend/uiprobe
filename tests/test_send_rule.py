@@ -56,6 +56,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
 
+from adbwire.pin import _class_floor
 from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT, Clock
 from tests.crawl_driver.scroll_screens import screens as scroll_screens
 from tests.fake_device import FakeAndroid, Screen
@@ -64,7 +65,7 @@ from uicrawl.crawl import Limits, Relaunch, Tap
 from uicrawl.crawl_driver import crawl
 from uicrawl.guards import Policy
 from uicrawl.runlog import RunWriter
-from uiprobe.device import _CHANGING_COMMANDS, Device
+from uiprobe.device import Device
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -483,7 +484,8 @@ def test_every_changing_command_the_fake_admits_is_a_path_or_never_sent(fake_adb
     families = set()
     for pattern in android.allowed()["shell"]:
         source = pattern.pattern.removeprefix("^")
-        if source.startswith(_CHANGING_COMMANDS):
+        # The floor of the class the crawl drives (fixed and declared).
+        if source.startswith(_class_floor(Device)):
             families.add(" ".join(source.replace("\\", "").split()[:2]))
     assert families - set(FAMILY.values()) - set(NOT_SENT_BY_CRAWL) == set()
 

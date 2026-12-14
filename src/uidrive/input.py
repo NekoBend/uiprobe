@@ -187,6 +187,10 @@ def _lists_wheel(usage: str) -> bool:
 class _InputMixin(_SendState):
     """Sending taps, swipes, scrolls, keys and text."""
 
+    # How the commands this mixin sends that change the device start (see
+    # `adbwire.pin._PinMixin`): every tap, swipe, scroll, key and text.
+    _CHANGING_PREFIXES = ("input ",)
+
     def tap(
         self,
         target: Element | tuple[int, int] | list[int],

@@ -16,12 +16,20 @@ from pathlib import Path
 import pytest
 
 import uiprobe
-from adbwire.pin import _CHANGING_COMMANDS, _PinMixin
+from adbwire.pin import _PinMixin
 
 SOURCE_DIR = Path(uiprobe.__file__).parent
 SRC = (
     SOURCE_DIR.parent
 )  # src/uiprobe, src/adbwire, src/stateset, src/uidrive and src/uicrawl
+
+# The start of the vibrate script, written out (the fourth entry of the floor).
+VIBRATE_START = (
+    "nl=$(echo; echo .); nl=${nl%.};"
+    ' sdk=$(getprop ro.build.version.sdk 2>/dev/null; echo ".$?");'
+    ' case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac;'
+    ' case "$sdk" in '
+)
 
 # The only marks that are not literal: the pin hands its own flags on.
 FORWARDING = {
@@ -151,7 +159,7 @@ class _Recorder(_PinMixin):
         ("input tap 1 2", True, True),  # the prefix wins over the mark
         ("am force-stop pkg", True, True),
         ("monkey -p pkg 1", True, True),
-        (_CHANGING_COMMANDS[3] + "x", True, True),  # the vibrate script
+        (VIBRATE_START + "x", True, True),  # the vibrate script
     ],
 )
 def test_shell_text_counts_unmarked_requests_as_changing(

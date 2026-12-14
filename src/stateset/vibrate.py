@@ -303,6 +303,10 @@ def _vibrated(
 class _VibrateMixin(_StateSetState):
     """Making the device vibrate once."""
 
+    # How the command this mixin sends starts (see `adbwire.pin._PinMixin`):
+    # the vibrate script.
+    _CHANGING_PREFIXES = (_SCRIPT_START,)
+
     def vibrate(self, ms: int = DEFAULT_VIBRATE_MS) -> VibrateResult:
         """Make the device vibrate once for `ms` ms; return what was sent.
 
