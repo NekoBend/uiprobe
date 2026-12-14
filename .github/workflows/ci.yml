@@ -69,3 +69,4 @@ jobs:
           "$bin"/uiprobe --help
           "$bin"/stateset --help
           "$bin"/uidrive --help
+          "$bin"/uicrawl --help
