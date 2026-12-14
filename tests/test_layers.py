@@ -990,6 +990,10 @@ def test_the_command_lines_import_with_the_other_command_lines_blocked(
     # layer it needs only its own modules and `uiprobe._clishared`.
     own = TOOL_CLIS[package]
     banned = {"stateset": {"uidrive", "uicrawl"}, "uidrive": {"uicrawl"}}
+    # Importing the command line afresh rebinds `cli` on its package; put the
+    # loaded one back afterwards, with the entries of sys.modules.
+    parent = importlib.import_module(package)
+    monkeypatch.setattr(parent, "cli", importlib.import_module(own))
     for name in [n for n in sys.modules if n == own or n.startswith(own + ".")]:
         monkeypatch.delitem(sys.modules, name)
     for name in [
