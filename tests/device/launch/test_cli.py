@@ -8,6 +8,7 @@ import sys
 
 import pytest
 
+from stateset import Device
 from tests.device.launch.helpers import (
     MARK,
     MISSING,
@@ -24,7 +25,6 @@ from tests.device.launch.helpers import (
 from tests.fake_adb_server import FakeAdbServer
 from tests.fake_device import FakeAndroid
 from uiprobe import cli
-from uiprobe.device import Device
 from uiprobe.errors import AdbError
 
 
@@ -268,8 +268,8 @@ def test_a_launch_never_goes_on_through_a_server_started_again(
     # (here a second fake with the same serial on transport 8). The launch
     # ends instead, and neither the stop nor the start reaches the second.
     from adbwire import adb as adb_module
+    from adbwire.adb import AdbClient, ServerAddress
     from tests.helpers import recording_adb, unused_port
-    from uiprobe.adb import AdbClient, ServerAddress
     from uiprobe.errors import AdbServerUnavailableError
 
     assert clock.now == 1000.0
@@ -364,8 +364,8 @@ def test_a_launch_never_reaches_a_server_started_for_it(tmp_path, monkeypatch, c
     # boot id): no request of the launch starts one, so neither the stop nor
     # the start reaches server 2.
     from adbwire import adb as adb_module
+    from adbwire.adb import AdbClient, ServerAddress
     from tests.helpers import recording_adb, unused_port
-    from uiprobe.adb import AdbClient, ServerAddress
     from uiprobe.errors import AdbServerUnavailableError
 
     assert clock.now == 1000.0

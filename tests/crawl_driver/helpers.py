@@ -17,7 +17,7 @@ from tests.fake_device import (
     El,
     Screen,
 )
-from uicrawl import crawl_driver
+from uicrawl import Device, crawl_driver
 from uicrawl.crawl import (
     CrawlEngine,
     Limits,
@@ -26,7 +26,7 @@ from uicrawl.crawl import (
 from uicrawl.crawl_driver import CrawlResult, crawl
 from uicrawl.guards import Policy
 from uicrawl.runlog import RunWriter
-from uiprobe.device import Device, FocusedWindow
+from uiprobe.device.focus import FocusedWindow
 
 if TYPE_CHECKING:
     from collections.abc import Callable

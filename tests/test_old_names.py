@@ -1,0 +1,251 @@
+"""The Python names that moved when the tools were split, and where they are now.
+
+`OLD_NAMES` is the one table: each row is a name that uiprobe offered before
+the split and the name to use now (None for one that was private and has no
+public successor). For each row the new name resolves, the old one raises
+`ImportError` or `AttributeError` (there is no compatibility layer), and the
+row is in the table of docs/python.md, which lists exactly these rows.
+"""
+
+from __future__ import annotations
+
+import importlib
+import re
+from pathlib import Path
+from typing import Final
+
+import pytest
+
+DOCS = Path(__file__).parents[1] / "docs" / "python.md"
+
+OLD_NAMES: Final[tuple[tuple[str, str | None], ...]] = (
+    ("uiprobe.Device.tap", "uidrive.Device.tap"),
+    ("uiprobe.Device.swipe", "uidrive.Device.swipe"),
+    ("uiprobe.Device.scroll", "uidrive.Device.scroll"),
+    ("uiprobe.Device.scroll_display", "uidrive.Device.scroll_display"),
+    ("uiprobe.Device.key", "uidrive.Device.key"),
+    ("uiprobe.Device.type_text", "uidrive.Device.type_text"),
+    ("uiprobe.Device.paste_text", "uidrive.Device.paste_text"),
+    ("uiprobe.Device.launch", "stateset.Device.launch"),
+    ("uiprobe.Device.stop_app", "stateset.Device.stop_app"),
+    ("uiprobe.Device.vibrate", "stateset.Device.vibrate"),
+    ("uiprobe.crawl_run", "uicrawl.crawl_run"),
+    ("uiprobe.CrawlResult", "uicrawl.CrawlResult"),
+    ("uiprobe.Progress", "uicrawl.Progress"),
+    ("uiprobe.Policy", "uicrawl.Policy"),
+    ("uiprobe.Preview", "uicrawl.Preview"),
+    ("uiprobe.preview", "uicrawl.preview"),
+    ("uiprobe.NotEmulatorError", "uicrawl.NotEmulatorError"),
+    ("uiprobe.InputFailedError", "uidrive.InputFailedError"),
+    ("uiprobe.errors.InputFailedError", "uidrive.InputFailedError"),
+    ("uiprobe.errors.NotEmulatorError", "uicrawl.NotEmulatorError"),
+    ("uiprobe.crawl", "uicrawl.crawl"),
+    ("uiprobe.crawl.actions", "uicrawl.crawl.actions"),
+    ("uiprobe.crawl.engine", "uicrawl.crawl.engine"),
+    ("uiprobe.crawl.prints", "uicrawl.crawl.prints"),
+    ("uiprobe.crawl.rowpart", "uicrawl.crawl.rowpart"),
+    ("uiprobe.crawl_driver", "uicrawl.crawl_driver"),
+    ("uiprobe.crawl_driver.constants", "uicrawl.crawl_driver.constants"),
+    ("uiprobe.crawl_driver.driver", "uicrawl.crawl_driver.driver"),
+    ("uiprobe.crawl_driver.gate", "uicrawl.crawl_driver.gate"),
+    ("uiprobe.crawl_driver.helpers", "uicrawl.crawl_driver.helpers"),
+    ("uiprobe.crawl_driver.loop", "uicrawl.crawl_driver.loop"),
+    ("uiprobe.crawl_driver.observe", "uicrawl.crawl_driver.observe"),
+    ("uiprobe.crawl_driver.person", "uicrawl.crawl_driver.person"),
+    ("uiprobe.crawl_driver.run", "uicrawl.crawl_driver.run"),
+    ("uiprobe.crawl_driver.send", "uicrawl.crawl_driver.send"),
+    ("uiprobe.crawl_driver.state", "uicrawl.crawl_driver.state"),
+    ("uiprobe.guards", "uicrawl.guards"),
+    ("uiprobe.guards.constants", "uicrawl.guards.constants"),
+    ("uiprobe.guards.judge", "uicrawl.guards.judge"),
+    ("uiprobe.guards.matching", "uicrawl.guards.matching"),
+    ("uiprobe.guards.policy", "uicrawl.guards.policy"),
+    ("uiprobe.guards.scroll", "uicrawl.guards.scroll"),
+    ("uiprobe.guards.switchrows", "uicrawl.guards.switchrows"),
+    ("uiprobe.guards.tree", "uicrawl.guards.tree"),
+    ("uiprobe.guards.words", "uicrawl.guards.words"),
+    ("uiprobe.crawl_preview", "uicrawl.crawl_preview"),
+    ("uiprobe.crawl_tree", "uicrawl.crawl_tree"),
+    ("uiprobe.also_target", "uicrawl.also_target"),
+    ("uiprobe.runlog", "uicrawl.runlog"),
+    ("uiprobe.settings", "uicrawl.settings"),
+    ("uiprobe.htmlfile", "uicrawl.htmlfile"),
+    ("uiprobe.desktop", "uicrawl.desktop"),
+    ("uiprobe.device.input", "uidrive.input"),
+    ("uiprobe.device.gestures", "uidrive.gestures"),
+    ("uiprobe.device.keys", "uidrive.keys"),
+    ("uiprobe.device.text", "uidrive.text"),
+    ("uiprobe.device.clipboard", "uidrive.clipboard"),
+    ("uiprobe.device.sendstate", "uidrive.sendstate"),
+    ("uiprobe.device.apps", "stateset.apps"),
+    ("uiprobe.device.launch", "stateset.launch"),
+    ("uiprobe.device.vibrate", "stateset.vibrate"),
+    ("uiprobe.clipjar", "adbguest.clipjar"),
+    ("uiprobe.adb", "adbwire.adb"),
+    ("uiprobe._json", "adbwire._json"),
+    ("uiprobe.packagename", "adbwire.packagename"),
+    ("uiprobe.device.pin", "adbwire.pin"),
+    ("uiprobe.device.select", "adbwire.select"),
+    ("uiprobe.device.state", "adbwire.state"),
+    ("uiprobe.device.failure", "adbwire.failure"),
+    ("uiprobe.cli.output", None),
+    ("uiprobe.device.AdbClient", "adbwire.adb.AdbClient"),
+    ("uiprobe.device.AdbError", "uiprobe.AdbError"),
+    ("uiprobe.device.AdbServerUnavailableError", "uiprobe.AdbServerUnavailableError"),
+    ("uiprobe.device.ascii_int", "adbwire.adb.ascii_int"),
+    ("uiprobe.device.Bounds", "uiprobe.Bounds"),
+    ("uiprobe.device.check_package", "adbwire.packagename.check_package"),
+    ("uiprobe.device.check_png", "uiprobe.pngfile.check_png"),
+    (
+        "uiprobe.device.CLEANUP_CLEAR_TIMEOUT",
+        "stateset.clipboard.CLEANUP_CLEAR_TIMEOUT",
+    ),
+    ("uiprobe.device.CLIPBOARD_TEXT_LIMIT", "uidrive.CLIPBOARD_TEXT_LIMIT"),
+    ("uiprobe.device.DEFAULT_LAUNCH_TIMEOUT", "stateset.apps.DEFAULT_LAUNCH_TIMEOUT"),
+    ("uiprobe.device.DEFAULT_PRESS_MS", "uidrive.gestures.DEFAULT_PRESS_MS"),
+    ("uiprobe.device.DEFAULT_SWIPE_MS", "uidrive.gestures.DEFAULT_SWIPE_MS"),
+    ("uiprobe.device.DEFAULT_VIBRATE_MS", "stateset.DEFAULT_VIBRATE_MS"),
+    ("uiprobe.device.DEVICE_WIDE_KEY_PREFIXES", "uidrive.DEVICE_WIDE_KEY_PREFIXES"),
+    ("uiprobe.device.DEVICE_WIDE_KEYS", "uidrive.DEVICE_WIDE_KEYS"),
+    ("uiprobe.device.DeviceIdentity", "adbwire.select.DeviceIdentity"),
+    ("uiprobe.device.DeviceInfo", "uiprobe.DeviceInfo"),
+    ("uiprobe.device.DeviceNotFoundError", "uiprobe.DeviceNotFoundError"),
+    ("uiprobe.device.DeviceOfflineError", "uiprobe.DeviceOfflineError"),
+    ("uiprobe.device.DeviceUnauthorizedError", "uiprobe.DeviceUnauthorizedError"),
+    ("uiprobe.device.diagnose_tap_window", "uiprobe.windowdiag.diagnose_tap_window"),
+    ("uiprobe.device.displays_seen", "uiprobe.device.focus.displays_seen"),
+    ("uiprobe.device.DisplaySizeUnknownError", "uidrive.DisplaySizeUnknownError"),
+    ("uiprobe.device.DUMP_DIRECTORY", "uiprobe.device.reads.DUMP_DIRECTORY"),
+    ("uiprobe.device.DUMP_MESSAGE_LIMIT", "uiprobe.device.reads.DUMP_MESSAGE_LIMIT"),
+    ("uiprobe.device.DUMP_REASON_LIMIT", "uiprobe.device.reads.DUMP_REASON_LIMIT"),
+    ("uiprobe.device.DUMP_TIMEOUT", "uiprobe.device.reads.DUMP_TIMEOUT"),
+    ("uiprobe.device.DumpError", "uiprobe.DumpError"),
+    ("uiprobe.device.EDIT_TEXT", "uidrive.clipboard.EDIT_TEXT"),
+    ("uiprobe.device.Element", "uiprobe.Element"),
+    ("uiprobe.device.EXIT_MARKER", "adbwire.failure.EXIT_MARKER"),
+    ("uiprobe.device.find_adb", "adbwire.adb.find_adb"),
+    ("uiprobe.device.FIXED_DEVICE_KEYS", "uidrive.FIXED_DEVICE_KEYS"),
+    ("uiprobe.device.fixed_failure", "uidrive.clipboard.fixed_failure"),
+    ("uiprobe.device.FocusedWindow", "uiprobe.device.focus.FocusedWindow"),
+    ("uiprobe.device.forget_displays", "uiprobe.device.focus.forget_displays"),
+    ("uiprobe.device.HELPER_CLEAR_TIMEOUT", "stateset.clipboard.HELPER_CLEAR_TIMEOUT"),
+    ("uiprobe.device.HELPER_COMMAND", "stateset.clipboard.HELPER_COMMAND"),
+    ("uiprobe.device.HELPER_START_TIMEOUT", "stateset.clipboard.HELPER_START_TIMEOUT"),
+    ("uiprobe.device.IDENTITY_COMMAND", "adbwire.select.IDENTITY_COMMAND"),
+    ("uiprobe.device.InputFailedError", "uidrive.InputFailedError"),
+    ("uiprobe.device.InputWindow", "uiprobe.inputwindows.InputWindow"),
+    ("uiprobe.device.JAR_MAY_REMAIN", "stateset.clipboard.JAR_MAY_REMAIN"),
+    ("uiprobe.device.KEY_AFTER_DUMP", "uidrive.clipboard.KEY_AFTER_DUMP"),
+    ("uiprobe.device.KEY_ALIASES", "uidrive.KEY_ALIASES"),
+    ("uiprobe.device.KNOWN_HELPER_ERRORS", "stateset.clipboard.KNOWN_HELPER_ERRORS"),
+    ("uiprobe.device.LAUNCH_POLL_INTERVAL", "stateset.apps.LAUNCH_POLL_INTERVAL"),
+    ("uiprobe.device.LAUNCHER_CATEGORY", "uiprobe.device.screen.LAUNCHER_CATEGORY"),
+    ("uiprobe.device.LaunchFailedError", "uiprobe.LaunchFailedError"),
+    ("uiprobe.device.LONG_PRESS_MS", "uidrive.gestures.LONG_PRESS_MS"),
+    ("uiprobe.device.MAIN_ACTION", "stateset.apps.MAIN_ACTION"),
+    ("uiprobe.device.MAX_HELPER_NOISE", "stateset.clipboard.MAX_HELPER_NOISE"),
+    ("uiprobe.device.MAX_LAUNCH_TIMEOUT", "stateset.launch.MAX_LAUNCH_TIMEOUT"),
+    ("uiprobe.device.MAX_PACKAGE_LENGTH", "adbwire.packagename.MAX_PACKAGE_LENGTH"),
+    ("uiprobe.device.MAX_PRESS_MS", "uidrive.gestures.MAX_PRESS_MS"),
+    ("uiprobe.device.MAX_RECONNECTS", "adbwire.pin.MAX_RECONNECTS"),
+    ("uiprobe.device.MAX_REPINS", "adbwire.pin.MAX_REPINS"),
+    ("uiprobe.device.MAX_VIBRATE_MS", "stateset.MAX_VIBRATE_MS"),
+    ("uiprobe.device.MAX_WHEEL_AMOUNT", "uidrive.gestures.MAX_WHEEL_AMOUNT"),
+    ("uiprobe.device.MIN_VIBRATE_API", "stateset.MIN_VIBRATE_API"),
+    ("uiprobe.device.MultipleDevicesError", "uiprobe.MultipleDevicesError"),
+    ("uiprobe.device.OFFLINE_STATE", "adbwire.select.OFFLINE_STATE"),
+    ("uiprobe.device.PACKAGE_PATTERN", "adbwire.packagename.PACKAGE_PATTERN"),
+    ("uiprobe.device.PackageUid", "uiprobe.packageuid.PackageUid"),
+    ("uiprobe.device.parse_package_uid", "uiprobe.packageuid.parse_package_uid"),
+    ("uiprobe.device.parse_uiautomator_dump", "uiprobe.model.parse_uiautomator_dump"),
+    ("uiprobe.device.PASTE_KEY", "uidrive.clipboard.PASTE_KEY"),
+    ("uiprobe.device.PASTE_WINDOW", "uidrive.PASTE_WINDOW"),
+    ("uiprobe.device.PasteInterrupted", "uidrive.PasteInterrupted"),
+    ("uiprobe.device.PasteResult", "uidrive.PasteResult"),
+    ("uiprobe.device.PIN_NOT_PROVEN", "adbwire.select.PIN_NOT_PROVEN"),
+    ("uiprobe.device.PIN_WAIT_STOPPED", "adbwire.pin.PIN_WAIT_STOPPED"),
+    ("uiprobe.device.quote_args", "adbwire.adb.quote_args"),
+    ("uiprobe.device.read_window_at", "uiprobe.inputwindows.read_window_at"),
+    ("uiprobe.device.READY_STATE", "adbwire.select.READY_STATE"),
+    ("uiprobe.device.RefusedKeys", "uidrive.RefusedKeys"),
+    ("uiprobe.device.REPIN_POLL", "adbwire.pin.REPIN_POLL"),
+    ("uiprobe.device.REPIN_WAIT", "adbwire.pin.REPIN_WAIT"),
+    ("uiprobe.device.resolve_server_address", "adbwire.adb.resolve_server_address"),
+    ("uiprobe.device.ROUTE_LIMIT", "uidrive.ROUTE_LIMIT"),
+    ("uiprobe.device.Screen", "uiprobe.Screen"),
+    ("uiprobe.device.SCREENSHOT_TIMEOUT", "uiprobe.device.screen.SCREENSHOT_TIMEOUT"),
+    ("uiprobe.device.ScreenshotFailedError", "uiprobe.ScreenshotFailedError"),
+    ("uiprobe.device.SCROLL_EDGE_PERCENT", "uidrive.gestures.SCROLL_EDGE_PERCENT"),
+    ("uiprobe.device.SCROLL_INSET_PERCENT", "uidrive.gestures.SCROLL_INSET_PERCENT"),
+    ("uiprobe.device.SEND_STOPPED", "adbwire.pin.SEND_STOPPED"),
+    ("uiprobe.device.shorten_activity", "uiprobe.model.shorten_activity"),
+    (
+        "uiprobe.device.start_blocked_by_environment",
+        "adbwire.adb.start_blocked_by_environment",
+    ),
+    ("uiprobe.device.START_MIN_WAIT", "stateset.START_MIN_WAIT"),
+    ("uiprobe.device.SYSTEM_PACKAGE", "stateset.launch.SYSTEM_PACKAGE"),
+    ("uiprobe.device.SYSTEM_UI_PACKAGES", "uidrive.SYSTEM_UI_PACKAGES"),
+    ("uiprobe.device.TapWindowDiagnosis", "uiprobe.windowdiag.TapWindowDiagnosis"),
+    ("uiprobe.device.TextNotTypedError", "uidrive.TextNotTypedError"),
+    ("uiprobe.device.TYPE_PIECE_SIZE", "uidrive.TYPE_PIECE_SIZE"),
+    ("uiprobe.device.UiprobeError", "uiprobe.UiprobeError"),
+    ("uiprobe.device.VibrateResult", "stateset.VibrateResult"),
+)
+
+
+def resolve(path: str) -> object:
+    """Import the longest module prefix of `path`, then get the rest as attributes.
+
+    Raises:
+        ImportError: No prefix is a module.
+        AttributeError: A part after the module is missing.
+    """
+    parts = path.split(".")
+    for end in range(len(parts), 0, -1):
+        name = ".".join(parts[:end])
+        try:
+            found: object = importlib.import_module(name)
+        except ModuleNotFoundError as error:
+            if error.name is None or not name.startswith(error.name):
+                raise
+            continue
+        for part in parts[end:]:
+            found = getattr(found, part)
+        return found
+    msg = f"no module in {path}"
+    raise ImportError(msg)
+
+
+@pytest.mark.parametrize(("old", "new"), OLD_NAMES)
+def test_the_new_name_resolves_and_the_old_one_does_not(
+    old: str, new: str | None
+) -> None:
+    if new is not None:
+        resolve(new)
+    with pytest.raises((ImportError, AttributeError)):
+        resolve(old)
+
+
+def test_the_resolver_tells_a_missing_name_from_a_missing_module() -> None:
+    assert resolve("uiprobe.Device.dump") is not None
+    assert resolve("uidrive.input") is importlib.import_module("uidrive.input")
+    with pytest.raises(AttributeError):
+        resolve("uiprobe.Device.nothing")
+    with pytest.raises(ImportError):
+        resolve("no_such_package_here.at_all")
+
+
+def test_the_docs_list_exactly_these_rows() -> None:
+    text = DOCS.read_text(encoding="utf-8")
+    rows = re.findall(
+        r"^\| `(uiprobe\.[^`]+)` \| (?:`([^`]+)`|none \(it was private\)) \|$",
+        text,
+        flags=re.MULTILINE,
+    )
+    assert [(old, new or None) for old, new in rows] == list(OLD_NAMES)
+
+
+def test_every_old_name_is_listed_once() -> None:
+    olds = [old for old, _ in OLD_NAMES]
+    assert len(olds) == len(set(olds))

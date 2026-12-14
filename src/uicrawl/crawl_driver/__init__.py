@@ -15,7 +15,7 @@ start of the launcher activity, whose screen is up to the app; with
 (``force-stop`` then start; a launch is ``am start -W --user current`` of the
 launcher activity, read right before each start, never ``monkey``), a tap at the
 point judge gave, with ``Policy.scroll_lists`` one turn of a mouse wheel at the
-point `uiprobe.guards.scroll_target` gave (a scroll; the wheel event goes to the
+point `uicrawl.guards.scroll_target` gave (a scroll; the wheel event goes to the
 window under the pointer, not to the focused window), and the BACK key. Text,
 long presses, swipes and other keys are never sent. By
 default the engine never returns BACK for a screen of another app (it
@@ -114,6 +114,8 @@ import time  # noqa: F401
 from dataclasses import dataclass  # noqa: F401
 from typing import TYPE_CHECKING, Final  # noqa: F401
 
+from adbwire.pin import PIN_WAIT_STOPPED, SEND_STOPPED, _monotonic  # noqa: F401
+from adbwire.select import PIN_NOT_PROVEN  # noqa: F401
 from uicrawl.crawl import (  # noqa: F401
     Back,
     CrawlEngine,
@@ -193,21 +195,14 @@ from uicrawl.crawl_driver.helpers import (  # noqa: F401
 )
 from uicrawl.crawl_driver.run import _Run  # noqa: F401
 from uicrawl.crawl_preview import check_package  # noqa: F401
+from uicrawl.errors import NotEmulatorError  # noqa: F401
 from uicrawl.guards import _WORD_REASONS, Policy, judge  # noqa: F401
 from uicrawl.runlog import RunFolderError, RunWriter  # noqa: F401
-from uiprobe.device import (  # noqa: F401
-    PIN_NOT_PROVEN,
-    PIN_WAIT_STOPPED,
-    SEND_STOPPED,
-    _monotonic,
-    displays_seen,
-    forget_displays,
-)
+from uiprobe.device.focus import displays_seen, forget_displays  # noqa: F401
 from uiprobe.errors import (  # noqa: F401
     DeviceNotFoundError,
     DumpError,
     LaunchFailedError,
-    NotEmulatorError,
     ScreenshotFailedError,
     UiprobeError,
 )
@@ -219,7 +214,8 @@ if TYPE_CHECKING:
     from pathlib import Path  # noqa: F401
 
     from uicrawl.crawl import Action, SkippedElement  # noqa: F401
-    from uiprobe.device import Device, FocusedWindow  # noqa: F401
+    from uicrawl.device import Device  # noqa: F401
+    from uiprobe.device.focus import FocusedWindow  # noqa: F401
     from uiprobe.inputwindows import InputWindow  # noqa: F401
     from uiprobe.model import Element, Screen  # noqa: F401
     from uiprobe.packageuid import PackageUid  # noqa: F401

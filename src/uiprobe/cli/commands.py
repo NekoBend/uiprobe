@@ -10,6 +10,12 @@ import sys
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, NamedTuple
 
+from adbwire._json import dumps
+from stateset.apps import DEFAULT_LAUNCH_TIMEOUT
+from stateset.clipboard import JAR_MAY_REMAIN
+from stateset.device import Device as StateDevice
+from stateset.launch import MAX_LAUNCH_TIMEOUT
+from stateset.vibrate import DEFAULT_VIBRATE_MS
 from uicrawl.crawl_preview import check_package
 from uicrawl.settings import (
     SETTINGS_FILE,
@@ -18,30 +24,20 @@ from uicrawl.settings import (
     _shown,
     write_default_settings,
 )
-from uiprobe._clishared import _emit, _printable, _single_serial, _UsageError
-from uiprobe._json import dumps
-from uiprobe.cli.crawl_dry import _check_config_path, _is_missing, _load_settings
-from uiprobe.cli.parser import _MAX_MS
-from uiprobe.device import (
-    CLIPBOARD_TEXT_LIMIT,
-    DEFAULT_LAUNCH_TIMEOUT,
+from uidrive.clipboard import fixed_failure
+from uidrive.device import Device as InputDevice
+from uidrive.gestures import (
     DEFAULT_PRESS_MS,
     DEFAULT_SWIPE_MS,
-    DEFAULT_VIBRATE_MS,
-    JAR_MAY_REMAIN,
-    MAX_LAUNCH_TIMEOUT,
     MAX_PRESS_MS,
-    Device,
-    DeviceDetails,
     DisplaySizeUnknownError,
-    RefusedKeys,
-    _clipboard_text,
-    _key_code,
-    _text_pieces,
-    device_details,
-    devices,
-    fixed_failure,
 )
+from uidrive.keys import RefusedKeys, _key_code
+from uidrive.text import CLIPBOARD_TEXT_LIMIT, _clipboard_text, _text_pieces
+from uiprobe._clishared import _emit, _printable, _single_serial, _UsageError
+from uiprobe.cli.crawl_dry import _check_config_path, _is_missing, _load_settings
+from uiprobe.cli.parser import _MAX_MS
+from uiprobe.device import Device, DeviceDetails, device_details, devices
 from uiprobe.device.screen import _stock_screenshot  # uiprobe's own
 from uiprobe.errors import UiprobeError
 from uiprobe.model import MAX_CANDIDATES, _describe
@@ -50,7 +46,7 @@ from uiprobe.pngfile import PngFileError, check_new_path, check_png, save_png
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from uiprobe.adb import DeviceInfo
+    from adbwire.adb import DeviceInfo
     from uiprobe.model import Element, Screen
 
 
@@ -231,7 +227,7 @@ def _cmd_tap(args: argparse.Namespace) -> int:
     xy = None if args.xy is None else _parse_xy(args.xy)
     long: bool = args.long
     press_ms = _parse_press_ms(args.press_ms, long=long)
-    device = Device(
+    device = InputDevice(
         _single_serial(args),
         adb_server=args.adb_server,
         adb=args.adb,
@@ -320,7 +316,7 @@ def _swipe_arguments(
 
 def _cmd_swipe(args: argparse.Namespace) -> int:
     start, end, duration, by_element = _swipe_arguments(args)
-    device = Device(
+    device = InputDevice(
         _single_serial(args),
         adb_server=args.adb_server,
         adb=args.adb,
@@ -395,7 +391,7 @@ def _cmd_key(args: argparse.Namespace) -> int:
         )
     )
     _key_code(args.name, refused)  # a bad name is a usage error before any contact
-    device = Device(
+    device = InputDevice(
         _single_serial(args),
         adb_server=args.adb_server,
         adb=args.adb,
@@ -488,13 +484,13 @@ class _Pasted(NamedTuple):
     origin: str
 
 
-def _type_device(args: argparse.Namespace) -> Device:
+def _type_device(args: argparse.Namespace) -> InputDevice:
     """Choose the device for ``type``. For ``--via clipboard`` a failure of the
     adb listing is reported in fixed words, as everything else of the route."""
     serial = _single_serial(args)
     failure: UiprobeError | None = None
     try:
-        return Device(
+        return InputDevice(
             serial,
             adb_server=args.adb_server,
             adb=args.adb,
@@ -509,7 +505,7 @@ def _type_device(args: argparse.Namespace) -> Device:
 
 def _report_type(
     args: argparse.Namespace,
-    device: Device,
+    device: InputDevice,
     length: int,
     warnings: list[str],
     pasted: _Pasted | None,
@@ -576,7 +572,7 @@ def _parse_timeout(value: str | None) -> float:
 def _cmd_launch(args: argparse.Namespace) -> int:
     package = check_package(args.package)
     timeout = _parse_timeout(args.timeout)
-    device = Device(
+    device = StateDevice(
         _single_serial(args),
         adb_server=args.adb_server,
         adb=args.adb,
@@ -601,7 +597,7 @@ def _cmd_launch(args: argparse.Namespace) -> int:
 def _cmd_vibrate(args: argparse.Namespace) -> int:
     # Every --ms was checked as it was read (`_vibrate_ms`); the last one counts.
     duration: int = DEFAULT_VIBRATE_MS if args.ms is None else args.ms
-    device = Device(
+    device = StateDevice(
         _single_serial(args),
         adb_server=args.adb_server,
         adb=args.adb,

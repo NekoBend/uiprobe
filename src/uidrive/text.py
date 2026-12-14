@@ -5,6 +5,7 @@ from __future__ import annotations
 import unicodedata
 from typing import Final
 
+from adbwire.errors import InputFailedError
 from adbwire.failure import _input_failure
 from adbwire.select import PIN_NOT_PROVEN
 from uiprobe.errors import (
@@ -12,7 +13,6 @@ from uiprobe.errors import (
     DeviceNotFoundError,
     DeviceOfflineError,
     DeviceUnauthorizedError,
-    InputFailedError,
     UiprobeError,
 )
 

@@ -34,8 +34,8 @@ import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, NoReturn, Protocol, TextIO, override
 
+from adbwire._json import dumps
 from uiprobe import __version__
-from uiprobe._json import dumps
 from uiprobe.errors import (
     ERROR_SCHEMA,
     INTERNAL_ERROR,

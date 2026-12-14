@@ -17,9 +17,9 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests.helpers import unused_address
+from uicrawl import Device
 from uiprobe import _clishared as clishared
 from uiprobe import cli
-from uiprobe.device import Device
 from uiprobe.errors import DumpError, UiprobeError
 
 if TYPE_CHECKING:
@@ -826,7 +826,7 @@ def test_real_commands_write_through_emit_so_a_closed_windows_pipe_exits_1(
     monkeypatch, capsys, redirected, phone, pipe_descriptor, command, flag
 ):
     emitted: list[str] = []
-    real_emit = cli.output._emit
+    real_emit = clishared._emit
 
     def spy(text: str, *, stream=None) -> None:
         emitted.append(text)
@@ -950,9 +950,9 @@ def test_every_annotation_in_the_cli_package_resolves():
     # private module of the parts the command lines share is checked too.
     from collections.abc import Callable, Mapping, Sequence
 
+    from adbwire.adb import DeviceInfo
     from uicrawl.crawl_preview import Preview
     from uicrawl.guards import Decision, Detail
-    from uiprobe.adb import DeviceInfo
     from uiprobe.inputwindows import InputWindow
     from uiprobe.model import Element, Screen
     from uiprobe.packageuid import PackageUid

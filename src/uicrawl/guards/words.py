@@ -102,7 +102,7 @@ def _split_camel(value: str) -> str:
 #   Devanagari and Arabic marks are not in the range).
 #
 # Deny matching runs twice, without and with the fold, and a hit counts when
-# either reading counts it (`uiprobe.guards.matching._Matcher`): the reading
+# either reading counts it (`uicrawl.guards.matching._Matcher`): the reading
 # without the fold is exactly the matching of defaults version 15, so nothing
 # that version refuses is let through, whatever words, exception words and
 # phrases a settings file holds. An exception word excuses a hit only where it
@@ -110,7 +110,7 @@ def _split_camel(value: str) -> str:
 # the field exactly (`_exception_key`), and ``[deny] except_phrases`` with
 # `normalize`; neither is folded. The word-start flags and the "not certain"
 # checks are computed on the unfolded text and carried over (`_field`,
-# `uiprobe.guards.matching._traced_forms`).
+# `uicrawl.guards.matching._traced_forms`).
 
 _FOLDED: dict[str, str] = {}
 

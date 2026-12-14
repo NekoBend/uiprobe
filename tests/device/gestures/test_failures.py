@@ -6,6 +6,7 @@ import re
 
 import pytest
 
+from adbwire.errors import InputFailedError
 from tests.device.gestures.helpers import (
     SUFFIX,
     SWIPE_COMMAND,
@@ -15,11 +16,7 @@ from tests.fake_adb_server import Reset
 from tests.fake_device import (
     assert_no_resend_after_drop,
 )
-from uiprobe.errors import (
-    AdbError,
-    InputFailedError,
-    UiprobeError,
-)
+from uiprobe.errors import AdbError, UiprobeError
 
 # --- input_failed ---
 

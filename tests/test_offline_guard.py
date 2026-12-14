@@ -660,7 +660,7 @@ def file_changes(
 
 def test_sources_were_found():
     assert SOURCE_DIR.joinpath("errors.py") in SOURCES
-    assert SOURCE_DIR.joinpath("adb.py") in SOURCES
+    assert SOURCE_DIR.joinpath("model.py") in SOURCES
     assert ADBWIRE_DIR.joinpath("errors.py") in SOURCES
     assert ADBWIRE_DIR.joinpath("adb.py") in SOURCES
     assert ADBGUEST_DIR.joinpath("clipjar.py") in SOURCES

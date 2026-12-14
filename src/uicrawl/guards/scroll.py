@@ -7,7 +7,7 @@ None. It is pure: it reads the screen and its `Judgement` and nothing else.
 A wheel event is not a touch. It goes to the window under the pointer, not to
 the focused window, and it does what a wheel does to the view there: it scrolls
 a list, but it also moves a slider, steps a picker, or turns a spinner. So the
-choice works from allow lists, fixed in `uiprobe.guards.constants` and not
+choice works from allow lists, fixed in `uicrawl.guards.constants` and not
 settings: the scrollable element must have one of four exact classes, and every
 element at the point must be that container or one of eight plain layout and
 label classes. Anything else at the point (a spinner, a custom view, a second

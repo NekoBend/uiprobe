@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Literal
 
 from uicrawl.also_target import AlsoTargetError, check_also_target
 from uicrawl.crawl_preview import check_package
+from uicrawl.device import Device  # noqa: TC001 (a runtime import in the former cli.py)
 from uicrawl.guards import REASONS, Policy
 from uicrawl.runlog import RunFolderError, _check_folder, _new_folder
 from uicrawl.settings import (
@@ -27,7 +28,6 @@ from uicrawl.settings import (
 )
 from uiprobe._clishared import _emit, _GuidedUsageError, _printable, _UsageError
 from uiprobe.cli.parser import _press_only
-from uiprobe.device import Device  # noqa: TC001 (a runtime import in the former cli.py)
 from uiprobe.errors import UiprobeError
 from uiprobe.pngfile import check_new_path, depends_on_a_drive_folder
 

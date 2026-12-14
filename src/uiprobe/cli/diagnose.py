@@ -6,9 +6,9 @@ import argparse  # noqa: TC003 (a runtime import in the former cli.py)
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from adbwire._json import dumps
 from adbwire.packagename import MAX_PACKAGE_LENGTH, check_package
 from uiprobe._clishared import _emit, _fail, _single_serial, _UsageError
-from uiprobe._json import dumps
 from uiprobe.device import Device
 from uiprobe.errors import INTERNAL_ERROR, USAGE_ERROR, UiprobeError
 from uiprobe.inputwindows import _app_named, _app_window, _takes_named

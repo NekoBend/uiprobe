@@ -112,7 +112,7 @@ def test_every_error_class_is_found() -> None:
     assert {
         "adbwire.errors.UiprobeError",
         "adbwire.errors.AdbServerUnavailableError",
-        "uiprobe.errors.NotEmulatorError",
+        "uicrawl.errors.NotEmulatorError",
         "uiprobe.pngfile.PngFileError",
         "uicrawl.htmlfile.HtmlFileError",
         "uicrawl.runlog.RunFolderError",

@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, cast
 
-from uiprobe._json import dumps
+from adbwire._json import dumps
 from uiprobe.errors import (
     DumpError,
     ElementNotFoundError,
@@ -713,7 +713,7 @@ class Screen:
 # U+200B ZWSP, U+200C ZWNJ, U+200D ZWJ, U+2060 WJ, U+FEFF BOM, U+00AD soft
 # hyphen, and the bidi marks and controls U+200E, U+200F, U+202A-U+202E and
 # U+2066-U+2069. No other format character and no space is dropped. The crawl
-# guards keep their own, wider handling (uiprobe.guards.words).
+# guards keep their own, wider handling (uicrawl.guards.words).
 _SELECTOR_IGNORED: Final = frozenset(
     "\u200b\u200c\u200d\u2060\ufeff\u00ad\u200e\u200f"
     "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"

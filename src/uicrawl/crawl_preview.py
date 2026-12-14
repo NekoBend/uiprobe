@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from adbwire.packagename import MAX_PACKAGE_LENGTH, PACKAGE_PATTERN, check_package
 from uicrawl.guards import Policy, judge
-from uiprobe.packagename import MAX_PACKAGE_LENGTH, PACKAGE_PATTERN, check_package
 
 if TYPE_CHECKING:
     from uicrawl.guards import Judgement
@@ -54,7 +54,7 @@ def preview(device: Device, package: str, policy: Policy | None = None) -> Previ
 
     The reads happen in this order: ``device.dump()``, then
     ``device.foreground()``, then ``device.keyboard_shown()``; then the screen
-    is judged with `uiprobe.guards.judge`. `policy` None means ``Policy()``.
+    is judged with `uicrawl.guards.judge`. `policy` None means ``Policy()``.
 
     Raises:
         TypeError: `package` is not a str, or `policy` is neither None nor a

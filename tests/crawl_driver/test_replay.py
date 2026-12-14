@@ -15,9 +15,9 @@ from tests.crawl_driver.helpers import (
     run,
 )
 from tests.fake_device import El, FakeAndroid, Screen
+from uicrawl import Device
 from uicrawl.crawl import Limits
 from uicrawl.guards import Policy
-from uiprobe.device import Device
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -20,8 +20,8 @@ from tests.fake_device import (
     Screen,
     assert_no_resend_after_drop,
 )
+from uidrive import Device
 from uiprobe import cli
-from uiprobe.device import Device
 from uiprobe.errors import (
     ElementNotFoundError,
     ElementNotVisibleError,

@@ -8,7 +8,7 @@ from tests.device.core.helpers import (
     script_dump,
 )
 from tests.fake_adb_server import Fail
-from uiprobe.device import Device
+from uiprobe import Device
 
 
 def dialog_xml(rotation: object = "0") -> bytes:

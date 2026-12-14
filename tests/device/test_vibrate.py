@@ -15,19 +15,19 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from stateset.vibrate import _vibrate_script
-from tests.fake_adb_server import Fail
-from tests.fake_device import El, FakeAndroid, Screen, assert_no_resend_after_drop
-from uiprobe import cli
-from uiprobe.device import (
-    _CHANGING_COMMANDS,
+from adbwire.errors import InputFailedError
+from adbwire.pin import _FIXED_FLOOR as _CHANGING_COMMANDS
+from stateset import (
     DEFAULT_VIBRATE_MS,
     MAX_VIBRATE_MS,
     MIN_VIBRATE_API,
     Device,
     VibrateResult,
 )
-from uiprobe.errors import InputFailedError
+from stateset.vibrate import _vibrate_script
+from tests.fake_adb_server import Fail
+from tests.fake_device import El, FakeAndroid, Screen, assert_no_resend_after_drop
+from uiprobe import cli
 
 if TYPE_CHECKING:
     from tests.conftest import LocalShell

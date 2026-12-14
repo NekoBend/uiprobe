@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
+from adbwire.errors import InputFailedError
+from uicrawl.errors import NotEmulatorError
 from uiprobe import errors
 from uiprobe.errors import (
     INTERNAL_ERROR,
@@ -18,11 +20,9 @@ from uiprobe.errors import (
     DumpError,
     ElementNotFoundError,
     ElementNotVisibleError,
-    InputFailedError,
     LaunchFailedError,
     MultipleDevicesError,
     MultipleElementsError,
-    NotEmulatorError,
     ScreenshotFailedError,
     UiprobeError,
 )
@@ -63,12 +63,16 @@ def test_codes_are_unique_per_class():
 
 
 def test_every_error_class_is_in_the_table():
+    # uiprobe's errors, with the two that moved out with the tools that raise
+    # them: input_failed (uidrive and stateset) and not_emulator (uicrawl).
     classes = {
         obj
         for obj in vars(errors).values()
         if isinstance(obj, type) and issubclass(obj, UiprobeError)
     }
-    assert classes == {row[0] for row in TABLE}
+    assert classes | {InputFailedError, NotEmulatorError} == {row[0] for row in TABLE}
+    assert InputFailedError not in classes
+    assert NotEmulatorError not in classes
 
 
 def test_message_and_str():

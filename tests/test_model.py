@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from uiprobe._json import dumps
+from adbwire._json import dumps
 from uiprobe.errors import (
     DumpError,
     ElementNotFoundError,
@@ -1684,7 +1684,7 @@ def test_a_parent_cycle_does_not_hang_the_descendant_walk():
     ],
 )
 def test_json_escapes_format_and_unassigned_characters(text, escaped):
-    from uiprobe._json import dumps
+    from adbwire._json import dumps
 
     out = dumps({"k": text})
     assert out == f'{{"k": "{escaped}"}}'
@@ -1692,7 +1692,7 @@ def test_json_escapes_format_and_unassigned_characters(text, escaped):
 
 
 def test_json_keeps_printable_text_as_it_is():
-    from uiprobe._json import dumps
+    from adbwire._json import dumps
 
     value = {"k": "ログイン \u00e9 \u00a0 \u200d \U0001f600"}
     assert dumps(value) == json.dumps(value, ensure_ascii=False)

@@ -8,18 +8,16 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from adbwire.pin import REPIN_WAIT
+from adbwire.select import IDENTITY_COMMAND
 from tests.crawl_driver.helpers import (
     SERIAL,
     TRANSPORT,
     lines,
     run,
 )
+from uicrawl import Device
 from uicrawl.crawl import Limits
-from uiprobe.device import (
-    IDENTITY_COMMAND,
-    REPIN_WAIT,
-    Device,
-)
 from uiprobe.errors import (
     AdbError,
     AdbServerUnavailableError,

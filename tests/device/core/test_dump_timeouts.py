@@ -15,7 +15,7 @@ from tests.device.core.helpers import (
     script_dump,
 )
 from tests.fake_adb_server import Fail, FakeAdbServer, Stall, Trickle
-from uiprobe.device import Device
+from uiprobe import Device
 from uiprobe.errors import (
     DumpError,
 )

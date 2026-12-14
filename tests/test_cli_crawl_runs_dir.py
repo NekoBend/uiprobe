@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from adbwire.select import IDENTITY_COMMAND
 from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT
 from tests.fake_device import FakeAndroid
 from tests.helpers import no_out_message
@@ -32,7 +33,6 @@ from uicrawl.settings import (
     render_default_settings,
 )
 from uiprobe import cli
-from uiprobe.device import IDENTITY_COMMAND
 from uiprobe.errors import AdbError
 
 if TYPE_CHECKING:

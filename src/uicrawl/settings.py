@@ -47,9 +47,9 @@ file written at version 5 must have it, and an older uiprobe refuses a version 5
 file. Version 6 added the top-level key ``record_text`` (a missing one reads
 True); a file written at version 6 must have it, and an older uiprobe refuses a
 version 6 file. It is about the run folder, not about judging: with false the
-records of a pressing crawl hold no screen text (see `uiprobe.crawl_driver`).
+records of a pressing crawl hold no screen text (see `uicrawl.crawl_driver`).
 Version 8 added the rule ``also_target``, a list of package names (empty by
-default) that a pressing crawl may also press in (see `uiprobe.also_target`).
+default) that a pressing crawl may also press in (see `uicrawl.also_target`).
 It is optional in every file, like ``[deny] except``, and ``uiprobe init``
 writes it as a comment, so no file needs it; an older file reads as ``[]``.
 Version 10 added the rule ``back_on_other_screens`` (a missing one reads False);
@@ -62,7 +62,7 @@ keys ``scrolls_per_screen``, ``scroll_amount`` and ``scroll_incidents`` of
 `DEFAULT_SCROLL_AMOUNT`, `DEFAULT_SCROLL_INCIDENTS`); a file written at
 version 11 must have all four, and an older uiprobe refuses a version 11 file.
 With true, a pressing crawl may turn a mouse wheel over a list (opt-in, off by
-default; see `uiprobe.guards.scroll_target`).
+default; see `uicrawl.guards.scroll_target`).
 Version 12 added the dialog labels ``on`` and ``オン`` (no rules or keys),
 listed under ``[confirm] words`` but kept in ``Settings.dialog_exact_labels``,
 not in ``confirm_words``: a dialog button whose whole label is one of them is
@@ -71,11 +71,11 @@ refused, a longer label that merely starts with one is not
 by hand stays a confirm word.
 Version 13 added the Chinese deny words (no rules or keys).
 Version 14 added 38 prefixed English deny words (``repay``, ``reorder``,
-``autopay``, ``recall``, ...; `uiprobe.guards._PREFIXED_DENY_WORDS`) and three
+``autopay``, ``recall``, ...; `uicrawl.guards._PREFIXED_DENY_WORDS`) and three
 payment phrases (``bill my``, ``charge my card``, ``card ending``), no rules
 or keys, and it changed the matching: an English deny word matches only where
 it begins a word of a text, description or hint (see
-`uiprobe.guards.word_matches`), except the money words ``pay``, ``buy``,
+`uicrawl.guards.word_matches`), except the money words ``pay``, ``buy``,
 ``purchase``, ``checkout``, ``subscribe``, ``transfer``, ``withdraw``, ``donate``
 and ``send``, which still match inside a word;
 the new words keep prefixed labels refused. A file written at version 13 or
@@ -89,7 +89,7 @@ Version 15 added the rule ``press_row_part_of_switch_rows`` (a missing one reads
 it, and an older uiprobe refuses a version 15 file. With true, a pressing crawl
 may press the text part of a switch row of one of two fixed shapes, never its
 switch, and stops doing so for the run when a switch changed or a result is
-unknown (see `uiprobe.guards.switchrows`). It counts only while ``skip_toggles``,
+unknown (see `uicrawl.guards.switchrows`). It counts only while ``skip_toggles``,
 ``skip_two_target_rows`` and the tap window check are all on (a row on a screen
 whose rotation is not 0 stays refused).
 Version 16 added the Spanish and French deny words (`_ES_DENY_WORDS`,
@@ -100,7 +100,7 @@ older receives them without an edit (``remove`` takes them out); if its
 apart from accents (``registrate`` for ``regístrate``), that word is not added
 for the file, with a warning, as for the Chinese words. The same version made
 the deny matching ignore accents and curly apostrophes
-(`uiprobe.guards.words._match_fold`) for every file, whatever its version: it
+(`uicrawl.guards.words._match_fold`) for every file, whatever its version: it
 only adds hits. An exception word equal to a deny word apart from accents is
 a conflict like an equal one.
 
@@ -122,7 +122,7 @@ person. The table and the keys are optional in every file (missing reads
 false) and ``uiprobe init`` writes them as comments, like
 ``on_unreadable_screen``, for the same reasons.
 
-``[deny] except`` holds exception words (see `uiprobe.guards.word_matches`): a
+``[deny] except`` holds exception words (see `uicrawl.guards.word_matches`): a
 deny-word hit that lies completely inside one of them, where it stands as a
 whole word of a text, description or hint, does not count. The list is
 optional in every file, like ``remove``, and has no default words, so it adds
@@ -146,19 +146,19 @@ refused. ``uiprobe init`` writes the key as a comment
 
 An exception word must be one word of letters and digits without invisible
 characters. One that equals a deny word in use (any form of it, see
-`uiprobe.guards._forms`) would excuse that word wherever it stands alone, so
+`uicrawl.guards._forms`) would excuse that word wherever it stands alone, so
 listing it under ``except`` is refused with a message saying to remove the
 deny word instead. A built-in exception that a file receives automatically is
 dropped instead when it equals a deny word of that file, with a warning (the
 deny word wins).
 
 A deny word is compared with the ``remove`` list after the normalization the
-deny matching uses (`uiprobe.guards.normalize`: NFKC, case-folded, whitespace
+deny matching uses (`uicrawl.guards.normalize`: NFKC, case-folded, whitespace
 runs made one space), so ``Login`` under ``remove`` also removes ``login``. A
 confirm word is compared in the form the confirm matching uses, which also
 strips surrounding punctuation and invisible characters, so ``OK!`` and ``OK``
 are the same word. An irreversibility phrase is compared in the form that
-decides what it matches (`uiprobe.guards._phrase_key`: normalized, curly
+decides what it matches (`uicrawl.guards._phrase_key`: normalized, curly
 apostrophes made plain, spaces and separators removed), so ``can not be
 undone`` under ``remove`` removes ``cannot be undone``. Duplicates in one list
 are judged the same way. Key names are compared as exact strings; ``[keys]
@@ -241,7 +241,7 @@ from uidrive.keyrules import (
     removal_warnings,
     with_fixed_keys,
 )
-from uiprobe.device import FIXED_DEVICE_KEYS
+from uidrive.keys import FIXED_DEVICE_KEYS
 from uiprobe.model import MIN_VISIBLE_PX
 from uiprobe.pngfile import check_new_path
 
@@ -307,7 +307,7 @@ MAX_SETTINGS_BYTES: Final = 1024 * 1024
 # `_FR_DENY_WORDS`) and the Spanish, French and Chinese confirm words
 # (`_LATER_CONFIRM_WORDS`), no rules or keys. Files of version 15 or older
 # receive both through the _LATER_DENY and _LATER_CONFIRM maps. The accent and
-# apostrophe fold of the deny matching (`uiprobe.guards.words._match_fold`)
+# apostrophe fold of the deny matching (`uicrawl.guards.words._match_fold`)
 # came with it but applies to every file, whatever its version: it only adds
 # hits.
 _ROW_PART_VERSION: Final = 15
@@ -678,7 +678,7 @@ def policy_from_settings(
     `tap_unlabeled` None keeps the file's value; a bool replaces it (the
     command line passes True to force it for one run).
 
-    ``min_visible_px`` applies to the rules of `uiprobe.guards.judge`;
+    ``min_visible_px`` applies to the rules of `uicrawl.guards.judge`;
     ``Screen.tap_point``, ``Screen.find`` and ``Screen.visible_bounds`` keep the fixed
     `MIN_VISIBLE_PX`. The settings built from the file written by
     `render_default_settings` give a policy that decides exactly as ``Policy()``.
@@ -1209,7 +1209,7 @@ def _phrase_identity(phrase: str) -> str:
 
     Two phrases are equal when they match the same texts: the same after
     normalization, with curly apostrophes read as plain ones and spaces and
-    separators ignored (`uiprobe.guards._phrase_key`), so ``can not be undone``
+    separators ignored (`uicrawl.guards._phrase_key`), so ``can not be undone``
     and ``cannot be undone`` are one phrase. A phrase with nothing left
     once spaces, separators and invisible characters are removed (``-``) is
     refused: it has no words to match.
@@ -1230,7 +1230,7 @@ def _package_identity(name: str) -> str:
     (the format only); return what makes two entries equal (the name itself).
 
     The system UI and the home app are refused where the crawl starts
-    (`uiprobe.also_target`), not here: a settings file only holds names.
+    (`uicrawl.also_target`), not here: a settings file only holds names.
     """
     try:
         return check_package(name)

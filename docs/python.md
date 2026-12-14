@@ -17,21 +17,9 @@ point = device.tap(login)  # press it; returns the point pressed
 # device.tap(screen.tap_point(login), long=True)  # instead of the tap above: the same point, held 800 ms
 ```
 
-Note: writing uiprobe's JSON (`Screen.to_json` and the `uiprobe._json.dumps` the commands use) for user-supplied text that is not valid UTF-8 (a lone surrogate, as POSIX makes of undecodable command-line bytes) to a strict stream can raise `UnicodeEncodeError`; the command line escapes it (its output streams use `backslashreplace`).
+Note: writing uiprobe's JSON (`Screen.to_json` and the `adbwire._json.dumps` the commands use) for user-supplied text that is not valid UTF-8 (a lone surrogate, as POSIX makes of undecodable command-line bytes) to a strict stream can raise `UnicodeEncodeError`; the command line escapes it (its output streams use `backslashreplace`).
 
-`uiprobe.cli` is now a package: code that replaces an internal name on `uiprobe.cli` (for example `uiprobe.cli.Device` or `uiprobe.cli.crawl_run`, with monkeypatch) no longer reaches the modules inside it, while the documented entry points (the `uiprobe` command, `uiprobe.cli.main` and `uiprobe.cli.run`) are unchanged.
-
-`uiprobe.device` is now a package, and `Device` is assembled from mixin classes: code that replaces an internal name on `uiprobe.device` (for example `uiprobe.device.time`, `uiprobe.device._monotonic` or `uiprobe.device.DUMP_TIMEOUT`, with monkeypatch) no longer reaches the modules inside it. The documented names (`Device`, `devices`, `select_device`, `device_details`, `uiprobe.device.KEY_ALIASES` and the others a former `from uiprobe.device import ...` could name) are unchanged.
-
-The adb transport now lives in the `adbwire` package of the same distribution (one wheel holds `uiprobe`, `adbwire` and `adbguest`); the `uiprobe.*` names are unchanged, for example `uiprobe.adb`, `uiprobe.errors` and `uiprobe.device.pin` give the same objects as before. The old module paths only re-export, so replacing a name on one of them (for example with monkeypatch in a test) no longer affects the code; patch the name where the code under test looks it up.
-
-The builder of the clipboard helper now lives in the `adbguest` package of the same distribution (one wheel holds `uiprobe`, `adbwire` and `adbguest`); `uiprobe.clipjar` still offers every name it had, as the same objects, so patching `uiprobe.clipjar` no longer reaches the code: patch the name where the code looks it up (for example `adbguest.clipjar.build_jar`, or `stateset.clipboard.pinned_jar` for the paste route).
-
-The app start and stop and the vibration (`Device.launch`, `Device.stop_app`, `Device.vibrate`) are now built in the `stateset` package of the same distribution (one wheel holds `uiprobe`, `adbwire`, `adbguest` and `stateset`); `uiprobe.device.apps`, `uiprobe.device.launch` and `uiprobe.device.vibrate` still offer every name they had, as the same objects, so patching one of them no longer reaches the code: patch the name where it is looked up, for example `stateset.apps.START_MIN_WAIT`. Putting text on the clipboard for `Device.paste_text` and clearing it (the helper's push, run and clean-up) is now built in `stateset.clipboard` too, while the paste key and the checks stay in `uidrive.clipboard`, and `uiprobe.device.clipboard` still offers every name it had, as the same objects; patch a moved name, such as `HELPER_START_TIMEOUT`, in `stateset.clipboard`.
-
-The input (`Device.tap`, `Device.swipe`, `Device.scroll`, `Device.scroll_display`, `Device.key`, `Device.type_text` and `Device.paste_text`) is now built in the `uidrive` package of the same distribution (one wheel holds `uiprobe`, `adbwire`, `adbguest`, `stateset` and `uidrive`); `uiprobe.device.input`, `uiprobe.device.gestures`, `uiprobe.device.keys`, `uiprobe.device.text`, `uiprobe.device.sendstate` and `uiprobe.device.clipboard` still offer every name they had, as the same objects, so patching one of them no longer reaches the code: patch the name where it is looked up, for example `uidrive.clipboard.PASTE_WINDOW`.
-
-The crawler, the guards, the settings file, the run folder, the dry run, the tree of a saved run and the desktop notification are now built in the `uicrawl` package of the same distribution (one wheel holds `uiprobe`, `adbwire`, `adbguest`, `stateset`, `uidrive` and `uicrawl`). `uiprobe.crawl_run`, `CrawlResult`, `Progress`, `Policy`, `Preview` and `preview` are still names of `uiprobe`, the same objects as in `uicrawl.crawl_driver`, `uicrawl.guards` and `uicrawl.crawl_preview`. `uiprobe.crawl`, `uiprobe.crawl_driver`, `uiprobe.guards` (each with its submodules), `uiprobe.crawl_preview`, `uiprobe.crawl_tree`, `uiprobe.also_target`, `uiprobe.runlog`, `uiprobe.settings`, `uiprobe.htmlfile` and `uiprobe.desktop` still offer every name they had, as the same objects, so patching one of them no longer reaches the code: patch the name where it is looked up, for example `uicrawl.settings.DEFAULTS_VERSION`. The crawl's clock and pause are not module names to patch: give `clock=` and `sleep=` to `crawl_run` (their defaults are fixed when the module is imported). (`uiprobe.settings._READ_FLAGS` is the one name the old path does not offer: the offline guard lets only `uicrawl/settings.py` bind it.) The command line program `uicrawl` has the commands `crawl`, `init` and `tree`, with the same options, output and exit codes as `uiprobe crawl`, `uiprobe init` and `uiprobe tree`, which keep working.
+`uiprobe` reads only. The packages of the same distribution hold the rest: `uidrive` (input), `stateset` (app start and stop, vibration), `uicrawl` (the crawler) and `adbwire` (the adb transport); [Old names](#old-names) lists where each name of the earlier single package went.
 
 `Device(serial=None, *, adb_server=None, adb=None, start_server=True, pin=False)` chooses the device when it is created. `pin=True` also pins it right then (see [Crawling from Python](#crawling-from-python-alpha)); use it for `crawl_run()`. `uiprobe.devices()` lists devices. `Screen.find` selects visible elements (8 x 8 pixels or more) and `Screen.find_one` selects one element, both with the matching rules of `uiprobe find`: `text`, `resource_id` and `desc` are given together and must all match (AND). `text` is equal after surrounding whitespace is removed on both sides; only when nothing matches that way it is compared again with these invisible characters removed on both sides, so a literal match is never joined by one that needs the second reading, and a `text` that is empty without them is only compared literally (zero-width space, zero-width non-joiner, zero-width joiner, word joiner, byte order mark, soft hyphen, the left-to-right and right-to-left marks, the bidi embedding and override controls U+202A to U+202E, and the bidi isolates U+2066 to U+2069; no other character, no space; the element's `text` itself is not changed, and the `element_not_found` suggestions for `text` ignore them too), `resource_id` is equal to the full id or the part after `:id/`, and `desc` is equal. `Screen.visible_bounds(element)` returns the visible part of an element, or `None` when nothing of it is on the display or the part is narrower or lower than `uiprobe.model.MIN_VISIBLE_PX` (8) pixels. `Screen.require_visible(element)` returns the visible part or raises `ElementNotVisibleError` (`no_visible_part` or `too_small`); `Element.is_meaningful` is true for an element that is clickable or has a non-empty text, content description or hint. `Screen.hit_target((x, y))` returns the topmost meaningful element (clickable, or with a non-empty text, content description or hint; the last in document order) whose part on the display holds the point, or `None`; any meaningful element on top counts, whatever its size (the 8-pixel minimum applies to the element being pressed), the right and bottom edges are exclusive and an empty part never holds a point. `Screen.find_one` counts the matches over every element with a non-empty part on the display, whatever its size, so a 100 x 100 element and a 100 x 7 one with the same text are two matches (`MultipleElementsError`); a single match under 8 x 8 pixels raises `ElementNotVisibleError` (`too_small`), not `ElementNotFoundError`. When `find_one` raises `ElementNotFoundError` or `MultipleElementsError`, the `details` of the error hold `criteria`, `total` and `candidates`: for `multiple_elements` the matches, for `element_not_found` the visible elements whose text, resource id or description contains a given value (compared after Unicode NFKC normalization and case folding), or, if there are none, the clickable ones that are not disabled. The `criteria` in `details` use the JSON names (`text`, `resource_id`, `content_desc`), as in `uiprobe find --json`, although the Python parameter is `desc`. There are at most 20 candidates, and `total` is their full number. A candidate has the JSON form of an element plus `center`, `[x, y]`, which is left out when the element cannot be pressed (no visible part, too small, covered, or no press target). `Device(...)` and `devices(...)` raise `TypeError` for an argument of the wrong type and `ValueError` for a malformed address or adb path, before contacting the adb server. `find` and `find_one` raise `ValueError` when no criterion is given. `Screen.tap_point(element)` returns the center of the visible part, rounded down, as `(x, y)`; `find` reports the same point as `center`. It raises `ElementNotVisibleError` (`element_not_visible`, with `element`, `bounds` and `reason` in `details`) when the element has no visible part (`no_visible_part`), shows under 8 x 8 pixels (`too_small`, plus `visible_size`) or is covered (`covered`, plus `covered_by` and `point`) or has no press target (`no_target`, plus `point`): `hit_target` at the point must be the element or one of its descendants, so an element that is not meaningful (no text, description or hint, not clickable), for example one selected by its resource id inside a clickable row, is refused, naming the row; press the row instead. When `hit_target` is `None` (no meaningful element holds the point, possible only for an element that is not meaningful itself) the element is refused with `no_target`, because nothing at that point can receive a press.
 
@@ -171,3 +159,176 @@ What the checks cover, and what they cannot: right before an action is sent, the
 - `settle` is the pause in seconds after a tap or BACK; it ends early at the time limit and when `stop` returns `True` (checked every 0.1 seconds). `clock` and `sleep` replace the clock and the pause of the crawl only; the wait for the app to come to the front inside `Device.launch` (up to 10 seconds) uses the device's own clock. `screenshots=True` also saves a screenshot of each new screen; one that cannot be taken, or after which the app is not in front, is noted in `summary.txt` and the crawl goes on. Another app that covers the screen only while the image is taken and is gone again when the foreground is read afterwards is not caught.
 - `stop` is called between actions, in the gate and during the pause (not while the device is waited for, see above); when it returns `True` the crawl ends with the stop reason `interrupted`, and an action already written is closed as not sent.
 - Ending: the engine's stop reason (`exhausted`, `max_actions`, `max_duration`, `relaunch_limit`, `keyboard_stuck`, `dump_failed_repeatedly`, `unreadable_restarted`) or `not_sent` (see the gate) is returned. For an error of uiprobe, adb or the device that prevents going on, `run.json` is written with `error` (the error code is in `summary.txt`) and the error is raised again. An exception that is not a uiprobe error is recorded the same way with the code `internal_error`. `CrawlResult.screens` counts the target screens observed, `CrawlResult.actions` the start lines that are complete on disk (counted by the writer, in the same marked block as the write), including those closed as not sent; the last one may not have reached the device if the run ended right then. When a write of the run folder itself fails (`RunFolderError`), the writer refuses further writes, so `run.json` is not written and the error is raised. For Ctrl+C (`KeyboardInterrupt`), `run.json` is written with `interrupted`; if `stop` is given and returns `True` at that moment and `run.json` was written, `crawl_run()` returns with `interrupted`, otherwise the interrupt is raised again (for example when the interrupt broke a write, so that `run.json` cannot be written). The library never swallows an interrupt that nobody asked to end the crawl. `CrawlResult.needs_person` holds the words of [When a crawl needs a person](commands.md#when-a-crawl-needs-a-person) for `keyboard_stuck`, `relaunch_limit`, `dump_failed_repeatedly` and `not_sent` (`summary.txt` has them as a note), else `None`. `CrawlResult.stop_after_reconnect` is `True` when the stop followed a reconnect (the start of the app, or the restart for a screen that could not be read, was not sent because the device had to be proven again). `crawl_run()` never makes the device vibrate for it: only `uiprobe crawl --press` with `--notify-device` or `[notify] device = true` does, after `crawl_run()` has returned.
+
+## Old names
+
+Before release, the tools were split into packages of their own, with no compatibility layer: each name below now raises `ImportError` or `AttributeError` at its old place. Use the new name instead. `uiprobe.Device` reads only; a device that also sends is `uidrive.Device` (input), `stateset.Device` (app start and stop, vibration) or `uicrawl.Device` (both, for `uicrawl.crawl_run`).
+
+| Old name | New name |
+| --- | --- |
+| `uiprobe.Device.tap` | `uidrive.Device.tap` |
+| `uiprobe.Device.swipe` | `uidrive.Device.swipe` |
+| `uiprobe.Device.scroll` | `uidrive.Device.scroll` |
+| `uiprobe.Device.scroll_display` | `uidrive.Device.scroll_display` |
+| `uiprobe.Device.key` | `uidrive.Device.key` |
+| `uiprobe.Device.type_text` | `uidrive.Device.type_text` |
+| `uiprobe.Device.paste_text` | `uidrive.Device.paste_text` |
+| `uiprobe.Device.launch` | `stateset.Device.launch` |
+| `uiprobe.Device.stop_app` | `stateset.Device.stop_app` |
+| `uiprobe.Device.vibrate` | `stateset.Device.vibrate` |
+| `uiprobe.crawl_run` | `uicrawl.crawl_run` |
+| `uiprobe.CrawlResult` | `uicrawl.CrawlResult` |
+| `uiprobe.Progress` | `uicrawl.Progress` |
+| `uiprobe.Policy` | `uicrawl.Policy` |
+| `uiprobe.Preview` | `uicrawl.Preview` |
+| `uiprobe.preview` | `uicrawl.preview` |
+| `uiprobe.NotEmulatorError` | `uicrawl.NotEmulatorError` |
+| `uiprobe.InputFailedError` | `uidrive.InputFailedError` |
+| `uiprobe.errors.InputFailedError` | `uidrive.InputFailedError` |
+| `uiprobe.errors.NotEmulatorError` | `uicrawl.NotEmulatorError` |
+| `uiprobe.crawl` | `uicrawl.crawl` |
+| `uiprobe.crawl.actions` | `uicrawl.crawl.actions` |
+| `uiprobe.crawl.engine` | `uicrawl.crawl.engine` |
+| `uiprobe.crawl.prints` | `uicrawl.crawl.prints` |
+| `uiprobe.crawl.rowpart` | `uicrawl.crawl.rowpart` |
+| `uiprobe.crawl_driver` | `uicrawl.crawl_driver` |
+| `uiprobe.crawl_driver.constants` | `uicrawl.crawl_driver.constants` |
+| `uiprobe.crawl_driver.driver` | `uicrawl.crawl_driver.driver` |
+| `uiprobe.crawl_driver.gate` | `uicrawl.crawl_driver.gate` |
+| `uiprobe.crawl_driver.helpers` | `uicrawl.crawl_driver.helpers` |
+| `uiprobe.crawl_driver.loop` | `uicrawl.crawl_driver.loop` |
+| `uiprobe.crawl_driver.observe` | `uicrawl.crawl_driver.observe` |
+| `uiprobe.crawl_driver.person` | `uicrawl.crawl_driver.person` |
+| `uiprobe.crawl_driver.run` | `uicrawl.crawl_driver.run` |
+| `uiprobe.crawl_driver.send` | `uicrawl.crawl_driver.send` |
+| `uiprobe.crawl_driver.state` | `uicrawl.crawl_driver.state` |
+| `uiprobe.guards` | `uicrawl.guards` |
+| `uiprobe.guards.constants` | `uicrawl.guards.constants` |
+| `uiprobe.guards.judge` | `uicrawl.guards.judge` |
+| `uiprobe.guards.matching` | `uicrawl.guards.matching` |
+| `uiprobe.guards.policy` | `uicrawl.guards.policy` |
+| `uiprobe.guards.scroll` | `uicrawl.guards.scroll` |
+| `uiprobe.guards.switchrows` | `uicrawl.guards.switchrows` |
+| `uiprobe.guards.tree` | `uicrawl.guards.tree` |
+| `uiprobe.guards.words` | `uicrawl.guards.words` |
+| `uiprobe.crawl_preview` | `uicrawl.crawl_preview` |
+| `uiprobe.crawl_tree` | `uicrawl.crawl_tree` |
+| `uiprobe.also_target` | `uicrawl.also_target` |
+| `uiprobe.runlog` | `uicrawl.runlog` |
+| `uiprobe.settings` | `uicrawl.settings` |
+| `uiprobe.htmlfile` | `uicrawl.htmlfile` |
+| `uiprobe.desktop` | `uicrawl.desktop` |
+| `uiprobe.device.input` | `uidrive.input` |
+| `uiprobe.device.gestures` | `uidrive.gestures` |
+| `uiprobe.device.keys` | `uidrive.keys` |
+| `uiprobe.device.text` | `uidrive.text` |
+| `uiprobe.device.clipboard` | `uidrive.clipboard` |
+| `uiprobe.device.sendstate` | `uidrive.sendstate` |
+| `uiprobe.device.apps` | `stateset.apps` |
+| `uiprobe.device.launch` | `stateset.launch` |
+| `uiprobe.device.vibrate` | `stateset.vibrate` |
+| `uiprobe.clipjar` | `adbguest.clipjar` |
+| `uiprobe.adb` | `adbwire.adb` |
+| `uiprobe._json` | `adbwire._json` |
+| `uiprobe.packagename` | `adbwire.packagename` |
+| `uiprobe.device.pin` | `adbwire.pin` |
+| `uiprobe.device.select` | `adbwire.select` |
+| `uiprobe.device.state` | `adbwire.state` |
+| `uiprobe.device.failure` | `adbwire.failure` |
+| `uiprobe.cli.output` | none (it was private) |
+| `uiprobe.device.AdbClient` | `adbwire.adb.AdbClient` |
+| `uiprobe.device.AdbError` | `uiprobe.AdbError` |
+| `uiprobe.device.AdbServerUnavailableError` | `uiprobe.AdbServerUnavailableError` |
+| `uiprobe.device.ascii_int` | `adbwire.adb.ascii_int` |
+| `uiprobe.device.Bounds` | `uiprobe.Bounds` |
+| `uiprobe.device.check_package` | `adbwire.packagename.check_package` |
+| `uiprobe.device.check_png` | `uiprobe.pngfile.check_png` |
+| `uiprobe.device.CLEANUP_CLEAR_TIMEOUT` | `stateset.clipboard.CLEANUP_CLEAR_TIMEOUT` |
+| `uiprobe.device.CLIPBOARD_TEXT_LIMIT` | `uidrive.CLIPBOARD_TEXT_LIMIT` |
+| `uiprobe.device.DEFAULT_LAUNCH_TIMEOUT` | `stateset.apps.DEFAULT_LAUNCH_TIMEOUT` |
+| `uiprobe.device.DEFAULT_PRESS_MS` | `uidrive.gestures.DEFAULT_PRESS_MS` |
+| `uiprobe.device.DEFAULT_SWIPE_MS` | `uidrive.gestures.DEFAULT_SWIPE_MS` |
+| `uiprobe.device.DEFAULT_VIBRATE_MS` | `stateset.DEFAULT_VIBRATE_MS` |
+| `uiprobe.device.DEVICE_WIDE_KEY_PREFIXES` | `uidrive.DEVICE_WIDE_KEY_PREFIXES` |
+| `uiprobe.device.DEVICE_WIDE_KEYS` | `uidrive.DEVICE_WIDE_KEYS` |
+| `uiprobe.device.DeviceIdentity` | `adbwire.select.DeviceIdentity` |
+| `uiprobe.device.DeviceInfo` | `uiprobe.DeviceInfo` |
+| `uiprobe.device.DeviceNotFoundError` | `uiprobe.DeviceNotFoundError` |
+| `uiprobe.device.DeviceOfflineError` | `uiprobe.DeviceOfflineError` |
+| `uiprobe.device.DeviceUnauthorizedError` | `uiprobe.DeviceUnauthorizedError` |
+| `uiprobe.device.diagnose_tap_window` | `uiprobe.windowdiag.diagnose_tap_window` |
+| `uiprobe.device.displays_seen` | `uiprobe.device.focus.displays_seen` |
+| `uiprobe.device.DisplaySizeUnknownError` | `uidrive.DisplaySizeUnknownError` |
+| `uiprobe.device.DUMP_DIRECTORY` | `uiprobe.device.reads.DUMP_DIRECTORY` |
+| `uiprobe.device.DUMP_MESSAGE_LIMIT` | `uiprobe.device.reads.DUMP_MESSAGE_LIMIT` |
+| `uiprobe.device.DUMP_REASON_LIMIT` | `uiprobe.device.reads.DUMP_REASON_LIMIT` |
+| `uiprobe.device.DUMP_TIMEOUT` | `uiprobe.device.reads.DUMP_TIMEOUT` |
+| `uiprobe.device.DumpError` | `uiprobe.DumpError` |
+| `uiprobe.device.EDIT_TEXT` | `uidrive.clipboard.EDIT_TEXT` |
+| `uiprobe.device.Element` | `uiprobe.Element` |
+| `uiprobe.device.EXIT_MARKER` | `adbwire.failure.EXIT_MARKER` |
+| `uiprobe.device.find_adb` | `adbwire.adb.find_adb` |
+| `uiprobe.device.FIXED_DEVICE_KEYS` | `uidrive.FIXED_DEVICE_KEYS` |
+| `uiprobe.device.fixed_failure` | `uidrive.clipboard.fixed_failure` |
+| `uiprobe.device.FocusedWindow` | `uiprobe.device.focus.FocusedWindow` |
+| `uiprobe.device.forget_displays` | `uiprobe.device.focus.forget_displays` |
+| `uiprobe.device.HELPER_CLEAR_TIMEOUT` | `stateset.clipboard.HELPER_CLEAR_TIMEOUT` |
+| `uiprobe.device.HELPER_COMMAND` | `stateset.clipboard.HELPER_COMMAND` |
+| `uiprobe.device.HELPER_START_TIMEOUT` | `stateset.clipboard.HELPER_START_TIMEOUT` |
+| `uiprobe.device.IDENTITY_COMMAND` | `adbwire.select.IDENTITY_COMMAND` |
+| `uiprobe.device.InputFailedError` | `uidrive.InputFailedError` |
+| `uiprobe.device.InputWindow` | `uiprobe.inputwindows.InputWindow` |
+| `uiprobe.device.JAR_MAY_REMAIN` | `stateset.clipboard.JAR_MAY_REMAIN` |
+| `uiprobe.device.KEY_AFTER_DUMP` | `uidrive.clipboard.KEY_AFTER_DUMP` |
+| `uiprobe.device.KEY_ALIASES` | `uidrive.KEY_ALIASES` |
+| `uiprobe.device.KNOWN_HELPER_ERRORS` | `stateset.clipboard.KNOWN_HELPER_ERRORS` |
+| `uiprobe.device.LAUNCH_POLL_INTERVAL` | `stateset.apps.LAUNCH_POLL_INTERVAL` |
+| `uiprobe.device.LAUNCHER_CATEGORY` | `uiprobe.device.screen.LAUNCHER_CATEGORY` |
+| `uiprobe.device.LaunchFailedError` | `uiprobe.LaunchFailedError` |
+| `uiprobe.device.LONG_PRESS_MS` | `uidrive.gestures.LONG_PRESS_MS` |
+| `uiprobe.device.MAIN_ACTION` | `stateset.apps.MAIN_ACTION` |
+| `uiprobe.device.MAX_HELPER_NOISE` | `stateset.clipboard.MAX_HELPER_NOISE` |
+| `uiprobe.device.MAX_LAUNCH_TIMEOUT` | `stateset.launch.MAX_LAUNCH_TIMEOUT` |
+| `uiprobe.device.MAX_PACKAGE_LENGTH` | `adbwire.packagename.MAX_PACKAGE_LENGTH` |
+| `uiprobe.device.MAX_PRESS_MS` | `uidrive.gestures.MAX_PRESS_MS` |
+| `uiprobe.device.MAX_RECONNECTS` | `adbwire.pin.MAX_RECONNECTS` |
+| `uiprobe.device.MAX_REPINS` | `adbwire.pin.MAX_REPINS` |
+| `uiprobe.device.MAX_VIBRATE_MS` | `stateset.MAX_VIBRATE_MS` |
+| `uiprobe.device.MAX_WHEEL_AMOUNT` | `uidrive.gestures.MAX_WHEEL_AMOUNT` |
+| `uiprobe.device.MIN_VIBRATE_API` | `stateset.MIN_VIBRATE_API` |
+| `uiprobe.device.MultipleDevicesError` | `uiprobe.MultipleDevicesError` |
+| `uiprobe.device.OFFLINE_STATE` | `adbwire.select.OFFLINE_STATE` |
+| `uiprobe.device.PACKAGE_PATTERN` | `adbwire.packagename.PACKAGE_PATTERN` |
+| `uiprobe.device.PackageUid` | `uiprobe.packageuid.PackageUid` |
+| `uiprobe.device.parse_package_uid` | `uiprobe.packageuid.parse_package_uid` |
+| `uiprobe.device.parse_uiautomator_dump` | `uiprobe.model.parse_uiautomator_dump` |
+| `uiprobe.device.PASTE_KEY` | `uidrive.clipboard.PASTE_KEY` |
+| `uiprobe.device.PASTE_WINDOW` | `uidrive.PASTE_WINDOW` |
+| `uiprobe.device.PasteInterrupted` | `uidrive.PasteInterrupted` |
+| `uiprobe.device.PasteResult` | `uidrive.PasteResult` |
+| `uiprobe.device.PIN_NOT_PROVEN` | `adbwire.select.PIN_NOT_PROVEN` |
+| `uiprobe.device.PIN_WAIT_STOPPED` | `adbwire.pin.PIN_WAIT_STOPPED` |
+| `uiprobe.device.quote_args` | `adbwire.adb.quote_args` |
+| `uiprobe.device.read_window_at` | `uiprobe.inputwindows.read_window_at` |
+| `uiprobe.device.READY_STATE` | `adbwire.select.READY_STATE` |
+| `uiprobe.device.RefusedKeys` | `uidrive.RefusedKeys` |
+| `uiprobe.device.REPIN_POLL` | `adbwire.pin.REPIN_POLL` |
+| `uiprobe.device.REPIN_WAIT` | `adbwire.pin.REPIN_WAIT` |
+| `uiprobe.device.resolve_server_address` | `adbwire.adb.resolve_server_address` |
+| `uiprobe.device.ROUTE_LIMIT` | `uidrive.ROUTE_LIMIT` |
+| `uiprobe.device.Screen` | `uiprobe.Screen` |
+| `uiprobe.device.SCREENSHOT_TIMEOUT` | `uiprobe.device.screen.SCREENSHOT_TIMEOUT` |
+| `uiprobe.device.ScreenshotFailedError` | `uiprobe.ScreenshotFailedError` |
+| `uiprobe.device.SCROLL_EDGE_PERCENT` | `uidrive.gestures.SCROLL_EDGE_PERCENT` |
+| `uiprobe.device.SCROLL_INSET_PERCENT` | `uidrive.gestures.SCROLL_INSET_PERCENT` |
+| `uiprobe.device.SEND_STOPPED` | `adbwire.pin.SEND_STOPPED` |
+| `uiprobe.device.shorten_activity` | `uiprobe.model.shorten_activity` |
+| `uiprobe.device.start_blocked_by_environment` | `adbwire.adb.start_blocked_by_environment` |
+| `uiprobe.device.START_MIN_WAIT` | `stateset.START_MIN_WAIT` |
+| `uiprobe.device.SYSTEM_PACKAGE` | `stateset.launch.SYSTEM_PACKAGE` |
+| `uiprobe.device.SYSTEM_UI_PACKAGES` | `uidrive.SYSTEM_UI_PACKAGES` |
+| `uiprobe.device.TapWindowDiagnosis` | `uiprobe.windowdiag.TapWindowDiagnosis` |
+| `uiprobe.device.TextNotTypedError` | `uidrive.TextNotTypedError` |
+| `uiprobe.device.TYPE_PIECE_SIZE` | `uidrive.TYPE_PIECE_SIZE` |
+| `uiprobe.device.UiprobeError` | `uiprobe.UiprobeError` |
+| `uiprobe.device.VibrateResult` | `stateset.VibrateResult` |

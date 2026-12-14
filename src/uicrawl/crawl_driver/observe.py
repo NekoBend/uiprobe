@@ -20,7 +20,7 @@ from uiprobe.errors import DumpError, ScreenshotFailedError
 
 if TYPE_CHECKING:
     from uicrawl.crawl import Action
-    from uiprobe.device import FocusedWindow
+    from uiprobe.device.focus import FocusedWindow
     from uiprobe.model import Element, Screen
 
 

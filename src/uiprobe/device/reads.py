@@ -8,14 +8,14 @@ import secrets
 from datetime import UTC, datetime
 from typing import Final
 
-from uiprobe.adb import ascii_int, quote_args
+from adbwire.adb import ascii_int, quote_args
+from adbwire.packagename import check_package
+from adbwire.select import _OPTIONAL_ERRORS
 from uiprobe.device.focus import _read_input_shown, _several_displays
 from uiprobe.device.parse import _activity_name, _parse_wm_size
 from uiprobe.device.readstate import _ReadState
-from uiprobe.device.select import _OPTIONAL_ERRORS
 from uiprobe.errors import AdbError, DumpError, UiprobeError
 from uiprobe.model import Screen, parse_uiautomator_dump
-from uiprobe.packagename import check_package
 from uiprobe.packageuid import PackageUid, parse_package_uid
 
 

@@ -9,7 +9,7 @@ import pytest
 from tests.fake_device import (
     FakeAndroid,
 )
-from uiprobe.device import Device
+from uidrive import Device
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer

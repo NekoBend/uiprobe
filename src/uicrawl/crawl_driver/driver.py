@@ -8,6 +8,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from adbwire.pin import PIN_WAIT_STOPPED, _monotonic
 from uicrawl.also_target import (
     check_also_target,
     check_home,
@@ -31,16 +32,18 @@ from uicrawl.crawl_driver.helpers import (
 from uicrawl.crawl_driver.person import needs_person, needs_person_line
 from uicrawl.crawl_driver.run import _Run
 from uicrawl.crawl_preview import check_package
+from uicrawl.device import Device
+from uicrawl.device import Device as CrawlDevice
+from uicrawl.errors import NotEmulatorError
 from uicrawl.guards import PERMISSION_PACKAGES, Policy
 from uicrawl.runlog import RunFolderError, RunWriter
-from uiprobe.device import PIN_WAIT_STOPPED, _monotonic, forget_displays
-from uiprobe.errors import DeviceNotFoundError, NotEmulatorError, UiprobeError
+from uiprobe.device.focus import forget_displays
+from uiprobe.errors import DeviceNotFoundError, UiprobeError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-    from uiprobe.device import Device
     from uiprobe.packageuid import PackageUid
 
 
@@ -268,7 +271,8 @@ def crawl(
         The `CrawlResult` with the run folder, the stop reason and the counts.
 
     Raises:
-        TypeError: An argument has the wrong type.
+        TypeError: An argument has the wrong type; `device` must be a
+            `uicrawl.Device` (a read-only `uiprobe.Device` cannot press).
         ValueError: `screenshots` and ``record_text=False`` are both set,
             `package` is not a valid package name, `settle` is
             negative, not finite or not below 2**40, or `clock` returned a
@@ -291,6 +295,11 @@ def crawl(
             be written.
         UiprobeError: A device or adb error that prevents going on.
     """
+    # The device must be able to press: a read-only `uiprobe.Device` (or
+    # anything else) is refused before anything is written or sent.
+    if not isinstance(device, CrawlDevice):
+        msg = f"device must be a uicrawl.Device, not {type(device).__name__}"
+        raise TypeError(msg)
     # Arguments are turned into plain values once, here, and only those are
     # used: a subclass cannot run code (a device read, say) in the middle of
     # a check later. The callables (stop, clock, sleep) cannot be turned into

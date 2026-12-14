@@ -38,16 +38,18 @@ from typing import TYPE_CHECKING, ClassVar
 
 import pytest
 
+import stateset
+import uidrive
 import uiprobe
 from adbwire.pin import _class_floor, _PinMixin
 from stateset.apps import _AppsMixin
 from stateset.clipboard import _ClipboardSetMixin
 from stateset.vibrate import _VibrateMixin
 from tests.fake_device import El, FakeAndroid, Screen
+from uicrawl import Device
 from uidrive.clipboard import _ClipboardMixin
 from uidrive.input import _InputMixin
-from uiprobe.device import Device
-from uiprobe.device.readdevice import _ReadDevice
+from uiprobe.device import Device as _ReadDevice
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer
@@ -73,8 +75,9 @@ class _BarePin(_PinMixin):
     """A pinned device with no mixin at all."""
 
 
-# Stand-ins for the Device classes of each tool (the input side, stateset, and
-# the crawler that holds both), made from today's mixins.
+# The Device classes of each tool: uiprobe's read-only `Device`, uidrive's,
+# stateset's and uicrawl's (`Device` here, which holds both), and stand-ins
+# made from the mixins (stateset's with the clipboard mixin too).
 _InputDevice = type("_InputDevice", (_ReadDevice, _InputMixin, _ClipboardMixin), {})
 _StateSetDevice = type(
     "_StateSetDevice", (_ReadDevice, _ClipboardSetMixin, _AppsMixin, _VibrateMixin), {}
@@ -83,6 +86,8 @@ _CrawlDevice = type("_CrawlDevice", (_InputDevice, _StateSetDevice), {})
 
 DEVICE_CLASSES = (
     _ReadDevice,
+    uidrive.Device,
+    stateset.Device,
     Device,
     _InputDevice,
     _StateSetDevice,

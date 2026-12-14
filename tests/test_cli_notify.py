@@ -14,9 +14,10 @@ from typing import TYPE_CHECKING, NoReturn
 
 import pytest
 
+from adbwire.select import IDENTITY_COMMAND
 from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT
 from tests.fake_device import FakeAndroid
-from uicrawl import desktop
+from uicrawl import Device, desktop
 from uicrawl.crawl_driver.person import NOT_STARTED
 from uicrawl.settings import (
     SETTINGS_FILE,
@@ -26,8 +27,6 @@ from uicrawl.settings import (
 )
 from uiprobe import cli
 from uiprobe.cli import crawl_press
-from uiprobe.device import Device
-from uiprobe.device.select import IDENTITY_COMMAND
 from uiprobe.errors import AdbError
 
 if TYPE_CHECKING:

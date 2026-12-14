@@ -7,7 +7,7 @@ import pytest
 from tests.device.core.helpers import (
     script_dump,
 )
-from uiprobe.device import Device
+from uiprobe import Device
 
 
 def _after_xml_is_read(monkeypatch, action):

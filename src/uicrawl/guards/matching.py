@@ -148,7 +148,7 @@ def _traced_forms(text: str, *, fold: bool = True) -> list[_TracedForm] | None:
 
 
 def _fold_accents(form: str, sources: list[int], starts: list[bool]) -> _TracedForm:
-    """Apply the match fold (`uiprobe.guards.words._match_fold`) to a traced
+    """Apply the match fold (`uicrawl.guards.words._match_fold`) to a traced
     form: each output character keeps the source of the character it comes
     from, and only the first one keeps its start flag; a character that folds
     to nothing leaves nothing."""

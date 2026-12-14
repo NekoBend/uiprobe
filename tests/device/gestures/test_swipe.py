@@ -6,13 +6,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from adbwire.adb import AdbClient
 from tests.device.gestures.helpers import (
     SUFFIX,
     SWIPE_COMMAND,
     no_request,
     sent_inputs,
 )
-from uiprobe.adb import AdbClient
 
 if TYPE_CHECKING:
     from tests.fake_device import (

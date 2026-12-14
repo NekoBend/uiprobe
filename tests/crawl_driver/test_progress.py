@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests.crawl_driver.helpers import Clock, end_lines, lines, run
+from uicrawl import Device
 from uicrawl.crawl import Limits
-from uiprobe.device import Device
 
 if TYPE_CHECKING:
     from uicrawl.crawl_driver import Progress

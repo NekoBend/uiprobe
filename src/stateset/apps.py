@@ -138,7 +138,7 @@ class _AppsMixin(_StateSetState):
             TypeError: `package` is not a str, `restart` is not a bool, or
                 `timeout` is not a number (a bool is not).
             ValueError: `package` does not follow the Android package rule
-                (see `uiprobe.crawl_preview.PACKAGE_PATTERN`), or `timeout` is
+                (see `uicrawl.crawl_preview.PACKAGE_PATTERN`), or `timeout` is
                 not from 0 to 600 seconds. Both are raised before the adb
                 server is contacted.
             LaunchFailedError: ``details`` hold ``package`` and ``reason``:

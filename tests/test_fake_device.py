@@ -23,7 +23,7 @@ from tests.fake_device import (
     assert_only_back_keys,
     permission_dialog,
 )
-from uiprobe.device import Device
+from uicrawl import Device
 from uiprobe.errors import AdbError, DumpError
 
 if TYPE_CHECKING:

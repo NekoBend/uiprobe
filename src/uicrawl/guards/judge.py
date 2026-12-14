@@ -178,7 +178,7 @@ class _Judge:
         unless the rule is on and ``skip_toggles``, ``skip_two_target_rows`` and
         the tap window check are on and the screen's rotation is 0 (a row on a
         screen whose rotation is not 0 stays refused, judged per screen, not per
-        run; see `uiprobe.guards.switchrows`)."""
+        run; see `uicrawl.guards.switchrows`)."""
         policy = self.policy
         if not (
             policy.press_row_part_of_switch_rows
@@ -1475,7 +1475,7 @@ def judge(
       (unless ``skip_toggles`` is False). The detail's ``element_id`` is the
       first checkable element in document order. A row that holds a switch is
       refused even when pressing the row opens a sub-screen, except a switch
-      row of the two fixed shapes of `uiprobe.guards.switchrows` pressed at its
+      row of the two fixed shapes of `uicrawl.guards.switchrows` pressed at its
       text part (see below).
     * ``two_target_row``: a descendant of the element has a resource id
       ending in ``:id/two_target_divider`` (unless ``skip_two_target_rows`` is
@@ -1487,7 +1487,7 @@ def judge(
       ``skip_toggles``, ``skip_two_target_rows`` and the tap window check on, on
       a screen whose rotation is 0; on a rotated screen the row stays
       refused): when the element has one of the two shapes of
-      `uiprobe.guards.switchrows`, its press point is
+      `uicrawl.guards.switchrows`, its press point is
       the point in the text part, ``toggle`` and ``two_target_row`` are not
       given and ``Decision.switch_row`` is set; all the other reasons are
       judged at that point. With the rule off nothing differs.

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from uiprobe.device.state import _DeviceState
+from adbwire.state import _DeviceState
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from adbwire.select import DeviceIdentity
     from uiprobe.device.focus import FocusedWindow
-    from uiprobe.device.select import DeviceIdentity
     from uiprobe.inputwindows import InputWindow
     from uiprobe.model import Screen
     from uiprobe.packageuid import PackageUid

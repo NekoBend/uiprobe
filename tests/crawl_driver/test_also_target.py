@@ -28,6 +28,7 @@ from tests.fake_device import (
     Screen,
     permission_dialog,
 )
+from uicrawl import Device
 from uicrawl.also_target import (
     FIXED_HOME_APPS,
     HOME_COMMAND,
@@ -35,9 +36,8 @@ from uicrawl.also_target import (
     AlsoTargetError,
 )
 from uicrawl.crawl import Limits
+from uicrawl.errors import NotEmulatorError
 from uicrawl.guards import PERMISSION_PACKAGES, Policy
-from uiprobe.device import Device
-from uiprobe.errors import NotEmulatorError
 
 if TYPE_CHECKING:
     from pathlib import Path

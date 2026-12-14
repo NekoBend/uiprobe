@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from uiprobe.device import Device
+from uiprobe import Device
 from uiprobe.inputwindows import (
     LINE_FORMAT,
     NO_LIST,

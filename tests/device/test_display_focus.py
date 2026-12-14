@@ -18,7 +18,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests.fake_device import El, FakeAndroid, Screen
-from uiprobe.device import Device, FocusedWindow, displays_seen
+from uicrawl import Device
+from uiprobe.device.focus import FocusedWindow, displays_seen
 from uiprobe.errors import LaunchFailedError
 
 if TYPE_CHECKING:

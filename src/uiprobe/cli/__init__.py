@@ -25,6 +25,10 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final, Literal, NoReturn, TextIO, override
 
+from adbwire._json import dumps
+from adbwire.pin import PIN_WAIT_STOPPED
+from stateset.apps import DEFAULT_LAUNCH_TIMEOUT
+from stateset.launch import MAX_LAUNCH_TIMEOUT
 from uicrawl.crawl import Limits
 from uicrawl.crawl_driver import (
     CrawlResult,
@@ -41,6 +45,7 @@ from uicrawl.crawl_preview import (
 from uicrawl.crawl_preview import (
     preview as make_preview,
 )
+from uicrawl.errors import NotEmulatorError
 from uicrawl.guards import REASONS, Policy
 from uicrawl.htmlfile import HtmlInterruptedError
 from uicrawl.runlog import RunFolderError, _check_folder, _new_folder
@@ -60,6 +65,15 @@ from uicrawl.settings import (
     policy_from_settings,
     write_default_settings,
 )
+from uidrive.clipboard import PasteInterrupted
+from uidrive.gestures import (
+    DEFAULT_PRESS_MS,
+    DEFAULT_SWIPE_MS,
+    MAX_PRESS_MS,
+    DisplaySizeUnknownError,
+)
+from uidrive.keys import RefusedKeys, _key_code
+from uidrive.text import TextNotTypedError, _text_pieces
 from uiprobe import __version__
 from uiprobe._clishared import (
     _DEVICE_OPTIONS,
@@ -92,11 +106,6 @@ from uiprobe._clishared import (
 )
 from uiprobe._clishared import _main as _main_program
 from uiprobe._clishared import _run as _run_program
-from uiprobe._json import dumps
-
-# The output helpers moved to uiprobe._clishared; their old module stays an
-# attribute of this package.
-from uiprobe.cli import output
 from uiprobe.cli.commands import (
     _COORDINATE_RE,
     _DIRECTIONS,
@@ -213,30 +222,12 @@ from uiprobe.cli.parser import (
     _settle_seconds,
 )
 from uiprobe.cli.tree import _cmd_tree
-from uiprobe.device import (
-    DEFAULT_LAUNCH_TIMEOUT,
-    DEFAULT_PRESS_MS,
-    DEFAULT_SWIPE_MS,
-    MAX_LAUNCH_TIMEOUT,
-    MAX_PRESS_MS,
-    PIN_WAIT_STOPPED,
-    Device,
-    DeviceDetails,
-    DisplaySizeUnknownError,
-    PasteInterrupted,
-    RefusedKeys,
-    TextNotTypedError,
-    _key_code,
-    _text_pieces,
-    device_details,
-    devices,
-)
+from uiprobe.device import Device, DeviceDetails, device_details, devices
 from uiprobe.errors import (
     ERROR_SCHEMA,
     INTERNAL_ERROR,
     INTERRUPTED,
     USAGE_ERROR,
-    NotEmulatorError,
     UiprobeError,
 )
 from uiprobe.model import MAX_CANDIDATES, _describe

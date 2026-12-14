@@ -5,12 +5,12 @@ from __future__ import annotations
 import re
 from typing import Final
 
-from uiprobe.adb import quote_args
+from adbwire.adb import quote_args
+from adbwire.failure import _EXIT_SUFFIX, EXIT_MARKER, _escaped_line, _lines
+from adbwire.packagename import MAX_PACKAGE_LENGTH, PACKAGE_PATTERN, check_package
 from uiprobe.device.displays import parse_active_display
-from uiprobe.device.failure import _EXIT_SUFFIX, EXIT_MARKER, _escaped_line, _lines
 from uiprobe.device.readstate import _ReadState
 from uiprobe.errors import LaunchFailedError, ScreenshotFailedError
-from uiprobe.packagename import MAX_PACKAGE_LENGTH, PACKAGE_PATTERN, check_package
 from uiprobe.pngfile import check_png
 
 # The read-only command that names the device's home activity (``pkg/.Activity``
@@ -280,7 +280,7 @@ class _ScreenMixin(_ReadState):
     def home_package(self) -> str | None:
         """Return the package of the device's home app, None when not readable.
 
-        It sends `uiprobe.also_target.HOME_COMMAND` followed by ``; echo
+        It sends `uicrawl.also_target.HOME_COMMAND` followed by ``; echo
         uiprobe-exit:$?`` (a read: nothing on the device changes) and takes
         the package of the last line before the marker (``pkg/.Activity``).
         None means the output was not of that form (another exit status, no

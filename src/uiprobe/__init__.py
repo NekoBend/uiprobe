@@ -1,12 +1,15 @@
-"""uiprobe: save an Android app's screen structure through the adb server."""
+"""uiprobe: read the screen of an Android app through the adb server.
+
+uiprobe only reads: `Device` dumps the screen and reads the device, and sends
+no input. Input is `uidrive`, the app start and stop and the vibration are
+`stateset`, and the crawler is `uicrawl`, each a package of the same
+distribution.
+"""
 
 # Also written in pyproject.toml; tests/test_version.py checks that the two match.
 __version__ = "0.1.0a1.dev0"
 
-from uiprobe.adb import DeviceInfo
-from uiprobe.crawl_driver import CrawlResult, Progress
-from uiprobe.crawl_driver import crawl as crawl_run
-from uiprobe.crawl_preview import Preview, preview
+from adbwire.adb import DeviceInfo
 from uiprobe.device import Device, devices, select_device
 from uiprobe.errors import (
     AdbError,
@@ -17,22 +20,18 @@ from uiprobe.errors import (
     DumpError,
     ElementNotFoundError,
     ElementNotVisibleError,
-    InputFailedError,
     LaunchFailedError,
     MultipleDevicesError,
     MultipleElementsError,
-    NotEmulatorError,
     ScreenshotFailedError,
     UiprobeError,
 )
-from uiprobe.guards import Policy
 from uiprobe.model import Bounds, Element, Screen
 
 __all__ = [
     "AdbError",
     "AdbServerUnavailableError",
     "Bounds",
-    "CrawlResult",
     "Device",
     "DeviceInfo",
     "DeviceNotFoundError",
@@ -42,25 +41,12 @@ __all__ = [
     "Element",
     "ElementNotFoundError",
     "ElementNotVisibleError",
-    "InputFailedError",
     "LaunchFailedError",
     "MultipleDevicesError",
     "MultipleElementsError",
-    "NotEmulatorError",
-    "Policy",
-    "Preview",
-    "Progress",
     "Screen",
     "ScreenshotFailedError",
     "UiprobeError",
-    "crawl_run",
     "devices",
-    "preview",
     "select_device",
 ]
-
-# The moved modules still answer to their old names here. Their old paths
-# re-export from uicrawl and were attributes of `uiprobe` after a bare
-# `import uiprobe` (the crawl modules imported them), so they stay so; the
-# imports come last because the modules they reach import uiprobe in turn.
-from uiprobe import also_target, crawl, runlog  # noqa: F401

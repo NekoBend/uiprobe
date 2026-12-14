@@ -29,7 +29,7 @@ from tests.crawl_driver.helpers import (
 from tests.fake_device import (
     FakeAndroid,
 )
-from uicrawl import crawl_driver
+from uicrawl import Device, crawl_driver
 from uicrawl.crawl import (
     CrawlEngine,
     Limits,
@@ -37,7 +37,6 @@ from uicrawl.crawl import (
 from uicrawl.crawl_driver import crawl
 from uicrawl.guards import Policy
 from uicrawl.runlog import RunWriter
-from uiprobe.device import Device
 from uiprobe.errors import (
     LaunchFailedError,
 )

@@ -47,9 +47,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, Final
 
+from adbwire._json import dumps
 from uicrawl.crawl import Limits
 from uicrawl.guards import _WORD_REASONS, MAX_SCROLL_AMOUNT, UNREADABLE_SCREEN_ACTIONS
-from uiprobe._json import dumps
 from uiprobe.errors import UiprobeError
 from uiprobe.model import Element, Screen, _name, _quote
 from uiprobe.pngfile import check_new_path, depends_on_a_drive_folder
@@ -1136,7 +1136,7 @@ class RunWriter:
         `details`, when not empty, is written as ``details``: a list of
         objects with ``reason`` and, when given, ``word``, ``field``,
         ``element_id`` and ``note`` (all strings; the form of
-        `uiprobe.guards.Detail.to_dict`). A repeat keeps the first line's
+        `uicrawl.guards.Detail.to_dict`). A repeat keeps the first line's
         details.
         """
         checked = _check_screen_id(screen_id)

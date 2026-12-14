@@ -17,12 +17,10 @@ from tests.device.gestures.helpers import (
 from tests.fake_device import (
     assert_no_resend_after_drop,
 )
+from uidrive import Device
+from uidrive.gestures import DisplaySizeUnknownError
 from uiprobe import cli
-from uiprobe.device import (
-    Device,
-    DisplaySizeUnknownError,
-    _parse_display_size,
-)
+from uiprobe.device.parse import _parse_display_size
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer

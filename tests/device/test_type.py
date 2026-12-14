@@ -15,11 +15,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from adbwire.errors import InputFailedError
 from tests.fake_adb_server import Fail
 from tests.fake_device import INPUT_MARKER_SUFFIX, El, FakeAndroid, Screen
+from uidrive import Device
+from uidrive.text import TYPE_PIECE_SIZE, TextNotTypedError
 from uiprobe import cli
-from uiprobe.device import TYPE_PIECE_SIZE, Device, TextNotTypedError
-from uiprobe.errors import AdbError, InputFailedError, UiprobeError
+from uiprobe.errors import AdbError, UiprobeError
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer

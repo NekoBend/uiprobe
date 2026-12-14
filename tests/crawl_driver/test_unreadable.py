@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from tests.fake_device import FakeAndroid
-    from uiprobe.device import Device
+    from uicrawl import Device
 
 RELAUNCH = Policy(on_unreadable_screen="relaunch")
 RESTARTED_NOTE = (
@@ -487,7 +487,7 @@ def test_an_open_switch_row_watch_ends_at_the_force_stop_of_a_recovery_only(
 def test_a_recovery_taken_back_at_dispatch_is_not_counted(
     tmp_path, device, android, clock, monkeypatch
 ):
-    from uiprobe.device import PIN_NOT_PROVEN
+    from adbwire.select import PIN_NOT_PROVEN
     from uiprobe.errors import DeviceNotFoundError
 
     android.make_unreadable("browse")
@@ -543,8 +543,8 @@ def test_two_failures_in_browse_and_one_in_detail_send_nothing(
 def test_a_restart_that_expired_at_dispatch_is_not_recorded_as_one(
     tmp_path, device, android, clock, monkeypatch
 ):
+    from adbwire.pin import SEND_STOPPED
     from uicrawl.crawl import CrawlEngine
-    from uiprobe.device import SEND_STOPPED
     from uiprobe.errors import DeviceNotFoundError
 
     android.make_unreadable("browse")

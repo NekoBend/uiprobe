@@ -1,13 +1,72 @@
 """uidrive: send input to an Android device.
 
 Taps, swipes, scrolls, key presses and typed text, and the paste route that
-types text through the device clipboard.
+types text through the device clipboard. `Device` is `uiprobe.Device` plus
+the input.
 """
 
-# uidrive reads through uiprobe's read layer, and importing any module of
-# uiprobe first runs the package `uiprobe`, which in turn imports uidrive
-# (through `uiprobe.device.Device`). Importing a read module here first makes
-# every entry point (`import uidrive.input` as much as `import uiprobe`) go
-# through `uiprobe` before any module of uidrive starts, so the two packages
-# never wait for each other half-loaded.
-import uiprobe.device.screen  # noqa: F401
+from adbwire.errors import InputFailedError
+from uidrive.clipboard import (
+    PASTE_WINDOW,
+    ROUTE_LIMIT,
+    SYSTEM_UI_PACKAGES,
+    PasteInterrupted,
+    PasteResult,
+)
+from uidrive.device import Device
+from uidrive.gestures import DisplaySizeUnknownError
+from uidrive.keys import (
+    DEVICE_WIDE_KEY_PREFIXES,
+    DEVICE_WIDE_KEYS,
+    FIXED_DEVICE_KEYS,
+    KEY_ALIASES,
+    RefusedKeys,
+)
+from uidrive.text import CLIPBOARD_TEXT_LIMIT, TYPE_PIECE_SIZE, TextNotTypedError
+from uiprobe.errors import (
+    AdbError,
+    AdbServerUnavailableError,
+    DeviceNotFoundError,
+    DeviceOfflineError,
+    DeviceUnauthorizedError,
+    DumpError,
+    ElementNotFoundError,
+    ElementNotVisibleError,
+    LaunchFailedError,
+    MultipleDevicesError,
+    MultipleElementsError,
+    ScreenshotFailedError,
+    UiprobeError,
+)
+
+__all__ = [
+    "CLIPBOARD_TEXT_LIMIT",
+    "DEVICE_WIDE_KEYS",
+    "DEVICE_WIDE_KEY_PREFIXES",
+    "FIXED_DEVICE_KEYS",
+    "KEY_ALIASES",
+    "PASTE_WINDOW",
+    "ROUTE_LIMIT",
+    "SYSTEM_UI_PACKAGES",
+    "TYPE_PIECE_SIZE",
+    "AdbError",
+    "AdbServerUnavailableError",
+    "Device",
+    "DeviceNotFoundError",
+    "DeviceOfflineError",
+    "DeviceUnauthorizedError",
+    "DisplaySizeUnknownError",
+    "DumpError",
+    "ElementNotFoundError",
+    "ElementNotVisibleError",
+    "InputFailedError",
+    "LaunchFailedError",
+    "MultipleDevicesError",
+    "MultipleElementsError",
+    "PasteInterrupted",
+    "PasteResult",
+    "RefusedKeys",
+    "ScreenshotFailedError",
+    "TextNotTypedError",
+    "UiprobeError",
+]

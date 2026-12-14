@@ -28,8 +28,7 @@ import pytest
 
 from uicrawl import crawl_driver
 from uicrawl.crawl_driver import CrawlResult, _app_window, _Run
-from uiprobe import cli
-from uiprobe.device import Device
+from uiprobe import Device, cli
 from uiprobe.inputwindows import (
     RULES,
     Unreadable,

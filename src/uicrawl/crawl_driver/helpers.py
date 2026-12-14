@@ -24,7 +24,7 @@ from uiprobe.model import Bounds, Element
 
 if TYPE_CHECKING:
     from uicrawl.crawl import Action, RowPartResult, SkippedElement
-    from uiprobe.device import FocusedWindow
+    from uiprobe.device.focus import FocusedWindow
     from uiprobe.model import Screen
 
 

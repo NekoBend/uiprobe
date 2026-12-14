@@ -28,7 +28,7 @@ from tests.guards.helpers import (
     root,
     run,
 )
-from uicrawl import settings
+from uicrawl import Policy, settings
 from uicrawl.guards import judge
 from uicrawl.settings import (
     SETTINGS_FILE,
@@ -37,13 +37,14 @@ from uicrawl.settings import (
     policy_from_settings,
     render_default_settings,
 )
-from uiprobe import Device, Policy, cli
-from uiprobe.device import (
+from uidrive import Device
+from uidrive.keys import (
     DEVICE_WIDE_KEY_PREFIXES,
     DEVICE_WIDE_KEYS,
     FIXED_DEVICE_KEYS,
     RefusedKeys,
 )
+from uiprobe import cli
 from uiprobe.model import MIN_VISIBLE_PX
 
 if TYPE_CHECKING:

@@ -21,7 +21,7 @@ from uicrawl.also_target import (
 )
 from uicrawl.guards import Policy
 from uicrawl.settings import SETTINGS_FILE, SettingsError, load_settings
-from uiprobe.device import _home_package
+from uiprobe.device.screen import _home_package
 
 DATA = Path(__file__).parent / "data"
 HELPER = "com.example.helper"
@@ -313,7 +313,7 @@ def test_output_that_names_no_home_app_gives_none(output):
 
 
 def test_a_direct_preview_refuses_the_names_that_need_no_device():
-    from uiprobe import preview
+    from uicrawl import preview
 
     class NoDevice:
         def dump(self):
@@ -376,7 +376,7 @@ class _Home:
 
 
 def test_a_direct_preview_reads_the_home_app_and_fails_closed():
-    from uiprobe import preview
+    from uicrawl import preview
 
     policy = Policy(also_target=(HELPER,))
     unreadable = _Home(None)
@@ -391,7 +391,7 @@ def test_a_direct_preview_reads_the_home_app_and_fails_closed():
 
 
 def test_a_direct_preview_without_a_list_reads_no_home_app():
-    from uiprobe import preview
+    from uicrawl import preview
 
     device = _Home("com.vendor.home")
     with pytest.raises(AssertionError, match="no screen"):

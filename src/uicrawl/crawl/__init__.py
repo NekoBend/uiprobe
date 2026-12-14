@@ -76,9 +76,9 @@ where screen ids change are listed under the stated limits below.
   counts only while ``skip_toggles``, ``skip_two_target_rows`` and the tap
   window check are on, and a row on a screen whose rotation is not 0 stays
   refused, judged per screen, not per run). A switch row of the two fixed
-  shapes of `uiprobe.guards.switchrows` is judged
+  shapes of `uicrawl.guards.switchrows` is judged
   pressable at a point in its text part, and the engine presses it only under
-  the watch of `uiprobe.crawl.rowpart`: the switch's state is noted in the read
+  the watch of `uicrawl.crawl.rowpart`: the switch's state is noted in the read
   made by `recheck`, a watch opens before anything is sent (`recheck` approves,
   `CrawlEngine.note_action_id` names the caller's id), at most one is open and
   a row is pressed once per run; "no change" needs a read reached by BACK or
@@ -121,7 +121,7 @@ where screen ids change are listed under the stated limits below.
   ``scroll_amount``, ``scroll_incidents``). A target screen with no untried
   pressable row left, or at the depth limit (there it is scrolled and never
   pressed), gets one `Scroll` (a mouse wheel turn at one point) when
-  `uiprobe.guards.scroll_target` finds a point on it (none on a dialog, a screen
+  `uicrawl.guards.scroll_target` finds a point on it (none on a dialog, a screen
   judged irreversible, one whose largest scrollable element is not of one of the
   four allowed container classes, or when every candidate point has an element
   of another than the allowed plain layout and label classes, a scrollable
@@ -158,7 +158,7 @@ where screen ids change are listed under the stated limits below.
   says it, for the driver's end line). With the switch off none of this state is
   used.
 * Pressing. The engine presses only an element that
-  `uiprobe.guards.judge` put in ``pressable`` for that exact observation, at
+  `uicrawl.guards.judge` put in ``pressable`` for that exact observation, at
   the point judge gave; judge runs on every target observation where the
   engine considers a tap (a shown keyboard gets BACK first, a due relaunch is
   sent first, and when no tap is allowed the root stops with ``exhausted``),
@@ -331,8 +331,8 @@ Stated limits (known, not fixed here):
   that screen is tried further.
 
 A driver that lists packages in ``Policy.also_target`` must also read the
-device's home app and refuse it (`uiprobe.also_target.check_home`), as
-`uiprobe.crawl_driver.crawl` does; the engine has no device. The static rules
+device's home app and refuse it (`uicrawl.also_target.check_home`), as
+`uicrawl.crawl_driver.crawl` does; the engine has no device. The static rules
 (system UI, fixed home apps, the target itself, format, duplicates) are checked
 when the `Policy` and the `CrawlEngine` are built.
 

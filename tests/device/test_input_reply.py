@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from uiprobe.device.failure import _input_failure
+from adbwire.failure import _input_failure
 
 SUCCESS = (
     "uiprobe-exit:0\n",

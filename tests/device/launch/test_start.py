@@ -6,6 +6,7 @@ import re
 
 import pytest
 
+from stateset import Device
 from tests.device.launch.helpers import (
     LAUNCHER,
     MARK,
@@ -22,7 +23,6 @@ from tests.device.launch.helpers import (
 )
 from tests.fake_adb_server import Reset
 from tests.fake_device import FakeAndroid
-from uiprobe.device import Device
 from uiprobe.errors import AdbError, LaunchFailedError
 
 # --- the start: real outputs ---

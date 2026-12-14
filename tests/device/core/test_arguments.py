@@ -6,7 +6,8 @@ import pytest
 
 import uiprobe
 from tests.helpers import unused_address
-from uiprobe.device import Device, device_details, devices
+from uiprobe import Device
+from uiprobe.device import device_details, devices
 
 # --- argument types are checked before the adb server is contacted ---
 

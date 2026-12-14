@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple, NoReturn
 
 from adbguest.clipjar import DEVICE_JAR, pinned_jar, require_pinned  # noqa: F401
 from adbwire.adb import STREAM_RESET, ExecStream, quote_args  # noqa: F401
+from adbwire.errors import InputFailedError
 from adbwire.failure import _EXIT_SUFFIX, _input_failure
 from adbwire.packagename import check_package
 from adbwire.pin import SEND_STOPPED, _monotonic  # noqa: F401
@@ -49,7 +50,6 @@ from uiprobe.errors import (
     DeviceUnauthorizedError,
     DumpError,
     ElementNotFoundError,
-    InputFailedError,
     MultipleDevicesError,
     UiprobeError,
 )

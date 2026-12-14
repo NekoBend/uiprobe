@@ -14,10 +14,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from adbwire import adb
+from adbwire.adb import ServerAddress
 from tests.helpers import recording_adb, unused_address, unused_port
-from uiprobe import cli
-from uiprobe.adb import ServerAddress
-from uiprobe.device import Device, device_details, devices
+from uiprobe import Device, cli
+from uiprobe.device import device_details, devices
 from uiprobe.errors import AdbServerUnavailableError
 
 if TYPE_CHECKING:

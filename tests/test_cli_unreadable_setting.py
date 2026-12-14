@@ -250,7 +250,7 @@ def test_the_hint_after_malformed_xml_has_its_own_wording(unreadable):
 def test_a_run_on_malformed_xml_says_so_in_its_hint(
     fake_adb, android, capsys, here, monkeypatch, value
 ):
-    from uiprobe.device import Device
+    from uicrawl import Device
 
     real = Device._dump_xml
 

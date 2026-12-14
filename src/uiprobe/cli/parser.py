@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Final
 from typing import NoReturn as NoReturn  # still offered here
 from typing import override as override  # still offered here
 
+from stateset.vibrate import DEFAULT_VIBRATE_MS, MAX_VIBRATE_MS
 from uicrawl.guards import UNREADABLE_SCREEN_ACTIONS
 from uicrawl.settings import (
     _DEFAULT_ACTIONS,
@@ -20,6 +21,7 @@ from uicrawl.settings import (
     SETTINGS_FILE,
     _shown,
 )
+from uidrive.gestures import DEFAULT_PRESS_MS, DEFAULT_SWIPE_MS, MAX_PRESS_MS
 from uiprobe import __version__ as __version__  # still offered here
 from uiprobe._clishared import (
     _add_common_options,
@@ -30,13 +32,6 @@ from uiprobe._clishared import (
 from uiprobe._clishared import _emit as _emit  # still offered here
 from uiprobe._clishared import _GuidedUsageError as _GuidedUsageError
 from uiprobe._clishared import _VersionAction as _VersionAction
-from uiprobe.device import (
-    DEFAULT_PRESS_MS,
-    DEFAULT_SWIPE_MS,
-    DEFAULT_VIBRATE_MS,
-    MAX_PRESS_MS,
-    MAX_VIBRATE_MS,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Callable

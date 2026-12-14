@@ -3,7 +3,7 @@
 When a pressing run stops and needs a person, and only when asked, the CLI
 shows one notification on the PC through a notification tool: the title
 ``uiprobe`` and the text ``the crawl stopped and needs a person: <words>``,
-where the words are the fixed words of `uiprobe.crawl_driver.person`. No
+where the words are the fixed words of `uicrawl.crawl_driver.person`. No
 package, serial, path or text of the app goes into it: a notification shows
 over other windows, can show on a locked screen and stays in the system's
 history.

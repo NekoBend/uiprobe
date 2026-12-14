@@ -36,8 +36,8 @@ from uicrawl.settings import (
     load_settings,
     render_default_settings,
 )
+from uidrive.keys import DEVICE_WIDE_KEY_PREFIXES, DEVICE_WIDE_KEYS
 from uiprobe import cli, pngfile
-from uiprobe.device import DEVICE_WIDE_KEY_PREFIXES, DEVICE_WIDE_KEYS
 from uiprobe.model import MIN_VISIBLE_PX
 
 if TYPE_CHECKING:

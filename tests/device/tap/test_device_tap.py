@@ -7,6 +7,7 @@ from dataclasses import replace
 
 import pytest
 
+from adbwire.errors import InputFailedError
 from tests.device.tap.helpers import (
     LONG_COMMAND,
     SERIAL,
@@ -22,13 +23,8 @@ from tests.fake_device import (
     Screen,
     assert_no_resend_after_drop,
 )
-from uiprobe.device import Device
-from uiprobe.errors import (
-    AdbError,
-    ElementNotVisibleError,
-    InputFailedError,
-    UiprobeError,
-)
+from uidrive import Device
+from uiprobe.errors import AdbError, ElementNotVisibleError, UiprobeError
 from uiprobe.model import Bounds, Element
 
 INPUT_REQUEST = re.compile(r"^shell:input\b")

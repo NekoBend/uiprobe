@@ -7,6 +7,7 @@ import re
 
 import pytest
 
+from stateset import Device
 from tests.device.launch.helpers import (
     DATA,
     MARK,
@@ -23,7 +24,6 @@ from tests.device.launch.helpers import (
     sent,
 )
 from tests.fake_device import El, FakeAndroid, Screen
-from uiprobe.device import Device
 from uiprobe.errors import LaunchFailedError
 
 # --- the fixtures ---

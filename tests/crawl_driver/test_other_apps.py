@@ -12,7 +12,7 @@ from uicrawl.crawl import (
     Limits,
     Relaunch,
 )
-from uiprobe.device import FocusedWindow
+from uiprobe.device.focus import FocusedWindow
 
 if TYPE_CHECKING:
     from pathlib import Path

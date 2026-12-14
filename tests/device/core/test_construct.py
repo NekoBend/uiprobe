@@ -5,13 +5,14 @@ from __future__ import annotations
 import pytest
 
 from adbwire import adb
+from adbwire.adb import ServerAddress
 from tests.device.core.helpers import (
     SERIAL,
 )
 from tests.fake_adb_server import Fail, FakeAdbServer
 from tests.helpers import unused_address
-from uiprobe.adb import ServerAddress
-from uiprobe.device import Device, devices
+from uiprobe import Device
+from uiprobe.device import devices
 from uiprobe.errors import (
     AdbServerUnavailableError,
     DeviceNotFoundError,

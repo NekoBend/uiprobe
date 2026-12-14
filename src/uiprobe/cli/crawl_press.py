@@ -9,6 +9,10 @@ import time
 from dataclasses import replace
 from typing import TYPE_CHECKING, Final, Literal
 
+from adbwire._json import dumps
+from adbwire.pin import PIN_WAIT_STOPPED
+from adbwire.select import PIN_NOT_PROVEN
+from stateset.vibrate import DEFAULT_VIBRATE_MS
 from uicrawl import desktop
 from uicrawl.also_target import AlsoTargetError
 from uicrawl.crawl import Limits
@@ -16,6 +20,8 @@ from uicrawl.crawl_driver import CrawlResult, _check_device, row_part_notes
 from uicrawl.crawl_driver import crawl as crawl_run
 from uicrawl.crawl_driver.person import needs_person_line
 from uicrawl.crawl_preview import preview as make_preview
+from uicrawl.device import Device
+from uicrawl.errors import NotEmulatorError
 from uicrawl.settings import (
     _DEFAULT_SCROLL_AMOUNT,
     _DEFAULT_SCROLL_INCIDENTS,
@@ -23,7 +29,6 @@ from uicrawl.settings import (
     Settings,
     _shown,
 )
-from uiprobe import desktop as _old_desktop  # noqa: F401 (keeps uiprobe.desktop loaded)
 from uiprobe._clishared import (
     _emit,
     _fail,
@@ -32,7 +37,6 @@ from uiprobe._clishared import (
     _single_serial,
     _UsageError,
 )
-from uiprobe._json import dumps
 from uiprobe.cli.crawl_dry import (
     _check_plan_stream,
     _crawl_policy,
@@ -46,18 +50,7 @@ from uiprobe.cli.parser import (
     _PRESS_LIMITS,
     _PRESS_SETTLE,
 )
-from uiprobe.device import (
-    DEFAULT_VIBRATE_MS,
-    PIN_NOT_PROVEN,
-    PIN_WAIT_STOPPED,
-    Device,
-)
-from uiprobe.errors import (
-    INTERRUPTED,
-    DeviceNotFoundError,
-    NotEmulatorError,
-    UiprobeError,
-)
+from uiprobe.errors import INTERRUPTED, DeviceNotFoundError, UiprobeError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -687,7 +680,7 @@ def _made_by_this_run(error: BaseException) -> bool:
 
     Only when `crawl_run` itself made the folder and wrote ``run-start.json``
     completely: it then sets ``_uiprobe_own_run_folder`` on the error it
-    raises (see `uiprobe.crawl_driver._crawl_on`). Nothing is inferred from
+    raises (see `uicrawl.crawl_driver._crawl_on`). Nothing is inferred from
     what is on the disk, which another program can change.
     """
     own = getattr(error, "_uiprobe_own_run_folder", False) is True
