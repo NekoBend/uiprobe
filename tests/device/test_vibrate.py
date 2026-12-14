@@ -989,7 +989,7 @@ def test_help_says_what_is_sent_and_what_exit_0_means(capsys):
         " request",
         "a connection error that adb reports exits with its own code instead,"
         " for example 10 (adb_error)",
-        "uiprobe never requests force (-f)",
+        "stateset never requests force (-f)",
         "can suppress the vibration",
         "exit 0 does not prove that the device vibrated",
         "sent once and never resent",

@@ -2,7 +2,7 @@
 
 When a pressing run stops and needs a person, and only when asked, the CLI
 shows one notification on the PC through a notification tool: the title
-``uiprobe`` and the text ``the crawl stopped and needs a person: <words>``,
+``uicrawl`` and the text ``the crawl stopped and needs a person: <words>``,
 where the words are the fixed words of `uicrawl.crawl_driver.person`. No
 package, serial, path or text of the app goes into it: a notification shows
 over other windows, can show on a locked screen and stays in the system's
@@ -11,7 +11,7 @@ history.
 This is the one place besides adb.py that starts a process. The tool gets an
 argument list, never a shell, and 10 seconds; its output is thrown away.
 
-- Linux: ``notify-send -- uiprobe TEXT``, with the first ``notify-send``
+- Linux: ``notify-send -- uicrawl TEXT``, with the first ``notify-send``
   found in an absolute folder of ``PATH`` (the user's own choice of tool).
 - macOS: ``/usr/bin/osascript`` with a fixed AppleScript that takes the title
   and the text as its arguments (``on run argv``), so the text is never
@@ -64,7 +64,7 @@ TEXT_VARIABLE: Final = "UIPROBE_NOTIFY_TEXT"
 # A toast needs the AppUserModelID of an app that Windows knows: the script
 # uses the one of Windows PowerShell's own Start menu entry
 # ({1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe),
-# so uiprobe registers nothing (tried once on Windows 11, see above).
+# so uicrawl registers nothing (tried once on Windows 11, see above).
 _WINDOWS_LINES: Final = (
     "$ErrorActionPreference = 'Stop'",
     "$null = [Windows.UI.Notifications.ToastNotificationManager,"

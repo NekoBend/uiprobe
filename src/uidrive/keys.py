@@ -262,7 +262,7 @@ def _refuse_device_wide(code: str, refused: RefusedKeys | None = None) -> str:
     if wide:
         msg = (
             f"{code} acts on the whole device, not on the app in front; "
-            "uiprobe does not send it"
+            "uidrive does not send it"
         )
         raise ValueError(msg)
     return code

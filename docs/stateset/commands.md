@@ -77,7 +77,7 @@ sent a 2000 ms vibration (API 36): cmd vibrator_manager synced -B -d uiprobe one
 
 **This is a device send of its own kind.** It is not input to the screen: no app receives it and the app in front does not matter. The crawl sends it only when you ask (see [When a crawl needs a person](../uicrawl/commands.md#when-a-crawl-needs-a-person)).
 
-uiprobe sends one shell request, once, and never resends it, not even after a lost connection. In it the device reads its own API level and runs at most one vibrate command chosen by that level. For 500 ms the request is exactly this (one line):
+stateset sends one shell request, once, and never resends it, not even after a lost connection. In it the device reads its own API level and runs at most one vibrate command chosen by that level. For 500 ms the request is exactly this (one line):
 
 ```sh
 nl=$(echo; echo .); nl=${nl%.}; sdk=$(getprop ro.build.version.sdk 2>/dev/null; echo ".$?"); case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac; case "$sdk" in 2[6-8]) echo uiprobe-api:$sdk; echo uiprobe-vibrate:duration_over_limit;; 29|30) echo uiprobe-api:$sdk; cmd vibrator vibrate 500 com.android.shell; echo uiprobe-exit:$?;; 3[12]) echo uiprobe-api:$sdk; cmd vibrator_manager synced -d uiprobe oneshot 500; echo uiprobe-exit:$?;; 3[3-9]|[4-9][0-9]|[1-9][0-9][0-9]) echo uiprobe-api:$sdk; cmd vibrator_manager synced -B -d uiprobe oneshot 500; echo uiprobe-exit:$?;; [0-9]|1[0-9]|2[0-5]) echo uiprobe-api:$sdk; echo uiprobe-vibrate:unsupported;; *) echo uiprobe-vibrate:unknown_api;; esac
@@ -112,7 +112,7 @@ Whether the device's vibrator service accepts the request depends on the Android
 
 Emulators have no vibrator, so a real vibration was not observed at any level. Samsung (One UI) devices are unchecked.
 
-uiprobe never requests force (`-f`, which the help text describes as ignoring Do Not Disturb). The device's settings and policy, such as silent mode, Do Not Disturb or the vibration intensity, decide whether it vibrates and can suppress the vibration while the command still reports success. **Exit 0 does not prove that the device vibrated**: it means the reply was exactly two complete lines, each ending in a line feed (or a carriage return and a line feed), `uiprobe-api:LEVEL` and `uiprobe-exit:0`: the device named its level and the vibrate command reported exit status 0 and printed nothing else. An emulator has no physical vibrator.
+stateset never requests force (`-f`, which the help text describes as ignoring Do Not Disturb). The device's settings and policy, such as silent mode, Do Not Disturb or the vibration intensity, decide whether it vibrates and can suppress the vibration while the command still reports success. **Exit 0 does not prove that the device vibrated**: it means the reply was exactly two complete lines, each ending in a line feed (or a carriage return and a line feed), `uiprobe-api:LEVEL` and `uiprobe-exit:0`: the device named its level and the vibrate command reported exit status 0 and printed nothing else. An emulator has no physical vibrator.
 
 It exits with 14 (`input_failed`, `details.command` `vibrate`, `details.duration_ms`) in these cases:
 

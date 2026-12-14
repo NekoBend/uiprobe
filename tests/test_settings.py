@@ -652,7 +652,7 @@ def test_init_never_overwrites(tmp_path, capsys):
     code, out, err = invoke(capsys, "init", str(target))
     assert code == 2
     assert out == ""
-    assert f"{target} already exists; uiprobe never overwrites it" in err
+    assert f"{target} already exists; uicrawl never overwrites it" in err
     assert target.read_bytes() == before
     code, out, _ = invoke(capsys, "init", "--json", str(target))
     assert code == 2

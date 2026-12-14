@@ -867,7 +867,7 @@ def test_a_fixed_key_keeps_the_whole_device_message(fake_adb) -> None:
     refused = RefusedKeys(frozenset({"KEYCODE_POWER"}), ())
     message = (
         "KEYCODE_POWER acts on the whole device, not on the app in front; "
-        "uiprobe does not send it"
+        "uidrive does not send it"
     )
     with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
         device.key("KEYCODE_POWER", refused=refused)
@@ -878,7 +878,7 @@ def test_a_built_in_refusal_keeps_its_message(fake_adb) -> None:
     device = device_of(fake_adb)
     message = (
         "KEYCODE_VOLUME_UP acts on the whole device, not on the app in front; "
-        "uiprobe does not send it"
+        "uidrive does not send it"
     )
     with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
         device.key("KEYCODE_VOLUME_UP")

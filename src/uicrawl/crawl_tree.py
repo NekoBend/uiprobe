@@ -795,7 +795,7 @@ _KINDS: Final = frozenset({"launch", "tap", "scroll", "back", "relaunch"})
 _ELEMENT_STRINGS: Final = ("text", "resource_id", "content_desc", "hint", "parent")
 _HIDDEN_FIELDS: Final = ("text", "content_desc", "hint")
 GATE_WARNING: Final = (
-    "transitions.jsonl is not in the shape uiprobe writes; no press results are shown"
+    "transitions.jsonl is not in the shape uicrawl writes; no press results are shown"
 )
 CUT_WARNING: Final = (
     "transitions.jsonl ends with a line that was cut short; the line is ignored"

@@ -27,7 +27,7 @@ def _cmd_init(args: argparse.Namespace) -> int:
     try:
         write_default_settings(path)
     except FileExistsError:
-        msg = f"{shown} already exists; uiprobe never overwrites it"
+        msg = f"{shown} already exists; uicrawl never overwrites it"
         raise _UsageError(msg) from None
     except IncompleteFileError as exc:
         msg = (
