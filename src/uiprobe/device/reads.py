@@ -11,8 +11,8 @@ from typing import Final
 from uiprobe.adb import ascii_int, quote_args
 from uiprobe.device.focus import _read_input_shown, _several_displays
 from uiprobe.device.parse import _activity_name, _parse_wm_size
+from uiprobe.device.readstate import _ReadState
 from uiprobe.device.select import _OPTIONAL_ERRORS
-from uiprobe.device.state import _DeviceState
 from uiprobe.errors import AdbError, DumpError, UiprobeError
 from uiprobe.model import Screen, parse_uiautomator_dump
 from uiprobe.packagename import check_package
@@ -75,7 +75,7 @@ def dump_failure_reason(output: str) -> str:
 DUMP_TIMEOUT: Final = 60.0
 
 
-class _ReadsMixin(_DeviceState):
+class _ReadsMixin(_ReadState):
     """Reading the screen and the device's properties."""
 
     def api_level(self) -> int | None:

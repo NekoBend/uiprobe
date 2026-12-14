@@ -22,19 +22,19 @@ from uiprobe.device.focus import (
     _read_window_owner,
     _window_focus,
 )
+from uiprobe.device.readstate import _ReadState
 from uiprobe.device.select import (
     _OPTIONAL_ERRORS,
     IDENTITY_COMMAND,
     DeviceIdentity,
     _parse_identity,
 )
-from uiprobe.device.state import _DeviceState
 from uiprobe.errors import AdbError, DeviceNotFoundError
 from uiprobe.inputwindows import InputWindow, read_window_at
 from uiprobe.windowdiag import TapWindowDiagnosis, diagnose_tap_window
 
 
-class _ForegroundMixin(_DeviceState):
+class _ForegroundMixin(_ReadState):
     """Reading the app in front and the window that has the focus."""
 
     def foreground(self) -> str | None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from uiprobe.device.state import _DeviceState
+from uiprobe.device.readstate import _ReadState
 
 if TYPE_CHECKING:
     from uiprobe.device.apps import DEFAULT_LAUNCH_TIMEOUT
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from uiprobe.model import Element
 
 
-class _SendState(_DeviceState):
+class _SendState(_ReadState):
     """Where the send mixins of `Device` find what they call on each other."""
 
     if TYPE_CHECKING:
