@@ -2,7 +2,9 @@
 
 Each of the seven modules below was a real module of uiprobe on main at
 9ee3361 and is now a thin module that re-exports from `adbwire`; `uiprobe.clipjar`
-was a real module on main at decef8e and now re-exports from `adbguest`. For
+was a real module on main at decef8e and now re-exports from `adbguest`; and
+`uiprobe.device.apps`, `launch` and `vibrate` were real modules on main at
+fb133c9 and now re-export from `stateset`. For
 each one, `NAMES` is the exact set of its non-dunder module-level names then
 (generated from that commit and pasted in), and `ALL` is its `__all__` where it
 had one. Every name is the same object as in the new module.
@@ -11,6 +13,8 @@ had one. Every name is the same object as in the new module.
 from __future__ import annotations
 
 import importlib
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -23,6 +27,17 @@ NEW_PATHS = {
     "uiprobe.device.pin": "adbwire.pin",
     "uiprobe.device.failure": "adbwire.failure",
     "uiprobe.clipjar": "adbguest.clipjar",
+    "uiprobe.device.apps": "stateset.apps",
+    "uiprobe.device.launch": "stateset.launch",
+    "uiprobe.device.vibrate": "stateset.vibrate",
+}
+
+# A name that the old module imported from a module that did not move: it is
+# still that object, taken from there (`_SendState` is a send-layer class of
+# uiprobe, which stateset must not import).
+OTHER_HOMES = {
+    "uiprobe.device.apps": {"_SendState": "uiprobe.device.sendstate"},
+    "uiprobe.device.vibrate": {"_SendState": "uiprobe.device.sendstate"},
 }
 
 NAMES = {
@@ -309,6 +324,117 @@ NAMES = {
         "uleb",
         "words",
     ],
+    "uiprobe.device.apps": [
+        "AdbError",
+        "DEFAULT_LAUNCH_TIMEOUT",
+        "DeviceNotFoundError",
+        "Final",
+        "HOME_COMMAND",
+        "LAUNCHER_CATEGORY",
+        "LAUNCH_POLL_INTERVAL",
+        "LaunchFailedError",
+        "MAIN_ACTION",
+        "MULTIPLE_DISPLAYS_WARNING",
+        "PIN_NOT_PROVEN",
+        "SCREENSHOT_TIMEOUT",
+        "START_MIN_WAIT",
+        "UiprobeError",
+        "_AppsMixin",
+        "_Dispatch",
+        "_EXIT_SUFFIX",
+        "_FOREGROUND_LIMIT",
+        "_SendState",
+        "_check_launch_timeout",
+        "_dispatch",
+        "_escaped",
+        "_escaped_line",
+        "_input_failure",
+        "_png_error",
+        "_shown_foreground",
+        "_start_failure",
+        "_stock_screenshot",
+        "annotations",
+        "check_package",
+        "quote_args",
+    ],
+    "uiprobe.device.launch": [
+        "EXIT_MARKER",
+        "Final",
+        "MAX_LAUNCH_TIMEOUT",
+        "MAX_PACKAGE_LENGTH",
+        "NamedTuple",
+        "PACKAGE_PATTERN",
+        "SYSTEM_PACKAGE",
+        "_CLASS_NAME",
+        "_CONTROL",
+        "_EXIT_VALUE",
+        "_FOREGROUND_LIMIT",
+        "_MAX_CLASS_NAME",
+        "_RESOLVE_INFO",
+        "_START_ACTIVITY",
+        "_START_DONE",
+        "_START_ECHO",
+        "_START_INFO",
+        "_START_OK",
+        "_START_WARNINGS",
+        "_StartFailure",
+        "_check_launch_timeout",
+        "_escaped",
+        "_home_package",
+        "_is_component",
+        "_launcher_component",
+        "_lines",
+        "_shown_foreground",
+        "_spellings",
+        "_start_failure",
+        "_start_line_kind",
+        "_start_report_failure",
+        "annotations",
+        "re",
+    ],
+    "uiprobe.device.vibrate": [
+        "DEFAULT_VIBRATE_MS",
+        "EXIT_MARKER",
+        "Final",
+        "InputFailedError",
+        "MAX_VIBRATE_MS",
+        "MIN_VIBRATE_API",
+        "NamedTuple",
+        "VibrateResult",
+        "_API_LINE",
+        "_API_MARKER",
+        "_BACKGROUND_API",
+        "_CAPPED_API",
+        "_CAPPED_MAX_MS",
+        "_DESCRIPTION",
+        "_FORM_PATTERNS",
+        "_MAX_SHELL_STATUS",
+        "_OUTPUT_LIMIT",
+        "_OVER_LIMIT_LINE",
+        "_REPLY_LIMIT",
+        "_SCRIPT_START",
+        "_SHELL_PACKAGE",
+        "_SHELL_STATUS",
+        "_SendState",
+        "_UNKNOWN_LINE",
+        "_UNSUPPORTED_LINE",
+        "_UNSUPPORTED_PATTERN",
+        "_VIBRATE_MESSAGES",
+        "_VIBRATE_SLACK",
+        "_VIBRATOR_MANAGER_API",
+        "_VibrateMixin",
+        "_check_vibrate_ms",
+        "_failure",
+        "_reply",
+        "_shell_status",
+        "_unexpected",
+        "_vibrate_command",
+        "_vibrate_script",
+        "_vibrated",
+        "annotations",
+        "quote_args",
+        "re",
+    ],
 }
 
 # `__all__` of the original, for the modules that had one.
@@ -362,7 +488,12 @@ def test_the_old_path_has_the_old_all(old: str) -> None:
 def test_every_name_is_the_object_in_the_new_module(old: str) -> None:
     module = importlib.import_module(old)
     new = importlib.import_module(NEW_PATHS[old])
+    other = OTHER_HOMES.get(old, {})
     for name in NAMES[old]:
+        if name in other:
+            home = importlib.import_module(other[name])
+            assert getattr(module, name) is getattr(home, name), name
+            continue
         assert hasattr(new, name), f"{NEW_PATHS[old]} has no {name}"
         assert getattr(module, name) is getattr(new, name), name
 
@@ -372,3 +503,23 @@ def test_a_star_import_gives_the_old_names(old: str) -> None:
     scope: dict[str, object] = {}
     exec(f"from {old} import *", scope)  # noqa: S102
     assert sorted(set(scope) - {"__builtins__"}) == sorted(ALL[old])
+
+
+def test_the_moved_modules_are_attributes_of_the_device_package_after_import(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # As on main at fb133c9: after a bare ``import uiprobe`` (nothing else
+    # imported yet) every module of `uiprobe.device` is an attribute of it,
+    # the three re-exporting ones included. Unload the four packages first;
+    # monkeypatch puts the loaded modules back when the test ends.
+    mine = {"uiprobe", "stateset", "adbwire", "adbguest"}
+    for name in [n for n in sys.modules if n.split(".")[0] in mine]:
+        monkeypatch.delitem(sys.modules, name)
+    uiprobe = importlib.import_module("uiprobe")
+    device = uiprobe.device
+    for name in ("apps", "launch", "vibrate"):
+        assert getattr(device, name) is sys.modules[f"uiprobe.device.{name}"], name
+    folder = Path(device.__file__).parent
+    for path in sorted(folder.glob("*.py")):
+        if path.name != "__init__.py":
+            assert hasattr(device, path.stem), path.stem

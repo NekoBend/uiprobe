@@ -399,6 +399,8 @@ On the emulators tried (API 24, 36 and 37) the clipboard service is listed by `c
 
 `uiprobe launch PACKAGE` starts an app through its launcher activity and waits until it is the app in front. `PACKAGE` follows the Android package rule: two or more dot-separated segments, each an ASCII letter followed by ASCII letters, digits or underscores, at most 255 characters. Anything else is a usage error (exit 2) before the adb server is contacted, so a name can never carry shell syntax to the device.
 
+The same command is also available as `stateset launch`, with the same options, output and exit codes.
+
 ```console
 $ uiprobe launch com.example.shop
 launched com.example.shop
@@ -460,6 +462,8 @@ With `--json` the result is a `uiprobe.action/1` object (see [Output formats](ou
 ## Making the device vibrate
 
 `uiprobe vibrate [--ms N]` makes the selected device vibrate once, for example to find which phone it is. `--ms` is how long, a plain decimal integer from 1 to 5000 (default 500; leading zeros are allowed, so `000001` is 1); anything else is a usage error (exit 2) before the adb server is contacted. When `--ms` is given more than once, every value is checked and the last one is used. API 26 to 28 accept at most 200 ms, so there the default is refused, and `--ms 200` or less must be given.
+
+The same command is also available as `stateset vibrate`, with the same options, output and exit codes.
 
 ```console
 $ uiprobe vibrate

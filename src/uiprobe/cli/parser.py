@@ -107,7 +107,7 @@ class _Parser(argparse.ArgumentParser):
 
 
 class _VersionAction(argparse.Action):
-    """Print ``uiprobe VERSION`` through `_emit` and exit with status 0.
+    """Print ``PROGRAM VERSION`` through `_emit` and exit with status 0.
 
     argparse's own version action wraps the line to the terminal width and
     ignores a failed write; this one prints one line and lets a closed output
@@ -122,7 +122,7 @@ class _VersionAction(argparse.Action):
         values: object,
         option_string: str | None = None,
     ) -> None:
-        _emit(f"uiprobe {__version__}")
+        _emit(f"{parser.prog} {__version__}")
         parser.exit()
 
 
@@ -346,8 +346,9 @@ def _vibrate_ms(text: str) -> int:
     return number
 
 
-def _build_parser() -> _Parser:
-    parser = _Parser(prog="uiprobe", allow_abbrev=False)
+def _new_parser(prog: str) -> _Parser:
+    """Return the top-level parser of `prog`, with the options before a command."""
+    parser = _Parser(prog=prog, allow_abbrev=False)
     parser.add_argument(
         "--version",
         action=_VersionAction,
@@ -356,6 +357,24 @@ def _build_parser() -> _Parser:
         help="print the version and exit",
     )
     _add_common_options(parser, in_command=False)
+    return parser
+
+
+def _build_stateset_parser() -> _Parser:
+    """Return the parser of the `stateset` program: ``launch`` and ``vibrate``.
+
+    Both commands are added by the functions that add them to the uiprobe
+    parser, so their options, help and checks are the same.
+    """
+    parser = _new_parser("stateset")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    _add_launch_parser(commands.add_parser)
+    _add_vibrate_parser(commands.add_parser)
+    return parser
+
+
+def _build_parser() -> _Parser:
+    parser = _new_parser("uiprobe")
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     for name, text in (
         ("devices", "list devices"),
