@@ -41,10 +41,22 @@ def reach(module: types.ModuleType, seen: dict[str, types.ModuleType]) -> None:
             reach(value, seen)
 
 
-def cold(entry: str, monkeypatch: pytest.MonkeyPatch) -> dict:
-    """Import `entry` with every package unloaded; return what is left of uiprobe."""
+@pytest.fixture
+def unloaded(monkeypatch: pytest.MonkeyPatch):
+    """Unload every package for the test; drop what the test imported after it.
+
+    Modules that were not loaded before the test must not stay behind, or they
+    would hold objects of the packages that were loaded afresh.
+    """
     for name in [n for n in sys.modules if n.split(".")[0] in PACKAGES]:
         monkeypatch.delitem(sys.modules, name)
+    yield
+    for name in [n for n in sys.modules if n.split(".")[0] in PACKAGES]:
+        del sys.modules[name]
+
+
+def cold(entry: str) -> dict:
+    """Import `entry` (every package is unloaded); return what is left of uiprobe."""
     importlib.import_module(entry)
     seen = {"uiprobe": sys.modules["uiprobe"]}
     reach(sys.modules["uiprobe"], seen)
@@ -58,12 +70,13 @@ def cold(entry: str, monkeypatch: pytest.MonkeyPatch) -> dict:
     return {"modules": sorted(seen), "packages": packages}
 
 
+@pytest.mark.usefixtures("unloaded")
 @pytest.mark.parametrize("entry", sorted(DATA["entries"]))
 def test_the_entry_point_leaves_what_it_left_on_main(
-    entry: str, monkeypatch: pytest.MonkeyPatch
+    entry: str,
 ) -> None:
     expected = DATA["entries"][entry]
-    got = cold(entry, monkeypatch)
+    got = cold(entry)
     assert got["modules"] == expected["modules"]
     for package, names in got["packages"].items():
         pinned = set(expected["packages"].get(package, DATA["base"].get(package, [])))
