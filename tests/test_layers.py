@@ -7,8 +7,9 @@ modules of uiprobe in this layer only re-export from it, apart from
 `errors`), read (reads the device and the screen), send (changes the device)
 or above (the crawl, the CLI and the rest). `adbguest` (the helpers that uiprobe
 places on a device) is in the send layer: above `adbwire`, and the send layer
-of uiprobe may import it. `stateset` (the app start and stop and the vibration)
-is a package of its own in the send layer too. A module may import only modules
+of uiprobe may import it. `stateset` (the app start and stop, the vibration,
+and putting text on the device clipboard and clearing it) is a package of its
+own in the send layer too. A module may import only modules
 of its own layer or of a layer before it in that order. Every import counts:
 at run time, inside a function, and for type checking only; relative imports
 are resolved first. A module missing from the table fails, so a new module has
@@ -26,7 +27,11 @@ of uiprobe that is not a re-export); it must import no send module of uiprobe
 `device.clipboard`, `device.sendstate`) and nothing above.
 
 `_ReadDevice` is built from the pin and the read mixins only, and `Device` is
-`_ReadDevice` plus the send mixins.
+`_ReadDevice` plus the send mixins. The paste route is split between the two
+sides: stateset's clipboard mixin holds the helper (its push, its run, the
+text on the clipboard, the clear and the clean-up), and uiprobe's clipboard
+mixin (the input side) is built on it and holds the checks of the field, the
+paste key and the check of the result.
 """
 
 from __future__ import annotations
@@ -47,6 +52,7 @@ import stateset
 import uiprobe
 from adbwire.pin import _PinMixin
 from stateset.apps import _AppsMixin
+from stateset.clipboard import _ClipboardSetMixin
 from stateset.vibrate import _VibrateMixin
 from uiprobe.device import Device
 from uiprobe.device.clipboard import _ClipboardMixin
@@ -55,6 +61,7 @@ from uiprobe.device.input import _InputMixin
 from uiprobe.device.readdevice import _ReadDevice
 from uiprobe.device.reads import _ReadsMixin
 from uiprobe.device.screen import _ScreenMixin
+from uiprobe.device.sendstate import _SendState
 
 SOURCE_DIR = Path(uiprobe.__file__).parent
 ADBWIRE_DIR = Path(adbwire.__file__).parent
@@ -109,6 +116,7 @@ ADBGUEST = (
 STATESET = (
     "stateset",  # the package itself
     "stateset.apps",
+    "stateset.clipboard",
     "stateset.launch",
     "stateset.state",
     "stateset.vibrate",
@@ -224,7 +232,57 @@ SEND_METHODS = frozenset(
         "vibrate",
     }
 )
-SEND_MIXINS = (_InputMixin, _ClipboardMixin, _AppsMixin, _VibrateMixin)
+SEND_MIXINS = (
+    _InputMixin,
+    _ClipboardMixin,
+    _ClipboardSetMixin,
+    _AppsMixin,
+    _VibrateMixin,
+)
+# The methods of the two sides of the paste route, each defined in its own
+# mixin: stateset puts the text on the clipboard and clears it, the input side
+# checks the field, presses the paste key and calls stateset for the rest.
+CLIPBOARD_SET_METHODS = frozenset(
+    {
+        "_time",
+        "_dispatch",
+        "_helper_jar",
+        "_start_helper",
+        "_set_clip",
+        "_clear_clip",
+        "_prove_boot",
+        "_stream_failed",
+        "_send_stream",
+        "_helper_said",
+        "_left_behind",
+        "_release",
+        "_remove_helper",
+        "_cleanup_command",
+        "_cleanup_shell",
+    }
+)
+PASTE_METHODS = frozenset(
+    {
+        "paste_text",
+        "_route",
+        "_guard",
+        "_read_field",
+        "_read_elements",
+        "_focused",
+        "_paste_steps",
+        "_recheck",
+        "_press_paste",
+        "_epoch_unmoved",
+        "_epoch_moved",
+        "_stale_screen",
+        "_late_key",
+        "_scrub_pin",
+        "_sanitised",
+        "_interrupted_report",
+        "_verify",
+        "_not_verified",
+    }
+)
 READ_MIXINS = (_PinMixin, _ReadsMixin, _ForegroundMixin, _ScreenMixin)
 
 
@@ -647,6 +705,26 @@ def test_device_is_the_read_device_plus_the_send_mixins() -> None:
         assert is_method_or_property(vars(owner)[name]), name
     for name in READ_DEVICE_METHODS:
         assert vars_of(Device, name) is vars_of(_ReadDevice, name), name
+
+
+def own_methods(cls: type) -> set[str]:
+    """Return the methods (static ones included) that `cls` itself defines."""
+    return {
+        name
+        for name, value in vars(cls).items()
+        if inspect.isfunction(value) or isinstance(value, staticmethod)
+    }
+
+
+def test_the_paste_route_is_split_between_stateset_and_the_input_side() -> None:
+    assert _ClipboardMixin.__bases__ == (_SendState, _ClipboardSetMixin)
+    assert own_methods(_ClipboardSetMixin) == CLIPBOARD_SET_METHODS
+    assert own_methods(_ClipboardMixin) == PASTE_METHODS
+    assert _ClipboardSetMixin.__module__ == "stateset.clipboard"
+    assert _ClipboardMixin.__module__ == "uiprobe.device.clipboard"
+    for name in CLIPBOARD_SET_METHODS | PASTE_METHODS:
+        owner = next(cls for cls in Device.__mro__ if name in vars(cls))
+        assert owner in {_ClipboardMixin, _ClipboardSetMixin}, name
 
 
 def test_device_type_hints_still_resolve() -> None:

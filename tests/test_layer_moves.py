@@ -65,6 +65,7 @@ SCREEN_SEND_MODULES = SEND_MODULES | {
     "uiprobe.device.vibrate",
     "uiprobe.device.text",
     "stateset.apps",
+    "stateset.clipboard",
     "stateset.launch",
     "stateset.vibrate",
 }
