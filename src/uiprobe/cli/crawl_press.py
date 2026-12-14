@@ -24,8 +24,15 @@ from uicrawl.settings import (
     _shown,
 )
 from uiprobe import desktop as _old_desktop  # noqa: F401 (keeps uiprobe.desktop loaded)
+from uiprobe._clishared import (
+    _emit,
+    _fail,
+    _flush,
+    _printable,
+    _single_serial,
+    _UsageError,
+)
 from uiprobe._json import dumps
-from uiprobe.cli.commands import _single_serial
 from uiprobe.cli.crawl_dry import (
     _check_plan_stream,
     _crawl_policy,
@@ -34,12 +41,10 @@ from uiprobe.cli.crawl_dry import (
     _preview_json,
     _preview_text,
 )
-from uiprobe.cli.output import _emit, _fail, _flush, _printable
 from uiprobe.cli.parser import (
     _DEFAULT_LIMITS,
     _PRESS_LIMITS,
     _PRESS_SETTLE,
-    _UsageError,
 )
 from uiprobe.device import (
     DEFAULT_VIBRATE_MS,

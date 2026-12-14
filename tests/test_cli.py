@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests.helpers import unused_address
+from uiprobe import _clishared as clishared
 from uiprobe import cli
 from uiprobe.device import Device
 from uiprobe.errors import DumpError, UiprobeError
@@ -617,7 +618,7 @@ def _fail_with(monkeypatch, exc: BaseException) -> None:
 def redirected(monkeypatch):
     """Record `_discard_output` calls so no test touches real descriptors."""
     calls: list[object] = []
-    monkeypatch.setattr(cli, "_discard_output", calls.append)
+    monkeypatch.setattr(clishared, "_discard_output", calls.append)
     return calls
 
 
@@ -832,7 +833,7 @@ def test_real_commands_write_through_emit_so_a_closed_windows_pipe_exits_1(
         real_emit(text, stream=stream)
 
     monkeypatch.setattr(cli.commands, "_emit", spy)
-    monkeypatch.setattr(cli.output, "_emit", spy)
+    monkeypatch.setattr(clishared, "_emit", spy)
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(sys, "stdout", _FailingOutput(pipe_descriptor))
     code = cli.run([command, *flag, "--adb-server", phone.address])
@@ -849,7 +850,7 @@ def test_main_interrupt_while_configuring_the_streams(monkeypatch, capsys):
     def interrupted(_argv) -> None:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(cli, "_configure_streams", interrupted)
+    monkeypatch.setattr(clishared, "_configure_streams", interrupted)
     code = run_main(monkeypatch, "dump", "--json")
     assert code == 130
     assert error_code(capsys.readouterr().out) == "interrupted"
@@ -864,7 +865,7 @@ def test_main_interrupt_while_flushing_the_streams(monkeypatch, capsys):
             raise KeyboardInterrupt
         return code
 
-    monkeypatch.setattr(cli, "_flush_streams", flush)
+    monkeypatch.setattr(clishared, "_flush_streams", flush)
     monkeypatch.setitem(cli._HANDLERS, "dump", lambda _args: 0)
     code = run_main(monkeypatch, "dump", "--json")
     assert code == 130
@@ -875,7 +876,7 @@ def test_main_interrupt_text_mode(monkeypatch, capsys):
     def interrupted(_argv) -> None:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(cli, "_configure_streams", interrupted)
+    monkeypatch.setattr(clishared, "_configure_streams", interrupted)
     code = run_main(monkeypatch, "dump")
     assert code == 130
     assert capsys.readouterr().err == "uiprobe: error: interrupted\n"
@@ -885,7 +886,7 @@ def test_main_interrupt_ignores_json_after_double_dash(monkeypatch, capsys):
     def interrupted(_argv) -> None:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(cli, "_configure_streams", interrupted)
+    monkeypatch.setattr(clishared, "_configure_streams", interrupted)
     code = run_main(monkeypatch, "find", "--text", "x", "--", "--json")
     assert code == 130
     captured = capsys.readouterr()
@@ -899,7 +900,7 @@ def test_main_interrupt_discards_output_even_when_the_report_fails(
     def interrupted(_argv) -> None:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(cli, "_configure_streams", interrupted)
+    monkeypatch.setattr(clishared, "_configure_streams", interrupted)
     stderr = _ClosedPipe()
     monkeypatch.setattr(sys, "stderr", stderr)
     assert run_main(monkeypatch, "dump") == 130
@@ -925,7 +926,7 @@ def test_main_interrupt_with_a_dead_reader_redirects_the_descriptor(monkeypatch,
         def interrupted(_argv) -> None:
             raise KeyboardInterrupt
 
-        monkeypatch.setattr(cli, "_configure_streams", interrupted)
+        monkeypatch.setattr(clishared, "_configure_streams", interrupted)
         assert run_main(monkeypatch, "dump", *flag) == 130
         carrier.write("after\n")
         carrier.flush()  # would raise if the descriptor still led to the dead pipe
@@ -945,8 +946,9 @@ def test_main_interrupt_with_a_dead_reader_redirects_the_descriptor(monkeypatch,
 
 def test_every_annotation_in_the_cli_package_resolves():
     # Names that were only imported for type checking in the single module;
-    # a test may supply them, nothing else may be missing at run time.
-    from collections.abc import Callable, Sequence
+    # a test may supply them, nothing else may be missing at run time. The
+    # private module of the parts the command lines share is checked too.
+    from collections.abc import Callable, Mapping, Sequence
 
     from uicrawl.crawl_preview import Preview
     from uicrawl.guards import Decision, Detail
@@ -957,6 +959,7 @@ def test_every_annotation_in_the_cli_package_resolves():
 
     extra = {
         "Callable": Callable,
+        "Mapping": Mapping,
         "Sequence": Sequence,
         "DeviceInfo": DeviceInfo,
         "Preview": Preview,
@@ -967,14 +970,23 @@ def test_every_annotation_in_the_cli_package_resolves():
         "Screen": Screen,
         "PackageUid": PackageUid,
     }
+
+    def checked(module: str) -> bool:
+        return module.startswith("uiprobe.cli") or module == "uiprobe._clishared"
+
     functions = []
-    for value in vars(cli).values():
-        if inspect.isclass(value) and value.__module__.startswith("uiprobe.cli"):
-            functions += [
-                member for member in vars(value).values() if inspect.isfunction(member)
-            ]
-        elif inspect.isfunction(value) and value.__module__.startswith("uiprobe.cli"):
-            functions.append(value)
+    shared = 0
+    values = {id(v): v for v in [*vars(cli).values(), *vars(clishared).values()]}
+    for value in values.values():
+        if inspect.isclass(value) and checked(value.__module__):
+            members = [m for m in vars(value).values() if inspect.isfunction(m)]
+        elif inspect.isfunction(value) and checked(value.__module__):
+            members = [value]
+        else:
+            continue
+        functions += members
+        shared += len(members) if value.__module__ == "uiprobe._clishared" else 0
     assert len(functions) > 50
+    assert shared > 30
     for function in functions:
         typing.get_type_hints(function, localns=extra)

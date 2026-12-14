@@ -7,8 +7,12 @@ attributes of the package and of its packages) and the non-dunder names of each
 of those packages. `base` holds the names after ``import uiprobe``; an entry
 lists a package again only when its names differ from `base`.
 
-Names that this change adds to `uiprobe.cli` (the `uicrawl` program) are the
-only ones allowed beyond the pinned sets.
+Names that were added to `uiprobe.cli` later are the only ones allowed beyond
+the pinned sets: the `uicrawl` program, and the hooks that run each program
+through `uiprobe._clishared`, the private module of the parts the command
+lines share. That module is the only module allowed beyond the pinned ones,
+and only where `uiprobe.cli` is loaded (it is then the one name added to
+`uiprobe`).
 """
 
 from __future__ import annotations
@@ -24,7 +28,24 @@ import pytest
 DATA = json.loads(
     (Path(__file__).parent / "data" / "cold_import_matrix.json").read_text()
 )
-ADDED = {"uiprobe.cli": {"_build_uicrawl_parser", "uicrawl_main"}}
+ADDED = {
+    "uiprobe.cli": {
+        "_build_uicrawl_parser",
+        "uicrawl_main",
+        # The program hooks and the shared parts they run through.
+        "_Program",
+        "_main_program",
+        "_parse_args",
+        "_program",
+        "_report_failure",
+        "_run_program",
+        "_type_words",
+        "_uiprobe_words",
+        "_usage_details",
+    },
+    "uiprobe": {"_clishared"},
+}
+ADDED_MODULES = {"uiprobe._clishared"}
 
 PACKAGES = {"uiprobe", "adbwire", "adbguest", "stateset", "uidrive", "uicrawl"}
 
@@ -77,8 +98,15 @@ def test_the_entry_point_leaves_what_it_left_on_main(
 ) -> None:
     expected = DATA["entries"][entry]
     got = cold(entry)
-    assert got["modules"] == expected["modules"]
+    with_cli = "uiprobe.cli" in got["modules"]
+    added = ADDED_MODULES if with_cli else set()
+    assert [m for m in got["modules"] if m not in added] == expected["modules"]
+    assert added <= set(got["modules"])
     for package, names in got["packages"].items():
         pinned = set(expected["packages"].get(package, DATA["base"].get(package, [])))
-        assert set(names) - ADDED.get(package, set()) == pinned, package
+        # `_clishared` is a name of `uiprobe` only once the module is loaded.
+        allowed = (
+            ADDED.get(package, set()) if package != "uiprobe" or with_cli else set()
+        )
+        assert set(names) - allowed == pinned, package
     assert set(got["packages"]) == set(DATA["base"]) | set(expected["packages"])

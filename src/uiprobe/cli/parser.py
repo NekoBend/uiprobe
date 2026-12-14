@@ -1,9 +1,16 @@
-"""The argument parser and the usage errors it raises."""
+"""The parsers of the commands.
+
+The usage errors, the parser class that raises them, the ``--version`` option,
+the device options and the top-level parser are shared by every program and
+live in `uiprobe._clishared`; their names are still offered here.
+"""
 
 from __future__ import annotations
 
 import argparse
-from typing import TYPE_CHECKING, Final, NoReturn, override
+from typing import TYPE_CHECKING, Final
+from typing import NoReturn as NoReturn  # still offered here
+from typing import override as override  # still offered here
 
 from uicrawl.guards import UNREADABLE_SCREEN_ACTIONS
 from uicrawl.settings import (
@@ -13,8 +20,16 @@ from uicrawl.settings import (
     SETTINGS_FILE,
     _shown,
 )
-from uiprobe import __version__
-from uiprobe.cli.output import _emit
+from uiprobe import __version__ as __version__  # still offered here
+from uiprobe._clishared import (
+    _add_common_options,
+    _new_parser,
+    _Parser,
+    _UsageError,
+)
+from uiprobe._clishared import _emit as _emit  # still offered here
+from uiprobe._clishared import _GuidedUsageError as _GuidedUsageError
+from uiprobe._clishared import _VersionAction as _VersionAction
 from uiprobe.device import (
     DEFAULT_PRESS_MS,
     DEFAULT_SWIPE_MS,
@@ -24,7 +39,7 @@ from uiprobe.device import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable
 
 
 # The limits of a pressing crawl from the command line: (lowest, highest,
@@ -80,88 +95,6 @@ _NOT_CHECKED = (
     " The command acts on the screen showing now; it does not check which app"
     " is in front."
 )
-
-
-class _UsageError(Exception):
-    """The command line could not be parsed."""
-
-
-class _GuidedUsageError(_UsageError):
-    """A usage error that tells what to do in several lines.
-
-    Text output prints the lines one under the other; JSON output puts them
-    in the message, joined by newlines, and the named parts in ``details``.
-    """
-
-    def __init__(self, lines: Sequence[str], details: dict[str, object]) -> None:
-        super().__init__("\n".join(lines))
-        self.lines = tuple(lines)
-        self.details = details
-
-
-class _Parser(argparse.ArgumentParser):
-    """An argument parser that reports errors instead of exiting."""
-
-    def error(self, message: str) -> NoReturn:
-        raise _UsageError(message)
-
-
-class _VersionAction(argparse.Action):
-    """Print ``PROGRAM VERSION`` through `_emit` and exit with status 0.
-
-    argparse's own version action wraps the line to the terminal width and
-    ignores a failed write; this one prints one line and lets a closed output
-    end the run with status 1, like any other output.
-    """
-
-    @override
-    def __call__(
-        self,
-        parser: argparse.ArgumentParser,
-        namespace: argparse.Namespace,
-        values: object,
-        option_string: str | None = None,
-    ) -> None:
-        _emit(f"{parser.prog} {__version__}")
-        parser.exit()
-
-
-def _add_common_options(parser: argparse.ArgumentParser, *, in_command: bool) -> None:
-    """Add the options every command shares.
-
-    They are accepted before the command (``uiprobe -s X dump``, as with adb)
-    and after it. The copies on the command have no default, so that a value
-    given before the command is not overwritten when the command repeats none,
-    and ``--serial`` has its own destination there so both are counted.
-    """
-    unset = argparse.SUPPRESS if in_command else None
-    off = argparse.SUPPRESS if in_command else True
-    serial_dest = "command_serial" if in_command else "serial"
-    parser.add_argument(
-        "-s",
-        "--serial",
-        dest=serial_dest,
-        action="append",
-        default=unset,
-        help="device serial",
-    )
-    parser.add_argument("--adb", default=unset, help="path of the adb executable")
-    parser.add_argument(
-        "--adb-server", default=unset, help="adb server address, tcp:HOST:PORT"
-    )
-    parser.add_argument(
-        "--no-start-server",
-        dest="start_server",
-        action="store_false",
-        default=off,
-        help="never start the adb server",
-    )
-    parser.add_argument(
-        "--json",
-        action="store_true",
-        default=argparse.SUPPRESS if in_command else False,
-        help="print JSON",
-    )
 
 
 def _add_type_parser(add_parser: Callable[..., _Parser]) -> None:
@@ -470,20 +403,6 @@ def _add_key_parser(add_parser: Callable[..., _Parser]) -> None:
         ),
     )
     key.add_argument("name", metavar="NAME", help="an alias or a KEYCODE_ name")
-
-
-def _new_parser(prog: str) -> _Parser:
-    """Return the top-level parser of `prog`, with the options before a command."""
-    parser = _Parser(prog=prog, allow_abbrev=False)
-    parser.add_argument(
-        "--version",
-        action=_VersionAction,
-        nargs=0,
-        default=argparse.SUPPRESS,
-        help="print the version and exit",
-    )
-    _add_common_options(parser, in_command=False)
-    return parser
 
 
 def _build_stateset_parser() -> _Parser:

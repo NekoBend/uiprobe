@@ -37,6 +37,9 @@ uiprobe (the old paths of its own modules included) and nothing above.
 the modules of uiprobe in the above layer (`uiprobe`, `uiprobe.device`, the
 command line and the old paths that re-export it); every module that is not
 above, and every other package, imports nothing of it.
+The command line of ``uiprobe diagnose`` (`cli.diagnose`) reaches no module
+of `uicrawl` through its imports, nor through theirs (the package `uiprobe`
+itself, which still imports the crawl's names, is not followed).
 
 `_ReadDevice` is built from the pin and the read mixins only, and `Device` is
 `_ReadDevice` plus the send mixins. The paste route is split between the two
@@ -205,6 +208,7 @@ UICRAWL = (
 ABOVE = (
     *UICRAWL,
     "",  # the package itself
+    "_clishared",  # the parts that the command lines share
     "also_target",
     "cli",
     "cli.commands",
@@ -657,6 +661,80 @@ def test_uicrawl_is_imported_only_by_the_above_modules_of_uiprobe() -> None:
         if found:
             bad[name] = found
     assert bad == {}
+
+
+def source_of(name: str) -> Path:
+    """Return the file of the module `name` in `LAYERS`."""
+    parts = full_name(name).split(".")
+    folder = SRC_DIR.joinpath(*parts)
+    return folder / "__init__.py" if folder.is_dir() else folder.with_suffix(".py")
+
+
+def reached_modules(source: str, name: str) -> set[str]:
+    """Return every module of `LAYERS` that `source` (module `name`) imports,
+    directly or through the modules it imports, and so on.
+
+    The package `uiprobe` itself is not followed: every module of uiprobe
+    runs it first, and it still imports the crawl's names (a later change
+    takes them out). A name imported from a module counts as that module.
+    """
+    seen: set[str] = set()
+    todo = [(source, name)]
+    while todo:
+        text, current = todo.pop()
+        package = source_of(current).name == "__init__.py"
+        for target in imported_modules(text, current, package=package):
+            module = target
+            while module not in LAYERS and "." in module:
+                module = module.rpartition(".")[0]
+            if module not in LAYERS or module in seen:
+                continue
+            seen.add(module)
+            if module:
+                todo.append((source_of(module).read_text(encoding="utf-8"), module))
+    return seen
+
+
+def crawl_modules(source: str, name: str) -> list[str]:
+    """Return the modules of `uicrawl` that `source` (module `name`) reaches."""
+    return sorted(
+        m for m in reached_modules(source, name) if m.split(".")[0] == "uicrawl"
+    )
+
+
+def test_the_diagnose_command_imports_no_crawl_module() -> None:
+    # ``uiprobe diagnose`` reads the window list only: the window tests it
+    # shares with the crawl are in the read layer, and nothing it imports
+    # imports `uicrawl` (or an old path of uiprobe that re-exports it).
+    source = source_of("cli.diagnose").read_text(encoding="utf-8")
+    assert crawl_modules(source, "cli.diagnose") == []
+    reached = reached_modules(source, "cli.diagnose")
+    assert "inputwindows" in reached
+    assert not reached & {"cli", "cli.commands", "cli.parser", "crawl_driver"}
+
+
+def test_the_crawl_module_checker_follows_every_import() -> None:
+    for source in (
+        "from uicrawl.crawl_driver import _app_window",
+        "import uicrawl",
+        "def f():\n    from uicrawl.crawl_preview import check_package",
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import uicrawl",
+        # Old paths of uiprobe that re-export uicrawl, and modules that
+        # import it in turn.
+        "from uiprobe.crawl_driver import _app_window",
+        "from uiprobe.crawl_preview import check_package",
+        "from uiprobe.cli.commands import _single_serial",
+        "from uiprobe.cli.parser import _UsageError",
+    ):
+        assert crawl_modules(source, "cli.diagnose"), source
+    for source in (
+        "from uiprobe.inputwindows import _app_window",
+        "from adbwire.packagename import check_package",
+        "from uiprobe._clishared import _emit",
+        "from uiprobe.device import Device",
+        "import uiprobe",
+    ):
+        assert not crawl_modules(source, "cli.diagnose"), source
 
 
 def test_the_uicrawl_checker_catches_each_import_below_the_above_layer() -> None:
