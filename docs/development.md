@@ -10,7 +10,7 @@ uv run ty check
 uv run pytest
 ```
 
-CI runs these checks and the tests on Linux and Windows with Python 3.12, 3.13 and 3.14. On both systems it also builds the wheel with Python 3.12, installs it outside the checkout, imports `uiprobe` from the installed wheel and runs `uiprobe --help`, `stateset --help` and `uidrive --help`. macOS is not tested in CI yet.
+CI runs these checks and the tests on Linux and Windows with Python 3.12, 3.13 and 3.14. On both systems it also builds the wheel with Python 3.12, installs it outside the checkout, imports `uiprobe` from the installed wheel and runs `uiprobe --help`, `stateset --help`, `uidrive --help` and `uicrawl --help`. macOS is not tested in CI yet.
 
 To change the version, change `version` in `pyproject.toml`, `__version__` in `src/uiprobe/__init__.py` and the version in the Status section of `README.md` together, then run `uv lock`. `tests/test_version.py` fails when the first three differ, and CI fails when `uv.lock` is stale.
 
