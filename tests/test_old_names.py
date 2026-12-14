@@ -5,11 +5,18 @@ the split and the name to use now (None for one that was private and has no
 successor). For each row the new name resolves, the old one raises
 `ImportError` or `AttributeError` (there is no compatibility layer), and the
 row is in the table of docs/python.md, which lists exactly these rows.
+
+The table is also checked against the tree before the split (a35fb3f), as
+written down in tests/data/base_modules.json: every module of it that no
+longer imports has a row, and every public name it had is still at its
+module, at the module the table names for a removed one, or in a row of
+its own.
 """
 
 from __future__ import annotations
 
 import importlib
+import json
 import re
 from pathlib import Path
 from typing import Final
@@ -100,6 +107,19 @@ OLD_NAMES: Final[tuple[tuple[str, str | None], ...]] = (
     ("uiprobe.errors.INTERNAL_ERROR", None),
     ("adbwire.errors.UiprobeError", "adbwire.errors.AdbwireError"),
     ("adbwire.errors.ERROR_SCHEMA", None),
+    ("uiprobe.cli.crawl_dry", "uicrawl.cli.crawl_dry"),
+    ("uiprobe.cli.crawl_press", "uicrawl.cli.crawl_press"),
+    ("uiprobe.cli.tree", "uicrawl.cli.tree"),
+    ("uiprobe.cli.tree_html", "uicrawl.cli.tree_html"),
+    ("uiprobe.cli.tree_texts", "uicrawl.cli.tree_texts"),
+    ("uiprobe.settings.DEVICE_WIDE_KEYS", "uidrive.DEVICE_WIDE_KEYS"),
+    ("uiprobe.settings.DEVICE_WIDE_KEY_PREFIXES", "uidrive.DEVICE_WIDE_KEY_PREFIXES"),
+    ("uiprobe.adb.UiprobeError", "uiprobe.UiprobeError"),
+    ("uiprobe.device.pin.UiprobeError", "uiprobe.UiprobeError"),
+    ("uiprobe.device.select.UiprobeError", "uiprobe.UiprobeError"),
+    ("adbwire.adb.UiprobeError", "adbwire.errors.AdbwireError"),
+    ("adbwire.pin.UiprobeError", "adbwire.errors.AdbwireError"),
+    ("adbwire.select.UiprobeError", "adbwire.errors.AdbwireError"),
     ("uiprobe.device.AdbClient", "adbwire.adb.AdbClient"),
     ("uiprobe.device.AdbError", "uiprobe.AdbError"),
     ("uiprobe.device.AdbServerUnavailableError", "uiprobe.AdbServerUnavailableError"),
@@ -260,3 +280,61 @@ def test_the_docs_list_exactly_these_rows() -> None:
 def test_every_old_name_is_listed_once() -> None:
     olds = [old for old, _ in OLD_NAMES]
     assert len(olds) == len(set(olds))
+
+
+# The module paths and public names of the tree before the split (a35fb3f),
+# written down by a script run on a copy of that tree: every module, and
+# for each the names that were not imported modules or names of the
+# standard library or typing.
+BASE = json.loads(
+    (Path(__file__).parent / "data" / "base_modules.json").read_text(encoding="utf-8")
+)["modules"]
+# Modules whose names other than their documented entry points (uiprobe's
+# command line: `main` and `run`) were the imports of the implementation.
+NOT_API = ("uiprobe.cli",)
+
+
+def is_gone(module: str) -> bool:
+    try:
+        importlib.import_module(module)
+    except ModuleNotFoundError:
+        return True
+    return False
+
+
+def test_every_removed_module_of_the_base_is_in_the_table() -> None:
+    olds = {old for old, _ in OLD_NAMES}
+    removed = sorted(module for module in BASE if is_gone(module))
+    assert len(removed) > 40
+    assert [module for module in removed if module not in olds] == []
+
+
+def test_every_public_name_of_the_base_still_has_a_place() -> None:
+    # A name of a module that stays is still there, or has its own row; a
+    # name of a removed module is at the module the table names, or has its
+    # own row.
+    table = dict(OLD_NAMES)
+    missing = []
+    for module, names in sorted(BASE.items()):
+        if module == NOT_API[0] or module.startswith(NOT_API[0] + "."):
+            continue
+        if is_gone(module):
+            new = table[module]
+            if new is None:
+                continue
+            target = resolve(new)
+        else:
+            target = importlib.import_module(module)
+        missing += [
+            f"{module}.{name}"
+            for name in names
+            if not hasattr(target, name) and f"{module}.{name}" not in table
+        ]
+    assert missing == []
+
+
+def test_the_base_snapshot_is_the_whole_tree() -> None:
+    tops = {module.split(".")[0] for module in BASE}
+    assert tops == {"uiprobe", "adbwire", "adbguest", "stateset", "uidrive", "uicrawl"}
+    assert "DEVICE_WIDE_KEYS" in BASE["uiprobe.settings"]
+    assert len(BASE) > 120
