@@ -64,6 +64,20 @@ SCREENS = (
 )
 
 
+# The instant the frozen wall clock gives, in UTC.
+FROZEN = datetime(2026, 12, 14, 9, 0, 0, tzinfo=UTC)
+
+
+def same_instant(text: str, instant: datetime) -> bool:
+    """Whether the ISO 8601 time `text` (local time, with its offset) is `instant`.
+
+    The commands print the local time, so only the instant is compared, and
+    the test holds in every time zone.
+    """
+    parsed = datetime.fromisoformat(text)
+    return parsed.tzinfo is not None and parsed.astimezone(UTC) == instant
+
+
 class FrozenDatetime(datetime):
     """The wall clock the commands print or record, always one value."""
 
@@ -217,7 +231,7 @@ def test_dump_json(capsys, monkeypatch, tmp_path):
     assert (code, err) == (0, "")
     payload = json.loads(out)
     assert payload["schema"] == "uiprobe.screen/1"
-    assert payload["captured_at"].startswith("2026-12-14T")
+    assert same_instant(payload["captured_at"], FROZEN)
 
 
 def test_dump_brief(capsys, monkeypatch, tmp_path):

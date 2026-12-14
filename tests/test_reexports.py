@@ -2888,6 +2888,63 @@ KEPT = {
     ],
 }
 
+# The double-underscore names, beyond the module machinery, that each module
+# changed after main at b6f91d2 offered then (generated from that commit's
+# `vars()` and pasted in). `__version__` is uiprobe's own; `__all__` is the
+# list the module had then (`DUNDER_ALL`).
+DUNDER_NAMES = {
+    "uiprobe.cli": ["__all__", "__version__"],
+    "uiprobe.cli.commands": [],
+    "uiprobe.cli.crawl_dry": [],
+    "uiprobe.cli.crawl_press": [],
+    "uiprobe.cli.diagnose": [],
+    "uiprobe.cli.output": [],
+    "uiprobe.cli.parser": ["__version__"],
+    "uiprobe.cli.tree": [],
+    "uiprobe.inputwindows": ["__all__"],
+    "uicrawl.crawl_driver.constants": [],
+    "uicrawl.crawl_driver.helpers": [],
+}
+MACHINERY = frozenset(
+    {
+        "__annotate__",
+        "__annotations__",
+        "__builtins__",
+        "__cached__",
+        "__conditional_annotations__",
+        "__doc__",
+        "__file__",
+        "__loader__",
+        "__name__",
+        "__package__",
+        "__path__",
+        "__spec__",
+    }
+)
+DUNDER_ALL = {
+    "uiprobe.cli": ["main", "run", "stateset_main", "uicrawl_main", "uidrive_main"],
+    "uiprobe.inputwindows": [
+        "LINE_FORMAT",
+        "NO_LIST",
+        "NO_WINDOW",
+        "PORTAL",
+        "REGION_FORMAT",
+        "ROTATION",
+        "RULES",
+        "InputWindow",
+        "ListSpan",
+        "RowFields",
+        "Unreadable",
+        "Verdict",
+        "display_orientation",
+        "explain_input_windows",
+        "parse_input_windows",
+        "read_window_at",
+        "window_at",
+        "window_line_fields",
+    ],
+}
+
 # Names of the original that the old path does not offer. `_READ_FLAGS` is the
 # one constant that the offline guard lets only `uicrawl/settings.py` bind
 # (`test_no_other_source_file_touches_the_read_flags`), so the old path cannot
@@ -3268,3 +3325,32 @@ def test_every_module_that_lost_definitions_has_its_names_pinned() -> None:
     # `uiprobe.cli` is a package: its names are pinned with the other
     # packages in tests/test_cold_imports.py.
     assert set(KEPT) == set(MOVED_OUT) - {"uiprobe.cli"}
+
+
+@pytest.mark.parametrize("name", sorted(DUNDER_NAMES))
+def test_a_changed_module_offers_its_old_double_underscore_names(name: str) -> None:
+    module = importlib.import_module(name)
+    found = {
+        key
+        for key in vars(module)
+        if key.startswith("__") and key.endswith("__") and key not in MACHINERY
+    }
+    assert found == set(DUNDER_NAMES[name])
+    if "__version__" in found:
+        assert module.__version__ is importlib.import_module("uiprobe").__version__
+    if "__all__" in found:
+        assert module.__all__ == DUNDER_ALL[name]
+
+
+def test_the_version_is_importable_where_it_was() -> None:
+    from uiprobe import __version__
+    from uiprobe.cli import __version__ as cli_version
+    from uiprobe.cli.parser import __version__ as parser_version
+
+    assert cli_version is parser_version is __version__
+
+
+def test_every_module_with_an_old_all_has_it_pinned() -> None:
+    assert {n for n, names in DUNDER_NAMES.items() if "__all__" in names} == set(
+        DUNDER_ALL
+    )

@@ -20,6 +20,7 @@ from uicrawl.settings import (
     SETTINGS_FILE,
     _shown,
 )
+from uiprobe import __version__ as __version__  # still offered here
 from uiprobe._clishared import (
     _add_common_options,
     _new_parser,

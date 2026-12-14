@@ -30,6 +30,20 @@ if TYPE_CHECKING:
 Result = tuple[int, str, str, list[tuple[str, str, str]]]
 
 
+# The instant the frozen wall clock gives, in UTC.
+FROZEN = datetime(2026, 12, 14, 9, 0, 0, tzinfo=UTC)
+
+
+def same_instant(text: str, instant: datetime) -> bool:
+    """Whether the ISO 8601 time `text` (local time, with its offset) is `instant`.
+
+    The commands print the local time, so only the instant is compared, and
+    the test holds in every time zone.
+    """
+    parsed = datetime.fromisoformat(text)
+    return parsed.tzinfo is not None and parsed.astimezone(UTC) == instant
+
+
 class FrozenDatetime(datetime):
     """The wall clock the commands print as ``captured_at``, always one value."""
 
@@ -128,7 +142,7 @@ def test_launch_options_before_and_after_the_command(capsys, monkeypatch):
     code, out, err, _ = both(capsys, monkeypatch, argv)
     assert (code, err) == (0, "")
     assert json.loads(out)["restart"] is True
-    assert json.loads(out)["captured_at"].startswith("2026-12-14T")
+    assert same_instant(json.loads(out)["captured_at"], FROZEN)
 
 
 def test_vibrate_success(capsys, monkeypatch):

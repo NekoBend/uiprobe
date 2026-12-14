@@ -946,8 +946,9 @@ def test_main_interrupt_with_a_dead_reader_redirects_the_descriptor(monkeypatch,
 
 def test_every_annotation_in_the_cli_package_resolves():
     # Names that were only imported for type checking in the single module;
-    # a test may supply them, nothing else may be missing at run time.
-    from collections.abc import Callable, Sequence
+    # a test may supply them, nothing else may be missing at run time. The
+    # private module of the parts the command lines share is checked too.
+    from collections.abc import Callable, Mapping, Sequence
 
     from uicrawl.crawl_preview import Preview
     from uicrawl.guards import Decision, Detail
@@ -958,6 +959,7 @@ def test_every_annotation_in_the_cli_package_resolves():
 
     extra = {
         "Callable": Callable,
+        "Mapping": Mapping,
         "Sequence": Sequence,
         "DeviceInfo": DeviceInfo,
         "Preview": Preview,
@@ -968,14 +970,23 @@ def test_every_annotation_in_the_cli_package_resolves():
         "Screen": Screen,
         "PackageUid": PackageUid,
     }
+
+    def checked(module: str) -> bool:
+        return module.startswith("uiprobe.cli") or module == "uiprobe._clishared"
+
     functions = []
-    for value in vars(cli).values():
-        if inspect.isclass(value) and value.__module__.startswith("uiprobe.cli"):
-            functions += [
-                member for member in vars(value).values() if inspect.isfunction(member)
-            ]
-        elif inspect.isfunction(value) and value.__module__.startswith("uiprobe.cli"):
-            functions.append(value)
+    shared = 0
+    values = {id(v): v for v in [*vars(cli).values(), *vars(clishared).values()]}
+    for value in values.values():
+        if inspect.isclass(value) and checked(value.__module__):
+            members = [m for m in vars(value).values() if inspect.isfunction(m)]
+        elif inspect.isfunction(value) and checked(value.__module__):
+            members = [value]
+        else:
+            continue
+        functions += members
+        shared += len(members) if value.__module__ == "uiprobe._clishared" else 0
     assert len(functions) > 50
+    assert shared > 30
     for function in functions:
         typing.get_type_hints(function, localns=extra)
