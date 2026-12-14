@@ -36,6 +36,7 @@ from uicrawl.settings import (
     load_settings,
     render_default_settings,
 )
+from uidrive import settingsfile
 from uidrive.keys import DEVICE_WIDE_KEY_PREFIXES, DEVICE_WIDE_KEYS
 from uiprobe import cli, pngfile
 from uiprobe.model import MIN_VISIBLE_PX
@@ -1433,7 +1434,8 @@ def test_invalid_utf8_is_refused(tmp_path):
 def test_a_file_over_one_mebibyte_is_refused(tmp_path):
     data = render_default_settings().encode("utf-8") + b"#" * (1024 * 1024)
     refused(
-        write(tmp_path, data), exact=f"larger than {settings.MAX_SETTINGS_BYTES} bytes"
+        write(tmp_path, data),
+        exact=f"larger than {settingsfile.MAX_SETTINGS_BYTES} bytes",
     )
 
 
@@ -1699,7 +1701,7 @@ def test_loading_a_fifo_returns_promptly(tmp_path):
 
 
 def test_a_growing_file_stops_at_the_limit_and_is_refused(tmp_path, monkeypatch):
-    limit = settings.MAX_SETTINGS_BYTES
+    limit = settingsfile.MAX_SETTINGS_BYTES
     path = write(tmp_path, b"#" * (limit - 10))
     real = os.read
     total = {"bytes": 0}
@@ -1763,7 +1765,7 @@ class TestSymlinkedSettings:
         monkeypatch.setattr(settings.os, "fstat", fstat)
         # The descriptor names A, and A is what the path names again at the
         # end: A's bytes, never B's.
-        assert settings._read_bytes(link, "x") == file_a.read_bytes()
+        assert settingsfile._read_bytes(link, "x") == file_a.read_bytes()
 
     def test_a_switch_to_another_file_is_refused(self, tmp_path, monkeypatch):
         file_a = default_file(tmp_path)
@@ -1861,7 +1863,7 @@ def test_a_failing_close_does_not_mask_the_refusal(tmp_path, monkeypatch):
         raise OSError(5, "input/output error")
 
     monkeypatch.setattr(settings.os, "close", failing)
-    refused(path, exact=f"larger than {settings.MAX_SETTINGS_BYTES} bytes")
+    refused(path, exact=f"larger than {settingsfile.MAX_SETTINGS_BYTES} bytes")
 
 
 def test_the_descriptor_is_closed_after_an_unexpected_error(tmp_path, monkeypatch):

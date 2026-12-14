@@ -143,6 +143,7 @@ UIDRIVE = (
     "uidrive.keyrules",
     "uidrive.keys",
     "uidrive.sendstate",
+    "uidrive.settingsfile",
     "uidrive.text",
 )
 SEND = (

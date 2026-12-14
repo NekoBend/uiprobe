@@ -2029,13 +2029,14 @@ def test_a_lone_surrogate_is_escaped_in_the_json_output(tmp_path, capsys):
 
 def test_the_settings_limit_is_read_when_the_reader_runs(tmp_path, monkeypatch):
     from uicrawl import settings
+    from uidrive import settingsfile
 
     path = tmp_path / "f"
     path.write_bytes(b"x" * 10)
-    monkeypatch.setattr(settings, "MAX_SETTINGS_BYTES", 5)
+    monkeypatch.setattr(settingsfile, "MAX_SETTINGS_BYTES", 5)
     with pytest.raises(settings.SettingsError, match="larger than 5 bytes"):
-        settings._read_bytes(path, "f")
-    assert settings._read_bytes(path, "f", 10) == b"x" * 10
+        settingsfile._read_bytes(path, "f")
+    assert settingsfile._read_bytes(path, "f", 10) == b"x" * 10
 
 
 # --- the one rule for a trusted tap ---

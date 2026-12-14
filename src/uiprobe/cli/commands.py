@@ -20,7 +20,6 @@ from uicrawl.crawl_preview import check_package
 from uicrawl.settings import (
     SETTINGS_FILE,
     IncompleteFileError,
-    Settings,
     _shown,
     write_default_settings,
 )
@@ -32,10 +31,12 @@ from uidrive.gestures import (
     MAX_PRESS_MS,
     DisplaySizeUnknownError,
 )
+from uidrive.keyrules import KeyRules, read_key_rules
 from uidrive.keys import RefusedKeys, _key_code
+from uidrive.settingsfile import SettingsError
 from uidrive.text import CLIPBOARD_TEXT_LIMIT, _clipboard_text, _text_pieces
 from uiprobe._clishared import _emit, _printable, _single_serial, _UsageError
-from uiprobe.cli.crawl_dry import _check_config_path, _is_missing, _load_settings
+from uiprobe.cli.crawl_dry import _check_config_path, _is_missing
 from uiprobe.cli.parser import _MAX_MS
 from uiprobe.device import Device, DeviceDetails, device_details, devices
 from uiprobe.device.screen import _stock_screenshot  # uiprobe's own
@@ -369,25 +370,39 @@ def _cmd_swipe(args: argparse.Namespace) -> int:
     return 0
 
 
-def _key_settings(args: argparse.Namespace) -> Settings | None:
-    """Return the settings for ``key``, or None to use the built-in lists."""
+def _key_rules(args: argparse.Namespace) -> KeyRules | None:
+    """Return what ``[keys]`` of the settings file says for ``key``, or None to
+    use the built-in lists (no ``--config`` and no ``./uiprobe.toml``).
+
+    Only ``[keys]`` and the two version numbers are checked
+    (`read_key_rules`): an error in another table does not stop ``key``. A
+    file that cannot be read or is not valid TOML is a usage error, and the
+    warnings about ``[keys] remove`` go to stderr.
+    """
     _check_config_path(args.config)
-    if args.config is not None:
-        return _load_settings(args.config)
-    if _is_missing(SETTINGS_FILE):
-        return None
-    return _load_settings(SETTINGS_FILE)
+    path = args.config
+    if path is None:
+        if _is_missing(SETTINGS_FILE):
+            return None
+        path = SETTINGS_FILE
+    try:
+        rules = read_key_rules(path)
+    except SettingsError as exc:
+        raise _UsageError(_printable(str(exc))) from None
+    for warning in rules.warnings:
+        _emit(f"uiprobe: warning: {_printable(warning)}", stream=sys.stderr)
+    return rules
 
 
 def _cmd_key(args: argparse.Namespace) -> int:
-    settings = _key_settings(args)
+    rules = _key_rules(args)
     refused = (
         None
-        if settings is None
+        if rules is None
         else RefusedKeys(
-            frozenset(settings.refused_keys),
-            settings.refused_key_prefixes,
-            _shown(str(settings.source)),
+            frozenset(rules.refused_keys),
+            rules.refused_key_prefixes,
+            _shown(str(rules.source)),
         )
     )
     _key_code(args.name, refused)  # a bad name is a usage error before any contact

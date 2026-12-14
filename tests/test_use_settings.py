@@ -1514,26 +1514,59 @@ def _broken_other_section(case: str) -> str:
     if case == "wrong_type":
         assert text.count("depth = 5") == 1
         return text.replace("depth = 5", 'depth = "five"')
+    if case == "unknown_table":
+        return text + "\n[surprise]\nx = 1\n"
+    if case == "bad_deny_word":
+        assert text.count("\nwords = [") >= 1
+        return text.replace("\nwords = [", '\nwords = ["", ', 1)
     return text + "\n[deny\n"
 
 
-@pytest.mark.parametrize("case", ["unknown_key", "wrong_type", "syntax"])
-def test_key_reads_the_whole_file_so_any_broken_section_is_a_usage_error(
+@pytest.mark.parametrize(
+    "case", ["unknown_key", "wrong_type", "unknown_table", "bad_deny_word"]
+)
+def test_key_checks_only_its_own_table_so_another_broken_table_is_ignored(
     capsys, fake_adb, android, folder, case
 ) -> None:
-    # `key` only needs [keys], but it reads the file with the same loader as
-    # `crawl`: a broken section anywhere refuses the file, before any contact
-    # with the device, with exit code 2 and the loader's message.
+    # `key` checks only [keys] (and the two version numbers that say how it
+    # reads): an error in another table does not stop it, and the key is sent.
     write(folder, _broken_other_section(case))
+    code, out, err = invoke(capsys, fake_adb, "key", "back")
+    assert (code, out, err) == (0, "pressed key KEYCODE_BACK\n", "")
+    assert sent_inputs(fake_adb) == ["input keyevent KEYCODE_BACK" + SUFFIX]
+    assert [(item.kind, item.args) for item in android.inputs] == [
+        ("key", ("KEYCODE_BACK",))
+    ]
+    # The crawl still reads the whole file and stops on the same error.
+    code, out, err = invoke(capsys, fake_adb, "crawl", SHOP, "--dry-run")
+    assert (code, out) == (2, "")
+    assert err.startswith(f"uiprobe: error: {SETTINGS_FILE}: ")
+
+
+def test_key_still_refuses_what_the_file_lists_when_another_table_is_broken(
+    capsys, fake_adb, android, folder
+) -> None:
+    text = _broken_other_section("wrong_type")
+    head, sep, tail = text.partition("refuse = [")
+    write(folder, head + sep + '"KEYCODE_F1", ' + tail)
+    code, out, _ = invoke(capsys, fake_adb, "key", "KEYCODE_F1", "--json")
+    assert code == 2
+    assert "KEYCODE_F1 is refused" in json.loads(out)["error"]["message"]
+    assert fake_adb.requests == []
+    assert android.inputs == []
+
+
+def test_key_with_broken_toml_is_a_usage_error(
+    capsys, fake_adb, android, folder
+) -> None:
+    # The file must still be valid TOML: a syntax error anywhere refuses it,
+    # before any contact with the device, with exit code 2 and the reader's
+    # message.
+    write(folder, _broken_other_section("syntax"))
     code, out, err = invoke(capsys, fake_adb, "key", "back")
     assert (code, out) == (2, "")
     assert err.startswith(f"uiprobe: error: {SETTINGS_FILE}: ")
-    detail = {
-        "unknown_key": "[limits] surprise: unknown key\n",
-        "wrong_type": "[limits] depth: must be an integer\n",
-        "syntax": "the TOML could not be parsed: ",
-    }[case]
-    assert detail in err
+    assert "the TOML could not be parsed: " in err
     assert err.endswith("\n")
     assert fake_adb.requests == []
     assert android.inputs == []
@@ -1543,3 +1576,45 @@ def test_key_reads_the_whole_file_so_any_broken_section_is_a_usage_error(
         "uiprobe: error: "
     ).removesuffix("\n")
     assert err2 == ""
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "detail"),
+    [
+        ("[keys]\n", "[keys]\nsurprise = 1\n", "[keys] surprise: unknown key"),
+        ("refuse_prefixes = [", "refuse_prefixes = [1, ", "[keys] refuse_prefixes"),
+        ("defaults_version = 16", "defaults_version = 99", "defaults_version"),
+        ("format_version = 1", "format_version = 2", "format_version"),
+    ],
+)
+def test_key_still_checks_its_own_table_and_the_versions(
+    capsys, fake_adb, android, folder, old, new, detail
+) -> None:
+    write(folder, edited(old, new))
+    code, out, err = invoke(capsys, fake_adb, "key", "back")
+    assert (code, out) == (2, "")
+    assert err.startswith(f"uiprobe: error: {SETTINGS_FILE}: ")
+    assert detail in err
+    assert fake_adb.requests == []
+    assert android.inputs == []
+
+
+@pytest.mark.usefixtures("android")
+def test_key_warns_only_about_its_own_table(
+    capsys, fake_adb, folder, monkeypatch
+) -> None:
+    # key never runs the crawl's reader of the whole file, so only the
+    # warnings of [keys] remove reach stderr.
+    def whole_file(*_: object) -> None:
+        raise AssertionError("key read the whole settings file")
+
+    monkeypatch.setattr(settings, "load_settings", whole_file)
+    text = render_default_settings()
+    head, _, tail = text.rpartition("remove = []")
+    write(folder, head + 'remove = ["KEYCODE_POWER"]' + tail)
+    code, _, err = invoke(capsys, fake_adb, "key", "back")
+    assert code == 0
+    assert err.splitlines() == [
+        "uiprobe: warning: [keys] remove lists KEYCODE_POWER, which is always"
+        " refused; the entry has no effect"
+    ]

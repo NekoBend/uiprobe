@@ -38,7 +38,7 @@ from uicrawl.crawl import _Prints
 from uicrawl.guards import MAX_SCROLL_AMOUNT, PERMISSION_PACKAGES
 from uicrawl.guards.tree import ROW_NAME_MEMBERS, _is_dialog, _Tree, row_members
 from uicrawl.settings import SettingsError
-from uicrawl.settings import _read_bytes as _read_capped
+from uidrive.settingsfile import _read_bytes as _read_capped
 from uiprobe.model import Bounds, Element, Screen
 
 if TYPE_CHECKING:

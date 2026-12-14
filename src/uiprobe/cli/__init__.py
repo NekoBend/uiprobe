@@ -131,7 +131,7 @@ from uiprobe.cli.commands import (
     _device_json,
     _devices_text,
     _find_text,
-    _key_settings,
+    _key_rules,
     _parse_ms,
     _parse_press_ms,
     _parse_timeout,
