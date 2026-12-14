@@ -137,6 +137,7 @@ UIDRIVE = (
     "uidrive.gestures",
     "uidrive.input",
     "uidrive.keys",
+    "uidrive.keyrules",
     "uidrive.sendstate",
     "uidrive.text",
 )

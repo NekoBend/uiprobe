@@ -193,8 +193,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from uidrive.keyrules import (
+    KEYS_TABLE_KEYS,
+    REFUSE_KEYS,
+    REFUSE_PREFIXES,
+    key_identity,
+    removal_warnings,
+    with_fixed_keys,
+)
 from uiprobe.crawl_preview import check_package
-from uiprobe.device import DEVICE_WIDE_KEY_PREFIXES, DEVICE_WIDE_KEYS, FIXED_DEVICE_KEYS
+from uiprobe.device import FIXED_DEVICE_KEYS
 from uiprobe.guards import (
     _ES_DENY_WORDS,
     _FR_DENY_WORDS,
@@ -348,8 +356,6 @@ _LATER_CONFIRM: Final[dict[str, int]] = {
 # The [irreversible] table came with version 2, so its items start there.
 _FIRST_IRREVERSIBLE: Final = 2
 _LATER_IRREVERSIBLE: Final[dict[str, int]] = {}
-_LATER_KEYS: Final[dict[str, int]] = {}
-_LATER_PREFIXES: Final[dict[str, int]] = {}
 _DENY_WORDS: Final[tuple[tuple[int, str], ...]] = tuple(
     (_LATER_DENY.get(word, 1), word) for word in DEFAULT_DENY_WORDS
 )
@@ -366,13 +372,10 @@ _IRREVERSIBLE_PHRASES: Final[tuple[tuple[int, str], ...]] = tuple(
     (_LATER_IRREVERSIBLE.get(phrase, _FIRST_IRREVERSIBLE), phrase)
     for phrase in IRREVERSIBLE_PHRASES
 )
-_REFUSE_KEYS: Final[tuple[tuple[int, str], ...]] = tuple(
-    (_LATER_KEYS.get(key, 1), key)
-    for key in sorted(DEVICE_WIDE_KEYS - FIXED_DEVICE_KEYS)
-)
-_REFUSE_PREFIXES: Final[tuple[tuple[int, str], ...]] = tuple(
-    (_LATER_PREFIXES.get(prefix, 1), prefix) for prefix in DEVICE_WIDE_KEY_PREFIXES
-)
+# The built-in key lists, and what a file may say about them, are in
+# `uidrive.keyrules`, so that the key command needs nothing of the crawl.
+_REFUSE_KEYS: Final = REFUSE_KEYS
+_REFUSE_PREFIXES: Final = REFUSE_PREFIXES
 
 # The crawl limits: what `uiprobe init` writes under [limits] and what a
 # pressing crawl uses when neither an option nor the file gives a value. The
@@ -384,7 +387,6 @@ _DEFAULT_SCROLLS_PER_SCREEN: Final = DEFAULT_SCROLLS_PER_SCREEN
 _DEFAULT_SCROLL_AMOUNT: Final = DEFAULT_SCROLL_AMOUNT
 _DEFAULT_SCROLL_INCIDENTS: Final = DEFAULT_SCROLL_INCIDENTS
 
-_KEY_NAME: Final = re.compile(r"KEYCODE_[A-Z0-9_]{1,40}")
 _UTF8_BOM: Final = b"\xef\xbb\xbf"
 _UTF16_BOMS: Final = (b"\xff\xfe", b"\xfe\xff")
 
@@ -474,7 +476,7 @@ _TABLE_KEYS: Final[dict[str, frozenset[str]]] = {
     | frozenset(_INT_RANGES["rules"])
     | {"also_target", "on_unreadable_screen"},
     "limits": frozenset(_INT_RANGES["limits"]),
-    "keys": frozenset({"refuse", "refuse_prefixes", "remove"}),
+    "keys": KEYS_TABLE_KEYS,
     "notify": frozenset({"device", "desktop"}),
 }
 
@@ -1234,11 +1236,7 @@ def _package_identity(name: str) -> str:
         raise ValueError(_capped(_shown(str(error)))) from None
 
 
-def _key_identity(name: str) -> str:
-    if not _KEY_NAME.fullmatch(name):
-        msg = f"{name!r} does not match KEYCODE_[A-Z0-9_]{{1,40}}"
-        raise ValueError(msg)
-    return name
+_key_identity = key_identity
 
 
 def _merge(
@@ -1710,22 +1708,7 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
     prefixes = _merge(
         prefix_listed, key_removed, _REFUSE_PREFIXES, defaults_version, _key_identity
     )
-    warnings = (
-        let_through
-        + except_warnings
-        + tuple(
-            f"[keys] remove lists {key}, which is always refused;"
-            " the entry has no effect"
-            for key in key_removed
-            if key in FIXED_DEVICE_KEYS
-        )
-        + tuple(
-            f"[keys] remove lists {key}, which a refused prefix still covers;"
-            " the entry has no effect"
-            for key in key_removed
-            if key not in FIXED_DEVICE_KEYS and key.startswith(tuple(prefixes))
-        )
-    )
+    warnings = let_through + except_warnings + removal_warnings(key_removed, prefixes)
 
     return Settings(
         source=location,
@@ -1786,7 +1769,7 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
         depth=limits["depth"],
         actions=limits["actions"],
         minutes=limits["minutes"],
-        refused_keys=(*refused, *sorted(FIXED_DEVICE_KEYS - set(refused))),
+        refused_keys=with_fixed_keys(refused),
         refused_key_prefixes=prefixes,
         warnings=warnings,
     )
