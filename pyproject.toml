@@ -30,8 +30,8 @@ requires = ["uv_build>=0.13.6,<0.14.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-# One wheel with two top-level packages.
-module-name = ["uiprobe", "adbwire"]
+# One wheel with three top-level packages.
+module-name = ["uiprobe", "adbwire", "adbguest"]
 
 [dependency-groups]
 dev = [

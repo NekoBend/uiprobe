@@ -9,8 +9,8 @@ import unicodedata
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, NamedTuple, NoReturn
 
+from adbguest.clipjar import DEVICE_JAR, pinned_jar, require_pinned
 from uiprobe.adb import STREAM_RESET, ExecStream, quote_args
-from uiprobe.clipjar import DEVICE_JAR, pinned_jar, require_pinned
 from uiprobe.device.failure import _EXIT_SUFFIX, _input_failure
 from uiprobe.device.keys import _key_code
 from uiprobe.device.pin import SEND_STOPPED, _monotonic

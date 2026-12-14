@@ -1,10 +1,11 @@
 """The old module paths of the moved modules still offer every name they had.
 
 Each of the seven modules below was a real module of uiprobe on main at
-9ee3361 and is now a thin module that re-exports from `adbwire`. For each one,
-`NAMES` is the exact set of its non-dunder module-level names then (generated
-from that commit and pasted in), and `ALL` is its `__all__` where it had one.
-Every name is the same object as in the adbwire module.
+9ee3361 and is now a thin module that re-exports from `adbwire`; `uiprobe.clipjar`
+was a real module on main at decef8e and now re-exports from `adbguest`. For
+each one, `NAMES` is the exact set of its non-dunder module-level names then
+(generated from that commit and pasted in), and `ALL` is its `__all__` where it
+had one. Every name is the same object as in the new module.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ NEW_PATHS = {
     "uiprobe.device.state": "adbwire.state",
     "uiprobe.device.pin": "adbwire.pin",
     "uiprobe.device.failure": "adbwire.failure",
+    "uiprobe.clipjar": "adbguest.clipjar",
 }
 
 NAMES = {
@@ -224,6 +226,87 @@ NAMES = {
         "annotations",
         "re",
     ],
+    "uiprobe.clipjar": [
+        "ACC_PRIVATE",
+        "ACC_PUBLIC",
+        "ACC_STATIC",
+        "AVAILABLE",
+        "BAOS",
+        "BAOS_INIT",
+        "BAOS_TO_STRING",
+        "BAOS_WRITE",
+        "CLASS_NAME",
+        "CLIPDATA",
+        "CLS",
+        "CONCAT",
+        "DEVICE_JAR",
+        "EQUALS",
+        "EXIT",
+        "FILE",
+        "FILE_DELETE",
+        "FILE_INIT",
+        "FLUSH",
+        "FOR_NAME",
+        "Field",
+        "Final",
+        "GET_CAUSE",
+        "GET_CLASS",
+        "GET_METHOD",
+        "GET_METHODS",
+        "INTEGER_TYPE",
+        "INVOKE",
+        "IS",
+        "JAR_SHA256",
+        "MAIN",
+        "MAIN_CODE",
+        "METHODS",
+        "METHOD_NAME",
+        "M_REFL",
+        "Meth",
+        "MethodDef",
+        "NEW_PLAIN_TEXT",
+        "NO_INDEX",
+        "NSME",
+        "NSME_INIT",
+        "OBJ",
+        "OPS",
+        "PARAM_TYPES",
+        "PRINTLN",
+        "PS",
+        "Pools",
+        "READ",
+        "SELF",
+        "SET",
+        "SET_CODE",
+        "SLEEP",
+        "STR",
+        "SYSTEM_IN",
+        "SYSTEM_OUT",
+        "Str",
+        "Type",
+        "VALUE_OF",
+        "WIDTH",
+        "adler32",
+        "annotations",
+        "assemble",
+        "build_dex",
+        "build_jar",
+        "code_item",
+        "crc32",
+        "dataclass",
+        "encode",
+        "hashlib",
+        "label_addresses",
+        "le",
+        "mutf8",
+        "pinned_jar",
+        "put",
+        "require_pinned",
+        "shorty",
+        "split_descriptors",
+        "uleb",
+        "words",
+    ],
 }
 
 # `__all__` of the original, for the modules that had one.
@@ -274,7 +357,7 @@ def test_the_old_path_has_the_old_all(old: str) -> None:
 
 
 @pytest.mark.parametrize("old", sorted(NAMES))
-def test_every_name_is_the_object_in_adbwire(old: str) -> None:
+def test_every_name_is_the_object_in_the_new_module(old: str) -> None:
     module = importlib.import_module(old)
     new = importlib.import_module(NEW_PATHS[old])
     for name in NAMES[old]:
