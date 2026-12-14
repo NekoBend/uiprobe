@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 from typing import TYPE_CHECKING
 
 import pytest
@@ -168,3 +169,11 @@ def test_every_program_connects_where_the_variable_says(
     assert details["start_skipped"] == "address_not_default"
     assert {target[:2] for target in connections} == {("127.0.0.1", port)}
     assert processes == []
+
+
+def test_the_tests_clear_every_variable_that_names_adb() -> None:
+    # An inherited ADBWIRE_ADB would change what the tests above see.
+    from tests.conftest import ENVIRONMENT_VARIABLES
+
+    assert {"UIPROBE_ADB", "ADBWIRE_ADB"} <= set(ENVIRONMENT_VARIABLES)
+    assert "ADBWIRE_ADB" not in os.environ
