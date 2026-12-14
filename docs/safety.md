@@ -6,6 +6,8 @@ uiprobe is alpha software, and `tap`, `swipe`, `key`, `type` and `crawl --press`
 
 ## What is sent
 
+The read layer sends only reads, with one exception: for a dump, `uiautomator` writes its XML to a temporary file on the device, and uiprobe then tries to remove it ([when it can remain](network.md)). Its requests include, for example, `uiautomator dump`, `cat`, `getprop`, `dumpsys`, `screencap`, `wm size` and `cmd package resolve-activity`. Input, starting and stopping apps, clipboard changes and vibration come only from the send layer: `input`, `am start`, `am force-stop`, the clipboard helper and the vibrate script. See [Layers](development.md#layers).
+
 - `tap`, `swipe` and `key` send real input to whatever screen is showing, in any app, and they press what you name, also a button called "Delete" or "Buy". `type` sends text to the focused field, whatever it is; it presses no button.
 - They act on the screen showing now. The foreground app is not checked, and there is no deny-word guard. A swipe that starts at a screen edge can trigger a system gesture.
 - With `tap --xy` and with `swipe --from ... --to ...` there is no dump and no check: the point is pressed, or the swipe sent, as given, because you named the points.

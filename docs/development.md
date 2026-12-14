@@ -29,6 +29,30 @@ UIPROBE_TEST_REQUIRE_OFFLINE=1 unshare -rn uv run --offline pytest
 
 The network rules are in [network.md](network.md).
 
+## Layers
+
+The modules of uiprobe sit in four layers, from the first to the last:
+
+- base: the adb transport and the pin.
+- read: reads the device and the screen.
+- send: changes the device.
+- above: the crawl, the CLI and the rest.
+
+The rule: a module may import only its own layer or an earlier one. Every `import` and `from` statement counts, including relative ones, those inside a function and those used only for type checking. (Importing by name at run time, with `importlib`, is not allowed in the source at all; see `tests/test_offline_guard.py`.)
+
+`tests/test_layers.py` holds the table and checks the rule. A new module must be added to it, or the test fails.
+
+| Layer | What it does | Modules |
+| --- | --- | --- |
+| base | The adb transport and the pin. | `src/uiprobe/_json.py`, `src/uiprobe/adb.py`, `src/uiprobe/device/failure.py`, `src/uiprobe/device/pin.py`, `src/uiprobe/device/select.py`, `src/uiprobe/device/state.py`, `src/uiprobe/errors.py`, `src/uiprobe/packagename.py` |
+| read | Reads the device and the screen. Sends only reads, apart from the dump's temporary XML file on the device, which it tries to remove. | `src/uiprobe/device/displays.py`, `src/uiprobe/device/focus.py`, `src/uiprobe/device/foreground.py`, `src/uiprobe/device/parse.py`, `src/uiprobe/device/readdevice.py`, `src/uiprobe/device/reads.py`, `src/uiprobe/device/readstate.py`, `src/uiprobe/device/screen.py`, `src/uiprobe/inputwindows.py`, `src/uiprobe/model.py`, `src/uiprobe/packageuid.py`, `src/uiprobe/pngfile.py`, `src/uiprobe/windowdiag.py` |
+| send | Changes the device. | `src/uiprobe/clipjar.py`, `src/uiprobe/device/apps.py`, `src/uiprobe/device/clipboard.py`, `src/uiprobe/device/gestures.py`, `src/uiprobe/device/input.py`, `src/uiprobe/device/keys.py`, `src/uiprobe/device/launch.py`, `src/uiprobe/device/sendstate.py`, `src/uiprobe/device/text.py`, `src/uiprobe/device/vibrate.py` |
+| above | The crawl, the CLI and the rest. | `src/uiprobe/__init__.py`, `src/uiprobe/also_target.py`, `src/uiprobe/cli/__init__.py`, `src/uiprobe/cli/commands.py`, `src/uiprobe/cli/crawl_dry.py`, `src/uiprobe/cli/crawl_press.py`, `src/uiprobe/cli/diagnose.py`, `src/uiprobe/cli/output.py`, `src/uiprobe/cli/parser.py`, `src/uiprobe/cli/tree.py`, `src/uiprobe/cli/tree_html.py`, `src/uiprobe/cli/tree_texts.py`, `src/uiprobe/crawl/__init__.py`, `src/uiprobe/crawl/actions.py`, `src/uiprobe/crawl/engine.py`, `src/uiprobe/crawl/prints.py`, `src/uiprobe/crawl/rowpart.py`, `src/uiprobe/crawl_driver/__init__.py`, `src/uiprobe/crawl_driver/constants.py`, `src/uiprobe/crawl_driver/driver.py`, `src/uiprobe/crawl_driver/gate.py`, `src/uiprobe/crawl_driver/helpers.py`, `src/uiprobe/crawl_driver/loop.py`, `src/uiprobe/crawl_driver/observe.py`, `src/uiprobe/crawl_driver/person.py`, `src/uiprobe/crawl_driver/run.py`, `src/uiprobe/crawl_driver/send.py`, `src/uiprobe/crawl_driver/state.py`, `src/uiprobe/crawl_preview.py`, `src/uiprobe/crawl_tree.py`, `src/uiprobe/desktop.py`, `src/uiprobe/device/__init__.py`, `src/uiprobe/guards/__init__.py`, `src/uiprobe/guards/constants.py`, `src/uiprobe/guards/judge.py`, `src/uiprobe/guards/matching.py`, `src/uiprobe/guards/policy.py`, `src/uiprobe/guards/scroll.py`, `src/uiprobe/guards/switchrows.py`, `src/uiprobe/guards/tree.py`, `src/uiprobe/guards/words.py`, `src/uiprobe/htmlfile.py`, `src/uiprobe/runlog.py`, `src/uiprobe/settings.py` |
+
+`Device` is `_ReadDevice` plus the send mixins. `_ReadDevice` is private. It is the pin plus the read mixins. Its public methods send reads only: no input, no app start or stop, no clipboard change and no vibration. Its private transport can still carry any command.
+
+The public CLI and Python API are unchanged by the layers.
+
 ## File access in the tests
 
 The offline test guard is a review aid, not a defense against deliberate evasion (its known limits are listed in `tests/test_offline_guard.py`). It flags every reference in `src/uiprobe` to a name that can open or change a file, except the call sites on its allowlist. It approves `tomllib` as an import in every module, like `json` and `re`, because it only parses text it is given, and it allows two file calls, in `settings.py` only: the create-only `open(path, "x", ...)` and the one read-only `os.open(path, _READ_FLAGS)` of the reader. The flags are a module constant that the guard checks by AST (only `O_RDONLY`, `O_NONBLOCK`, `O_CLOEXEC`, `O_NOCTTY`, `O_BINARY` and `O_NOINHERIT`, combined with `|`) and at runtime (none of `O_WRONLY`, `O_RDWR`, `O_CREAT`, `O_TRUNC`, `O_APPEND`, `O_EXCL`, `O_TEMPORARY`).
