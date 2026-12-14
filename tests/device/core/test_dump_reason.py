@@ -13,12 +13,12 @@ from tests.crawl_driver.helpers import SCREENS, SHOP, TRANSPORT
 from tests.crawl_driver.helpers import SERIAL as CRAWL_SERIAL
 from tests.device.core.helpers import SERIAL, requests_of, script_dump
 from tests.fake_device import FakeAndroid
+from uicrawl.settings import SETTINGS_FILE, render_default_settings
 from uiprobe import cli
 from uiprobe.cli import crawl_press
 from uiprobe.device import DUMP_REASON_LIMIT, Device
 from uiprobe.device.reads import dump_failure_reason
 from uiprobe.errors import DumpError
-from uiprobe.settings import SETTINGS_FILE, render_default_settings
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer

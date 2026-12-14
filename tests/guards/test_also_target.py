@@ -12,7 +12,7 @@ from tests.guards.helpers import (
     make_screen,
     root,
 )
-from uiprobe.guards import PERMISSION_PACKAGES, Policy, judge
+from uicrawl.guards import PERMISSION_PACKAGES, Policy, judge
 
 P = "com.example.helper"
 LISTED = Policy(also_target=(P,))

@@ -26,8 +26,8 @@ from tests.crawl.helpers import (
     small_graph,
     started,
 )
-from uiprobe import crawl
-from uiprobe.crawl import (
+from uicrawl import crawl
+from uicrawl.crawl import (
     Action,
     Back,
     CrawlEngine,
@@ -164,11 +164,11 @@ APPROVED = {
     "dataclasses",
     "hashlib",
     "typing",
-    "uiprobe.crawl.actions",
-    "uiprobe.crawl.engine",
-    "uiprobe.crawl.prints",
-    "uiprobe.crawl.rowpart",
-    "uiprobe.guards",
+    "uicrawl.crawl.actions",
+    "uicrawl.crawl.engine",
+    "uicrawl.crawl.prints",
+    "uicrawl.crawl.rowpart",
+    "uicrawl.guards",
     "uiprobe.model",
 }
 

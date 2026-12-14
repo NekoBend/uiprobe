@@ -8,7 +8,7 @@ import pytest
 
 from tests.crawl_dry.helpers import SERIAL, SHOP, crawl, crawl_json, pop_ending
 from tests.fake_device import El, FakeAndroid, Screen
-from uiprobe.settings import SETTINGS_FILE
+from uicrawl.settings import SETTINGS_FILE
 
 if TYPE_CHECKING:
     from pathlib import Path

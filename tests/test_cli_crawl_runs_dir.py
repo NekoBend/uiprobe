@@ -22,17 +22,18 @@ from tests.test_cli_crawl_settings_press import (
     settings_text,
     write_settings,
 )
-from uiprobe import cli, crawl_driver, runlog
-from uiprobe import settings as settings_module
-from uiprobe.device import IDENTITY_COMMAND
-from uiprobe.errors import AdbError
-from uiprobe.settings import (
+from uicrawl import crawl_driver, runlog
+from uicrawl import settings as settings_module
+from uicrawl.settings import (
     SETTINGS_FILE,
     SettingsError,
     _shown,
     load_settings,
     render_default_settings,
 )
+from uiprobe import cli
+from uiprobe.device import IDENTITY_COMMAND
+from uiprobe.errors import AdbError
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer

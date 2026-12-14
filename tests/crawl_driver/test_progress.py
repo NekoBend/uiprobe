@@ -9,11 +9,11 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests.crawl_driver.helpers import Clock, end_lines, lines, run
-from uiprobe.crawl import Limits
+from uicrawl.crawl import Limits
 from uiprobe.device import Device
 
 if TYPE_CHECKING:
-    from uiprobe.crawl_driver import Progress
+    from uicrawl.crawl_driver import Progress
 
 
 def test_the_callback_runs_after_each_sent_action_with_its_end_line_written(

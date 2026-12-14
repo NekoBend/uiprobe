@@ -10,8 +10,8 @@ import pytest
 
 from tests.crawl_driver.helpers import SERIAL, SHOP, TRANSPORT, button
 from tests.fake_device import El, FakeAndroid, Screen
+from uicrawl.settings import SETTINGS_FILE, render_default_settings
 from uiprobe import cli
-from uiprobe.settings import SETTINGS_FILE, render_default_settings
 
 if TYPE_CHECKING:
     from pathlib import Path

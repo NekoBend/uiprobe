@@ -25,8 +25,9 @@ import pytest
 from tests.crawl_driver.helpers import SCREENS, SERIAL, TRANSPORT, Clock, run
 from tests.fake_adb_server import FakeAdbServer
 from tests.fake_device import FakeAndroid
+from uicrawl.crawl import Limits
+from uicrawl.guards import words
 from uiprobe.adb import AdbClient
-from uiprobe.crawl import Limits
 from uiprobe.device import IDENTITY_COMMAND, Device
 from uiprobe.errors import (
     AdbError,
@@ -35,7 +36,6 @@ from uiprobe.errors import (
     DeviceOfflineError,
     UiprobeError,
 )
-from uiprobe.guards import words
 
 if TYPE_CHECKING:
     from collections.abc import Callable

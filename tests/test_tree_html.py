@@ -636,7 +636,7 @@ def test_a_popup_row_keeps_its_further_results(tmp_path, capsys):
 def test_ctrl_c_right_after_the_file_is_made_names_the_file(
     tmp_path, capsys, monkeypatch
 ):
-    from uiprobe import htmlfile
+    from uicrawl import htmlfile
 
     folder = full_run(tmp_path)
     out_dir = _html_run(tmp_path)
@@ -653,7 +653,7 @@ def test_ctrl_c_right_after_the_file_is_made_names_the_file(
 
 
 def test_ctrl_c_before_anything_exists_names_no_file(tmp_path, capsys, monkeypatch):
-    from uiprobe import htmlfile
+    from uicrawl import htmlfile
 
     folder = full_run(tmp_path)
     out_dir = _html_run(tmp_path)

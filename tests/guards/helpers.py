@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from uiprobe.guards import (
+from uicrawl.guards import (
     Detail,
     Judgement,
     Policy,

@@ -11,7 +11,7 @@ from tests.crawl_driver.helpers import (
     lines,
     run,
 )
-from uiprobe import crawl_driver
+from uicrawl import crawl_driver
 
 if TYPE_CHECKING:
     from pathlib import Path

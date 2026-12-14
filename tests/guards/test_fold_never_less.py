@@ -6,8 +6,8 @@ from __future__ import annotations
 import pytest
 
 from tests.guards.helpers import decision, el, reasons, run
-from uiprobe.guards import Policy, word_matches
-from uiprobe.guards.matching import _Matcher
+from uicrawl.guards import Policy, word_matches
+from uicrawl.guards.matching import _Matcher
 
 ROW = "android.widget.LinearLayout"
 TEXT = "android.widget.TextView"

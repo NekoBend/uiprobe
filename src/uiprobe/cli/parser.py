@@ -5,6 +5,14 @@ from __future__ import annotations
 import argparse
 from typing import TYPE_CHECKING, Final, NoReturn, override
 
+from uicrawl.guards import UNREADABLE_SCREEN_ACTIONS
+from uicrawl.settings import (
+    _DEFAULT_ACTIONS,
+    _DEFAULT_DEPTH,
+    _DEFAULT_MINUTES,
+    SETTINGS_FILE,
+    _shown,
+)
 from uiprobe import __version__
 from uiprobe.cli.output import _emit
 from uiprobe.device import (
@@ -13,14 +21,6 @@ from uiprobe.device import (
     DEFAULT_VIBRATE_MS,
     MAX_PRESS_MS,
     MAX_VIBRATE_MS,
-)
-from uiprobe.guards import UNREADABLE_SCREEN_ACTIONS
-from uiprobe.settings import (
-    _DEFAULT_ACTIONS,
-    _DEFAULT_DEPTH,
-    _DEFAULT_MINUTES,
-    SETTINGS_FILE,
-    _shown,
 )
 
 if TYPE_CHECKING:
@@ -514,6 +514,20 @@ def _build_uidrive_parser() -> _Parser:
     return parser
 
 
+def _build_uicrawl_parser() -> _Parser:
+    """Return the parser of the `uicrawl` program: crawl, init and tree.
+
+    The three commands are added by the functions that add them to the uiprobe
+    parser, so their options, help and checks are the same.
+    """
+    parser = _new_parser("uicrawl")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    _add_crawl_parser(commands.add_parser)
+    _add_init_parser(commands.add_parser)
+    _add_tree_parser(commands.add_parser)
+    return parser
+
+
 def _build_parser() -> _Parser:
     parser = _new_parser("uiprobe")
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
@@ -579,7 +593,13 @@ def _build_parser() -> _Parser:
     _add_crawl_parser(commands.add_parser)
     _add_diagnose_parser(commands.add_parser)
     _add_tree_parser(commands.add_parser)
-    init = commands.add_parser(
+    _add_init_parser(commands.add_parser)
+    return parser
+
+
+def _add_init_parser(add_parser: Callable[..., argparse.ArgumentParser]) -> None:
+    """The init command: the settings file written with every default."""
+    init = add_parser(
         "init",
         allow_abbrev=False,
         help=f"create the settings file {SETTINGS_FILE}",
@@ -597,7 +617,6 @@ def _build_parser() -> _Parser:
         metavar="PATH",
         help=f"where to create the file (default ./{SETTINGS_FILE})",
     )
-    return parser
 
 
 def _add_tree_parser(add_parser: Callable[..., argparse.ArgumentParser]) -> None:

@@ -8,12 +8,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from uiprobe import cli
-from uiprobe.settings import (
+from uicrawl.settings import (
     SETTINGS_FILE,
     _shown,
     render_default_settings,
 )
+from uiprobe import cli
 
 if TYPE_CHECKING:
     from pathlib import Path

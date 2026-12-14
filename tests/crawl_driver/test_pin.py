@@ -19,16 +19,16 @@ from tests.crawl_driver.helpers import (
     spy,
     start_requests,
 )
-from uiprobe import crawl_driver
-from uiprobe.crawl import (
+from uicrawl import crawl_driver
+from uicrawl.crawl import (
     Limits,
 )
+from uicrawl.runlog import RunFolderError, RunWriter
 from uiprobe.device import Device
 from uiprobe.errors import (
     AdbError,
     DeviceNotFoundError,
 )
-from uiprobe.runlog import RunFolderError, RunWriter
 
 # --- round two: the device behind the pin, the order in the gate ---
 

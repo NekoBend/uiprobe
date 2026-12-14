@@ -1,4 +1,4 @@
-"""Tests for `uiprobe.desktop`: the exact command per system, the notes, and
+"""Tests for `uicrawl.desktop`: the exact command per system, the notes, and
 that the text reaches the tool only as an argument or (on Windows) in the
 child's environment. A fake `run` stands in for the process: none starts."""
 
@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from uiprobe import desktop
+from uicrawl import desktop
 
 if TYPE_CHECKING:
     from collections.abc import Callable

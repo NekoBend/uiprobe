@@ -19,14 +19,14 @@ from tests.test_tree import (
     full_run,
     run_tree,
 )
-from uiprobe import runlog
-from uiprobe.crawl import Back, CrawlEngine, Limits, Observation, Relaunch, Tap
-from uiprobe.crawl_driver import _end
-from uiprobe.crawl_driver.loop import _LoopMixin
-from uiprobe.crawl_driver.observe import _ObserveMixin
-from uiprobe.crawl_tree import GATE_WARNING
-from uiprobe.guards import Policy
-from uiprobe.runlog import RunWriter
+from uicrawl import runlog
+from uicrawl.crawl import Back, CrawlEngine, Limits, Observation, Relaunch, Tap
+from uicrawl.crawl_driver import _end
+from uicrawl.crawl_driver.loop import _LoopMixin
+from uicrawl.crawl_driver.observe import _ObserveMixin
+from uicrawl.crawl_tree import GATE_WARNING
+from uicrawl.guards import Policy
+from uicrawl.runlog import RunWriter
 
 SCREEN = "s-0123456789ab"
 OTHER = "s-ba9876543210"

@@ -12,8 +12,8 @@ import pytest
 
 from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT
 from tests.fake_device import FakeAndroid
+from uicrawl.settings import SETTINGS_FILE, render_default_settings
 from uiprobe import cli
-from uiprobe.settings import SETTINGS_FILE, render_default_settings
 
 if TYPE_CHECKING:
     from pathlib import Path

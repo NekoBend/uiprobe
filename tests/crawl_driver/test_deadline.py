@@ -29,19 +29,19 @@ from tests.crawl_driver.helpers import (
 from tests.fake_device import (
     FakeAndroid,
 )
-from uiprobe import crawl_driver
-from uiprobe.crawl import (
+from uicrawl import crawl_driver
+from uicrawl.crawl import (
     CrawlEngine,
     Limits,
 )
-from uiprobe.crawl_driver import crawl
+from uicrawl.crawl_driver import crawl
+from uicrawl.guards import Policy
+from uicrawl.runlog import RunWriter
 from uiprobe.device import Device
 from uiprobe.errors import (
     LaunchFailedError,
 )
-from uiprobe.guards import Policy
 from uiprobe.model import Bounds
-from uiprobe.runlog import RunWriter
 
 # --- uiprobe's own deadline, set once ---
 

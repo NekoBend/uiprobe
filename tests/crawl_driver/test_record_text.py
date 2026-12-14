@@ -29,8 +29,8 @@ from tests.marker_screens import (
     TEXT_MARKERS,
     WINDOW_MARKER,
 )
-from uiprobe.crawl import Limits
-from uiprobe.crawl_tree import read_tree
+from uicrawl.crawl import Limits
+from uicrawl.crawl_tree import read_tree
 from uiprobe.device import Device
 
 if TYPE_CHECKING:

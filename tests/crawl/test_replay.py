@@ -19,8 +19,8 @@ from tests.crawl.helpers import (
     seen,
     started,
 )
-from uiprobe import crawl
-from uiprobe.crawl import (
+from uicrawl import crawl
+from uicrawl.crawl import (
     Back,
     CrawlEngine,
     Limits,
@@ -30,7 +30,7 @@ from uiprobe.crawl import (
     Transition,
     fingerprint_of,
 )
-from uiprobe.guards import MAX_ELEMENTS, Policy
+from uicrawl.guards import MAX_ELEMENTS, Policy
 from uiprobe.model import Bounds, Element, Screen
 
 OFF = Policy(replay_path=False)
@@ -786,8 +786,8 @@ def test_replay_b_off_presses_the_row_again_when_the_badge_inside_it_goes() -> N
 
 
 def test_replay_b_the_badge_walk_finds_children_listed_before_their_parent() -> None:
-    from uiprobe.crawl.engine import _BadgeFree
-    from uiprobe.crawl.prints import _Prints
+    from uicrawl.crawl.engine import _BadgeFree
+    from uicrawl.crawl.prints import _Prints
 
     screen = row_screen(badge=True).screen
     badge = Element(
@@ -815,7 +815,7 @@ def test_replay_b_the_badge_walk_finds_children_listed_before_their_parent() -> 
 
 
 def test_replay_b_a_screen_that_is_not_judged_gets_no_badge_work(monkeypatch) -> None:
-    import uiprobe.crawl.engine as engine_module
+    import uicrawl.crawl.engine as engine_module
 
     def refuse(*_args, **_kwargs):
         raise AssertionError("badge processing on a screen that is not judged")

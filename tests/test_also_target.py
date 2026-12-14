@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from uiprobe import settings
-from uiprobe.also_target import (
+from uicrawl import settings
+from uicrawl.also_target import (
     FIXED_HOME_APPS,
     HOME_COMMAND,
     HOME_UNREADABLE,
@@ -19,9 +19,9 @@ from uiprobe.also_target import (
     check_home,
     not_installed_error,
 )
+from uicrawl.guards import Policy
+from uicrawl.settings import SETTINGS_FILE, SettingsError, load_settings
 from uiprobe.device import _home_package
-from uiprobe.guards import Policy
-from uiprobe.settings import SETTINGS_FILE, SettingsError, load_settings
 
 DATA = Path(__file__).parent / "data"
 HELPER = "com.example.helper"
@@ -353,7 +353,7 @@ def test_a_policy_keeps_a_good_list_and_replace_checks_again():
 
 
 def test_an_engine_cannot_be_built_for_a_policy_that_lists_its_target():
-    from uiprobe.crawl import CrawlEngine, Limits
+    from uicrawl.crawl import CrawlEngine, Limits
 
     CrawlEngine(SHOP, Policy(also_target=(HELPER,)), Limits(), started_at=0.0)
     with pytest.raises(AlsoTargetError, match="target app itself"):

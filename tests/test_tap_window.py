@@ -21,9 +21,9 @@ from tests.crawl_driver.helpers import (
 from tests.fake_device import FakeAndroid
 from tests.repin.helpers import Waits, listing, renumber
 from tests.test_inputwindows import DISPLAY1
-from uiprobe.crawl import Limits
+from uicrawl.crawl import Limits
+from uicrawl.guards import Policy
 from uiprobe.device import EXIT_MARKER, Device
-from uiprobe.guards import Policy
 from uiprobe.packageuid import PackageUid
 
 if TYPE_CHECKING:
@@ -871,7 +871,7 @@ def test_an_old_signature_window_at_override_works_and_refuses_the_new_values(
 
 
 def test_takes_named_reads_the_signature():
-    from uiprobe.crawl_driver import _takes_named
+    from uicrawl.crawl_driver import _takes_named
 
     class New:
         def window_at(self, point, *, owned=None, named=None): ...

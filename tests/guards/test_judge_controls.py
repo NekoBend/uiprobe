@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 import pytest
 
 from tests.guards.helpers import BUTTON, PKG, decision, el, reasons, run
-from uiprobe.guards import (
+from uicrawl.guards import (
     REASONS,
     Judgement,
     Policy,

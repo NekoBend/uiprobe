@@ -15,11 +15,9 @@ import pytest
 from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT
 from tests.fake_device import FakeAndroid
 from tests.helpers import no_out_message
-from uiprobe import cli
-from uiprobe import settings as settings_module
-from uiprobe.crawl import Limits
-from uiprobe.device import IDENTITY_COMMAND
-from uiprobe.settings import (
+from uicrawl import settings as settings_module
+from uicrawl.crawl import Limits
+from uicrawl.settings import (
     DEFAULTS_VERSION,
     SETTINGS_FILE,
     SettingsError,
@@ -27,6 +25,8 @@ from uiprobe.settings import (
     policy_from_settings,
     render_default_settings,
 )
+from uiprobe import cli
+from uiprobe.device import IDENTITY_COMMAND
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer

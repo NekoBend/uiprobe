@@ -711,6 +711,8 @@ The report does not name `PKG`: it is your own input and is not echoed, in text 
 
 `uiprobe tree RUN_DIR [--json] [--ids] [--why] [--html OUT.html]` reads the run folder of a pressing crawl and prints what the crawl saw as a tree of screens. It reads only the files of the folder (`run-start.json`, `run.json` when it exists, `transitions.jsonl`, `skipped.jsonl` and `screens/*.json`); it contacts no device and no adb server, and it writes no file (except the one page `--html` asks for, see below). RUN_DIR is used as given; inside it, links and non-regular files are refused. That holds for `screens` (a link or a Windows junction is refused), each screen file and each of the files above: a link, a file that is not a regular file (a FIFO, a folder) and a file with more than one name (a hard link) are never read. A screen file is opened only by the name the folder's listing shows for it. Each file is read for at most its limit plus one byte. A file over 64 MiB (`transitions.jsonl`, `skipped.jsonl`) or 8 MiB (a screen file, `run-start.json`, `run.json`) is skipped. It works on run folders of earlier versions too. It takes no device options: `-s`, `--adb`, `--adb-server` and `--no-start-server` are a usage error, as for `init`.
 
+The same command is also available as `uicrawl tree`, with the same options, output and exit codes.
+
 ```console
 $ uiprobe tree runs/20261125-101502
 com.android.settings (com.android.settings)
@@ -779,6 +781,8 @@ For a screen that was scrolled, each read is grouped on its own and then lined u
 ## Creating the settings file
 
 `uiprobe init [PATH]` creates the settings file `uiprobe.toml` (at `./uiprobe.toml` unless you give a path) and prints its path. It needs no device and no adb server, and it never overwrites a file. The file it writes says `press = false`, so `crawl` previews until you set `press = true` (then `crawl PACKAGE --out DIR` presses for real, see [Crawling an app](crawl.md)); it has `runs_dir` only as a comment, so a pressing run asks for `--out DIR` until you set `runs_dir` to an existing folder for the run folders, and its `[limits]` (depth 5, actions 300, minutes 30) are the limits of every pressing crawl that gives no `--depth`, `--actions` or `--minutes`; it says `back_on_other_screens = false`, so a pressing crawl restarts the app on a screen of another app until you set it to `true` (or give `--back-on-other-screens` for one run; `--no-back-on-other-screens` turns it off for one run); it says `scroll_lists = false`, so a pressing crawl turns no mouse wheel over lists until you set it to `true` (or give `--scroll` for one run; `--no-scroll` turns it off for one run), with `scrolls_per_screen = 10`, `scroll_amount = 3` and `scroll_incidents = 2` under `[limits]` for when it is on; `press_row_part_of_switch_rows = false` under `[rules]` (the text part of switch rows is not pressed unless you turn it on, and then only while `skip_toggles`, `skip_two_target_rows` and the tap window check are on; a row on a screen whose rotation is not 0 stays refused), `on_unreadable_screen = "stop"` under `[rules]` only as a comment (a pressing crawl ends the run when a screen cannot be read 3 times in a row, until you set `"relaunch"`, which restarts the app once instead and then ends the run, or give `--on-unreadable-screen relaunch` for one run), and the file says `defaults_version = 15`. Details are in [Settings file](settings.md).
+
+The same command is also available as `uicrawl init`, with the same options, output and exit codes.
 
 ## Options
 

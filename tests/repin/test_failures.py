@@ -14,7 +14,7 @@ from tests.crawl_driver.helpers import (
     lines,
     run,
 )
-from uiprobe.crawl import Limits
+from uicrawl.crawl import Limits
 from uiprobe.device import (
     IDENTITY_COMMAND,
     REPIN_WAIT,

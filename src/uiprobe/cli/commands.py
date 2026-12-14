@@ -10,11 +10,18 @@ import sys
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, NamedTuple
 
+from uicrawl.crawl_preview import check_package
+from uicrawl.settings import (
+    SETTINGS_FILE,
+    IncompleteFileError,
+    Settings,
+    _shown,
+    write_default_settings,
+)
 from uiprobe._json import dumps
 from uiprobe.cli.crawl_dry import _check_config_path, _is_missing, _load_settings
 from uiprobe.cli.output import _emit, _printable
 from uiprobe.cli.parser import _MAX_MS, _UsageError
-from uiprobe.crawl_preview import check_package
 from uiprobe.device import (
     CLIPBOARD_TEXT_LIMIT,
     DEFAULT_LAUNCH_TIMEOUT,
@@ -39,13 +46,6 @@ from uiprobe.device.screen import _stock_screenshot  # uiprobe's own
 from uiprobe.errors import UiprobeError
 from uiprobe.model import MAX_CANDIDATES, _describe
 from uiprobe.pngfile import PngFileError, check_new_path, check_png, save_png
-from uiprobe.settings import (
-    SETTINGS_FILE,
-    IncompleteFileError,
-    Settings,
-    _shown,
-    write_default_settings,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

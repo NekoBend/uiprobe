@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 
 from tests.guards.helpers import WIFI_SUMMARY, decision, deny_of, el, reasons, run
-from uiprobe import guards
-from uiprobe.guards import (
+from uicrawl import guards
+from uicrawl.guards import (
     DEFAULT_DENY_EXCEPTIONS,
     DEFAULT_DENY_WORDS,
     Policy,

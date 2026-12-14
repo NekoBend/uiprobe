@@ -9,11 +9,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from uicrawl.crawl import Limits, fingerprint_of
+from uicrawl.crawl_tree import GATE_WARNING, read_tree
+from uicrawl.runlog import RunFolderError, RunWriter
 from uiprobe import cli
-from uiprobe.crawl import Limits, fingerprint_of
-from uiprobe.crawl_tree import GATE_WARNING, read_tree
 from uiprobe.model import Bounds, Element, Screen
-from uiprobe.runlog import RunFolderError, RunWriter
 
 if TYPE_CHECKING:
     from pathlib import Path

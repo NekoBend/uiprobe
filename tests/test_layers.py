@@ -1,13 +1,15 @@
 """The layers of uiprobe and the direction of their imports.
 
-Every module under src/uiprobe, src/adbwire, src/adbguest, src/stateset and
-src/uidrive has a layer in `LAYERS`: base
+Every module under src/uiprobe, src/adbwire, src/adbguest, src/stateset,
+src/uidrive and src/uicrawl has a layer in `LAYERS`: base
 (the adb transport and the pin, which is the whole `adbwire` package; the
 modules of uiprobe in this layer only re-export from it, apart from
 `errors`), read (reads the device and the screen), send (changes the device)
-or above (the crawl, the CLI and the rest). `adbguest` (the helpers that uiprobe
-places on a device) is in the send layer: above `adbwire`, and the send layer
-of uiprobe may import it. `stateset` (the app start and stop, the vibration,
+or above (the crawl, the CLI and the rest; the crawl is the `uicrawl` package,
+and the modules of uiprobe that carried it re-export it for now). `adbguest`
+(the helpers that uiprobe places on a device) is in the send layer: above
+`adbwire`, and the send layer of uiprobe may import it. `stateset` (the app
+start and stop, the vibration,
 and putting text on the device clipboard and clearing it) is a package of its
 own in the send layer too, and so is `uidrive` (taps, swipes, keys, typed text
 and the paste key of the paste route). A module may import only modules
@@ -16,7 +18,8 @@ at run time, inside a function, and for type checking only; relative imports
 are resolved first. A module missing from the table fails, so a new module has
 to pick a layer. Names in `LAYERS` are below uiprobe ("device.pin"), or start
 with ``adbwire`` ("adbwire.pin"), ``adbguest`` ("adbguest.clipjar") or
-``stateset`` ("stateset.apps") or ``uidrive`` ("uidrive.input").
+``stateset`` ("stateset.apps"), ``uidrive`` ("uidrive.input") or ``uicrawl``
+("uicrawl.settings").
 
 `adbwire` must import nothing from uiprobe at all, whatever the layers say.
 `adbguest` must import nothing from uiprobe either, and nothing but `adbwire`
@@ -30,6 +33,10 @@ of uiprobe that is not a re-export); it must import no send module of uiprobe
 `uidrive` may import `adbwire`, `adbguest`, `stateset`, the standard library and
 the base and read layers of uiprobe, and it must import no send module of
 uiprobe (the old paths of its own modules included) and nothing above.
+`uicrawl` may import every other package. Nothing may import `uicrawl` except
+the modules of uiprobe in the above layer (`uiprobe`, `uiprobe.device`, the
+command line and the old paths that re-export it); every module that is not
+above, and every other package, imports nothing of it.
 
 `_ReadDevice` is built from the pin and the read mixins only, and `Device` is
 `_ReadDevice` plus the send mixins. The paste route is split between the two
@@ -54,6 +61,7 @@ import pytest
 import adbguest
 import adbwire
 import stateset
+import uicrawl
 import uidrive
 import uiprobe
 from adbwire.pin import _PinMixin
@@ -74,10 +82,11 @@ ADBWIRE_DIR = Path(adbwire.__file__).parent
 ADBGUEST_DIR = Path(adbguest.__file__).parent
 STATESET_DIR = Path(stateset.__file__).parent
 UIDRIVE_DIR = Path(uidrive.__file__).parent
+UICRAWL_DIR = Path(uicrawl.__file__).parent
 SRC_DIR = SOURCE_DIR.parent
 
 ORDER = ("base", "read", "send", "above")
-PACKAGES = frozenset({"adbwire", "adbguest", "stateset", "uidrive"})
+PACKAGES = frozenset({"adbwire", "adbguest", "stateset", "uidrive", "uicrawl"})
 # Every top-level package of the wheel: a cold import unloads all of them, so
 # that no module of one keeps an object of another from before.
 EVERY_PACKAGE = PACKAGES | {"uiprobe"}
@@ -136,6 +145,7 @@ UIDRIVE = (
     "uidrive.clipboard",
     "uidrive.gestures",
     "uidrive.input",
+    "uidrive.keyrules",
     "uidrive.keys",
     "uidrive.sendstate",
     "uidrive.text",
@@ -155,7 +165,45 @@ SEND = (
     "device.text",  # re-exports uidrive.text
     "device.vibrate",  # re-exports stateset.vibrate
 )
+UICRAWL = (
+    "uicrawl",  # the package itself
+    "uicrawl.also_target",
+    "uicrawl.crawl",
+    "uicrawl.crawl.actions",
+    "uicrawl.crawl.engine",
+    "uicrawl.crawl.prints",
+    "uicrawl.crawl.rowpart",
+    "uicrawl.crawl_driver",
+    "uicrawl.crawl_driver.constants",
+    "uicrawl.crawl_driver.driver",
+    "uicrawl.crawl_driver.gate",
+    "uicrawl.crawl_driver.helpers",
+    "uicrawl.crawl_driver.loop",
+    "uicrawl.crawl_driver.observe",
+    "uicrawl.crawl_driver.person",
+    "uicrawl.crawl_driver.run",
+    "uicrawl.crawl_driver.send",
+    "uicrawl.crawl_driver.state",
+    "uicrawl.crawl_preview",
+    "uicrawl.crawl_tree",
+    "uicrawl.desktop",
+    "uicrawl.guards",
+    "uicrawl.guards.constants",
+    "uicrawl.guards.judge",
+    "uicrawl.guards.matching",
+    "uicrawl.guards.policy",
+    "uicrawl.guards.scroll",
+    "uicrawl.guards.switchrows",
+    "uicrawl.guards.tree",
+    "uicrawl.guards.words",
+    "uicrawl.htmlfile",
+    "uicrawl.runlog",
+    "uicrawl.settings",
+)
+# The modules of uiprobe below, from "also_target" on, only re-export the
+# module of the same name in uicrawl (and `cli` and the package itself import it).
 ABOVE = (
+    *UICRAWL,
     "",  # the package itself
     "also_target",
     "cli",
@@ -320,8 +368,8 @@ def module_name(path: Path) -> str:
 
     Below uiprobe ("device.pin", "" for the package), or starting with
     ``adbwire`` ("adbwire.pin", "adbwire" for the package) or ``adbguest``
-    ("adbguest.clipjar"), ``stateset`` ("stateset.apps") or ``uidrive``
-    ("uidrive.input").
+    ("adbguest.clipjar"), ``stateset`` ("stateset.apps"), ``uidrive``
+    ("uidrive.input") or ``uicrawl`` ("uicrawl.settings").
     """
     parts = list(path.relative_to(SRC_DIR).with_suffix("").parts)
     if parts[-1] == "__init__":
@@ -373,7 +421,7 @@ def imported_modules(source: str, name: str, *, package: bool) -> set[str]:
     """Return every module of `LAYERS` that `source` (module `name`) imports.
 
     Names come back as in `LAYERS`: below uiprobe ("device.pin"), or starting
-    with ``adbwire``, ``adbguest``, ``stateset`` or ``uidrive``.
+    with ``adbwire``, ``adbguest``, ``stateset``, ``uidrive`` or ``uicrawl``.
     """
     found: set[str] = set()
     for target in imported_names(source, name, package=package):
@@ -423,6 +471,7 @@ def sources() -> list[Path]:
             *ADBGUEST_DIR.rglob("*.py"),
             *STATESET_DIR.rglob("*.py"),
             *UIDRIVE_DIR.rglob("*.py"),
+            *UICRAWL_DIR.rglob("*.py"),
         ]
     )
 
@@ -582,6 +631,50 @@ def test_uidrive_imports_only_what_the_rule_allows() -> None:
     assert bad == {}
 
 
+def uicrawl_imports(source: str, name: str, *, package: bool) -> list[str]:
+    """Return the imports of uicrawl in `source` (module `name`) that are not allowed.
+
+    Only the modules of uiprobe in the above layer may import uicrawl (and
+    uicrawl itself, of course).
+    """
+    top = name.split(".")[0]
+    if top == "uicrawl" or (not is_package_module(name) and LAYERS[name] == "above"):
+        return []
+    return sorted(
+        target
+        for target in imported_names(source, name, package=package)
+        if target.split(".")[0] == "uicrawl"
+    )
+
+
+def test_uicrawl_is_imported_only_by_the_above_modules_of_uiprobe() -> None:
+    bad = {}
+    for path in sources():
+        name = module_name(path)
+        found = uicrawl_imports(
+            path.read_text(encoding="utf-8"), name, package=path.name == "__init__.py"
+        )
+        if found:
+            bad[name] = found
+    assert bad == {}
+
+
+def test_the_uicrawl_checker_catches_each_import_below_the_above_layer() -> None:
+    for source in (
+        "import uicrawl",
+        "import uicrawl.settings",
+        "from uicrawl import settings",
+        "from uicrawl.settings import load_settings",
+        "def f():\n    from uicrawl.guards import Policy",
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import uicrawl",
+    ):
+        for name in ("device.screen", "device.input", "model", "uidrive.keys"):
+            assert uicrawl_imports(source, name, package=False), (source, name)
+    # The above modules of uiprobe, and uicrawl itself, may.
+    for name in ("", "device", "cli.commands", "settings", "crawl", "uicrawl.runlog"):
+        assert not uicrawl_imports("import uicrawl.settings", name, package=False)
+
+
 def test_the_stateset_checker_catches_each_forbidden_import() -> None:
     for source in (
         "from uiprobe.device.input import _InputMixin",
@@ -599,6 +692,8 @@ def test_the_stateset_checker_catches_each_forbidden_import() -> None:
         "import requests",
         "import uidrive",
         "from uidrive.input import _InputMixin",
+        "import uicrawl",
+        "from uicrawl.settings import load_settings",
     ):
         assert stateset_problems(source, "stateset.apps", package=False), source
     for source in (
@@ -631,6 +726,9 @@ def test_the_uidrive_checker_catches_each_forbidden_import() -> None:
         "from uiprobe.cli import main",
         "def f():\n    from uiprobe.device.input import x",
         "import requests",
+        "import uicrawl",
+        "from uicrawl.settings import load_settings",
+        "def f():\n    from uicrawl import settings",
     ):
         assert uidrive_problems(source, "uidrive.input", package=False), source
     for source in (
@@ -717,6 +815,21 @@ def test_each_uidrive_module_can_be_imported_first(
     # read modules, so the module that comes first in a process decides
     # whether the two packages wait for each other half-loaded. Unload both
     # (and stateset, which uiprobe imports too), then import `name` first.
+    for loaded in [n for n in sys.modules if n.split(".")[0] in EVERY_PACKAGE]:
+        monkeypatch.delitem(sys.modules, loaded)
+    importlib.import_module(name)
+    assert "uiprobe.device" in sys.modules
+
+
+@pytest.mark.parametrize("name", sorted(n for n in LAYERS if n.startswith("uicrawl")))
+def test_each_uicrawl_module_can_be_imported_first(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # As for uidrive: uiprobe imports uicrawl (for `crawl_run` and the names
+    # that moved) and uicrawl imports uiprobe, so the module that comes first
+    # in a process decides whether the two packages wait for each other
+    # half-loaded. Unload every package (the originals come back when the test
+    # ends), then import `name` first.
     for loaded in [n for n in sys.modules if n.split(".")[0] in EVERY_PACKAGE]:
         monkeypatch.delitem(sys.modules, loaded)
     importlib.import_module(name)

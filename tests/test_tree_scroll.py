@@ -16,8 +16,8 @@ from tests.test_tree import (
     make_screen,
     run_tree,
 )
-from uiprobe import crawl_tree
-from uiprobe.crawl_tree import GATE_WARNING, read_tree
+from uicrawl import crawl_tree
+from uicrawl.crawl_tree import GATE_WARNING, read_tree
 from uiprobe.model import Bounds
 
 if TYPE_CHECKING:
@@ -782,7 +782,7 @@ def test_the_amounts_the_gate_accepts_are_written(tmp_path, amount):
 
 
 def test_the_writer_and_the_gate_share_the_one_limit():
-    from uiprobe import crawl_tree, guards
+    from uicrawl import crawl_tree, guards
 
     assert crawl_tree._MAX_AMOUNT == guards.MAX_SCROLL_AMOUNT == 10
 

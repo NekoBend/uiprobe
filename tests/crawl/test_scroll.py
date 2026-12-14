@@ -26,8 +26,8 @@ from tests.crawl.helpers import (
 )
 from tests.crawl.helpers import engine as engine_with
 from tests.crawl.helpers import started as started_with
-from uiprobe import crawl
-from uiprobe.crawl import (
+from uicrawl import crawl
+from uicrawl.crawl import (
     Back,
     CrawlEngine,
     Launch,
@@ -39,7 +39,7 @@ from uiprobe.crawl import (
     Tap,
     fingerprint_of,
 )
-from uiprobe.guards import (
+from uicrawl.guards import (
     IRREVERSIBLE_PHRASES,
     Policy,
     container_key,
@@ -47,7 +47,7 @@ from uiprobe.guards import (
     lists_key,
     scroll_target,
 )
-from uiprobe.guards.scroll import elements_at, scroll_container
+from uicrawl.guards.scroll import elements_at, scroll_container
 from uiprobe.model import Bounds, Element, Screen
 
 RECYCLER = "androidx.recyclerview.widget.RecyclerView"
@@ -167,7 +167,7 @@ def point_of(screen):
 
 
 def key_of(screen):
-    from uiprobe.guards import scroll_container
+    from uicrawl.guards import scroll_container
 
     container = scroll_container(screen)
     assert container is not None
@@ -536,7 +536,7 @@ def test_only_the_largest_element_is_tried() -> None:
 
 
 def test_the_grid_is_the_center_then_the_quarters() -> None:
-    from uiprobe.guards.scroll import _GRID
+    from uicrawl.guards.scroll import _GRID
 
     assert _GRID[0] == (2, 2)
     assert sorted(_GRID) == [(c, r) for c in (1, 2, 3) for r in (1, 2, 3)]
@@ -1235,7 +1235,7 @@ def test_judge_says_whether_the_screen_is_a_dialog_or_irreversible() -> None:
 
 
 def test_the_two_facts_do_not_take_part_in_equality() -> None:
-    from uiprobe.guards import Judgement
+    from uicrawl.guards import Judgement
 
     assert Judgement(()) == Judgement((), dialog=True, irreversible=True)
 
@@ -1254,7 +1254,7 @@ def test_a_screen_too_large_to_judge_is_neither() -> None:
 
 
 def test_is_dialog_is_the_test_of_dialog_confirm_button() -> None:
-    from uiprobe.guards import is_dialog
+    from uicrawl.guards import is_dialog
 
     assert is_dialog(list_screen([], root=(20, 100, 300, 500)))
     assert not is_dialog(list_screen([]))
@@ -1492,7 +1492,7 @@ def test_the_scrolled_list_itself_is_still_left_out() -> None:
 
 
 def test_the_container_is_found_again_by_key_and_overlap() -> None:
-    from uiprobe.guards.scroll import scrolled_container_on
+    from uicrawl.guards.scroll import scrolled_container_on
 
     before = sibling_lists(checked=False).screen
     container = scroll_container(before)
@@ -1506,7 +1506,7 @@ def test_the_container_is_found_again_by_key_and_overlap() -> None:
 
 
 def test_the_texts_inside_the_list_are_not_compared_by_text() -> None:
-    from uiprobe.guards import changed_by_wheel, container_key, scroll_container
+    from uicrawl.guards import changed_by_wheel, container_key, scroll_container
 
     before = list_screen(["a", "b"], row_flags=())
     after = list_screen(["c", "d"], row_flags=())
@@ -1611,7 +1611,7 @@ def test_two_identical_rows_scrolling_down_to_one_are_no_change() -> None:
 
 
 def test_identical_rows_of_unknown_list_are_paired_only_when_as_many() -> None:
-    from uiprobe.guards import changed_by_wheel
+    from uicrawl.guards import changed_by_wheel
 
     two = list_screen([], extras=switches("10"))
     one = list_screen([], extras=switches("0"))
@@ -1798,7 +1798,7 @@ PLAIN = (
 
 
 def test_the_allow_lists_are_fixed_constants_of_exact_names() -> None:
-    from uiprobe.guards import SCROLL_CONTAINER_CLASSES, SCROLL_POINT_CLASSES
+    from uicrawl.guards import SCROLL_CONTAINER_CLASSES, SCROLL_POINT_CLASSES
 
     assert frozenset(CONTAINERS) == SCROLL_CONTAINER_CLASSES
     assert frozenset(PLAIN) == SCROLL_POINT_CLASSES
@@ -1921,7 +1921,7 @@ def test_a_deny_word_only_in_a_resource_id_does_not_count() -> None:
 
 
 def test_an_irreversibility_phrase_in_a_label_at_the_point_refuses_it() -> None:
-    from uiprobe.guards import IRREVERSIBLE_PHRASES
+    from uicrawl.guards import IRREVERSIBLE_PHRASES
 
     phrase = IRREVERSIBLE_PHRASES[0]
     screen = list_screen([], extras=(label_at_point(text=phrase),))
@@ -2479,7 +2479,7 @@ def settings_screen(name):
     """A saved emulator screen of Settings (a RecyclerView in the ScrollView that
     is the page); the dump file keeps no per-element package, so every element
     gets the screen's, as a live dump has it."""
-    from uiprobe.crawl_tree import _parse_screen
+    from uicrawl.crawl_tree import _parse_screen
 
     screen, package, _activity = _parse_screen(
         json.loads((DATA / name).read_text(encoding="utf-8"))
@@ -2748,7 +2748,7 @@ def test_a_round_corner_view_of_another_package_refuses_the_point() -> None:
 
 
 def test_a_round_corner_view_the_judge_refused_refuses_the_point() -> None:
-    from uiprobe.guards.scroll import _allowed
+    from uicrawl.guards.scroll import _allowed
 
     screen = samsung_page(decoration())
     container = scroll_container(screen)

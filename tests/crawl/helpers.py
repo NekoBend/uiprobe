@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, fields
 from datetime import UTC, datetime
 
-from uiprobe.crawl import (
+from uicrawl.crawl import (
     Action,
     Back,
     CrawlEngine,
@@ -18,7 +18,7 @@ from uiprobe.crawl import (
     Tap,
     fingerprint_of,
 )
-from uiprobe.guards import Policy, judge
+from uicrawl.guards import Policy, judge
 from uiprobe.model import Bounds, Element, Screen
 
 PKG = "com.example.shop"

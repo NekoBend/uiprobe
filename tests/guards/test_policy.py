@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 
 from tests.guards.helpers import decision, el, reasons, run
-from uiprobe import guards
-from uiprobe.guards import (
+from uicrawl import guards
+from uicrawl.guards import (
     CONFIRM_WORDS,
     DEFAULT_DENY_WORDS,
     Detail,

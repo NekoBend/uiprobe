@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 
 from tests.guards.helpers import PKG, decision, el, reasons, run
-from uiprobe import guards, settings
-from uiprobe.guards import (
+from uicrawl import guards, settings
+from uicrawl.guards import (
     DEFAULT_DENY_WORDS,
     Policy,
     deny_word_in,

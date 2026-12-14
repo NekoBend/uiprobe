@@ -12,6 +12,8 @@ import pytest
 
 from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT
 from tests.fake_device import FakeAndroid
+from uicrawl.crawl_driver import Progress
+from uicrawl.settings import SETTINGS_FILE, render_default_settings
 from uiprobe import cli
 from uiprobe.cli import crawl_press
 from uiprobe.cli.crawl_press import (
@@ -20,8 +22,6 @@ from uiprobe.cli.crawl_press import (
     _progress_text,
     _ProgressPrinter,
 )
-from uiprobe.crawl_driver import Progress
-from uiprobe.settings import SETTINGS_FILE, render_default_settings
 
 if TYPE_CHECKING:
     from pathlib import Path

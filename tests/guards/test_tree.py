@@ -25,15 +25,15 @@ from tests.guards.helpers import (
     root,
     run,
 )
-from uiprobe import guards
-from uiprobe.errors import ElementNotVisibleError
-from uiprobe.guards import (
+from uicrawl import guards
+from uicrawl.guards import (
     DEFAULT_DENY_WORDS,
     REASONS,
     Policy,
     judge,
     word_matches,
 )
+from uiprobe.errors import ElementNotVisibleError
 
 if TYPE_CHECKING:
     from uiprobe.model import Element, Screen

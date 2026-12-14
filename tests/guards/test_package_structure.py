@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from uiprobe import guards
+from uicrawl import guards
 
 GUARDS_DIR = Path(guards.__file__).parent
 
@@ -36,14 +36,14 @@ def test_guards_imports_only_allowed_modules(path: Path) -> None:
         "unicodedata",
         "uiprobe.model",
         "uiprobe.scrollgeom",
-        "uiprobe.guards.constants",
-        "uiprobe.guards.judge",
-        "uiprobe.guards.matching",
-        "uiprobe.guards.policy",
-        "uiprobe.guards.scroll",
-        "uiprobe.guards.switchrows",
-        "uiprobe.guards.tree",
-        "uiprobe.guards.words",
+        "uicrawl.guards.constants",
+        "uicrawl.guards.judge",
+        "uicrawl.guards.matching",
+        "uicrawl.guards.policy",
+        "uicrawl.guards.scroll",
+        "uicrawl.guards.switchrows",
+        "uicrawl.guards.tree",
+        "uicrawl.guards.words",
     }
     tree = ast.parse(path.read_text(encoding="utf-8"))
     imported: set[str] = set()
@@ -77,7 +77,7 @@ def test_every_annotation_in_the_guards_package_resolves() -> None:
     # a test may supply them, nothing else may be missing at run time.
     from collections.abc import Callable, Iterable, Sequence
 
-    from uiprobe.guards.policy import Judgement
+    from uicrawl.guards.policy import Judgement
     from uiprobe.model import Bounds, Element, Screen
 
     extra = {
@@ -100,7 +100,7 @@ def test_every_annotation_in_the_guards_package_resolves() -> None:
         "tree",
         "words",
     ):
-        module = importlib.import_module(f"uiprobe.guards.{name}")
+        module = importlib.import_module(f"uicrawl.guards.{name}")
         for value in vars(module).values():
             if getattr(value, "__module__", None) != module.__name__:
                 continue

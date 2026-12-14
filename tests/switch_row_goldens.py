@@ -13,12 +13,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from tests.switch_row_screens import page
-from uiprobe.crawl import CrawlEngine, Limits, Observation, Stop, Tap
-from uiprobe.crawl_tree import _parse_screen
-from uiprobe.guards import judge
+from uicrawl.crawl import CrawlEngine, Limits, Observation, Stop, Tap
+from uicrawl.crawl_tree import _parse_screen
+from uicrawl.guards import judge
 
 if TYPE_CHECKING:
-    from uiprobe.guards import Policy
+    from uicrawl.guards import Policy
     from uiprobe.model import Screen
 
 DATA = Path(__file__).parent / "data"

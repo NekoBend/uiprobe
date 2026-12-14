@@ -948,9 +948,9 @@ def test_every_annotation_in_the_cli_package_resolves():
     # a test may supply them, nothing else may be missing at run time.
     from collections.abc import Callable, Sequence
 
+    from uicrawl.crawl_preview import Preview
+    from uicrawl.guards import Decision, Detail
     from uiprobe.adb import DeviceInfo
-    from uiprobe.crawl_preview import Preview
-    from uiprobe.guards import Decision, Detail
     from uiprobe.inputwindows import InputWindow
     from uiprobe.model import Element, Screen
     from uiprobe.packageuid import PackageUid

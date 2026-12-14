@@ -9,8 +9,8 @@ import pytest
 
 from tests.crawl_driver.helpers import BACK_POLICY, SHOP, STOP_REASONS, TRANSPORT, run
 from tests.repin.helpers import listing, pinned
-from uiprobe.crawl_driver import STOP_ERROR, STOP_NOT_SENT
-from uiprobe.crawl_driver.person import NOT_STARTED, needs_person
+from uicrawl.crawl_driver import STOP_ERROR, STOP_NOT_SENT
+from uicrawl.crawl_driver.person import NOT_STARTED, needs_person
 from uiprobe.device import Device
 from uiprobe.errors import DumpError
 

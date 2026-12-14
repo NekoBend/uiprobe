@@ -11,16 +11,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 
-from uiprobe.also_target import AlsoTargetError, check_also_target
-from uiprobe.cli.output import _emit, _printable
-from uiprobe.cli.parser import _GuidedUsageError, _press_only, _UsageError
-from uiprobe.crawl_preview import check_package
-from uiprobe.device import Device  # noqa: TC001 (a runtime import in the former cli.py)
-from uiprobe.errors import UiprobeError
-from uiprobe.guards import REASONS, Policy
-from uiprobe.pngfile import check_new_path, depends_on_a_drive_folder
-from uiprobe.runlog import RunFolderError, _check_folder, _new_folder
-from uiprobe.settings import (
+from uicrawl.also_target import AlsoTargetError, check_also_target
+from uicrawl.crawl_preview import check_package
+from uicrawl.guards import REASONS, Policy
+from uicrawl.runlog import RunFolderError, _check_folder, _new_folder
+from uicrawl.settings import (
     SETTINGS_FILE,
     Settings,
     SettingsError,
@@ -30,12 +25,17 @@ from uiprobe.settings import (
     load_settings,
     policy_from_settings,
 )
+from uiprobe.cli.output import _emit, _printable
+from uiprobe.cli.parser import _GuidedUsageError, _press_only, _UsageError
+from uiprobe.device import Device  # noqa: TC001 (a runtime import in the former cli.py)
+from uiprobe.errors import UiprobeError
+from uiprobe.pngfile import check_new_path, depends_on_a_drive_folder
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from uiprobe.crawl_preview import Preview
-    from uiprobe.guards import Decision, Detail
+    from uicrawl.crawl_preview import Preview
+    from uicrawl.guards import Decision, Detail
     from uiprobe.model import Screen
 
 

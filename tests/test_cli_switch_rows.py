@@ -12,12 +12,12 @@ import pytest
 
 from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT
 from tests.fake_device import FakeAndroid
+from uicrawl.crawl import RowPartResult
+from uicrawl.crawl_driver import CrawlResult
+from uicrawl.guards import Policy
+from uicrawl.settings import SETTINGS_FILE, render_default_settings
 from uiprobe import cli
 from uiprobe.cli import crawl_press
-from uiprobe.crawl import RowPartResult
-from uiprobe.crawl_driver import CrawlResult
-from uiprobe.guards import Policy
-from uiprobe.settings import SETTINGS_FILE, render_default_settings
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer

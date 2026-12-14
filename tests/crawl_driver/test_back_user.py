@@ -13,9 +13,9 @@ from tests.crawl_driver.helpers import (
     _not_sent_reason,
     lines,
 )
-from uiprobe.crawl import Back
+from uicrawl.crawl import Back
+from uicrawl.guards import Policy
 from uiprobe.errors import AdbError
-from uiprobe.guards import Policy
 from uiprobe.packageuid import PackageUid
 
 

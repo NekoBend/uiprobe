@@ -19,7 +19,7 @@ from tests.test_tree import (
     run_tree,
 )
 from tests.test_tree_scroll import LEAF, scroll
-from uiprobe.crawl_tree import read_tree
+from uicrawl.crawl_tree import read_tree
 
 
 def listing(spec, *, toolbar=False, footer=False, buttons=0, activity=".Groups"):
@@ -602,7 +602,7 @@ def test_a_short_first_read_does_not_disable_grouping(tmp_path):
 
 
 def _long_screen(count):
-    from uiprobe.crawl_tree import Row, RunTree, ScreenNode
+    from uicrawl.crawl_tree import Row, RunTree, ScreenNode
 
     rows = [
         Row(

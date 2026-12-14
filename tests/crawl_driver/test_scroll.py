@@ -27,16 +27,17 @@ from tests.fake_device import (
     assert_no_text_input,
     assert_only_back_keys,
 )
-from uiprobe import crawl_run, crawl_tree
-from uiprobe.crawl import CrawlEngine, Limits, Scroll
-from uiprobe.crawl_tree import read_tree
+from uicrawl import crawl_tree
+from uicrawl.crawl import CrawlEngine, Limits, Scroll
+from uicrawl.crawl_tree import read_tree
+from uicrawl.guards import Policy
+from uiprobe import crawl_run
 from uiprobe.device import (
     PIN_NOT_PROVEN,
     SEND_STOPPED,
     Device,
 )
 from uiprobe.errors import DeviceNotFoundError
-from uiprobe.guards import Policy
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -416,7 +417,7 @@ def test_the_scroll_goes_when_the_window_at_the_point_is_the_focused_one(
 def test_a_scroll_is_refused_when_the_focused_title_cannot_be_matched(
     tmp_path, device, android, clock, monkeypatch
 ):
-    from uiprobe.crawl_driver import gate
+    from uicrawl.crawl_driver import gate
 
     original = gate._GateMixin.focused_window_only
 

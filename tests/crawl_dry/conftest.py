@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests.fake_device import FakeAndroid
-from uiprobe.settings import (
+from uicrawl.settings import (
     SETTINGS_FILE,
     write_default_settings,
 )

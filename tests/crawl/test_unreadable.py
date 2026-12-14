@@ -23,7 +23,7 @@ from tests.crawl.helpers import (
     press,
     started,
 )
-from uiprobe.crawl import (
+from uicrawl.crawl import (
     DUMP_FAILED_REPEATEDLY,
     MAX_RELAUNCHES,
     RELAUNCH_LIMIT,
@@ -34,7 +34,7 @@ from uiprobe.crawl import (
     Stop,
     Tap,
 )
-from uiprobe.guards import Policy
+from uicrawl.guards import Policy
 
 STOP = Policy()
 RELAUNCH = Policy(on_unreadable_screen="relaunch")

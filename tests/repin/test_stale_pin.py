@@ -15,9 +15,9 @@ from tests.crawl_driver.helpers import (
     run,
 )
 from tests.fake_adb_server import Reset
-from uiprobe import crawl_driver
-from uiprobe.crawl import Limits
-from uiprobe.crawl_driver import driver as driver_module
+from uicrawl import crawl_driver
+from uicrawl.crawl import Limits
+from uicrawl.crawl_driver import driver as driver_module
 from uiprobe.device import (
     IDENTITY_COMMAND,
     MAX_RECONNECTS,

@@ -1,5 +1,7 @@
 # Crawling an app
 
+`uicrawl crawl` runs this same command, with the same options, output and exit codes; the `uicrawl` program also has `init` and `tree`.
+
 `uiprobe crawl PACKAGE` shows what a crawl of the app `PACKAGE` would press on the screen that is showing now, and for every clickable element it would not press, why not. The preview is the default: it presses nothing. The older form `uiprobe crawl PACKAGE --dry-run` still works and always means the preview. `uiprobe crawl PACKAGE --press --out DIR` crawls for real: see [Pressing crawl](#pressing-crawl---press). A crawl presses when `--press` is given, or when the settings file says `press = true` and `--dry-run` is not given; `--dry-run` always previews. Every pressing run, by `--press` or by `press = true`, takes its run folder from `--out DIR` when given (counted from the current folder); else it makes a new folder inside the folder that the settings file's `runs_dir` names (see [Settings file](settings.md)); else it stops with a usage error (exit 2) before the adb server is contacted that asks for `--out`, in the style of the missing-settings-file message (with `--json` the lines are the one `message`, separated by newlines, and there are no `details`):
 
 ```

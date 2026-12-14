@@ -19,7 +19,7 @@ from tests.guards.helpers import (
     reasons,
     run,
 )
-from uiprobe.guards import (
+from uicrawl.guards import (
     Policy,
     judge,
     word_matches,

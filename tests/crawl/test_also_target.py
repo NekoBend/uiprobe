@@ -20,8 +20,8 @@ from tests.crawl.helpers import (
     seen,
     started,
 )
-from uiprobe.crawl import Back, Limits, Relaunch, Stop, Tap
-from uiprobe.guards import Policy
+from uicrawl.crawl import Back, Limits, Relaunch, Stop, Tap
+from uicrawl.guards import Policy
 
 P = "com.example.helper"
 LISTED = Policy(also_target=(P,))

@@ -1,4 +1,4 @@
-"""The row-part rule of `uiprobe.guards.switchrows`: which rows it recognises
+"""The row-part rule of `uicrawl.guards.switchrows`: which rows it recognises
 (two fixed shapes), where it puts the press point, and that it changes nothing
 when the setting is off.
 
@@ -22,7 +22,7 @@ from tests.switch_row_screens import (
     s26_connections,
     scrolled_up,
 )
-from uiprobe.guards import Policy, judge
+from uicrawl.guards import Policy, judge
 from uiprobe.model import Bounds
 
 ON = Policy(press_row_part_of_switch_rows=True)

@@ -6,7 +6,7 @@ from dataclasses import replace
 
 from tests.guards.test_switch_rows import ON, decision, with_elements
 from tests.switch_row_screens import PKG, clone, edited, page
-from uiprobe.guards import Policy, judge, scroll_target
+from uicrawl.guards import Policy, judge, scroll_target
 
 
 def overlay(screen, **changes):

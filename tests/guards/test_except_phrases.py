@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 
 from tests.guards.helpers import BUTTON, PKG, decision, el, make_screen, root, run
-from uiprobe.crawl_tree import _rows_of
-from uiprobe.guards import PERMISSION_PACKAGES, Policy, judge, scroll_target
+from uicrawl.crawl_tree import _rows_of
+from uicrawl.guards import PERMISSION_PACKAGES, Policy, judge, scroll_target
 from uiprobe.model import Bounds
 
 QUICK = Policy(except_phrases=("Quick Share",))
@@ -550,7 +550,7 @@ def share_rows(count):
 
 
 def test_up_to_eight_candidates_cost_eight_more_judgements(monkeypatch) -> None:
-    from uiprobe.guards.judge import _Judge
+    from uicrawl.guards.judge import _Judge
 
     calls = []
     original = _Judge._summarize
@@ -572,7 +572,7 @@ def test_up_to_eight_candidates_cost_eight_more_judgements(monkeypatch) -> None:
 
 
 def test_more_than_eight_candidates_get_no_phrase(monkeypatch) -> None:
-    from uiprobe.guards.judge import _Judge
+    from uicrawl.guards.judge import _Judge
 
     calls = []
     original = _Judge._summarize
@@ -920,7 +920,7 @@ def test_a_title_drawn_outside_its_row_gets_no_phrase() -> None:
 
 
 def test_the_scan_stops_at_the_ninth_candidate(monkeypatch) -> None:
-    from uiprobe.guards.judge import _Judge
+    from uicrawl.guards.judge import _Judge
 
     calls = []
     original = _Judge.phrase_geometry
@@ -1004,7 +1004,7 @@ def test_the_decoration_owner_must_be_a_package_name(owner, ok) -> None:
 def test_at_most_sixteen_named_rows_are_examined(monkeypatch) -> None:
     import importlib
 
-    judge_module = importlib.import_module("uiprobe.guards.judge")
+    judge_module = importlib.import_module("uicrawl.guards.judge")
 
     calls = []
     original = judge_module.elements_at

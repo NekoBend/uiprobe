@@ -646,8 +646,8 @@ SECOND_DISPLAY = (
 @pytest.mark.parametrize("check", [True, False], ids=["checked", "unchecked"])
 def test_a_crawl_on_two_displays_needs_the_tap_window_check(tmp_path, fake_adb, check):
     from tests.crawl_driver.helpers import SCREENS, TRANSPORT, Clock, lines, run
-    from uiprobe.crawl import Limits
-    from uiprobe.guards import Policy
+    from uicrawl.crawl import Limits
+    from uicrawl.guards import Policy
 
     android = FakeAndroid(
         fake_adb, SERIAL, SCREENS, start="home", transport_id=TRANSPORT, api=36
@@ -789,7 +789,7 @@ def gate_run(tmp_path, fake_adb, extra: str):
     """A crawl run with the tap window check off, after its launch and first
     observation; `extra` is added to the fake's `dumpsys window`."""
     from tests.crawl_driver.helpers import SCREENS, TRANSPORT, Clock, _gate_run
-    from uiprobe.guards import Policy
+    from uicrawl.guards import Policy
 
     android = FakeAndroid(
         fake_adb, SERIAL, SCREENS, start="home", transport_id=TRANSPORT, api=36
@@ -820,7 +820,7 @@ CAUSE = {"cause": "several_displays_need_tap_window_check"}
 
 @pytest.mark.parametrize("kind", ["tap", "back"])
 def test_the_gate_refuses_unchecked_input_on_two_displays(tmp_path, fake_adb, kind):
-    from uiprobe.crawl import Back, Tap
+    from uicrawl.crawl import Back, Tap
 
     android, _, driver, engine, observation = gate_run(
         tmp_path, fake_adb, SECOND_DISPLAY
@@ -835,7 +835,7 @@ def test_the_gate_refuses_unchecked_input_on_two_displays(tmp_path, fake_adb, ki
 
 
 def test_a_relaunch_is_sent_and_a_back_after_it_is_not(tmp_path, fake_adb):
-    from uiprobe.crawl import Back, Relaunch
+    from uicrawl.crawl import Back, Relaunch
 
     android, _, driver, _, observation = gate_run(tmp_path, fake_adb, SECOND_DISPLAY)
     stopped = list(android.stopped)
@@ -851,7 +851,7 @@ def test_a_relaunch_is_sent_and_a_back_after_it_is_not(tmp_path, fake_adb):
 
 
 def test_displays_seen_in_the_observation_stay_seen_in_the_gate(tmp_path, fake_adb):
-    from uiprobe.crawl import Back
+    from uicrawl.crawl import Back
 
     android, _, driver, _, observation = gate_run(tmp_path, fake_adb, SECOND_DISPLAY)
     android.extra_dumpsys["window"] = ""  # the gate's reads show one display
@@ -862,7 +862,7 @@ def test_displays_seen_in_the_observation_stay_seen_in_the_gate(tmp_path, fake_a
 
 
 def test_the_cause_comes_before_the_other_reasons(tmp_path, fake_adb, monkeypatch):
-    from uiprobe.crawl import Back
+    from uicrawl.crawl import Back
 
     android, device, driver, _, observation = gate_run(
         tmp_path, fake_adb, SECOND_DISPLAY
@@ -876,7 +876,7 @@ def test_the_cause_comes_before_the_other_reasons(tmp_path, fake_adb, monkeypatc
 
 
 def test_one_display_with_the_check_off_sends_the_back(tmp_path, fake_adb):
-    from uiprobe.crawl import Back
+    from uicrawl.crawl import Back
 
     android, _, driver, _, observation = gate_run(tmp_path, fake_adb, "")
     driver.send(Back(), observation)
@@ -888,8 +888,8 @@ def test_a_caller_clock_that_first_shows_two_displays_sends_nothing(tmp_path, fa
     # them, reads the foreground on a dump that now shows two. uiprobe's own
     # check after the final comparison refuses the BACK.
     from tests.crawl_driver.helpers import SCREENS, TRANSPORT, Clock, _gate_run
-    from uiprobe.crawl import Back
-    from uiprobe.guards import Policy
+    from uicrawl.crawl import Back
+    from uicrawl.guards import Policy
 
     android = FakeAndroid(
         fake_adb, SERIAL, SCREENS, start="home", transport_id=TRANSPORT, api=36
@@ -924,8 +924,8 @@ def test_a_caller_clock_that_first_shows_two_displays_sends_nothing(tmp_path, fa
 def test_the_last_check_is_not_caller_code(tmp_path, fake_adb, monkeypatch):
     # The check after the final comparison calls uiprobe's own function, not
     # a method a Device subclass could replace.
-    from uiprobe import crawl_driver
-    from uiprobe.crawl import Back
+    from uicrawl import crawl_driver
+    from uicrawl.crawl import Back
 
     # The module that holds the gate, and the reader it calls.
     gate_module = sys.modules[crawl_driver._Run.gate.__module__]
@@ -954,8 +954,8 @@ def test_the_last_check_is_not_caller_code(tmp_path, fake_adb, monkeypatch):
 
 def test_a_new_run_starts_without_the_displays_seen(tmp_path, fake_adb):
     from tests.crawl_driver.helpers import SCREENS, TRANSPORT, Clock, run
-    from uiprobe.crawl import Limits
-    from uiprobe.guards import Policy
+    from uicrawl.crawl import Limits
+    from uicrawl.guards import Policy
 
     android = FakeAndroid(
         fake_adb, SERIAL, SCREENS, start="home", transport_id=TRANSPORT, api=36

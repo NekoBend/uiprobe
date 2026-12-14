@@ -7,8 +7,8 @@ from dataclasses import replace
 import pytest
 
 from tests.guards.helpers import PKG, decision, el, reasons, run
-from uiprobe.guards import Policy
-from uiprobe.guards.constants import CONFIRM_WORDS
+from uicrawl.guards import Policy
+from uicrawl.guards.constants import CONFIRM_WORDS
 
 POSITIVE = "android:id/button1"
 NEGATIVE = "android:id/button2"
@@ -176,7 +176,7 @@ def test_the_positive_id_is_button1_under_android_or_the_screen_package(
 
 
 def test_the_new_words_are_dialog_only_in_the_policy_and_the_constant() -> None:
-    from uiprobe.guards.constants import DIALOG_ONLY_CONFIRM_WORDS
+    from uicrawl.guards.constants import DIALOG_ONLY_CONFIRM_WORDS
 
     assert DIALOG_ONLY_CONFIRM_WORDS == NEW_WORDS
 

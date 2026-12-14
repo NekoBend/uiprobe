@@ -10,8 +10,8 @@ from dataclasses import replace
 import pytest
 
 from tests.guards.helpers import el, reasons, run
-from uiprobe.guards import Policy
-from uiprobe.guards.constants import CONFIRM_WORDS, DIALOG_ONLY_EXACT_LABELS
+from uicrawl.guards import Policy
+from uicrawl.guards.constants import CONFIRM_WORDS, DIALOG_ONLY_EXACT_LABELS
 
 DIALOG = (20, 200, 300, 440)
 PLAIN = (0, 0, 320, 640)

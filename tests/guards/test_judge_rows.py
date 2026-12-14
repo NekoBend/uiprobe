@@ -19,7 +19,7 @@ from tests.guards.helpers import (
     run,
     t_mobile_row,
 )
-from uiprobe.guards import (
+from uicrawl.guards import (
     REASONS,
     Policy,
     edge_areas,

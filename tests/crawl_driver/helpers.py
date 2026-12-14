@@ -17,16 +17,16 @@ from tests.fake_device import (
     El,
     Screen,
 )
-from uiprobe import crawl_driver
-from uiprobe.crawl import (
+from uicrawl import crawl_driver
+from uicrawl.crawl import (
     CrawlEngine,
     Limits,
     Observation,
 )
-from uiprobe.crawl_driver import CrawlResult, crawl
+from uicrawl.crawl_driver import CrawlResult, crawl
+from uicrawl.guards import Policy
+from uicrawl.runlog import RunWriter
 from uiprobe.device import Device, FocusedWindow
-from uiprobe.guards import Policy
-from uiprobe.runlog import RunWriter
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     import pytest
 
     from tests.fake_adb_server import FakeAdbServer
-    from uiprobe.crawl_driver import Progress
+    from uicrawl.crawl_driver import Progress
 
 
 SERIAL = "emulator-5554"

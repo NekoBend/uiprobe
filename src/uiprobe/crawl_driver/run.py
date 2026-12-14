@@ -1,12 +1,11 @@
-"""`_Run`: one crawl, assembled from the mixins that hold its methods."""
+"""Re-exports from `uicrawl.crawl_driver.run` for now."""
 
-from __future__ import annotations
-
-from uiprobe.crawl_driver.gate import _GateMixin
-from uiprobe.crawl_driver.loop import _LoopMixin
-from uiprobe.crawl_driver.observe import _ObserveMixin
-from uiprobe.crawl_driver.send import _SendMixin
-
-
-class _Run(_GateMixin, _SendMixin, _ObserveMixin, _LoopMixin):
-    """The state of one crawl: the engine, the writer and what is still open."""
+# ruff: noqa: I001 (generated list of names, sorted)
+from uicrawl.crawl_driver.run import (
+    _GateMixin as _GateMixin,
+    _LoopMixin as _LoopMixin,
+    _ObserveMixin as _ObserveMixin,
+    _Run as _Run,
+    _SendMixin as _SendMixin,
+    annotations as annotations,
+)

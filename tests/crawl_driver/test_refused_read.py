@@ -26,8 +26,8 @@ from tests.crawl_driver.helpers import (
     run,
 )
 from tests.fake_device import El, FakeAndroid, Screen
-from uiprobe.crawl_tree import GATE_WARNING, read_tree, tree_to_dict
-from uiprobe.runlog import RunWriter
+from uicrawl.crawl_tree import GATE_WARNING, read_tree, tree_to_dict
+from uicrawl.runlog import RunWriter
 
 if TYPE_CHECKING:
     from pathlib import Path

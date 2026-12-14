@@ -23,8 +23,8 @@ from tests.crawl.helpers import (
     small_graph,
     started,
 )
-from uiprobe import crawl
-from uiprobe.crawl import (
+from uicrawl import crawl
+from uicrawl.crawl import (
     Back,
     Launch,
     Limits,
