@@ -4,6 +4,7 @@ A private module: no name here is part of the public API. It holds what
 every program does the same way, so that each program's own module holds only
 its parser, its handlers and what it does beyond these rules:
 
+* the exit status of every error code (`EXIT_CODES`);
 * the output: printing (`_emit`, `_flush`), the ``uiprobe.error/1`` object
   and the error line (`_fail`, `_report`), and a closed output pipe;
 * the usage errors and the parser that raises them instead of exiting
@@ -31,7 +32,7 @@ import os
 import stat
 import sys
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NoReturn, Protocol, TextIO, override
+from typing import TYPE_CHECKING, Final, NoReturn, Protocol, TextIO, override
 
 from uiprobe import __version__
 from uiprobe._json import dumps
@@ -45,6 +46,33 @@ from uiprobe.errors import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
+
+
+# The exit status of every error code, as docs/output.md lists them (0 is
+# success and has no code). For now each error class also carries its own
+# `exit_code`, which the command lines still use, and `to_dict()`;
+# tests/test_exit_codes.py checks that this table and the classes agree.
+EXIT_CODES: Final[dict[str, int]] = {
+    "internal_error": 1,
+    "file_error": 1,
+    "run_folder_error": 1,
+    "usage_error": 2,
+    "adb_server_unavailable": 3,
+    "device_not_found": 4,
+    "multiple_devices": 4,
+    "device_offline": 5,
+    "device_unauthorized": 5,
+    "adb_error": 10,
+    "dump_failed": 11,
+    "element_not_found": 12,
+    "element_not_visible": 12,
+    "multiple_elements": 13,
+    "input_failed": 14,
+    "launch_failed": 15,
+    "screenshot_failed": 16,
+    "not_emulator": 17,
+    "interrupted": 130,
+}
 
 
 # --- Output -----------------------------------------------------------------
