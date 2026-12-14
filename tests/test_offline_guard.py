@@ -60,9 +60,9 @@ well when ``y`` is a submodule. Add a regression vector to
 `test_file_changes_are_found` or `test_a_never_approved_import_is_flagged`.
 
 How to allow a call site: add an entry to ALLOWED_CALLS, keyed by the path
-relative to src/uiprobe (`cli/__init__.py`, `sub/cli.py`), holding the call exactly as
-`ast.unparse` prints it (so quotes, spacing and argument order must match;
-an alias, an extra argument or other flags no longer match). The entry
+relative to src (`uiprobe/cli/__init__.py`, `uicrawl/runlog.py`), holding the
+call exactly as `ast.unparse` prints it (so quotes, spacing and argument
+order must match; an alias, an extra argument or other flags no longer match). The entry
 exempts only that call's function reference; its arguments are checked as
 usual. An entry covers exactly one call site: a second identical call is
 flagged, and `test_each_allowed_call_has_exactly_one_site` fails.
@@ -143,25 +143,18 @@ def source_id(path):
 
 
 def allowlist_key(path):
-    """Return the key of `path` in ALLOWED_CALLS (the other packages have none)."""
-    if path.is_relative_to(ADBWIRE_DIR):
-        return "adbwire/" + path.relative_to(ADBWIRE_DIR).as_posix()
-    if path.is_relative_to(ADBGUEST_DIR):
-        return "adbguest/" + path.relative_to(ADBGUEST_DIR).as_posix()
-    if path.is_relative_to(STATESET_DIR):
-        return "stateset/" + path.relative_to(STATESET_DIR).as_posix()
-    if path.is_relative_to(UIDRIVE_DIR):
-        return "uidrive/" + path.relative_to(UIDRIVE_DIR).as_posix()
-    if path.is_relative_to(UICRAWL_DIR):
-        return "uicrawl/" + path.relative_to(UICRAWL_DIR).as_posix()
-    return path.relative_to(SOURCE_DIR).as_posix()
+    """Return the key of `path` in ALLOWED_CALLS: its path under src.
+
+    Every package is keyed the same way (``uiprobe/cli/__init__.py``,
+    ``uicrawl/runlog.py``), so a file of one package cannot take the
+    allowance of a file of the same name in another, or in a folder below it.
+    """
+    return path.relative_to(ROOT / "src").as_posix()
 
 
 def key_path(key):
     """Return the file that the key `key` of ALLOWED_CALLS names."""
-    if key.startswith("uicrawl/"):
-        return UICRAWL_DIR / key.removeprefix("uicrawl/")
-    return SOURCE_DIR / key
+    return ROOT / "src" / key
 
 
 # A module is forbidden when its dotted name equals an entry or lies under it.
@@ -450,19 +443,21 @@ PNGFILE_CALLS = (RUNLOG_OPEN_BINARY, RUNLOG_WRITE)
 # The page of `tree --html`: one create-only text open and the one write after it.
 HTMLFILE_CALLS = (RUNLOG_OPEN_TEXT, RUNLOG_WRITE)
 
-# The permitted call sites: file name in src/uiprobe -> calls as `ast.unparse`
+# The permitted call sites: path under src -> calls as `ast.unparse`
 # prints them. Each has a reason; keep the list short.
 ALLOWED_CALLS: dict[str, frozenset[str]] = {
     # Discard output after a broken pipe: only the null device, write-only.
-    "cli/__init__.py": frozenset({"os.open(os.devnull, os.O_WRONLY)"}),
+    "uiprobe/cli/__init__.py": frozenset({"os.open(os.devnull, os.O_WRONLY)"}),
     # Not files: `datetime.replace` and `bytes.replace`.
-    "device/reads.py": frozenset(
+    "uiprobe/device/reads.py": frozenset(
         {"datetime.now(UTC).astimezone().replace(microsecond=0)"}
     ),
     # Not files: `bytes.replace`, and `getattr(element, field)` in `find`, which
     # reads the text, resource_id or content_desc attribute of a UI element
     # (`field` is one of those three literals, never a file name).
-    "model.py": frozenset({"raw.replace(b'\\x00', b'')", "getattr(element, field)"}),
+    "uiprobe/model.py": frozenset(
+        {"raw.replace(b'\\x00', b'')", "getattr(element, field)"}
+    ),
     # Settings file. (1) Creates the file for `uiprobe init`: mode "x" fails
     # when the path exists, so an existing file is never opened for writing.
     # (2) The one read-only open of the reader: its flags are the constant
@@ -481,7 +476,7 @@ ALLOWED_CALLS: dict[str, frozenset[str]] = {
     # The screenshot writer creates one new file and writes the image into it:
     # mode 'xb' fails when anything is at the path, a link and a folder
     # included. It makes no folder and opens no text file.
-    "pngfile.py": frozenset(PNGFILE_CALLS),
+    "uiprobe/pngfile.py": frozenset(PNGFILE_CALLS),
     # The page writer of `uiprobe tree --html` creates one new text file and
     # writes the page into it: mode 'x' fails when anything is at the path, a
     # link included. It makes no folder and opens no binary file.
@@ -706,6 +701,29 @@ def test_sources_only_create_new_files(path):
     key = allowlist_key(path)
     lines = file_changes(path.read_text(encoding="utf-8"), key)
     assert not lines, f"{path.name} can open or change files at lines {lines}"
+
+
+def test_every_allowlist_key_names_one_existing_file():
+    """Keys are paths under src, so none can stand for two files."""
+    assert len(set(ALLOWED_CALLS)) == len(ALLOWED_CALLS)
+    for key in ALLOWED_CALLS:
+        assert key_path(key).is_file(), key
+        assert key == allowlist_key(key_path(key))
+    keys = [allowlist_key(path) for path in SOURCES]
+    assert len(set(keys)) == len(keys)
+
+
+def test_an_allowance_does_not_reach_a_file_of_the_same_name_elsewhere():
+    call = "os.mkdir(path, 448)"
+    source = f"import os\n\n\ndef f(path):\n    {call}\n"
+    assert not file_changes(source, "uicrawl/runlog.py")
+    for other in (
+        "uiprobe/uicrawl/runlog.py",
+        "uicrawl/sub/runlog.py",
+        "uiprobe/runlog.py",
+        "uidrive/runlog.py",
+    ):
+        assert file_changes(source, other), other
 
 
 def test_allowed_calls_are_used():
@@ -1096,7 +1114,7 @@ DEVNULL_VARIANTS = [
 
 
 @pytest.mark.parametrize("source", DEVNULL_VARIANTS)
-@pytest.mark.parametrize("filename", ["cli/__init__.py", "other.py"])
+@pytest.mark.parametrize("filename", ["uiprobe/cli/__init__.py", "other.py"])
 def test_a_changed_devnull_call_is_flagged_in_every_file(source, filename):
     assert file_changes(source, filename)
 
@@ -1109,18 +1127,18 @@ def test_a_changed_devnull_call_is_flagged_in_every_file(source, filename):
     ],
 )
 def test_the_allowed_call_is_accepted_only_in_its_file(source):
-    assert not file_changes(source, "cli/__init__.py")
-    assert file_changes(source, "device/reads.py")
-    assert file_changes(source, "cli/commands.py")  # the key is the whole path
+    assert not file_changes(source, "uiprobe/cli/__init__.py")
+    assert file_changes(source, "uiprobe/device/reads.py")
+    assert file_changes(source, "uiprobe/cli/commands.py")  # the key is the whole path
     assert file_changes(source, "sub/cli/__init__.py")
     assert file_changes(source)
 
 
 def test_an_allowed_call_still_has_its_arguments_checked():
     source = "import os\nos.open(os.devnull, os.O_WRONLY)\nopen('x', 'w')"
-    assert file_changes(source, "cli/__init__.py") == [3]
+    assert file_changes(source, "uiprobe/cli/__init__.py") == [3]
     nested = "import os\nos.open(os.devnull, os.O_WRONLY or os.remove('x'))"
-    assert file_changes(nested, "cli/__init__.py") == [2]
+    assert file_changes(nested, "uiprobe/cli/__init__.py") == [2]
 
 
 # The settings file's create-only open, with anything different.
@@ -1578,7 +1596,7 @@ def test_the_read_only_open_is_accepted_only_in_settings():
     source = f"import os\n{READ_ONLY_OPEN}"
     assert not file_changes(source, "uicrawl/settings.py")
     assert file_changes(source, "cli.py")
-    assert file_changes(source, "device/reads.py")
+    assert file_changes(source, "uiprobe/device/reads.py")
     assert file_changes(source, "sub/settings.py")
     assert file_changes(source)
 
@@ -1854,8 +1872,8 @@ RUNLOG_CALL_FILES = {
         "uicrawl/settings.py",
         "uicrawl/htmlfile.py",
     },
-    RUNLOG_OPEN_BINARY: {"uicrawl/runlog.py", "pngfile.py"},
-    RUNLOG_WRITE: {"uicrawl/runlog.py", "pngfile.py", "uicrawl/htmlfile.py"},
+    RUNLOG_OPEN_BINARY: {"uicrawl/runlog.py", "uiprobe/pngfile.py"},
+    RUNLOG_WRITE: {"uicrawl/runlog.py", "uiprobe/pngfile.py", "uicrawl/htmlfile.py"},
 }
 
 
@@ -1897,7 +1915,7 @@ def test_each_pngfile_call_has_exactly_one_call_site():
     texts = [ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.Call)]
     for call in PNGFILE_CALLS:
         assert texts.count(call) == 1, call
-    assert ALLOWED_CALLS["pngfile.py"] == frozenset(PNGFILE_CALLS)
+    assert ALLOWED_CALLS["uiprobe/pngfile.py"] == frozenset(PNGFILE_CALLS)
 
 
 _NESTED_SCOPES = (
@@ -2050,7 +2068,9 @@ def save_png(path, data):
 )
 def test_a_write_to_another_handle_is_caught(source):
     assert write_handle_problems(source)
-    assert not file_changes(source, "pngfile.py")  # the call guard alone misses it
+    assert not file_changes(
+        source, "uiprobe/pngfile.py"
+    )  # the call guard alone misses it
 
 
 # What runlog.py may do beyond this stays forbidden in pngfile.py.
@@ -2058,7 +2078,7 @@ PNGFILE_ONLY_VARIANTS = [RUNLOG_MKDIR, RUNLOG_OPEN_TEXT]
 
 
 @pytest.mark.parametrize("source", [*RUNLOG_VARIANTS, *PNGFILE_ONLY_VARIANTS])
-@pytest.mark.parametrize("filename", ["pngfile.py", "other.py"])
+@pytest.mark.parametrize("filename", ["uiprobe/pngfile.py", "other.py"])
 def test_a_changed_pngfile_call_is_flagged(source, filename):
     source = source if source.startswith(("import", "from")) else "import os\n" + source
     assert file_changes(source, filename)
@@ -2067,7 +2087,7 @@ def test_a_changed_pngfile_call_is_flagged(source, filename):
 @pytest.mark.parametrize("call", PNGFILE_CALLS)
 def test_a_pngfile_call_is_accepted_only_in_pngfile(call):
     source = "import os\n" + call
-    assert not file_changes(source, "pngfile.py")
+    assert not file_changes(source, "uiprobe/pngfile.py")
     for other in ("cli.py", "device.py", "sub/pngfile.py", "other.py"):
         assert file_changes(source, other)
     assert file_changes(source)
@@ -2076,12 +2096,12 @@ def test_a_pngfile_call_is_accepted_only_in_pngfile(call):
 def test_a_pngfile_call_still_has_its_arguments_checked():
     # The outer call is allowed as a whole; only its argument can be flagged.
     outer = "open(os.remove('x'), 'xb')"
-    allowed = {"pngfile.py": frozenset({outer})}
+    allowed = {"uiprobe/pngfile.py": frozenset({outer})}
     nested = "import os\nopen(\n    os.remove('x'), 'xb')"
     assert ast.unparse(ast.parse(nested).body[1]) == outer
-    assert file_changes(nested, "pngfile.py", allowed) == [3]
+    assert file_changes(nested, "uiprobe/pngfile.py", allowed) == [3]
     two = "import os\nopen(path, 'xb')\nopen(path, 'w')"
-    assert file_changes(two, "pngfile.py") == [3]
+    assert file_changes(two, "uiprobe/pngfile.py") == [3]
 
 
 # --- the page writer of `tree --html`: two allowed calls, one site each ---
