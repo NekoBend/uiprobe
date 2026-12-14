@@ -342,3 +342,22 @@ def test_device_type_hints_still_resolve() -> None:
         value = vars_of(Device, name)
         function = value.fget if isinstance(value, property) else value
         typing.get_type_hints(function)
+
+
+def test_the_layer_table_in_the_docs_matches() -> None:
+    text = (SOURCE_DIR.parents[1] / "docs" / "development.md").read_text(
+        encoding="utf-8"
+    )
+    table: dict[str, list[str]] = {}
+    for line in text.splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) == 3 and cells[0] in ORDER:
+            table[cells[0]] = [
+                module_name(SOURCE_DIR.parents[1] / path.strip("` "))
+                for path in cells[2].split(",")
+            ]
+    expected = {
+        layer: sorted(name for name, own in LAYERS.items() if own == layer)
+        for layer in ORDER
+    }
+    assert {layer: sorted(names) for layer, names in table.items()} == expected
