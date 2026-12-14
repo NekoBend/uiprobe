@@ -8,13 +8,13 @@ import time
 import pytest
 
 import uiprobe
+from adbwire import adb
 from tests.device.core.helpers import (
     SERIAL,
     requests_of,
     script_dump,
 )
 from tests.fake_adb_server import Fail, FakeAdbServer, Stall, Trickle
-from uiprobe import adb
 from uiprobe.device import Device
 from uiprobe.errors import (
     DumpError,

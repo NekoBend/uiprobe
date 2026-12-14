@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from uiprobe import adb as adb_module
+from adbwire import adb as adb_module
+from adbwire import pin as device_pin
 from uiprobe import crawl_driver
 from uiprobe.crawl import (
     Limits,
@@ -16,7 +17,6 @@ from uiprobe.crawl import (
 )
 from uiprobe.crawl_driver import crawl
 from uiprobe.device import Device
-from uiprobe.device import pin as device_pin
 from uiprobe.guards import Policy
 
 if TYPE_CHECKING:

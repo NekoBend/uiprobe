@@ -19,10 +19,10 @@ from typing import Any
 
 import pytest
 
+from adbwire import adb
 from tests import conftest, connect_diagnostic, fake_adb_server
 from tests.fake_adb_server import FakeAdbServer
 from tests.helpers import allow_port
-from uiprobe import adb
 
 # A report line: the fields, then thread names and frames as file base names.
 _FIELD = re.compile(r"(\w+)=(\S+)")

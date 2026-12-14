@@ -11,6 +11,8 @@ import json
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
+from adbwire import pin as device_pin
+from adbwire import state as device_state
 from tests.fake_device import (
     El,
     Screen,
@@ -23,8 +25,6 @@ from uiprobe.crawl import (
 )
 from uiprobe.crawl_driver import CrawlResult, crawl
 from uiprobe.device import Device, FocusedWindow
-from uiprobe.device import pin as device_pin
-from uiprobe.device import state as device_state
 from uiprobe.guards import Policy
 from uiprobe.runlog import RunWriter
 

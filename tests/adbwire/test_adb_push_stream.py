@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from uiprobe.adb import SYNC_CHUNK, AdbClient, ServerAddress
-from uiprobe.errors import AdbError, DeviceNotFoundError
+from adbwire.adb import SYNC_CHUNK, AdbClient, ServerAddress
+from adbwire.errors import AdbError, DeviceNotFoundError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -230,7 +230,7 @@ def test_a_sync_ok_with_a_length_is_refused(server):
 
 
 def test_a_line_of_exactly_the_cap_is_read_and_one_byte_more_is_refused(server):
-    from uiprobe.adb import MAX_STREAM_LINE
+    from adbwire.adb import MAX_STREAM_LINE
 
     server.on_stream(
         SERIAL, "cat", lambda stream: stream.send(b"x" * MAX_STREAM_LINE + b"\nrest\n")

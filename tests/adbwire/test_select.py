@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from uiprobe.adb import DeviceInfo
-from uiprobe.device import select_device
-from uiprobe.errors import (
+from adbwire.adb import DeviceInfo
+from adbwire.errors import (
     DeviceNotFoundError,
     DeviceOfflineError,
     DeviceUnauthorizedError,
     MultipleDevicesError,
 )
+from adbwire.select import select_device
 
 
 def info(serial: str, state: str = "device") -> DeviceInfo:
