@@ -89,13 +89,13 @@ class _ForegroundMixin(_ReadState):
         """
         # The reading (one display or several) is decided once, from the
         # first dump; a later read of this call that disagrees gives None.
-        text = self._shell("dumpsys window")
+        text = self._shell("dumpsys window", read_only=True)
         lines = _dump_lines(text)
         several = self._note_dump(lines)
         focus = _window_focus(text, lines, several=several)
         if focus is None:
             return None
-        windows = self._shell("dumpsys window windows")
+        windows = self._shell("dumpsys window windows", read_only=True)
         windows_lines = _dump_lines(windows)
         if (self._note_dump(windows_lines) and not several) or _names_a_display(
             windows_lines
@@ -106,7 +106,7 @@ class _ForegroundMixin(_ReadState):
         # would otherwise be given the old window's owner.
         if found is None:
             return None
-        again = self._shell("dumpsys window")
+        again = self._shell("dumpsys window", read_only=True)
         again_lines = _dump_lines(again)
         if self._note_dump(again_lines) != several:
             return None
@@ -131,7 +131,7 @@ class _ForegroundMixin(_ReadState):
             DeviceOfflineError: The device is offline.
             DeviceUnauthorizedError: The device has not authorized this host.
         """
-        return _parse_identity(self._shell(IDENTITY_COMMAND))
+        return _parse_identity(self._shell(IDENTITY_COMMAND, read_only=True))
 
     def check_pin(self, *, emulator: bool) -> None:
         """Raise unless the pinned transport still leads to the same device.
@@ -222,7 +222,7 @@ class _ForegroundMixin(_ReadState):
             DeviceOfflineError: The device is offline.
             DeviceUnauthorizedError: The device has not authorized this host.
         """
-        text = self._shell("dumpsys input")
+        text = self._shell("dumpsys input", read_only=True)
         sections = {
             int(match[1])
             for line in _dump_lines(text)
@@ -270,7 +270,7 @@ class _ForegroundMixin(_ReadState):
         if named is not None and not callable(named):
             msg = "named must be None or callable"
             raise TypeError(msg)
-        text = self._shell("dumpsys input")
+        text = self._shell("dumpsys input", read_only=True)
         return diagnose_tap_window(
             text, show_device_text=show_device_text, owned=owned, named=named
         )
@@ -288,17 +288,20 @@ class _ForegroundMixin(_ReadState):
         ``ResumedActivity`` alone, which must both be there and agree (see
         `_read_resumed_of_several`). Device errors propagate.
         """
-        text = self._shell("dumpsys window")
+        text = self._shell("dumpsys window", read_only=True)
         lines = _dump_lines(text)
         if self._note_dump(lines):
             self._other_display = _names_other_display(lines)
             if not _display_zero_focused(lines):
                 return None
-            return _read_resumed_of_several(self._shell("dumpsys activity activities"))
+            return _read_resumed_of_several(
+                self._shell("dumpsys activity activities", read_only=True)
+            )
         found = _read_source(text, _FOCUSED_APP_SOURCE)
         if found is _ABSENT:
             found = _read_source(
-                self._shell("dumpsys activity activities"), _RESUMED_SOURCE
+                self._shell("dumpsys activity activities", read_only=True),
+                _RESUMED_SOURCE,
             )
         return found if isinstance(found, tuple) else None
 

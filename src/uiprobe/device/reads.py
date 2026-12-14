@@ -86,7 +86,9 @@ class _ReadsMixin(_ReadState):
         """
         if not self._api_level_known:
             try:
-                text = self._shell("getprop ro.build.version.sdk").strip()
+                text = self._shell(
+                    "getprop ro.build.version.sdk", read_only=True
+                ).strip()
             except _OPTIONAL_ERRORS:
                 return None
             self._api_level = ascii_int(text)
@@ -107,7 +109,7 @@ class _ReadsMixin(_ReadState):
             DeviceOfflineError: The device is offline.
             DeviceUnauthorizedError: The device has not authorized this host.
         """
-        return self._shell("getprop ro.kernel.qemu").strip() == "1"
+        return self._shell("getprop ro.kernel.qemu", read_only=True).strip() == "1"
 
     def package_uid(self, package: str) -> PackageUid | None:
         """Return the app id the system gave `package` and whether the package
@@ -132,7 +134,7 @@ class _ReadsMixin(_ReadState):
         if isinstance(package, str):
             package = str.__str__(package)
         check_package(package)
-        text = self._shell(quote_args("dumpsys", "package", package))
+        text = self._shell(quote_args("dumpsys", "package", package), read_only=True)
         return parse_package_uid(text, package)
 
     def keyboard_shown(self) -> bool | None:
@@ -149,7 +151,7 @@ class _ReadsMixin(_ReadState):
             DeviceOfflineError: The device is offline.
             DeviceUnauthorizedError: The device has not authorized this host.
         """
-        return _read_input_shown(self._shell("dumpsys input_method"))
+        return _read_input_shown(self._shell("dumpsys input_method", read_only=True))
 
     def dump(self, *, details: bool = True) -> Screen:
         """Capture the current screen with ``uiautomator dump``.
@@ -232,10 +234,11 @@ class _ReadsMixin(_ReadState):
                     self.serial, quote_args("cat", path), **pin
                 ),
                 strict=False,
+                changing=False,
             )
         finally:
             with contextlib.suppress(UiprobeError):
-                self._shell(quote_args("rm", "-f", path))
+                self._shell(quote_args("rm", "-f", path), read_only=True)
 
     def _run_uiautomator(self, path: str) -> str:
         """Run ``uiautomator dump``.
@@ -245,7 +248,9 @@ class _ReadsMixin(_ReadState):
         """
         try:
             return self._shell_text(
-                quote_args("uiautomator", "dump", path), timeout=DUMP_TIMEOUT
+                quote_args("uiautomator", "dump", path),
+                timeout=DUMP_TIMEOUT,
+                read_only=True,
             )
         except AdbError as error:
             if (
@@ -264,7 +269,7 @@ class _ReadsMixin(_ReadState):
     def _display_size(self, rotation: int) -> tuple[int, int] | None:
         """Return the current logical display size, or None when unreadable."""
         try:
-            size = _parse_wm_size(self._shell("wm size"))
+            size = _parse_wm_size(self._shell("wm size", read_only=True))
         except _OPTIONAL_ERRORS:
             return None
         if size is None:

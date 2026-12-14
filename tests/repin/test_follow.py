@@ -431,13 +431,13 @@ def test_a_stopped_wait_swallowed_by_a_dump_read_sends_no_tap(
     taps_planned = [0]
     late: list[bool] = []
 
-    def shell(command: str) -> str:
+    def shell(command: str, *, read_only: bool = False) -> str:
         if command == "wm size" and android.screen.name == "main":
             taps_planned[0] += 1
             if taps_planned[0] == 2:  # 1: the observation; 2: the tap's gate
                 listing(fake_adb)
                 late.append(True)
-        return original(command)
+        return original(command, read_only=read_only)
 
     class LateClock(Clock):
         def monotonic(self) -> float:

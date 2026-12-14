@@ -356,7 +356,7 @@ class _InputMixin(_SendState):
         not list it, the answer is False: the crawl then does not scroll.
         """
         try:
-            text = self._shell_text("input")
+            text = self._shell_text("input", read_only=True)
         except (AdbError, InputFailedError):
             return False
         return _lists_wheel(text)
@@ -520,7 +520,9 @@ class _InputMixin(_SendState):
         """
         _check_direction(direction)
         _check_duration(duration_ms)
-        size = _parse_display_size(self._shell("dumpsys window displays"))
+        size = _parse_display_size(
+            self._shell("dumpsys window displays", read_only=True)
+        )
         if size is None:
             msg = (
                 "the display size is unknown (dumpsys window displays gave no "

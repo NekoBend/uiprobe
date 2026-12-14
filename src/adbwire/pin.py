@@ -51,7 +51,8 @@ _SCRIPT_START: Final = (
 
 # Commands that change the device (inputs, starting and stopping apps, the
 # script of `Device.vibrate`): their request never follows a renumbered
-# transport.
+# transport, even when the caller marks it read-only. Any other request
+# counts as changing too unless it is marked read-only (`_shell_text`).
 _CHANGING_COMMANDS: Final = (
     "input ",
     "monkey ",
@@ -146,7 +147,7 @@ class _PinMixin(_DeviceState):
         send: Callable[..., T],
         *,
         strict: bool,
-        changing: bool = False,
+        changing: bool,
         dispatch: _Dispatch | None = None,
     ) -> T:
         """Send one request with the pin; note a lost transport at once.
@@ -613,9 +614,13 @@ class _PinMixin(_DeviceState):
         """What ``adb devices -l`` reported when the device was chosen."""
         return self._info
 
-    def _shell(self, command: str) -> str:
-        """Run `command` on the device and return its output as text."""
-        return self._shell_text(command)
+    def _shell(self, command: str, *, read_only: bool = False) -> str:
+        """Run `command` on the device and return its output as text.
+
+        A request counts as one that changes the device unless the caller
+        marks it `read_only` (see `_shell_text`).
+        """
+        return self._shell_text(command, read_only=read_only)
 
     def _extras(self, guard: Callable[[], None] | None) -> dict[str, object]:
         """uiprobe's own options of one shell request: the last check of a
@@ -634,8 +639,18 @@ class _PinMixin(_DeviceState):
         timeout: float | None = None,
         strict: bool = False,
         dispatch: _Dispatch | None = None,
+        read_only: bool = False,
     ) -> str:
-        changing = command.startswith(_CHANGING_COMMANDS)
+        """Run `command` through the pin and return its output as text.
+
+        Every request counts as one that changes the device (it never follows
+        a renumbered transport, and its connection is checked once more right
+        before it is written) unless the caller marks it `read_only`. A
+        command that starts like an input, an app start or stop, or the
+        vibrate script (`_CHANGING_COMMANDS`) counts as changing even when it
+        is marked `read_only`.
+        """
+        changing = not read_only or command.startswith(_CHANGING_COMMANDS)
         strict = strict or changing
         raw = self._call(
             lambda pin, guard=None: self._client.shell(

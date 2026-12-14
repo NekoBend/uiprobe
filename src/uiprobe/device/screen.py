@@ -185,7 +185,7 @@ class _ScreenMixin(_ReadState):
         # A device with several displays warns in text and then shows the
         # first display it finds. Take the one that is on, which `dump` reads, by
         # its physical id instead.
-        lit = parse_active_display(self._shell("dumpsys display"))
+        lit = parse_active_display(self._shell("dumpsys display", read_only=True))
         if lit is None:
             msg = (
                 "this device has more than one display and uiprobe could not tell "
@@ -219,6 +219,7 @@ class _ScreenMixin(_ReadState):
                 **pin,
             ),
             strict=False,
+            changing=False,
         )
 
     @staticmethod
@@ -292,7 +293,9 @@ class _ScreenMixin(_ReadState):
             DeviceOfflineError: The device is offline.
             DeviceUnauthorizedError: The device has not authorized this host.
         """
-        return _home_package(self._shell_text(HOME_COMMAND + _EXIT_SUFFIX))
+        return _home_package(
+            self._shell_text(HOME_COMMAND + _EXIT_SUFFIX, read_only=True)
+        )
 
     def _launcher_activity(self, package: str, *, strict: bool = False) -> str:
         """Read the launcher activity; `strict` sends the read only to a device
@@ -309,6 +312,7 @@ class _ScreenMixin(_ReadState):
             )
             + _EXIT_SUFFIX,
             strict=strict,
+            read_only=True,
         )
         component = _launcher_component(output, package)
         if component is not None:
