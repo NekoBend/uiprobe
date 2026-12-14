@@ -103,10 +103,14 @@ def test_a_stale_uiprobe_adb_does_not_break_no_start_server(
 def test_a_stale_uiprobe_adb_does_not_break_a_blocked_start(
     phone, monkeypatch, tmp_path
 ):
-    # A non-empty ANDROID_ADB_SERVER_ADDRESS means adb is never started.
+    # A non-empty ANDROID_ADB_SERVER_ADDRESS chooses the address, so adb is
+    # never started and never looked for.
     monkeypatch.setenv("UIPROBE_ADB", str(tmp_path / "removed-sdk" / "adb"))
-    monkeypatch.setenv("ANDROID_ADB_SERVER_ADDRESS", "192.0.2.1")
-    monkeypatch.setattr(adb, "DEFAULT_SERVER", phone_server(phone, default=True))
+    monkeypatch.setenv("ANDROID_ADB_SERVER_ADDRESS", "127.0.0.1")
+    monkeypatch.setenv("ANDROID_ADB_SERVER_PORT", str(phone.port))
+    monkeypatch.setattr(
+        adb, "DEFAULT_SERVER", ServerAddress("127.0.0.1", 1, is_default=True)
+    )
     assert Device().serial == SERIAL
 
 

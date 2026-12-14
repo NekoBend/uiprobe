@@ -120,6 +120,7 @@ READ = (
     "device.displays",
     "device.focus",
     "device.foreground",
+    "device.listing",
     "device.parse",
     "device.readdevice",
     "device.reads",

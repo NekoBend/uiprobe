@@ -25,7 +25,15 @@ if TYPE_CHECKING:
 
 
 class _DeviceState:
-    """Where every mixin of `Device` finds the state of one device."""
+    """Where every mixin of `Device` finds the state of one device.
+
+    `_TOOL_ADB_VARIABLE` is the tool's own variable that names adb, read
+    before ``ADBWIRE_ADB`` when adb is looked for (see `find_adb`); None
+    reads ``ADBWIRE_ADB`` only. A tool's `Device` class sets it.
+    """
+
+    # No annotation here: the class keeps no run-time annotation (see below).
+    _TOOL_ADB_VARIABLE = None
 
     def __init__(
         self,
@@ -42,7 +50,12 @@ class _DeviceState:
         if not isinstance(pin, bool):
             msg = f"pin must be a bool, not {type(pin).__name__}"
             raise TypeError(msg)
-        self._client = _make_client(adb_server, adb, start_server=start_server)
+        self._client = _make_client(
+            adb_server,
+            adb,
+            start_server=start_server,
+            tool_variable=self._TOOL_ADB_VARIABLE,
+        )
         self._info = select_device(self._client.devices(), serial)
         self._api_level: int | None = None
         self._api_level_known = False
@@ -87,6 +100,7 @@ class _DeviceState:
         # sending mixin assigns its own in its class body, and `_PinMixin`
         # gathers them into the floor of every Device class.
         _CHANGING_PREFIXES: ClassVar[tuple[str, ...]]
+        _TOOL_ADB_VARIABLE: ClassVar[str | None]
 
         # What the mixins define, for the type checker only (these lines do not
         # run).

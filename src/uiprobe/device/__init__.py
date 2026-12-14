@@ -217,6 +217,7 @@ from uiprobe.device.focus import (  # noqa: F401
     forget_displays,
 )
 from uiprobe.device.foreground import _ForegroundMixin  # noqa: F401
+from uiprobe.device.listing import UIPROBE_ADB, device_details, devices  # noqa: F401
 from uiprobe.device.parse import (  # noqa: F401
     _CURRENT_SIZE,
     _DISPLAY_ZERO_LINE,
@@ -264,8 +265,6 @@ from uiprobe.device.select import (  # noqa: F401
     _parse_identity,
     _select_requested,
     _state_error,
-    device_details,
-    devices,
     select_device,
 )
 from uiprobe.errors import (  # noqa: F401

@@ -182,12 +182,17 @@ def select_device(
 
 
 def _make_client(
-    adb_server: str | None, adb: str | os.PathLike[str] | None, *, start_server: bool
+    adb_server: str | None,
+    adb: str | os.PathLike[str] | None,
+    *,
+    start_server: bool,
+    tool_variable: str | None = None,
 ) -> AdbClient:
     """Build the client; look for the adb executable only if it can be used.
 
     adb is run only to start a server nobody chose an address for, so a stale
-    ``UIPROBE_ADB`` must not break a command that never needs it. An adb path
+    variable that names adb (`tool_variable` or ``ADBWIRE_ADB``, see
+    `find_adb`) must not break a command that never needs it. An adb path
     given as an argument is still checked, to catch typos.
 
     Wrong argument types raise `TypeError` here, before any connection.
@@ -199,8 +204,17 @@ def _make_client(
     may_start = (
         start_server and address.is_default and not start_blocked_by_environment()
     )
-    adb_path = find_adb(adb) if may_start or adb is not None else None
-    return AdbClient(address, adb_path=adb_path, start_server=start_server)
+    adb_path = (
+        find_adb(adb, tool_variable=tool_variable)
+        if may_start or adb is not None
+        else None
+    )
+    return AdbClient(
+        address,
+        adb_path=adb_path,
+        start_server=start_server,
+        tool_variable=tool_variable,
+    )
 
 
 def devices(
@@ -208,9 +222,17 @@ def devices(
     adb_server: str | None = None,
     adb: str | os.PathLike[str] | None = None,
     start_server: bool = True,
+    tool_variable: str | None = None,
 ) -> list[DeviceInfo]:
-    """List the devices the adb server knows, in every state."""
-    return _make_client(adb_server, adb, start_server=start_server).devices()
+    """List the devices the adb server knows, in every state.
+
+    `tool_variable` is the caller's own variable that names adb, read before
+    ``ADBWIRE_ADB`` (see `find_adb`).
+    """
+    client = _make_client(
+        adb_server, adb, start_server=start_server, tool_variable=tool_variable
+    )
+    return client.devices()
 
 
 @dataclass(frozen=True, slots=True)
@@ -240,13 +262,17 @@ def device_details(
     adb_server: str | None = None,
     adb: str | os.PathLike[str] | None = None,
     start_server: bool = True,
+    tool_variable: str | None = None,
 ) -> list[DeviceDetails]:
     """List the devices and ask each ready one for its API level and kind.
 
     One client and one device listing serve every query. A property that
-    cannot be read is None; it never fails the listing.
+    cannot be read is None; it never fails the listing. `tool_variable` is as
+    for `devices`.
     """
-    client = _make_client(adb_server, adb, start_server=start_server)
+    client = _make_client(
+        adb_server, adb, start_server=start_server, tool_variable=tool_variable
+    )
     details: list[DeviceDetails] = []
     for info in client.devices():
         api_level: int | None = None

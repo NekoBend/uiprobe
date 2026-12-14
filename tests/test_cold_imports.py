@@ -12,7 +12,9 @@ the pinned sets: the `uicrawl` program, and the hooks that run each program
 through `uiprobe._clishared`, the private module of the parts the command
 lines share. That module is the only module allowed beyond the pinned ones,
 and only where `uiprobe.cli` is loaded (it is then the one name added to
-`uiprobe`).
+`uiprobe`). The device listings that read ``UIPROBE_ADB`` before
+``ADBWIRE_ADB`` came later too: the module `uiprobe.device.listing`, and its
+name and ``UIPROBE_ADB`` on `uiprobe.device`, wherever that is loaded.
 """
 
 from __future__ import annotations
@@ -45,7 +47,9 @@ ADDED = {
     },
     "uiprobe": {"_clishared"},
 }
+ADDED_EVERYWHERE = {"uiprobe.device": {"UIPROBE_ADB", "listing"}}
 ADDED_MODULES = {"uiprobe._clishared"}
+ADDED_EVERYWHERE_MODULES = {"uiprobe.device.listing"}
 
 PACKAGES = {"uiprobe", "adbwire", "adbguest", "stateset", "uidrive", "uicrawl"}
 
@@ -99,7 +103,7 @@ def test_the_entry_point_leaves_what_it_left_on_main(
     expected = DATA["entries"][entry]
     got = cold(entry)
     with_cli = "uiprobe.cli" in got["modules"]
-    added = ADDED_MODULES if with_cli else set()
+    added = (ADDED_MODULES if with_cli else set()) | ADDED_EVERYWHERE_MODULES
     assert [m for m in got["modules"] if m not in added] == expected["modules"]
     assert added <= set(got["modules"])
     for package, names in got["packages"].items():
@@ -107,6 +111,6 @@ def test_the_entry_point_leaves_what_it_left_on_main(
         # `_clishared` is a name of `uiprobe` only once the module is loaded.
         allowed = (
             ADDED.get(package, set()) if package != "uiprobe" or with_cli else set()
-        )
+        ) | ADDED_EVERYWHERE.get(package, set())
         assert set(names) - allowed == pinned, package
     assert set(got["packages"]) == set(DATA["base"]) | set(expected["packages"])
