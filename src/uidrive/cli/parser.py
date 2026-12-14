@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from uidrive.gestures import DEFAULT_PRESS_MS, DEFAULT_SWIPE_MS, MAX_PRESS_MS
 from uidrive.settingsfile import SETTINGS_FILE
@@ -12,6 +12,9 @@ from uiprobe._clishared import _add_common_options, _new_parser, _Parser
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+
+# The name of the program: the start of its usage, error and warning lines.
+PROGRAM: Final = "uidrive"
 
 _MAX_MS = 10000
 
@@ -230,7 +233,7 @@ def _add_key_parser(add_parser: Callable[..., _Parser]) -> None:
 
 def _build_parser() -> _Parser:
     """Return the parser of the `uidrive` program: tap, swipe, key and type."""
-    parser = _new_parser("uidrive")
+    parser = _new_parser(PROGRAM)
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     _add_tap_parser(commands.add_parser)
     _add_swipe_parser(commands.add_parser)

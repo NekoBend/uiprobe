@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Final, Literal
 
 from adbwire._json import dumps
+from uicrawl.cli.parser import PROGRAM
 from uicrawl.cli.tree_html import (
     FOLD_OTHER,
     FOLD_POPUP,
@@ -1155,7 +1156,7 @@ def _cmd_tree(args: argparse.Namespace) -> int:
         raise _UsageError(msg) from None
     if out is not None:
         for warning in tree.warnings:
-            _warn(_printable(warning))
+            _warn(_printable(warning), program=PROGRAM)
         _save_html(out, render_html(tree, ids=args.ids, why=args.why))
         _emit(_printable(out))
         return 0
@@ -1163,7 +1164,7 @@ def _cmd_tree(args: argparse.Namespace) -> int:
         _emit(_json_text(tree))
         return 0
     for warning in tree.warnings:
-        _warn(_printable(warning))
+        _warn(_printable(warning), program=PROGRAM)
     for line in render_text(tree, ids=args.ids, why=args.why):
         _emit(line)
     return 0

@@ -12,7 +12,7 @@ import argparse  # noqa: TC003 (the handlers take the parsed namespace)
 from typing import TYPE_CHECKING
 
 from stateset.cli.commands import _cmd_launch, _cmd_vibrate
-from stateset.cli.parser import _build_parser
+from stateset.cli.parser import PROGRAM, _build_parser
 from uiprobe._clishared import _main as _main_program
 from uiprobe._clishared import _Program
 from uiprobe._clishared import _run as _run_program
@@ -30,7 +30,7 @@ _HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
 
 def _program() -> _Program:
     """Return the `stateset` program."""
-    return _Program("stateset", _build_parser, _HANDLERS)
+    return _Program(PROGRAM, _build_parser, _HANDLERS)
 
 
 def run(argv: Sequence[str]) -> int:

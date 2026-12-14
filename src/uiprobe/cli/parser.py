@@ -16,6 +16,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
+# The name of the program: the start of its usage, error and warning lines.
+PROGRAM: Final = "uiprobe"
+
 # The line under the commands in ``uiprobe --help``.
 MOVED_EPILOG: Final = (
     "tap, swipe, key and type moved to uidrive; launch and vibrate moved to"
@@ -26,7 +29,7 @@ MOVED_EPILOG: Final = (
 def _build_parser() -> _Parser:
     """Return the parser of the `uiprobe` program: devices, dump, find,
     screenshot and diagnose."""
-    parser = _new_parser("uiprobe", epilog=MOVED_EPILOG)
+    parser = _new_parser(PROGRAM, epilog=MOVED_EPILOG)
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     for name, text in (
         ("devices", "list devices"),

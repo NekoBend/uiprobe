@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from uicrawl.cli.commands import _cmd_init
 from uicrawl.cli.crawl_press import _cmd_crawl
-from uicrawl.cli.parser import _build_parser
+from uicrawl.cli.parser import PROGRAM, _build_parser
 from uicrawl.cli.tree import _cmd_tree
 from uicrawl.htmlfile import HtmlInterruptedError
 from uicrawl.settings import InterruptedFileError
@@ -41,18 +41,20 @@ def _interrupt_failure(exc: KeyboardInterrupt, *, as_json: bool) -> int:
             f"interrupted; {_printable(exc.path)} was created and may be"
             " incomplete, so delete it before running uicrawl init again"
         )
-        return _fail(INTERRUPTED, msg, as_json=as_json)
+        return _fail(INTERRUPTED, msg, as_json=as_json, program=PROGRAM)
     if isinstance(exc, PngInterruptedError | HtmlInterruptedError):
         shown = _printable(exc.path)
         msg = f"interrupted; {shown} was created and may be incomplete"
         details: dict[str, object] = {"path": exc.path, "created": True}
-        return _fail(INTERRUPTED, msg, as_json=as_json, details=details)
-    return _fail(INTERRUPTED, "interrupted", as_json=as_json)
+        return _fail(
+            INTERRUPTED, msg, as_json=as_json, program=PROGRAM, details=details
+        )
+    return _fail(INTERRUPTED, "interrupted", as_json=as_json, program=PROGRAM)
 
 
 def _program() -> _Program:
     """Return the `uicrawl` program."""
-    return _Program("uicrawl", _build_parser, _HANDLERS, interrupted=_interrupt_failure)
+    return _Program(PROGRAM, _build_parser, _HANDLERS, interrupted=_interrupt_failure)
 
 
 def run(argv: Sequence[str]) -> int:

@@ -164,8 +164,7 @@ def test_every_program_reports_a_class_by_the_table(
         )
     else:
         assert captured.out == ""
-        # Outside a run the line starts with uiprobe's name; a run uses its own.
-        assert captured.err == "uiprobe: error: a message\n"
+        assert captured.err == f"{program}: error: a message\n"
 
 
 def test_adbwire_holds_no_exit_code_and_no_error_schema() -> None:

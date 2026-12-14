@@ -27,6 +27,7 @@ from uicrawl.cli.parser import (
     _DEFAULT_LIMITS,
     _PRESS_LIMITS,
     _PRESS_SETTLE,
+    PROGRAM,
 )
 from uicrawl.crawl import Limits
 from uicrawl.crawl_driver import CrawlResult, _check_device, row_part_notes
@@ -506,10 +507,12 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
     except KeyboardInterrupt as exc:
         # crawl_run wrote run.json with "interrupted" when it still could.
         if not _made_by_this_run(exc):
-            return _fail(INTERRUPTED, "interrupted", as_json=args.json)
+            return _fail(INTERRUPTED, "interrupted", as_json=args.json, program=PROGRAM)
         made = made_out()
         msg = f"interrupted; the run so far is in {_shown(made)}"
-        return _fail(INTERRUPTED, msg, as_json=args.json, details={"out": made})
+        return _fail(
+            INTERRUPTED, msg, as_json=args.json, program=PROGRAM, details={"out": made}
+        )
     except NotEmulatorError as exc:
         # The check inside crawl_run answered differently from the first one:
         # nothing was written or sent; say it in the command's words.

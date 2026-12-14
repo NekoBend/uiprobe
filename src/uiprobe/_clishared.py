@@ -8,7 +8,7 @@ its parser, its handlers and what it does beyond these rules:
 * the output: printing (`_emit`, `_flush`), the ``uiprobe.error/1`` object
   and the error line (`_fail`, `_report`), the warning line (`_warn`), and a
   closed output pipe; an error or warning line starts with the name of the
-  program that runs (`_program_name`);
+  program that prints it (`program`, which every one of these takes);
 * the usage errors and the parser that raises them instead of exiting
   (`_UsageError`, `_GuidedUsageError`, `_Parser`), the ``--version`` option
   and the top-level parser (`_new_parser`);
@@ -41,7 +41,7 @@ from uiprobe import __version__
 from uiprobe.errors import UiprobeError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
 
 # The exit status of every error code, as docs/output.md lists them (0 is
@@ -77,30 +77,6 @@ ERROR_SCHEMA: Final = "uiprobe.error/1"
 USAGE_ERROR: Final = ("usage_error", EXIT_CODES["usage_error"])
 INTERRUPTED: Final = ("interrupted", EXIT_CODES["interrupted"])
 INTERNAL_ERROR: Final = ("internal_error", EXIT_CODES["internal_error"])
-
-
-class _Running:
-    """The name of the program that runs: the start of its error and warning
-    lines. `_run` and `_main` set it for the duration of one program and put
-    the earlier one back after it."""
-
-    name = "uiprobe"
-
-    @classmethod
-    @contextlib.contextmanager
-    def program(cls, name: str) -> Generator[None]:
-        """Run the body as the program `name`."""
-        before = cls.name
-        cls.name = name
-        try:
-            yield
-        finally:
-            cls.name = before
-
-
-def _program_name() -> str:
-    """Return the name of the program that runs (``uiprobe`` outside a run)."""
-    return _Running.name
 
 
 # --- Output -----------------------------------------------------------------
@@ -144,11 +120,18 @@ def _fail(
     message: str,
     *,
     as_json: bool,
+    program: str,
     details: dict[str, object] | None = None,
 ) -> int:
-    """Report an error that has no `UiprobeError`; return its exit code."""
+    """Report an error that has no `UiprobeError` as `program`; return its exit
+    code."""
     code, status = kind
-    return _report(_error_object(code, message, details), status, as_json=as_json)
+    return _report(
+        _error_object(code, message, details),
+        status,
+        as_json=as_json,
+        program=program,
+    )
 
 
 def _is_pipe(stream: TextIO | None) -> bool:
@@ -194,23 +177,30 @@ def _emit(text: str, *, stream: TextIO | None = None) -> None:
         raise BrokenPipeError(errno.EPIPE, "the output was closed") from exc
 
 
-def _report(error: dict[str, object], status: int, *, as_json: bool) -> int:
+def _report(
+    error: dict[str, object], status: int, *, as_json: bool, program: str
+) -> int:
+    """Print the error object `error`, or its line for `program`; return `status`.
+
+    The program's name is passed with every report, never kept in a global,
+    so programs run at once (in threads) each print their own name.
+    """
     if as_json:
         _emit(dumps(error))
     else:
         inner = error["error"]
         message = inner["message"] if isinstance(inner, dict) else ""
-        line = f"{_program_name()}: error: {_printable(str(message))}"
+        line = f"{program}: error: {_printable(str(message))}"
         _emit(line, stream=sys.stderr)
     return status
 
 
-def _warn(text: str) -> None:
-    """Print a warning line on stderr: the program's name, then `text` as given.
+def _warn(text: str, *, program: str) -> None:
+    """Print a warning line on stderr: `program`'s name, then `text` as given.
 
     `text` is printed as it is: escape what came from outside first.
     """
-    _emit(f"{_program_name()}: warning: {text}", stream=sys.stderr)
+    _emit(f"{program}: warning: {text}", stream=sys.stderr)
 
 
 def _json_requested(argv: Sequence[str]) -> bool:
@@ -451,12 +441,18 @@ def _parse_args(argv: Sequence[str], program: _Program) -> argparse.Namespace:
     raise _UsageError(hidden)
 
 
-def _guided_failure(exc: _GuidedUsageError, *, as_json: bool) -> int:
+def _guided_failure(exc: _GuidedUsageError, *, as_json: bool, program: str) -> int:
     """Report a usage error that has several lines; return its exit code."""
     if as_json:
-        return _fail(USAGE_ERROR, str(exc), as_json=True, details=exc.details)
+        return _fail(
+            USAGE_ERROR,
+            str(exc),
+            as_json=True,
+            program=program,
+            details=exc.details,
+        )
     for index, line in enumerate(exc.lines):
-        prefix = f"{_program_name()}: error: " if index == 0 else ""
+        prefix = f"{program}: error: " if index == 0 else ""
         _emit(prefix + _printable(line), stream=sys.stderr)
     return USAGE_ERROR[1]
 
@@ -467,7 +463,7 @@ def _report_interrupt(
     """Report Ctrl+C as `program` does; return its exit code."""
     if program.interrupted is not None:
         return program.interrupted(exc, as_json=as_json)
-    return _fail(INTERRUPTED, "interrupted", as_json=as_json)
+    return _fail(INTERRUPTED, "interrupted", as_json=as_json, program=program.name)
 
 
 def _report_failure(exc: BaseException, program: _Program, *, as_json: bool) -> int:
@@ -480,12 +476,19 @@ def _report_failure(exc: BaseException, program: _Program, *, as_json: bool) -> 
             _error_object(exc.code, exc.message, exc.details),
             _exit_code(exc),
             as_json=as_json,
+            program=program.name,
         )
     if isinstance(exc, _GuidedUsageError):
-        return _guided_failure(exc, as_json=as_json)
+        return _guided_failure(exc, as_json=as_json, program=program.name)
     if isinstance(exc, _UsageError | TypeError | ValueError):
         details = None if program.usage_details is None else program.usage_details(exc)
-        return _fail(USAGE_ERROR, str(exc), as_json=as_json, details=details)
+        return _fail(
+            USAGE_ERROR,
+            str(exc),
+            as_json=as_json,
+            program=program.name,
+            details=details,
+        )
     if isinstance(exc, KeyboardInterrupt):
         return _report_interrupt(exc, program, as_json=as_json)
     name = type(exc).__name__
@@ -493,6 +496,7 @@ def _report_failure(exc: BaseException, program: _Program, *, as_json: bool) -> 
         INTERNAL_ERROR,
         f"unexpected {name}: {exc}",
         as_json=as_json,
+        program=program.name,
         details={"type": name},
     )
 
@@ -500,12 +504,6 @@ def _report_failure(exc: BaseException, program: _Program, *, as_json: bool) -> 
 def _run(argv: Sequence[str], program: _Program) -> int:
     """Run the command line `argv` (without the program name) as `program`;
     return the exit code."""
-    with _Running.program(program.name):
-        return _run_named(argv, program)
-
-
-def _run_named(argv: Sequence[str], program: _Program) -> int:
-    """`_run`, with the program's name already set."""
     as_json = _json_requested(argv)
     try:
         if program.before is not None:
@@ -597,17 +595,16 @@ def _flush_streams(code: int) -> int:
 def _main(program: _Program) -> NoReturn:
     """Run `program` on ``sys.argv`` as a console script and exit with its code."""
     argv = sys.argv[1:]
-    with _Running.program(program.name):
-        try:
-            _configure_streams(argv)
-            code = _flush_streams(_run(argv, program))
-        except KeyboardInterrupt:
-            # Ctrl+C outside `_run`: while the streams are set up or flushed.
-            code = _interrupted(as_json=_json_requested(argv))
+    try:
+        _configure_streams(argv)
+        code = _flush_streams(_run(argv, program))
+    except KeyboardInterrupt:
+        # Ctrl+C outside `_run`: while the streams are set up or flushed.
+        code = _interrupted(as_json=_json_requested(argv), program=program.name)
     sys.exit(code)
 
 
-def _interrupted(*, as_json: bool) -> int:
+def _interrupted(*, as_json: bool, program: str) -> int:
     """Report an interrupt that `_run` did not see; return its exit code.
 
     The exit code is always the interrupt's. Reporting and flushing are tried
@@ -618,7 +615,7 @@ def _interrupted(*, as_json: bool) -> int:
     # A second Ctrl+C or a gone reader: the exit code says it all.
     gone = (OSError, ValueError, KeyboardInterrupt)
     with contextlib.suppress(*gone):
-        _fail(INTERRUPTED, "interrupted", as_json=as_json)
+        _fail(INTERRUPTED, "interrupted", as_json=as_json, program=program)
     with contextlib.suppress(*gone):
         _flush_streams(INTERRUPTED[1])
     return INTERRUPTED[1]

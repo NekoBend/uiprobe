@@ -33,7 +33,7 @@ from uiprobe._clishared import _main as _main_program
 from uiprobe._clishared import _run as _run_program
 from uiprobe.cli.commands import _cmd_devices, _cmd_dump, _cmd_find, _cmd_screenshot
 from uiprobe.cli.diagnose import _DIAGNOSE_USAGE_MESSAGE, _cmd_diagnose
-from uiprobe.cli.parser import _build_parser
+from uiprobe.cli.parser import PROGRAM, _build_parser
 from uiprobe.pngfile import PngInterruptedError
 
 if TYPE_CHECKING:
@@ -78,7 +78,13 @@ def _moved(argv: Sequence[str], *, as_json: bool) -> int | None:
         return None
     moved_to = f"{program} {word}"
     message = f'"uiprobe {word}" moved to "{moved_to}"'
-    return _fail(USAGE_ERROR, message, as_json=as_json, details={"moved_to": moved_to})
+    return _fail(
+        USAGE_ERROR,
+        message,
+        as_json=as_json,
+        program=PROGRAM,
+        details={"moved_to": moved_to},
+    )
 
 
 def _diagnose_words(argv: Sequence[str]) -> str | None:
@@ -98,14 +104,16 @@ def _interrupt_failure(exc: KeyboardInterrupt, *, as_json: bool) -> int:
         shown = _printable(exc.path)
         msg = f"interrupted; {shown} was created and may be incomplete"
         details: dict[str, object] = {"path": exc.path, "created": True}
-        return _fail(INTERRUPTED, msg, as_json=as_json, details=details)
-    return _fail(INTERRUPTED, "interrupted", as_json=as_json)
+        return _fail(
+            INTERRUPTED, msg, as_json=as_json, program=PROGRAM, details=details
+        )
+    return _fail(INTERRUPTED, "interrupted", as_json=as_json, program=PROGRAM)
 
 
 def _program() -> _Program:
     """Return the `uiprobe` program."""
     return _Program(
-        "uiprobe",
+        PROGRAM,
         _build_parser,
         _HANDLERS,
         hidden_words=_diagnose_words,

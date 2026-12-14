@@ -19,6 +19,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
+# The name of the program: the start of its usage, error and warning lines.
+PROGRAM: Final = "uicrawl"
+
 # The limits of a pressing crawl from the command line: (lowest, highest,
 # what). Each value is the option, else the settings file's [limits], else
 # _DEFAULT_LIMITS, the values `uicrawl init` writes (see `_press_limits`).
@@ -67,7 +70,7 @@ def _press_only(args: argparse.Namespace) -> list[tuple[str, bool]]:
 
 def _build_parser() -> _Parser:
     """Return the parser of the `uicrawl` program: crawl, init and tree."""
-    parser = _new_parser("uicrawl")
+    parser = _new_parser(PROGRAM)
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     _add_crawl_parser(commands.add_parser)
     _add_init_parser(commands.add_parser)

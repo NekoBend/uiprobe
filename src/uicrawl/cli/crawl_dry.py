@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 
 from uicrawl.also_target import AlsoTargetError, check_also_target
-from uicrawl.cli.parser import _press_only
+from uicrawl.cli.parser import PROGRAM, _press_only
 from uicrawl.crawl_preview import check_package
 from uicrawl.device import Device  # noqa: TC001 (a runtime import in the former cli.py)
 from uicrawl.guards import REASONS, Policy
@@ -71,7 +71,7 @@ def _load_settings(path: str, *, warn: bool = True) -> Settings:
 def _settings_warnings(settings: Settings) -> None:
     """Write the warnings about the settings file to stderr."""
     for warning in settings.warnings:
-        _warn(_printable(warning))
+        _warn(_printable(warning), program=PROGRAM)
 
 
 def _create_line(path: str) -> str:

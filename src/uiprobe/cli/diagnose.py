@@ -17,6 +17,7 @@ from uiprobe._clishared import (
     _single_serial,
     _UsageError,
 )
+from uiprobe.cli.parser import PROGRAM
 from uiprobe.device import Device
 from uiprobe.errors import UiprobeError
 from uiprobe.inputwindows import _app_named, _app_window, _takes_named
@@ -39,7 +40,7 @@ def _diagnose_failure(
         f"the check could not run ({code}); no more is shown, as the error"
         " can name the device"
     )
-    return _fail(kind, message, as_json=as_json, details=details)
+    return _fail(kind, message, as_json=as_json, program=PROGRAM, details=details)
 
 
 # The package of --package is the user's own input: it is not echoed, so
@@ -95,7 +96,9 @@ def _cmd_diagnose(args: argparse.Namespace) -> int:
                 start_server=args.start_server,
             )
         except (TypeError, ValueError):  # a malformed serial or server address
-            return _fail(USAGE_ERROR, _DIAGNOSE_USAGE_MESSAGE, as_json=args.json)
+            return _fail(
+                USAGE_ERROR, _DIAGNOSE_USAGE_MESSAGE, as_json=args.json, program=PROGRAM
+            )
         found = _diagnose_on(device, package, show_device_text=args.show_device_text)
     except UiprobeError as exc:
         return _diagnose_failure((exc.code, _exit_code(exc)), as_json=args.json)

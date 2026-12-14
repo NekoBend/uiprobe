@@ -13,7 +13,7 @@ import argparse  # noqa: TC003 (the handlers take the parsed namespace)
 from typing import TYPE_CHECKING
 
 from uidrive.cli.commands import _cmd_key, _cmd_swipe, _cmd_tap, _cmd_type
-from uidrive.cli.parser import _build_parser
+from uidrive.cli.parser import PROGRAM, _build_parser
 from uidrive.clipboard import PasteInterrupted
 from uidrive.text import TextNotTypedError
 from uiprobe._clishared import (
@@ -80,14 +80,20 @@ def _usage_details(exc: Exception) -> dict[str, object] | None:
 def _interrupt_failure(exc: KeyboardInterrupt, *, as_json: bool) -> int:
     """Report Ctrl+C; a paste that was cut says what it left behind."""
     if isinstance(exc, PasteInterrupted):
-        return _fail(INTERRUPTED, exc.message, as_json=as_json, details=exc.details)
-    return _fail(INTERRUPTED, "interrupted", as_json=as_json)
+        return _fail(
+            INTERRUPTED,
+            exc.message,
+            as_json=as_json,
+            program=PROGRAM,
+            details=exc.details,
+        )
+    return _fail(INTERRUPTED, "interrupted", as_json=as_json, program=PROGRAM)
 
 
 def _program() -> _Program:
     """Return the `uidrive` program."""
     return _Program(
-        "uidrive",
+        PROGRAM,
         _build_parser,
         _HANDLERS,
         hidden_words=_type_words,

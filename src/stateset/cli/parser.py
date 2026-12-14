@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from stateset.vibrate import DEFAULT_VIBRATE_MS, MAX_VIBRATE_MS
 from uiprobe._clishared import _add_common_options, _new_parser, _Parser, _UsageError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+
+# The name of the program: the start of its usage, error and warning lines.
+PROGRAM: Final = "stateset"
 
 
 def _add_launch_parser(add_parser: Callable[..., _Parser]) -> None:
@@ -115,7 +119,7 @@ def _vibrate_ms(text: str) -> int:
 
 def _build_parser() -> _Parser:
     """Return the parser of the `stateset` program: ``launch`` and ``vibrate``."""
-    parser = _new_parser("stateset")
+    parser = _new_parser(PROGRAM)
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     _add_launch_parser(commands.add_parser)
     _add_vibrate_parser(commands.add_parser)

@@ -13,7 +13,7 @@ from adbwire._json import dumps
 from adbwire.packagename import check_package
 from stateset.clipboard import JAR_MAY_REMAIN
 from uidrive.cli.configpath import _check_config_path, _is_missing
-from uidrive.cli.parser import _MAX_MS
+from uidrive.cli.parser import _MAX_MS, PROGRAM
 from uidrive.clipboard import fixed_failure
 from uidrive.device import Device
 from uidrive.gestures import (
@@ -116,7 +116,7 @@ def _cmd_tap(args: argparse.Namespace) -> int:
         point = screen.tap_point(element)
         element_json = screen._element_dict(element)  # noqa: SLF001
         if "disabled" in element.flags:
-            _warn(f"{element.id} is disabled; pressing it anyway")
+            _warn(f"{element.id} is disabled; pressing it anyway", program=PROGRAM)
     else:
         point = xy
     pressed = device.tap(point, long=long, press_ms=press_ms)
@@ -208,7 +208,7 @@ def _cmd_swipe(args: argparse.Namespace) -> int:
             )
             element_json = screen._element_dict(element)  # noqa: SLF001
             if "disabled" in element.flags:
-                _warn(f"{element.id} is disabled; scrolling it anyway")
+                _warn(f"{element.id} is disabled; scrolling it anyway", program=PROGRAM)
             start, end = device.scroll(
                 args.direction, within=element, duration_ms=duration
             )
@@ -255,7 +255,7 @@ def _key_rules(args: argparse.Namespace) -> KeyRules | None:
     except SettingsError as exc:
         raise _UsageError(_printable(str(exc))) from None
     for warning in rules.warnings:
-        _warn(_printable(warning))
+        _warn(_printable(warning), program=PROGRAM)
     return rules
 
 
@@ -424,4 +424,4 @@ def _report_type(
     else:
         _emit(f"typed {length} characters via {args.via} (checked)")
     for warning in warnings:
-        _warn(warning)
+        _warn(warning, program=PROGRAM)
