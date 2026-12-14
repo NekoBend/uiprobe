@@ -39,8 +39,7 @@ from uicrawl.settings import (
     policy_from_settings,
     render_default_settings,
 )
-from uidrive import Device
-from uidrive.cli import configpath
+from uidrive import Device, configpath
 from uidrive.keys import (
     DEVICE_WIDE_KEY_PREFIXES,
     DEVICE_WIDE_KEYS,

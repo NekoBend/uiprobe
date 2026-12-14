@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING, NamedTuple
 from adbwire._json import dumps
 from adbwire.packagename import check_package
 from stateset.clipboard import JAR_MAY_REMAIN
-from uidrive.cli.configpath import _check_config_path, _is_missing
 from uidrive.cli.parser import _MAX_MS, PROGRAM
 from uidrive.clipboard import fixed_failure
+from uidrive.configpath import _check_config_path, _is_missing
 from uidrive.device import Device
 from uidrive.gestures import (
     DEFAULT_PRESS_MS,

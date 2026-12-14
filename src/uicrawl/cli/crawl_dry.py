@@ -26,7 +26,7 @@ from uicrawl.settings import (
     load_settings,
     policy_from_settings,
 )
-from uidrive.cli.configpath import _check_config_path, _hint_path, _is_missing
+from uidrive.configpath import _check_config_path, _hint_path, _is_missing
 from uiprobe._clishared import _GuidedUsageError, _printable, _UsageError, _warn
 from uiprobe.errors import UiprobeError
 from uiprobe.pngfile import check_new_path, depends_on_a_drive_folder

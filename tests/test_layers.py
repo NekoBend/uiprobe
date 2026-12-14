@@ -29,6 +29,9 @@ the base and read layers of uiprobe, and nothing above.
 Each of the two has a command line of its own (`stateset.cli`, `uidrive.cli`)
 in the above layer, which may also import `uiprobe._clishared`, the parts
 every command line shares, and nothing else of the above layer.
+No module imports the command line of a tool it is not part of
+(`uiprobe.cli`, `stateset.cli`, `uidrive.cli`, `uicrawl.cli`); each command
+line also loads with the others blocked.
 `uicrawl` may import every other package. Nothing outside it may import it.
 The command line of ``uiprobe diagnose`` (`cli.diagnose`) reaches no module
 of `uicrawl` through its imports, nor through theirs.
@@ -137,6 +140,7 @@ STATESET = (
 UIDRIVE = (
     "uidrive",  # the package itself
     "uidrive.clipboard",
+    "uidrive.configpath",
     "uidrive.device",
     "uidrive.gestures",
     "uidrive.input",
@@ -201,7 +205,6 @@ STATESET_CLI = ("stateset.cli", "stateset.cli.commands", "stateset.cli.parser")
 UIDRIVE_CLI = (
     "uidrive.cli",
     "uidrive.cli.commands",
-    "uidrive.cli.configpath",
     "uidrive.cli.parser",
 )
 UICRAWL_CLI = (
@@ -750,7 +753,8 @@ def test_the_diagnose_command_imports_no_crawl_module() -> None:
     assert crawl_modules(source, "cli.diagnose") == []
     reached = reached_modules(source, "cli.diagnose")
     assert "inputwindows" in reached
-    assert not reached & {"cli", "cli.commands", "cli.parser", "crawl_driver"}
+    # It needs uiprobe's parser module only for the program's name.
+    assert not reached & {"cli", "cli.commands", "crawl_driver"}
 
 
 def test_the_crawl_module_checker_follows_every_import() -> None:
@@ -921,22 +925,95 @@ def test_stateset_modules_import_with_the_send_and_above_modules_blocked(
         importlib.import_module(name)
 
 
-@pytest.mark.parametrize("package", ["stateset", "uidrive"])
+# The command line package of each tool, as a module name.
+TOOL_CLIS = {
+    "uiprobe": "uiprobe.cli",
+    "stateset": "stateset.cli",
+    "uidrive": "uidrive.cli",
+    "uicrawl": "uicrawl.cli",
+}
+
+
+def other_cli_imports(source: str, name: str, *, package: bool) -> list[str]:
+    """Return the imports in `source` (module `name`) of another tool's command
+    line: no module may import the command line of a tool it is not part of.
+    `uiprobe._clishared`, the part every command line shares, is not one."""
+    own = full_name(name).split(".")[0]
+    found = []
+    for target in sorted(imported_names(source, name, package=package)):
+        for tool, cli in TOOL_CLIS.items():
+            if tool != own and (target == cli or target.startswith(cli + ".")):
+                found.append(target)
+    return found
+
+
+def test_no_module_imports_another_tools_command_line() -> None:
+    bad = {}
+    for path in sources():
+        name = module_name(path)
+        found = other_cli_imports(
+            path.read_text(encoding="utf-8"), name, package=path.name == "__init__.py"
+        )
+        if found:
+            bad[name] = found
+    assert bad == {}
+
+
+def test_the_command_line_checker_catches_each_other_tool() -> None:
+    for name, source in (
+        ("uidrive.cli.commands", "from stateset.cli import main"),
+        ("uidrive.cli", "import stateset.cli.commands"),
+        ("stateset.cli.parser", "from uidrive.cli.parser import PROGRAM"),
+        ("uicrawl.cli.crawl_dry", "from uidrive.cli import commands"),
+        ("uicrawl.cli", "def f():\n    from uiprobe.cli import main"),
+        ("cli.commands", "from uicrawl.cli.tree import x"),
+        ("uidrive.input", "from uicrawl.cli import run"),
+    ):
+        assert other_cli_imports(source, name, package=False), (name, source)
+    for name, source in (
+        ("uidrive.cli.commands", "from uidrive.cli.parser import PROGRAM"),
+        ("uidrive.cli.commands", "from uiprobe._clishared import _emit"),
+        ("uicrawl.cli.crawl_dry", "from uidrive.configpath import _is_missing"),
+        ("cli", "from uiprobe.cli.commands import _cmd_dump"),
+        ("uicrawl.cli", "from . import tree"),
+    ):
+        assert not other_cli_imports(source, name, package=False), (name, source)
+
+
+@pytest.mark.parametrize("package", sorted(TOOL_CLIS))
 def test_the_command_lines_import_with_the_other_command_lines_blocked(
     package: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The command line of stateset or uidrive loads with uiprobe's command
-    # line, uicrawl and (for stateset) uidrive blocked: of the above layer it
-    # needs only `uiprobe._clishared`.
-    others = {"uicrawl"} | ({"uidrive"} if package == "stateset" else set())
-    for name in [n for n in sys.modules if n.split(".")[0] == package]:
+    # Each tool's command line loads with the command line of every other
+    # tool blocked, and with the packages it must not import at all blocked
+    # (uicrawl for stateset and uidrive, uidrive for stateset): of the above
+    # layer it needs only its own modules and `uiprobe._clishared`.
+    own = TOOL_CLIS[package]
+    banned = {"stateset": {"uidrive", "uicrawl"}, "uidrive": {"uicrawl"}}
+    for name in [n for n in sys.modules if n == own or n.startswith(own + ".")]:
         monkeypatch.delitem(sys.modules, name)
-    for name in [n for n in sys.modules if n.split(".")[0] in others]:
+    for name in [
+        n for n in sys.modules if n.split(".")[0] in banned.get(package, set())
+    ]:
         monkeypatch.setitem(sys.modules, name, None)
-    for name in CLI:
-        if name != "_clishared":
-            monkeypatch.setitem(sys.modules, full_name(name), None)
-    for name in sorted(n for n in LAYERS if n.startswith(f"{package}.cli")):
+    for tool, cli in TOOL_CLIS.items():
+        if tool == package:
+            continue
+        blocked = [
+            full_name(m)
+            for m in LAYERS
+            if full_name(m) == cli or full_name(m).startswith(cli + ".")
+        ]
+        assert cli in blocked
+        for module in blocked:
+            monkeypatch.setitem(sys.modules, module, None)
+    mine = [
+        full_name(n)
+        for n in LAYERS
+        if full_name(n) == own or full_name(n).startswith(own + ".")
+    ]
+    assert len(mine) >= 3
+    for name in sorted(mine):
         importlib.import_module(name)
 
 

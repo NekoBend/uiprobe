@@ -2,7 +2,10 @@
 
 `uidrive key` and `uicrawl crawl` both take ``--config PATH``: a path in the
 folder form is refused the same way, and a path is shown in a printed hint
-only when it needs no shell quoting.
+only when it needs no shell quoting. A refused path raises `SettingsError`
+(a `ValueError`), which every command line reports as a usage error. It is
+not part of a command line package, so that no command line imports
+another's.
 """
 
 from __future__ import annotations
@@ -11,8 +14,7 @@ import os
 import re
 import sys
 
-from uidrive.settingsfile import _folder_form_base, _shown
-from uiprobe._clishared import _UsageError
+from uidrive.settingsfile import SettingsError, _folder_form_base, _shown
 
 _PLAIN_PATH_RE = re.compile(r"[A-Za-z0-9_./][A-Za-z0-9_./-]*")
 
@@ -63,7 +65,7 @@ def _check_config_path(path: str | None) -> None:
         if hint == "PATH":
             hint = "PATH, the same path without that ending"
         msg += f"; to use the file, give --config {hint}"
-    raise _UsageError(msg)
+    raise SettingsError(msg)
 
 
 def _hint_path(path: str) -> str:
