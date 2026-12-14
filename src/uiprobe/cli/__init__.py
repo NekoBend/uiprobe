@@ -184,6 +184,7 @@ from uiprobe.cli.parser import (
     _bounded_int,
     _build_parser,
     _build_stateset_parser,
+    _build_uicrawl_parser,
     _build_uidrive_parser,
     _GuidedUsageError,
     _Parser,
@@ -234,7 +235,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
 
-__all__ = ["main", "run", "stateset_main", "uidrive_main"]
+__all__ = ["main", "run", "stateset_main", "uicrawl_main", "uidrive_main"]
 
 
 _HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
@@ -333,8 +334,9 @@ def _parse(
     device.
     """
     where = _command_index(argv)
-    # The stateset program has neither command, so its words are never read so;
-    # the uidrive program has ``type`` and reads it the same way as uiprobe.
+    # The stateset and uicrawl programs have neither command, so their words are
+    # never read so; the uidrive program has ``type`` and reads it the same way
+    # as uiprobe.
     is_type = (
         build in (_build_parser, _build_uidrive_parser)
         and where is not None
@@ -518,6 +520,16 @@ def uidrive_main() -> None:
     codes and the requests sent to the device are the same.
     """
     _main(_build_uidrive_parser)
+
+
+def uicrawl_main() -> None:
+    """Console-script entry point of ``uicrawl``: ``crawl``, ``init``, ``tree``.
+
+    It runs the parser and the handlers of ``uiprobe crawl``, ``uiprobe init``
+    and ``uiprobe tree``, so options, output, messages, exit codes, files
+    written and the requests sent to the device are the same.
+    """
+    _main(_build_uicrawl_parser)
 
 
 def _main(build: Callable[[], _Parser]) -> None:
