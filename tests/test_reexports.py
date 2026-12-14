@@ -30,9 +30,10 @@ modules hold, are the same objects in both.
 
 Some definitions moved out of modules that stay modules of their own
 (`MOVED_OUT`): on main at b6f91d2 the parts the command lines share were in
-`uiprobe.cli`, `uiprobe.cli.parser` and `uiprobe.cli.commands` (and
-`uiprobe.cli.diagnose` imported them from there). Each name is still offered
-where it was, as
+`uiprobe.cli`, `uiprobe.cli.parser` and `uiprobe.cli.commands`, and the tests
+of the app's own windows that ``uiprobe diagnose`` uses were in
+`uicrawl.crawl_driver.helpers` (with the first app uid in
+`uicrawl.crawl_driver.constants`). Each name is still offered where it was, as
 the object of its new home, which defines it; each of those modules offers
 exactly the names it had then (`KEPT`, generated from that commit; the names of
 the package `uiprobe.cli` are pinned in tests/test_cold_imports.py).
@@ -2610,10 +2611,26 @@ MOVED_OUT = {
         "_single_serial": "uiprobe._clishared",
     },
     "uiprobe.cli.diagnose": {
+        "MAX_PACKAGE_LENGTH": "adbwire.packagename",
         "_UsageError": "uiprobe._clishared",
+        "_app_named": "uiprobe.inputwindows",
+        "_app_window": "uiprobe.inputwindows",
         "_emit": "uiprobe._clishared",
         "_fail": "uiprobe._clishared",
         "_single_serial": "uiprobe._clishared",
+        "_takes_named": "uiprobe.inputwindows",
+        "check_package": "adbwire.packagename",
+    },
+    "uicrawl.crawl_driver.helpers": {
+        "_CO_VARKEYWORDS": "uiprobe.inputwindows",
+        "_FIRST_APP_UID": "uiprobe.inputwindows",
+        "_TAKES_NAMED": "uiprobe.inputwindows",
+        "_app_named": "uiprobe.inputwindows",
+        "_app_window": "uiprobe.inputwindows",
+        "_takes_named": "uiprobe.inputwindows",
+    },
+    "uicrawl.crawl_driver.constants": {
+        "_FIRST_APP_UID": "uiprobe.inputwindows",
     },
 }
 
@@ -2788,6 +2805,86 @@ KEPT = {
         "annotations",
         "argparse",
         "override",
+    ],
+    "uicrawl.crawl_driver.constants": [
+        "FOCUS_CAUSE_SEVERAL_DISPLAYS",
+        "Final",
+        "INTERRUPTED",
+        "MAX_DURATION",
+        "NOT_SENT_CHANGED",
+        "NOT_SENT_COVERED",
+        "NOT_SENT_COVER_UNKNOWN",
+        "NOT_SENT_FOCUS_CHANGED",
+        "NOT_SENT_FOCUS_OTHER",
+        "NOT_SENT_FOCUS_UNKNOWN",
+        "NOT_SENT_FOREGROUND_UNKNOWN",
+        "NOT_SENT_KEYBOARD_SHOWN",
+        "NOT_SENT_KEYBOARD_UNKNOWN",
+        "NOT_SENT_RECONNECTED",
+        "NOT_SENT_REFUSED",
+        "NOT_SENT_START",
+        "NOT_SENT_STOPPED",
+        "NOT_SENT_TIME_LIMIT",
+        "PAUSE_STEP",
+        "STOP_ERROR",
+        "STOP_NOT_SENT",
+        "_COVER_REASONS",
+        "_FIRST_ACTION",
+        "_FIRST_APP_UID",
+        "_HALF_RELAUNCH",
+        "_MAX_SECONDS",
+        "_OWN_CLOCK",
+        "_SEND_PATHS",
+        "annotations",
+        "time",
+    ],
+    "uicrawl.crawl_driver.helpers": [
+        "ANOTHER_SWITCH_CHANGED",
+        "Back",
+        "Bounds",
+        "DeviceNotFoundError",
+        "Element",
+        "INTERRUPTED",
+        "Launch",
+        "LaunchFailedError",
+        "Observation",
+        "Policy",
+        "Progress",
+        "Relaunch",
+        "SWITCH_CHANGE_CANNOT_BE_TOLD",
+        "Scroll",
+        "TYPE_CHECKING",
+        "Tap",
+        "UiprobeError",
+        "_CO_VARKEYWORDS",
+        "_Ended",
+        "_FIRST_APP_UID",
+        "_HIT_TARGET",
+        "_MAX_SECONDS",
+        "_Prints",
+        "_Seen",
+        "_TAKES_NAMED",
+        "_app_named",
+        "_app_window",
+        "_bounds",
+        "_choice",
+        "_element_of",
+        "_failure_word",
+        "_flag",
+        "_hide_password_notes",
+        "_ints",
+        "_kind",
+        "_plain_policy",
+        "_seconds",
+        "_skipped_element",
+        "_takes_named",
+        "_unreadable_launcher",
+        "_words",
+        "annotations",
+        "dataclass",
+        "judge",
+        "re",
+        "row_part_notes",
     ],
 }
 

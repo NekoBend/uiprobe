@@ -5,6 +5,10 @@ from __future__ import annotations
 import time
 from typing import Final
 
+# The first uid of an installed app is defined with the test of the app's own
+# windows, in the read layer; it is still offered here.
+from uiprobe.inputwindows import _FIRST_APP_UID as _FIRST_APP_UID
+
 # The two stop reasons the driver adds to the engine's six.
 INTERRUPTED: Final = "interrupted"
 
@@ -51,10 +55,6 @@ NOT_SENT_COVERED: Final = "covered_by_other"
 NOT_SENT_COVER_UNKNOWN: Final = "cover_unknown"
 
 _COVER_REASONS: Final = frozenset({NOT_SENT_COVERED, NOT_SENT_COVER_UNKNOWN})
-
-# Android gives installed apps uids from 10000 on; below are system uids that
-# several packages share (and system windows have).
-_FIRST_APP_UID: Final = 10000
 
 # What `_Run.relaunch` returns when it force-stopped the app and then did not
 # start it because the device had to be proven again (not an end-line reason).

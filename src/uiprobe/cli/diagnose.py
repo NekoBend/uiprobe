@@ -6,12 +6,12 @@ import argparse  # noqa: TC003 (a runtime import in the former cli.py)
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from uicrawl.crawl_driver import _app_named, _app_window, _takes_named
-from uicrawl.crawl_preview import MAX_PACKAGE_LENGTH, check_package
+from adbwire.packagename import MAX_PACKAGE_LENGTH, check_package
 from uiprobe._clishared import _emit, _fail, _single_serial, _UsageError
 from uiprobe._json import dumps
 from uiprobe.device import Device
 from uiprobe.errors import INTERNAL_ERROR, USAGE_ERROR, UiprobeError
+from uiprobe.inputwindows import _app_named, _app_window, _takes_named
 from uiprobe.windowdiag import APP_CRAWL_TESTED, APP_UID_UNREADABLE, TapWindowDiagnosis
 
 if TYPE_CHECKING:
