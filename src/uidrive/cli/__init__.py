@@ -10,7 +10,10 @@ message, as they can hold the text to type.
 from __future__ import annotations
 
 import argparse  # noqa: TC003 (the handlers take the parsed namespace)
-from typing import TYPE_CHECKING
+
+# Imported at run time, not only for type checking, so that
+# typing.get_type_hints() resolves the annotations of the public API.
+from collections.abc import Callable, Sequence  # noqa: TC003
 
 from uidrive.cli.commands import _cmd_key, _cmd_swipe, _cmd_tap, _cmd_type
 from uidrive.cli.parser import PROGRAM, _build_parser
@@ -26,9 +29,6 @@ from uiprobe._clishared import (
 )
 from uiprobe._clishared import _main as _main_program
 from uiprobe._clishared import _run as _run_program
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
 
 __all__ = ["main", "run"]
 

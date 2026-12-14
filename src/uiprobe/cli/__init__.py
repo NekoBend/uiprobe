@@ -19,7 +19,11 @@ JSON is written with terminal and bidirectional control characters escaped as
 from __future__ import annotations
 
 import argparse  # noqa: TC003 (the handlers take the parsed namespace)
-from typing import TYPE_CHECKING, Final
+
+# Imported at run time, not only for type checking, so that
+# typing.get_type_hints() resolves the annotations of the public API.
+from collections.abc import Callable, Sequence  # noqa: TC003
+from typing import Final
 
 from uiprobe._clishared import (
     INTERRUPTED,
@@ -36,9 +40,6 @@ from uiprobe.cli.diagnose import _DIAGNOSE_USAGE_MESSAGE, _cmd_diagnose
 from uiprobe.cli.name import PROGRAM
 from uiprobe.cli.parser import _build_parser
 from uiprobe.pngfile import PngInterruptedError
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
 
 __all__ = ["main", "run"]
 

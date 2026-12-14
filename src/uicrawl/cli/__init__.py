@@ -9,7 +9,10 @@ object on stdout. The exit codes are those of every program of uiprobe
 from __future__ import annotations
 
 import argparse  # noqa: TC003 (the handlers take the parsed namespace)
-from typing import TYPE_CHECKING
+
+# Imported at run time, not only for type checking, so that
+# typing.get_type_hints() resolves the annotations of the public API.
+from collections.abc import Callable, Sequence  # noqa: TC003
 
 from uicrawl.cli.commands import _cmd_init
 from uicrawl.cli.crawl_press import _cmd_crawl
@@ -21,9 +24,6 @@ from uiprobe._clishared import INTERRUPTED, _fail, _printable, _Program
 from uiprobe._clishared import _main as _main_program
 from uiprobe._clishared import _run as _run_program
 from uiprobe.pngfile import PngInterruptedError
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
 
 __all__ = ["main", "run"]
 
