@@ -1,11 +1,11 @@
 """Static checks: the code talks only to local adb and only creates new files.
 
-The code is src/uiprobe, src/adbwire, src/adbguest, src/stateset and src/uidrive,
-held to the same rules.
+The code is src/uiprobe, src/adbwire, src/adbguest, src/stateset, src/uidrive and
+src/uicrawl, held to the same rules.
 
 Network and process rules: no network library anywhere, `socket` and
-`subprocess` only in adbwire/adb.py, and `subprocess` also in desktop.py (the desktop
-notification), no import by name, no process started through `os`.
+`subprocess` only in adbwire/adb.py, and `subprocess` also in uicrawl/desktop.py
+(the desktop notification), no import by name, no process started through `os`.
 
 Rules for files (an allowlist, not a denylist):
 
@@ -122,6 +122,9 @@ ADBGUEST_DIR = ROOT / "src" / "adbguest"
 STATESET_DIR = ROOT / "src" / "stateset"
 # The input that is sent to a device: held to the same rules too.
 UIDRIVE_DIR = ROOT / "src" / "uidrive"
+# The crawler, the settings file, the run folder and the tree: held to the same
+# rules too; its per-file allowances are keyed "uicrawl/<file>".
+UICRAWL_DIR = ROOT / "src" / "uicrawl"
 SOURCES = sorted(
     [
         *SOURCE_DIR.rglob("*.py"),
@@ -129,6 +132,7 @@ SOURCES = sorted(
         *ADBGUEST_DIR.rglob("*.py"),
         *STATESET_DIR.rglob("*.py"),
         *UIDRIVE_DIR.rglob("*.py"),
+        *UICRAWL_DIR.rglob("*.py"),
     ]
 )
 
@@ -148,7 +152,16 @@ def allowlist_key(path):
         return "stateset/" + path.relative_to(STATESET_DIR).as_posix()
     if path.is_relative_to(UIDRIVE_DIR):
         return "uidrive/" + path.relative_to(UIDRIVE_DIR).as_posix()
+    if path.is_relative_to(UICRAWL_DIR):
+        return "uicrawl/" + path.relative_to(UICRAWL_DIR).as_posix()
     return path.relative_to(SOURCE_DIR).as_posix()
+
+
+def key_path(key):
+    """Return the file that the key `key` of ALLOWED_CALLS names."""
+    if key.startswith("uicrawl/"):
+        return UICRAWL_DIR / key.removeprefix("uicrawl/")
+    return SOURCE_DIR / key
 
 
 # A module is forbidden when its dotted name equals an entry or lies under it.
@@ -185,7 +198,7 @@ FORBIDDEN_MODULES = frozenset(
 ADB_ONLY_MODULES = frozenset({"socket", "_socket", "subprocess"})
 ADB_MODULE = ADBWIRE_DIR / "adb.py"
 # desktop.py starts the desktop notification tool: `subprocess`, not `socket`.
-DESKTOP_MODULE = "desktop.py"
+DESKTOP_MODULE = "desktop.py"  # in src/uicrawl
 DESKTOP_ALLOWED = ["subprocess"]
 
 DYNAMIC_IMPORTS = frozenset({"__import__", "import_module"})
@@ -455,7 +468,7 @@ ALLOWED_CALLS: dict[str, frozenset[str]] = {
     # (2) The one read-only open of the reader: its flags are the constant
     # `_READ_FLAGS`, whose definition and value are checked below
     # (`test_the_read_flags_are_read_only_*`).
-    "settings.py": frozenset(
+    "uicrawl/settings.py": frozenset(
         {
             "open(path, 'x', encoding='utf-8', newline='\\n')",
             "os.open(path, _READ_FLAGS)",
@@ -464,7 +477,7 @@ ALLOWED_CALLS: dict[str, frozenset[str]] = {
     # The run folder writer creates new files and one folder per call site, and
     # never opens an existing one: mode 'x' fails when the file exists and
     # os.mkdir fails when the folder exists or its parent is missing.
-    "runlog.py": frozenset(RUNLOG_CALLS),
+    "uicrawl/runlog.py": frozenset(RUNLOG_CALLS),
     # The screenshot writer creates one new file and writes the image into it:
     # mode 'xb' fails when anything is at the path, a link and a folder
     # included. It makes no folder and opens no text file.
@@ -472,7 +485,7 @@ ALLOWED_CALLS: dict[str, frozenset[str]] = {
     # The page writer of `uiprobe tree --html` creates one new text file and
     # writes the page into it: mode 'x' fails when anything is at the path, a
     # link included. It makes no folder and opens no binary file.
-    "htmlfile.py": frozenset(HTMLFILE_CALLS),
+    "uicrawl/htmlfile.py": frozenset(HTMLFILE_CALLS),
 }
 
 
@@ -510,7 +523,10 @@ def _is_own_module(name: str) -> bool:
         "adbguest",
         "stateset",
         "uidrive",
-    ) or name.startswith(("uiprobe.", "adbwire.", "adbguest.", "stateset.", "uidrive."))
+        "uicrawl",
+    ) or name.startswith(
+        ("uiprobe.", "adbwire.", "adbguest.", "stateset.", "uidrive.", "uicrawl.")
+    )
 
 
 def _is_submodule(name: str) -> bool:
@@ -655,6 +671,7 @@ def test_sources_were_found():
     assert ADBGUEST_DIR.joinpath("clipjar.py") in SOURCES
     assert STATESET_DIR.joinpath("apps.py") in SOURCES
     assert UIDRIVE_DIR.joinpath("input.py") in SOURCES
+    assert UICRAWL_DIR.joinpath("settings.py") in SOURCES
 
 
 @pytest.mark.parametrize("path", SOURCES, ids=source_id)
@@ -666,7 +683,7 @@ def test_no_network_libraries(path):
 @pytest.mark.parametrize("path", SOURCES, ids=source_id)
 def test_socket_and_subprocess_only_in_adb(path):
     found = banned_imports(path.read_text(encoding="utf-8"), ADB_ONLY_MODULES)
-    if path == SOURCE_DIR / DESKTOP_MODULE:
+    if path == UICRAWL_DIR / DESKTOP_MODULE:
         assert found == DESKTOP_ALLOWED, f"{path.name} imports {found}"
     elif path != ADB_MODULE:
         assert not found, f"{path.name} imports {found}; only adbwire/adb.py may"
@@ -694,7 +711,7 @@ def test_sources_only_create_new_files(path):
 def test_allowed_calls_are_used():
     """A stale allowlist entry would silently allow a new call of the same text."""
     for name, calls in ALLOWED_CALLS.items():
-        tree = ast.parse(SOURCE_DIR.joinpath(name).read_text(encoding="utf-8"))
+        tree = ast.parse(key_path(name).read_text(encoding="utf-8"))
         present = {ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.Call)}
         assert calls <= present, f"{name}: unused allowlist entries {calls - present}"
 
@@ -710,7 +727,7 @@ def allowed_call_counts(source: str, filename: str) -> dict[str, int]:
 
 @pytest.mark.parametrize("name", sorted(ALLOWED_CALLS))
 def test_each_allowed_call_has_exactly_one_site(name):
-    source = SOURCE_DIR.joinpath(name).read_text(encoding="utf-8")
+    source = key_path(name).read_text(encoding="utf-8")
     for call, count in allowed_call_counts(source, name).items():
         assert count == 1, (
             f"{name}: the allowed call {call!r} appears {count} times; an"
@@ -724,9 +741,9 @@ def test_a_second_identical_allowed_call_is_flagged():
     call = "open(path, 'x', encoding='utf-8', newline='\\n')"
     one = f"def a(path):\n    return {call}\n"
     two = one + f"\n\ndef b(path):\n    return {call}\n"
-    assert not file_changes(one, "settings.py")
-    assert allowed_call_counts(two, "settings.py")[call] == 2
-    assert file_changes(two, "settings.py") == [6]
+    assert not file_changes(one, "uicrawl/settings.py")
+    assert allowed_call_counts(two, "uicrawl/settings.py")[call] == 2
+    assert file_changes(two, "uicrawl/settings.py") == [6]
 
 
 @pytest.mark.parametrize(
@@ -735,7 +752,7 @@ def test_a_second_identical_allowed_call_is_flagged():
 )
 def test_each_allowlist_entry_is_needed(name, call):
     """Without this one entry (others kept) the file is flagged."""
-    source = SOURCE_DIR.joinpath(name).read_text(encoding="utf-8")
+    source = key_path(name).read_text(encoding="utf-8")
     others = {name: ALLOWED_CALLS[name] - {call}}
     assert file_changes(source, name, others), f"{name}: {call!r} is not needed"
 
@@ -1121,11 +1138,11 @@ CREATE_ONLY = "open(path, 'x', encoding='utf-8', newline='\\n')"
     ],
 )
 def test_a_changed_create_only_open_is_flagged_in_settings(source):
-    assert file_changes(source, "settings.py")
+    assert file_changes(source, "uicrawl/settings.py")
 
 
 def test_the_create_only_open_is_accepted_only_in_settings():
-    assert not file_changes(CREATE_ONLY, "settings.py")
+    assert not file_changes(CREATE_ONLY, "uicrawl/settings.py")
     assert file_changes(CREATE_ONLY, "cli.py")
     assert file_changes(CREATE_ONLY, "sub/settings.py")
     assert file_changes(CREATE_ONLY)
@@ -1440,13 +1457,13 @@ GOOD_FLAGS = (
 
 
 def test_the_read_flags_are_read_only_by_definition():
-    source = SOURCE_DIR.joinpath("settings.py").read_text(encoding="utf-8")
+    source = UICRAWL_DIR.joinpath("settings.py").read_text(encoding="utf-8")
     assert read_flags_problems(source) == []
     assert read_flags_problems(GOOD_FLAGS) == []
 
 
 def test_the_read_flags_are_read_only_at_runtime():
-    from uiprobe import settings
+    from uicrawl import settings
 
     for name in WRITE_FLAG_NAMES:
         bit = getattr(os, name, 0)
@@ -1549,7 +1566,7 @@ def test_sources_have_no_routes_to_module_globals(path):
 
 def test_no_other_source_file_touches_the_read_flags():
     for path in SOURCES:
-        if path.name == "settings.py" and path.parent == SOURCE_DIR:
+        if path.name == "settings.py" and path.parent == UICRAWL_DIR:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
@@ -1559,7 +1576,7 @@ def test_no_other_source_file_touches_the_read_flags():
 
 def test_the_read_only_open_is_accepted_only_in_settings():
     source = f"import os\n{READ_ONLY_OPEN}"
-    assert not file_changes(source, "settings.py")
+    assert not file_changes(source, "uicrawl/settings.py")
     assert file_changes(source, "cli.py")
     assert file_changes(source, "device/reads.py")
     assert file_changes(source, "sub/settings.py")
@@ -1569,9 +1586,9 @@ def test_the_read_only_open_is_accepted_only_in_settings():
 def test_a_second_read_only_open_is_flagged():
     one = f"import os\ndef a(path):\n    return {READ_ONLY_OPEN}\n"
     two = one + f"\n\ndef b(path):\n    return {READ_ONLY_OPEN}\n"
-    assert not file_changes(one, "settings.py")
-    assert allowed_call_counts(two, "settings.py")[READ_ONLY_OPEN] == 2
-    assert file_changes(two, "settings.py") == [7]
+    assert not file_changes(one, "uicrawl/settings.py")
+    assert allowed_call_counts(two, "uicrawl/settings.py")[READ_ONLY_OPEN] == 2
+    assert file_changes(two, "uicrawl/settings.py") == [7]
 
 
 @pytest.mark.parametrize(
@@ -1592,12 +1609,12 @@ def test_a_second_read_only_open_is_flagged():
     ],
 )
 def test_a_changed_read_only_open_is_flagged_in_settings(call):
-    assert file_changes(f"import os\n{call}", "settings.py")
+    assert file_changes(f"import os\n{call}", "uicrawl/settings.py")
 
 
 def test_the_read_only_open_does_not_cover_other_calls_around_it():
     source = f"import os\n{READ_ONLY_OPEN}\nopen(path, 'w')\nos.open(path, os.O_WRONLY)"
-    assert file_changes(source, "settings.py") == [3, 4]
+    assert file_changes(source, "uicrawl/settings.py") == [3, 4]
 
 
 MODULE_ATTRIBUTE_VECTORS = [
@@ -1685,7 +1702,7 @@ def test_the_plain_top_level_imports_of_os_and_sys_are_approved():
 
 
 def test_settings_binds_os_and_sys_only_by_the_plain_imports():
-    source = SOURCE_DIR.joinpath("settings.py").read_text(encoding="utf-8")
+    source = UICRAWL_DIR.joinpath("settings.py").read_text(encoding="utf-8")
     assert unapproved_bindings(source) == []
 
 
@@ -1752,18 +1769,18 @@ BYPASS_VECTORS = {
 
 def _flagged_by_any_check(source: str) -> bool:
     return bool(
-        file_changes(source, "settings.py")
+        file_changes(source, "uicrawl/settings.py")
         or read_flags_problems(source)
         or namespace_routes(source)
         or module_attribute_changes(source)
         or unapproved_bindings(source)
-        or allowed_call_counts(source, "settings.py")[READ_ONLY_OPEN] != 1
+        or allowed_call_counts(source, "uicrawl/settings.py")[READ_ONLY_OPEN] != 1
     )
 
 
 @pytest.mark.parametrize("name", sorted(BYPASS_VECTORS))
 def test_each_route_to_the_read_flags_is_flagged_in_settings(name):
-    source = SOURCE_DIR.joinpath("settings.py").read_text(encoding="utf-8")
+    source = UICRAWL_DIR.joinpath("settings.py").read_text(encoding="utf-8")
     assert not _flagged_by_any_check(source)
     anchor, text = BYPASS_VECTORS[name]
     where = BYPASS_ANCHORS[anchor]
@@ -1775,11 +1792,11 @@ def test_each_route_to_the_read_flags_is_flagged_in_settings(name):
 
 
 def test_each_runlog_call_has_exactly_one_call_site():
-    tree = ast.parse(SOURCE_DIR.joinpath("runlog.py").read_text(encoding="utf-8"))
+    tree = ast.parse(UICRAWL_DIR.joinpath("runlog.py").read_text(encoding="utf-8"))
     texts = [ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.Call)]
     for call in RUNLOG_CALLS:
         assert texts.count(call) == 1, call
-    assert ALLOWED_CALLS["runlog.py"] == frozenset(RUNLOG_CALLS)
+    assert ALLOWED_CALLS["uicrawl/runlog.py"] == frozenset(RUNLOG_CALLS)
 
 
 # Each variant changes one allowed call: the same file name does not help.
@@ -1821,7 +1838,7 @@ RUNLOG_VARIANTS = [
 
 
 @pytest.mark.parametrize("source", RUNLOG_VARIANTS)
-@pytest.mark.parametrize("filename", ["runlog.py", "other.py"])
+@pytest.mark.parametrize("filename", ["uicrawl/runlog.py", "other.py"])
 def test_a_changed_runlog_call_is_flagged(source, filename):
     assert file_changes(source, filename)
 
@@ -1831,10 +1848,14 @@ def test_a_changed_runlog_call_is_flagged(source, filename):
 # pngfile.py for the binary open and the write (the screenshot file), and
 # htmlfile.py for the text open and the write (the page of `tree --html`).
 RUNLOG_CALL_FILES = {
-    RUNLOG_MKDIR: {"runlog.py"},
-    RUNLOG_OPEN_TEXT: {"runlog.py", "settings.py", "htmlfile.py"},
-    RUNLOG_OPEN_BINARY: {"runlog.py", "pngfile.py"},
-    RUNLOG_WRITE: {"runlog.py", "pngfile.py", "htmlfile.py"},
+    RUNLOG_MKDIR: {"uicrawl/runlog.py"},
+    RUNLOG_OPEN_TEXT: {
+        "uicrawl/runlog.py",
+        "uicrawl/settings.py",
+        "uicrawl/htmlfile.py",
+    },
+    RUNLOG_OPEN_BINARY: {"uicrawl/runlog.py", "pngfile.py"},
+    RUNLOG_WRITE: {"uicrawl/runlog.py", "pngfile.py", "uicrawl/htmlfile.py"},
 }
 
 
@@ -1857,13 +1878,15 @@ def test_a_runlog_call_is_accepted_only_where_listed(call):
 def test_a_runlog_call_still_has_its_arguments_checked():
     # The outer call is allowed as a whole; only its argument can be flagged.
     outer = "os.mkdir(os.remove('x'))"
-    allowed = {"runlog.py": frozenset({outer})}
+    allowed = {"uicrawl/runlog.py": frozenset({outer})}
     nested = "import os\nos.mkdir(\n    os.remove('x'))"
     assert ast.unparse(ast.parse(nested).body[1]) == outer
-    assert file_changes(nested, "runlog.py", allowed) == [3]
-    assert not file_changes("import os\nos.mkdir(\n    path, 0o700)", "runlog.py")
+    assert file_changes(nested, "uicrawl/runlog.py", allowed) == [3]
+    assert not file_changes(
+        "import os\nos.mkdir(\n    path, 0o700)", "uicrawl/runlog.py"
+    )
     two = "import os\nos.mkdir(path, 0o700)\nopen(path, 'w')"
-    assert file_changes(two, "runlog.py") == [3]
+    assert file_changes(two, "uicrawl/runlog.py") == [3]
 
 
 # --- the screenshot file writer: two allowed calls, each with one call site ---
@@ -2065,15 +2088,15 @@ def test_a_pngfile_call_still_has_its_arguments_checked():
 
 
 def test_each_htmlfile_call_has_exactly_one_call_site():
-    tree = ast.parse(SOURCE_DIR.joinpath("htmlfile.py").read_text(encoding="utf-8"))
+    tree = ast.parse(UICRAWL_DIR.joinpath("htmlfile.py").read_text(encoding="utf-8"))
     texts = [ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.Call)]
     for call in HTMLFILE_CALLS:
         assert texts.count(call) == 1, call
-    assert ALLOWED_CALLS["htmlfile.py"] == frozenset(HTMLFILE_CALLS)
+    assert ALLOWED_CALLS["uicrawl/htmlfile.py"] == frozenset(HTMLFILE_CALLS)
 
 
 def test_the_htmlfile_write_goes_to_the_file_it_created():
-    source = SOURCE_DIR.joinpath("htmlfile.py").read_text(encoding="utf-8")
+    source = UICRAWL_DIR.joinpath("htmlfile.py").read_text(encoding="utf-8")
     assert write_handle_problems(source, "save_html", RUNLOG_OPEN_TEXT) == []
 
 
@@ -2097,14 +2120,14 @@ HTMLFILE_ONLY_VARIANTS = [RUNLOG_MKDIR, RUNLOG_OPEN_BINARY]
 @pytest.mark.parametrize("source", [*RUNLOG_VARIANTS, *HTMLFILE_ONLY_VARIANTS])
 def test_a_changed_htmlfile_call_is_flagged(source):
     source = source if source.startswith(("import", "from")) else "import os\n" + source
-    assert file_changes(source, "htmlfile.py")
+    assert file_changes(source, "uicrawl/htmlfile.py")
     assert file_changes(source, "other.py")
 
 
 @pytest.mark.parametrize("call", HTMLFILE_CALLS)
 def test_an_htmlfile_call_is_accepted_only_in_its_files(call):
     source = "import os\n" + call
-    assert not file_changes(source, "htmlfile.py")
+    assert not file_changes(source, "uicrawl/htmlfile.py")
     for other in ("cli.py", "device.py", "sub/htmlfile.py", "other.py"):
         assert file_changes(source, other)
     assert file_changes(source)

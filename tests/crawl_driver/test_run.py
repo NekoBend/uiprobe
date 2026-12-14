@@ -16,18 +16,18 @@ from tests.fake_device import (
     assert_no_text_input,
     assert_only_back_keys,
 )
-from uiprobe import crawl_driver
-from uiprobe.crawl import (
+from uicrawl import crawl_driver
+from uicrawl.crawl import (
     Limits,
 )
-from uiprobe.crawl_driver import CrawlResult, crawl
+from uicrawl.crawl_driver import CrawlResult, crawl
+from uicrawl.guards import DEFAULT_DENY_EXCEPTIONS, Policy
+from uicrawl.runlog import RunFolderError
 from uiprobe.device import IDENTITY_COMMAND, Device
 from uiprobe.errors import (
     AdbError,
     NotEmulatorError,
 )
-from uiprobe.guards import DEFAULT_DENY_EXCEPTIONS, Policy
-from uiprobe.runlog import RunFolderError
 
 if TYPE_CHECKING:
     from collections.abc import Callable

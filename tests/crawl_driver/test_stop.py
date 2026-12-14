@@ -10,14 +10,14 @@ import pytest
 
 from adbwire import adb as adb_module
 from adbwire import pin as device_pin
-from uiprobe import crawl_driver
-from uiprobe.crawl import (
+from uicrawl import crawl_driver
+from uicrawl.crawl import (
     Limits,
     Tap,
 )
-from uiprobe.crawl_driver import crawl
+from uicrawl.crawl_driver import crawl
+from uicrawl.guards import Policy
 from uiprobe.device import Device
-from uiprobe.guards import Policy
 
 if TYPE_CHECKING:
     from pathlib import Path

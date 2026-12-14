@@ -7,7 +7,7 @@ import unicodedata
 import pytest
 
 from tests.guards.helpers import SAFE, el, reasons, run
-from uiprobe.guards import (
+from uicrawl.guards import (
     _ZH_HANS_DENY_WORDS,
     _ZH_HANT_DENY_WORDS,
     _ZH_SHARED_DENY_WORDS,

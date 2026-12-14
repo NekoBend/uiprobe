@@ -26,8 +26,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from uiprobe import cli, crawl_driver
-from uiprobe.crawl_driver import CrawlResult, _app_window, _Run
+from uicrawl import crawl_driver
+from uicrawl.crawl_driver import CrawlResult, _app_window, _Run
+from uiprobe import cli
 from uiprobe.device import Device
 from uiprobe.inputwindows import (
     RULES,

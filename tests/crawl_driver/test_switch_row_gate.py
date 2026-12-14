@@ -6,8 +6,8 @@ from __future__ import annotations
 import pytest
 
 from tests.crawl_driver.helpers import _gate_run
-from uiprobe.crawl import Tap
-from uiprobe.guards import Policy
+from uicrawl.crawl import Tap
+from uicrawl.guards import Policy
 
 
 def _cover_calls(tmp_path, device, clock, monkeypatch, *, row_part):

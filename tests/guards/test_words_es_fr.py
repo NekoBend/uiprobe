@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from tests.guards.helpers import DIALOG, el, reasons, run
-from uiprobe.guards import (
+from uicrawl.guards import (
     _ES_DENY_WORDS,
     _FR_DENY_WORDS,
     _LATER_CONFIRM_WORDS,
@@ -16,7 +16,7 @@ from uiprobe.guards import (
     _check_deny_word,
     word_matches,
 )
-from uiprobe.guards.constants import DIALOG_ONLY_CONFIRM_WORDS
+from uicrawl.guards.constants import DIALOG_ONLY_CONFIRM_WORDS
 
 ES_FR = _ES_DENY_WORDS + _FR_DENY_WORDS
 

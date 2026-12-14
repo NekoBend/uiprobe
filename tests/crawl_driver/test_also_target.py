@@ -28,16 +28,16 @@ from tests.fake_device import (
     Screen,
     permission_dialog,
 )
-from uiprobe.also_target import (
+from uicrawl.also_target import (
     FIXED_HOME_APPS,
     HOME_COMMAND,
     SYSTEM_UI,
     AlsoTargetError,
 )
-from uiprobe.crawl import Limits
+from uicrawl.crawl import Limits
+from uicrawl.guards import PERMISSION_PACKAGES, Policy
 from uiprobe.device import Device
 from uiprobe.errors import NotEmulatorError
-from uiprobe.guards import PERMISSION_PACKAGES, Policy
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -498,7 +498,7 @@ def test_permission_screens_are_never_pressed_even_when_listed(
         if "action" in r and "off_target" in r
     }
     assert PERMISSION_PACKAGE in shown  # still an off-target screen in the records
-    from uiprobe.crawl_tree import read_tree
+    from uicrawl.crawl_tree import read_tree
 
     tree = read_tree(out)
     assert tree.warnings == []
@@ -520,8 +520,8 @@ def test_permission_screens_are_never_pressed_even_when_listed(
 
 
 def _tree_text(out: Path) -> list[str]:
+    from uicrawl.crawl_tree import read_tree
     from uiprobe.cli.tree import render_text
-    from uiprobe.crawl_tree import read_tree
 
     return render_text(read_tree(out))
 
@@ -530,7 +530,7 @@ def _tree_text(out: Path) -> list[str]:
 def test_the_tree_draws_the_helpers_screens_under_the_row_that_opened_them(
     tmp_path, device, clock
 ):
-    from uiprobe.crawl_tree import read_tree
+    from uicrawl.crawl_tree import read_tree
 
     out = tmp_path / "run"
     run_listed(device, clock, out)
@@ -557,7 +557,7 @@ def test_the_tree_draws_the_helpers_screens_under_the_row_that_opened_them(
 def test_the_trees_json_names_the_listed_packages_only_when_there_are_some(
     tmp_path, device, clock
 ):
-    from uiprobe.crawl_tree import read_tree, tree_to_dict
+    from uicrawl.crawl_tree import read_tree, tree_to_dict
 
     out = tmp_path / "run"
     run_listed(device, clock, out)
@@ -576,7 +576,7 @@ def test_the_trees_json_names_the_listed_packages_only_when_there_are_some(
 
 @pytest.mark.usefixtures("android")
 def test_a_run_without_a_list_has_no_extra_line_or_key(tmp_path, device, clock):
-    from uiprobe.crawl_tree import read_tree, tree_to_dict
+    from uicrawl.crawl_tree import read_tree, tree_to_dict
 
     out = tmp_path / "run"
     run(device, clock, out)
@@ -591,7 +591,7 @@ def test_a_run_without_a_list_has_no_extra_line_or_key(tmp_path, device, clock):
 def test_the_transitions_check_still_refuses_a_foreign_screen_file(
     tmp_path, device, clock
 ):
-    from uiprobe.crawl_tree import GATE_WARNING, read_tree
+    from uicrawl.crawl_tree import GATE_WARNING, read_tree
 
     out = tmp_path / "run"
     run_listed(device, clock, out)
@@ -616,7 +616,7 @@ def test_the_transitions_check_still_refuses_a_foreign_screen_file(
 def test_a_bad_also_target_in_run_start_is_a_warning_and_the_gate_fails(
     tmp_path, device, clock, bad
 ):
-    from uiprobe.crawl_tree import GATE_WARNING, read_tree
+    from uicrawl.crawl_tree import GATE_WARNING, read_tree
 
     out = tmp_path / "run"
     run_listed(device, clock, out)
@@ -646,7 +646,7 @@ def test_a_bad_also_target_in_run_start_is_a_warning_and_the_gate_fails(
 def test_the_tree_checks_the_recorded_list_with_the_settings_rules(
     tmp_path, device, clock, bad
 ):
-    from uiprobe.crawl_tree import GATE_WARNING, read_tree
+    from uicrawl.crawl_tree import GATE_WARNING, read_tree
 
     out = tmp_path / "run"
     run_listed(device, clock, out)
@@ -669,7 +669,7 @@ def test_a_256_character_name_is_really_256_characters():
 def test_a_permission_package_never_owns_a_screen_file(
     tmp_path, device, clock, permission
 ):
-    from uiprobe.crawl_tree import GATE_WARNING, read_tree
+    from uicrawl.crawl_tree import GATE_WARNING, read_tree
 
     out = tmp_path / "run"
     run_listed(device, clock, out)
@@ -690,7 +690,7 @@ def test_a_permission_package_never_owns_a_screen_file(
 
 @pytest.mark.usefixtures("android")
 def test_a_run_start_that_repeats_a_key_fails_the_check(tmp_path, device, clock):
-    from uiprobe.crawl_tree import GATE_WARNING, read_tree
+    from uicrawl.crawl_tree import GATE_WARNING, read_tree
 
     out = tmp_path / "run"
     run_listed(device, clock, out)

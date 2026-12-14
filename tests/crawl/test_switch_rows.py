@@ -1,5 +1,5 @@
 """The engine's handling of switch rows pressed at their text part
-(`uiprobe.crawl.rowpart`): the six ways an earlier attempt missed a change
+(`uicrawl.crawl.rowpart`): the six ways an earlier attempt missed a change
 (A to F), the fail-closed stop, and the setting off.
 
 Screens are invented (`tests/switch_row_screens.py`).
@@ -21,7 +21,7 @@ from tests.switch_row_screens import (
     scrolled_up,
     top_of,
 )
-from uiprobe.crawl import (
+from uicrawl.crawl import (
     CrawlEngine,
     Launch,
     Limits,
@@ -32,7 +32,7 @@ from uiprobe.crawl import (
     Stop,
     Tap,
 )
-from uiprobe.guards import Policy
+from uicrawl.guards import Policy
 
 ON = Policy(press_row_part_of_switch_rows=True)
 DATA = Path(__file__).parent.parent / "data"
@@ -534,14 +534,14 @@ def test_a_reconnect_while_open_is_unknown_and_stops():
 
 
 def test_the_number_of_actions_without_proof_is_twenty():
-    from uiprobe.crawl import rowpart
+    from uicrawl.crawl import rowpart
 
     assert rowpart.WATCH_ACTIONS == 20
     assert rowpart.AGREE_SECONDS == 1.0
 
 
 def test_actions_without_proof_are_unknown_after_the_limit(monkeypatch):
-    from uiprobe.crawl import rowpart
+    from uicrawl.crawl import rowpart
 
     monkeypatch.setattr(rowpart, "WATCH_ACTIONS", 3)
     plain = [("plain", f"Row {n}", False) for n in range(6)]

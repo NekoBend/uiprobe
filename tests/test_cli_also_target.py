@@ -11,9 +11,9 @@ import pytest
 from tests.crawl_driver.helpers import SERIAL, SHOP, TRANSPORT
 from tests.crawl_driver.test_also_target import HELPER, screens
 from tests.fake_device import FakeAndroid
+from uicrawl.also_target import HOME_COMMAND
+from uicrawl.settings import SETTINGS_FILE, load_settings, render_default_settings
 from uiprobe import cli
-from uiprobe.also_target import HOME_COMMAND
-from uiprobe.settings import SETTINGS_FILE, load_settings, render_default_settings
 
 if TYPE_CHECKING:
     from pathlib import Path

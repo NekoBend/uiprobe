@@ -9,8 +9,8 @@ import unicodedata
 import pytest
 
 from tests.guards.helpers import el, reasons, run
-from uiprobe import guards
-from uiprobe.guards import (
+from uicrawl import guards
+from uicrawl.guards import (
     DEFAULT_DENY_WORDS,
     Policy,
     _match_fold,
@@ -18,7 +18,7 @@ from uiprobe.guards import (
     deny_word_in,
     word_matches,
 )
-from uiprobe.guards.matching import _Matcher
+from uicrawl.guards.matching import _Matcher
 
 
 def refused(label: str, policy: Policy | None = None) -> bool:

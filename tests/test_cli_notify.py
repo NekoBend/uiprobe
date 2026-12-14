@@ -1,7 +1,7 @@
 """Tests for ``uiprobe crawl --press`` when a run stops and needs a person: the
 stderr line (BEL only on a terminal), ``--notify-device`` and ``[notify]
 device`` (fake adb server and fake device), ``--notify-desktop`` and
-``[notify] desktop`` (a fake `uiprobe.desktop.notify`: no process starts)."""
+``[notify] desktop`` (a fake `uicrawl.desktop.notify`: no process starts)."""
 
 from __future__ import annotations
 
@@ -16,18 +16,19 @@ import pytest
 
 from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT
 from tests.fake_device import FakeAndroid
-from uiprobe import cli, desktop
-from uiprobe.cli import crawl_press
-from uiprobe.crawl_driver.person import NOT_STARTED
-from uiprobe.device import Device
-from uiprobe.device.select import IDENTITY_COMMAND
-from uiprobe.errors import AdbError
-from uiprobe.settings import (
+from uicrawl import desktop
+from uicrawl.crawl_driver.person import NOT_STARTED
+from uicrawl.settings import (
     SETTINGS_FILE,
     SettingsError,
     load_settings,
     render_default_settings,
 )
+from uiprobe import cli
+from uiprobe.cli import crawl_press
+from uiprobe.device import Device
+from uiprobe.device.select import IDENTITY_COMMAND
+from uiprobe.errors import AdbError
 
 if TYPE_CHECKING:
     from collections.abc import Callable

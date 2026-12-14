@@ -12,15 +12,15 @@ from tests.fake_device import (
     FakeAndroid,
     Screen,
 )
-from uiprobe.crawl import (
+from uicrawl.crawl import (
     Limits,
 )
-from uiprobe.crawl_driver import CrawlResult, crawl
+from uicrawl.crawl_driver import CrawlResult, crawl
+from uicrawl.guards import Policy
 from uiprobe.device import Device, FocusedWindow
 from uiprobe.errors import (
     AdbError,
 )
-from uiprobe.guards import Policy
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -90,8 +90,8 @@ def test_skipped_rows_are_not_repeated(tmp_path, device, clock):
 
 
 def test_the_row_of_a_screen_that_is_too_large_has_no_element():
-    from uiprobe.crawl import SkippedElement
-    from uiprobe.crawl_driver import _skipped_element
+    from uicrawl.crawl import SkippedElement
+    from uicrawl.crawl_driver import _skipped_element
 
     item = SkippedElement("s-abc", "s-abc", ("screen_too_large",))
     assert _skipped_element(item, (), {}, package=SHOP, policy=Policy()) == {}

@@ -17,11 +17,12 @@ from typing import Any
 
 import pytest
 
-from uiprobe import pngfile, runlog
-from uiprobe.crawl import Limits
+from uicrawl import runlog
+from uicrawl.crawl import Limits
+from uicrawl.runlog import RunFolderError, RunWriter
+from uiprobe import pngfile
 from uiprobe.errors import UiprobeError
 from uiprobe.model import Bounds, Element, Screen
-from uiprobe.runlog import RunFolderError, RunWriter
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00\r\n\x00 data"
 ID_A = "s-0123456789ab"

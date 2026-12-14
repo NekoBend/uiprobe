@@ -22,10 +22,10 @@ from tests.crawl_driver.helpers import (
     lines,
     run,
 )
-from uiprobe.crawl import Limits, Observation, Relaunch
-from uiprobe.crawl_tree import read_tree
+from uicrawl.crawl import Limits, Observation, Relaunch
+from uicrawl.crawl_tree import read_tree
+from uicrawl.guards import Policy
 from uiprobe.errors import AdbError, DumpError
-from uiprobe.guards import Policy
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -269,7 +269,7 @@ def _unreadable_read(tmp_path, device, android, clock):
 def test_the_observation_of_a_refused_taps_failed_gate_dump_is_clean(
     tmp_path, device, android, clock
 ):
-    from uiprobe.crawl import Tap
+    from uicrawl.crawl import Tap
 
     driver, engine, observation = _gate_run(tmp_path, device, clock, policy=RELAUNCH)
     tap = engine.next(observation)
@@ -423,7 +423,7 @@ def test_the_error_of_a_missing_dump_file_is_unchanged(device, monkeypatch):
 def test_an_open_switch_row_watch_ends_at_the_force_stop_of_a_recovery_only(
     tmp_path, device, android, clock, monkeypatch, unreadable
 ):
-    from uiprobe.crawl import CrawlEngine
+    from uicrawl.crawl import CrawlEngine
 
     if unreadable:
         android.make_unreadable("browse")
@@ -543,7 +543,7 @@ def test_two_failures_in_browse_and_one_in_detail_send_nothing(
 def test_a_restart_that_expired_at_dispatch_is_not_recorded_as_one(
     tmp_path, device, android, clock, monkeypatch
 ):
-    from uiprobe.crawl import CrawlEngine
+    from uicrawl.crawl import CrawlEngine
     from uiprobe.device import SEND_STOPPED
     from uiprobe.errors import DeviceNotFoundError
 
@@ -699,7 +699,7 @@ def test_ctrl_c_right_after_the_decision_still_counts_the_screen(
 ):
     # Ctrl+C while the loop writes the skip rows of the read the restart was
     # decided on: the restart was decided, so it is counted.
-    from uiprobe.crawl_driver import _Run
+    from uicrawl.crawl_driver import _Run
 
     android.make_unreadable("browse")
     real = _Run.write_skips

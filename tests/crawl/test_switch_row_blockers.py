@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from tests.crawl.test_switch_rows import engine, press, proof, results, seen
 from tests.switch_row_screens import clone, flag_flipped, page, retitled
-from uiprobe.crawl import Tap
-from uiprobe.guards import Policy
+from uicrawl.crawl import Tap
+from uicrawl.guards import Policy
 
 
 def two_rows(*, first=False, second=False):
@@ -187,7 +187,7 @@ def _pressed_switch_gone_and_the_other_flipped():
 
 
 def test_an_unreadable_pressed_switch_with_another_change_is_not_the_rows_own():
-    from uiprobe.crawl_driver.helpers import row_part_notes
+    from uicrawl.crawl_driver.helpers import row_part_notes
 
     screen = two_rows()
     eng = engine()
@@ -205,7 +205,7 @@ def test_an_unreadable_pressed_switch_with_another_change_is_not_the_rows_own():
 
 
 def test_the_same_found_late_is_not_the_rows_own_either():
-    from uiprobe.crawl_driver.helpers import row_part_notes
+    from uicrawl.crawl_driver.helpers import row_part_notes
 
     screen = page(
         ("samsung", "Alpha", False),
@@ -259,7 +259,7 @@ def _alpha_between_refused_rows():
 
 
 def test_a_checked_look_alike_beside_the_pressed_switch_is_not_attributed():
-    from uiprobe.crawl_driver.helpers import row_part_notes
+    from uicrawl.crawl_driver.helpers import row_part_notes
 
     eng = engine()
     press(eng, _alpha_between_refused_rows(), action_id=3)
@@ -278,7 +278,7 @@ def test_a_checked_look_alike_beside_the_pressed_switch_is_not_attributed():
 
 
 def test_the_same_found_late_is_not_attributed_either():
-    from uiprobe.crawl_driver.helpers import row_part_notes
+    from uicrawl.crawl_driver.helpers import row_part_notes
 
     screen = _alpha_between_refused_rows()
     eng = engine()

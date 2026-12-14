@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from uiprobe.crawl import (
+from uicrawl.crawl import (
     Back,
     Limits,
     Relaunch,
@@ -271,7 +271,7 @@ def test_an_exhausted_run_has_no_other_apps(tmp_path, device, clock):
 
 
 def test_landings_are_ranked_by_count_then_first_seen():
-    from uiprobe.crawl_driver.driver import _ranked
+    from uicrawl.crawl_driver.driver import _ranked
 
     counts = {"b.first": 1, "a.second": 3, "c.third": 1, "d.fourth": 3}
     assert _ranked(counts) == (

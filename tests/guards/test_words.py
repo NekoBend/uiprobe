@@ -20,7 +20,7 @@ from tests.guards.helpers import (
     reasons,
     run,
 )
-from uiprobe.guards import (
+from uicrawl.guards import (
     CONFIRM_WORDS,
     DEFAULT_DENY_WORDS,
     word_matches,

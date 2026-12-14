@@ -9,9 +9,21 @@ import time
 from dataclasses import replace
 from typing import TYPE_CHECKING, Final, Literal
 
-from uiprobe import desktop
+from uicrawl import desktop
+from uicrawl.also_target import AlsoTargetError
+from uicrawl.crawl import Limits
+from uicrawl.crawl_driver import CrawlResult, _check_device, row_part_notes
+from uicrawl.crawl_driver import crawl as crawl_run
+from uicrawl.crawl_driver.person import needs_person_line
+from uicrawl.crawl_preview import preview as make_preview
+from uicrawl.settings import (
+    _DEFAULT_SCROLL_AMOUNT,
+    _DEFAULT_SCROLL_INCIDENTS,
+    _DEFAULT_SCROLLS_PER_SCREEN,
+    Settings,
+    _shown,
+)
 from uiprobe._json import dumps
-from uiprobe.also_target import AlsoTargetError
 from uiprobe.cli.commands import _single_serial
 from uiprobe.cli.crawl_dry import (
     _check_plan_stream,
@@ -28,11 +40,6 @@ from uiprobe.cli.parser import (
     _PRESS_SETTLE,
     _UsageError,
 )
-from uiprobe.crawl import Limits
-from uiprobe.crawl_driver import CrawlResult, _check_device, row_part_notes
-from uiprobe.crawl_driver import crawl as crawl_run
-from uiprobe.crawl_driver.person import needs_person_line
-from uiprobe.crawl_preview import preview as make_preview
 from uiprobe.device import (
     DEFAULT_VIBRATE_MS,
     PIN_NOT_PROVEN,
@@ -45,20 +52,13 @@ from uiprobe.errors import (
     NotEmulatorError,
     UiprobeError,
 )
-from uiprobe.settings import (
-    _DEFAULT_SCROLL_AMOUNT,
-    _DEFAULT_SCROLL_INCIDENTS,
-    _DEFAULT_SCROLLS_PER_SCREEN,
-    Settings,
-    _shown,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from typing import TextIO
 
-    from uiprobe.crawl_driver import Progress
-    from uiprobe.guards import Policy
+    from uicrawl.crawl_driver import Progress
+    from uicrawl.guards import Policy
 
 CRAWL_RUN_SCHEMA = "uiprobe.crawl_run/1"
 

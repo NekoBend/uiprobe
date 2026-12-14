@@ -10,9 +10,9 @@ import pytest
 from tests.fake_device import El, FakeAndroid, Screen
 from tests.guards.helpers import el, reasons, run
 from tests.test_model import make_element, make_screen
+from uicrawl.guards import normalize
 from uiprobe import cli
 from uiprobe.errors import ElementNotFoundError
-from uiprobe.guards import normalize
 from uiprobe.model import Bounds
 
 if TYPE_CHECKING:

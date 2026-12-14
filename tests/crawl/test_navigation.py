@@ -22,8 +22,8 @@ from tests.crawl.helpers import (
     seen,
     started,
 )
-from uiprobe import crawl
-from uiprobe.crawl import (
+from uicrawl import crawl
+from uicrawl.crawl import (
     Back,
     Launch,
     Limits,

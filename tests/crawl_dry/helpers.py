@@ -10,10 +10,10 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from tests.fake_device import El, FakeAndroid, Screen
-from uiprobe import Device, cli
-from uiprobe.settings import (
+from uicrawl.settings import (
     SETTINGS_FILE,
 )
+from uiprobe import Device, cli
 
 if TYPE_CHECKING:
     import pytest

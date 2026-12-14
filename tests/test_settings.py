@@ -18,9 +18,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from tests.guards.helpers import el, reasons, run
-from uiprobe import cli, crawl_driver, guards, pngfile, settings
-from uiprobe.device import DEVICE_WIDE_KEY_PREFIXES, DEVICE_WIDE_KEYS
-from uiprobe.guards import (
+from uicrawl import crawl_driver, guards, settings
+from uicrawl.guards import (
     API36_BOTTOM_PX,
     API36_SIDE_PX,
     API36_TOP_PX,
@@ -29,15 +28,17 @@ from uiprobe.guards import (
     DEFAULT_DENY_WORDS,
     IRREVERSIBLE_PHRASES,
 )
-from uiprobe.guards.constants import DIALOG_ONLY_EXACT_LABELS
-from uiprobe.model import MIN_VISIBLE_PX
-from uiprobe.settings import (
+from uicrawl.guards.constants import DIALOG_ONLY_EXACT_LABELS
+from uicrawl.settings import (
     FIXED_DEVICE_KEYS,
     SETTINGS_FILE,
     SettingsError,
     load_settings,
     render_default_settings,
 )
+from uiprobe import cli, pngfile
+from uiprobe.device import DEVICE_WIDE_KEY_PREFIXES, DEVICE_WIDE_KEYS
+from uiprobe.model import MIN_VISIBLE_PX
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -2701,7 +2702,7 @@ def test_version_5_added_no_list_defaults():
 
 
 def test_policy_replay_path_defaults_on_and_must_be_a_bool():
-    from uiprobe.guards import Policy
+    from uicrawl.guards import Policy
 
     assert Policy().replay_path is True
     assert Policy().with_deny_words(["zzz"]).replay_path is True
@@ -3135,8 +3136,8 @@ def test_the_generated_file_writes_scroll_lists_off_and_its_limits():
 
 def test_every_default_of_scrolling_is_one_constant(monkeypatch):
     # The policy, the settings, the limits and the generated file all read the
-    # constants of uiprobe.guards; the file's text follows them.
-    from uiprobe.crawl import Limits
+    # constants of uicrawl.guards; the file's text follows them.
+    from uicrawl.crawl import Limits
 
     assert guards.DEFAULT_SCROLL_LISTS is False
     assert guards.Policy().scroll_lists is guards.DEFAULT_SCROLL_LISTS
@@ -3294,7 +3295,7 @@ def test_the_policy_carries_scroll_lists_off_by_default():
 
 
 def test_the_limits_check_the_scroll_numbers():
-    from uiprobe.crawl import Limits
+    from uicrawl.crawl import Limits
 
     with pytest.raises(ValueError, match="scrolls_per_screen must be at least 1"):
         Limits(scrolls_per_screen=0)

@@ -5,6 +5,14 @@ from __future__ import annotations
 import argparse
 from typing import TYPE_CHECKING, Final, NoReturn, override
 
+from uicrawl.guards import UNREADABLE_SCREEN_ACTIONS
+from uicrawl.settings import (
+    _DEFAULT_ACTIONS,
+    _DEFAULT_DEPTH,
+    _DEFAULT_MINUTES,
+    SETTINGS_FILE,
+    _shown,
+)
 from uiprobe import __version__
 from uiprobe.cli.output import _emit
 from uiprobe.device import (
@@ -13,14 +21,6 @@ from uiprobe.device import (
     DEFAULT_VIBRATE_MS,
     MAX_PRESS_MS,
     MAX_VIBRATE_MS,
-)
-from uiprobe.guards import UNREADABLE_SCREEN_ACTIONS
-from uiprobe.settings import (
-    _DEFAULT_ACTIONS,
-    _DEFAULT_DEPTH,
-    _DEFAULT_MINUTES,
-    SETTINGS_FILE,
-    _shown,
 )
 
 if TYPE_CHECKING:

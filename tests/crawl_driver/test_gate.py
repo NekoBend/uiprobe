@@ -13,8 +13,8 @@ from tests.fake_device import (
     FakeAndroid,
     assert_no_press_inside,
 )
-from uiprobe import crawl_driver, runlog
-from uiprobe.crawl import (
+from uicrawl import crawl_driver, runlog
+from uicrawl.crawl import (
     TAP_NOT_SENT,
     Back,
     CrawlEngine,
@@ -24,20 +24,20 @@ from uiprobe.crawl import (
     Scroll,
     Tap,
 )
-from uiprobe.crawl_driver import crawl
-from uiprobe.crawl_driver import driver as driver_module
-from uiprobe.crawl_driver import gate as gate_module
-from uiprobe.crawl_driver import observe as observe_module
+from uicrawl.crawl_driver import crawl
+from uicrawl.crawl_driver import driver as driver_module
+from uicrawl.crawl_driver import gate as gate_module
+from uicrawl.crawl_driver import observe as observe_module
+from uicrawl.guards import Policy
+from uicrawl.runlog import RunWriter
 from uiprobe.device import Device, FocusedWindow
 from uiprobe.errors import (
     AdbError,
     DeviceNotFoundError,
 )
-from uiprobe.guards import Policy
-from uiprobe.runlog import RunWriter
 
 if TYPE_CHECKING:
-    from uiprobe.crawl import Action
+    from uicrawl.crawl import Action
     from uiprobe.model import Screen as ModelScreen
 
 from tests.crawl_driver.helpers import (

@@ -58,3 +58,9 @@ __all__ = [
     "preview",
     "select_device",
 ]
+
+# The moved modules still answer to their old names here. Their old paths
+# re-export from uicrawl and were attributes of `uiprobe` after a bare
+# `import uiprobe` (the crawl modules imported them), so they stay so; the
+# imports come last because the modules they reach import uiprobe in turn.
+from uiprobe import also_target, crawl, runlog  # noqa: F401

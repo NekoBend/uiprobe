@@ -9,6 +9,16 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Final, Literal
 
+from uicrawl.crawl_tree import (
+    Row,
+    RunTree,
+    ScreenNode,
+    TreeError,
+    read_tree,
+    tree_to_dict,
+)
+from uicrawl.htmlfile import HtmlFileError, check_html_path, save_html
+from uicrawl.settings import _shown
 from uiprobe._json import dumps
 from uiprobe.cli.output import _emit, _printable
 from uiprobe.cli.parser import _UsageError
@@ -24,16 +34,6 @@ from uiprobe.cli.tree_html import (
     render_page,
 )
 from uiprobe.cli.tree_texts import Key, RowSpot, TextSpot, merge_lines, place_texts
-from uiprobe.crawl_tree import (
-    Row,
-    RunTree,
-    ScreenNode,
-    TreeError,
-    read_tree,
-    tree_to_dict,
-)
-from uiprobe.htmlfile import HtmlFileError, check_html_path, save_html
-from uiprobe.settings import _shown
 
 LEGEND: Final = "· = not pressed, so nothing below it was looked at"
 

@@ -12,10 +12,10 @@ import pytest
 
 from tests.test_settings import default_file, edited
 from tests.test_tree import _WRITERS, GATE_WARNING, NETWORK, Folder, home_screen
-from uiprobe.crawl import Limits
-from uiprobe.crawl_tree import read_tree
-from uiprobe.runlog import RunWriter
-from uiprobe.settings import (
+from uicrawl.crawl import Limits
+from uicrawl.crawl_tree import read_tree
+from uicrawl.runlog import RunWriter
+from uicrawl.settings import (
     SettingsError,
     load_settings,
     policy_from_settings,

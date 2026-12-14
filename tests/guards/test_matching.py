@@ -13,8 +13,8 @@ from tests.guards.helpers import (
     reasons,
     run,
 )
-from uiprobe import guards
-from uiprobe.guards import (
+from uicrawl import guards
+from uicrawl.guards import (
     Policy,
     deny_word_in,
     normalize,

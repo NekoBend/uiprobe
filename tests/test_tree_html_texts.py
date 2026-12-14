@@ -19,7 +19,7 @@ from tests.test_tree import (
 from tests.test_tree_groups import html_of, json_of, listing, run_of
 from tests.test_tree_scroll import listing as scroll_listing
 from tests.test_tree_scroll import scroll
-from uiprobe import crawl_tree
+from uicrawl import crawl_tree
 from uiprobe.cli.tree_html import FOLD_OTHER
 from uiprobe.cli.tree_texts import LINE_JOIN, RowSpot, TextSpot, place_texts, same_line
 from uiprobe.model import Bounds

@@ -9,9 +9,9 @@ import json
 import pytest
 
 from tests.crawl_driver.helpers import TRANSPORT, commands, lines, run
-from uiprobe.crawl_tree import read_tree
+from uicrawl.crawl_tree import read_tree
+from uicrawl.runlog import RunWriter
 from uiprobe.errors import AdbError, DeviceNotFoundError
-from uiprobe.runlog import RunWriter
 
 _INPUTS = ("am ", "input ")
 

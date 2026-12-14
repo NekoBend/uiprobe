@@ -12,11 +12,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from uicrawl.crawl import Limits, fingerprint_of
+from uicrawl.crawl_tree import CUT_WARNING, GATE_WARNING, TREE_SCHEMA, read_tree
+from uicrawl.runlog import RunFolderError, RunWriter
 from uiprobe import cli
-from uiprobe.crawl import Limits, fingerprint_of
-from uiprobe.crawl_tree import CUT_WARNING, GATE_WARNING, TREE_SCHEMA, read_tree
 from uiprobe.model import Bounds, Element, Screen
-from uiprobe.runlog import RunFolderError, RunWriter
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -1448,7 +1448,7 @@ def test_a_parent_cycle_does_not_loop(tmp_path, capsys):
 
 
 def test_a_file_over_the_limit_is_skipped(tmp_path, capsys, monkeypatch):
-    from uiprobe import crawl_tree
+    from uicrawl import crawl_tree
 
     folder = full_run(tmp_path)
     monkeypatch.setattr(crawl_tree, "MAX_LOG_BYTES", 10)
@@ -1641,7 +1641,7 @@ def test_a_screen_is_opened_only_by_the_exact_listed_name(tmp_path, capsys):
 def test_the_read_stops_at_the_cap_even_if_the_listing_size_lies(
     tmp_path, capsys, monkeypatch
 ):
-    from uiprobe import crawl_tree
+    from uicrawl import crawl_tree
 
     folder = full_run(tmp_path)
     path = folder.path / "transitions.jsonl"
@@ -1662,7 +1662,7 @@ def test_the_read_stops_at_the_cap_even_if_the_listing_size_lies(
 
 
 def test_a_file_of_exactly_the_cap_is_read(tmp_path):
-    from uiprobe import crawl_tree
+    from uicrawl import crawl_tree
 
     path = tmp_path / "f"
     path.write_bytes(b"x" * 20)
@@ -2028,7 +2028,7 @@ def test_a_lone_surrogate_is_escaped_in_the_json_output(tmp_path, capsys):
 
 
 def test_the_settings_limit_is_read_when_the_reader_runs(tmp_path, monkeypatch):
-    from uiprobe import settings
+    from uicrawl import settings
 
     path = tmp_path / "f"
     path.write_bytes(b"x" * 10)

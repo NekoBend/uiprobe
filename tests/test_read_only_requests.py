@@ -19,7 +19,9 @@ import uiprobe
 from adbwire.pin import _CHANGING_COMMANDS, _PinMixin
 
 SOURCE_DIR = Path(uiprobe.__file__).parent
-SRC = SOURCE_DIR.parent  # src/uiprobe, src/adbwire, src/stateset and src/uidrive
+SRC = (
+    SOURCE_DIR.parent
+)  # src/uiprobe, src/adbwire, src/stateset, src/uidrive and src/uicrawl
 
 # The only marks that are not literal: the pin hands its own flags on.
 FORWARDING = {
@@ -67,6 +69,7 @@ def read_only_sites() -> dict[tuple[str, str], int]:
             *SRC.joinpath("adbwire").rglob("*.py"),
             *SRC.joinpath("stateset").rglob("*.py"),
             *SRC.joinpath("uidrive").rglob("*.py"),
+            *SRC.joinpath("uicrawl").rglob("*.py"),
         ]
     ):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -97,6 +100,7 @@ def test_no_mark_is_computed_except_the_pins_own_forwarding() -> None:
             *SRC.joinpath("adbwire").rglob("*.py"),
             *SRC.joinpath("stateset").rglob("*.py"),
             *SRC.joinpath("uidrive").rglob("*.py"),
+            *SRC.joinpath("uicrawl").rglob("*.py"),
         ]
     ):
         tree = ast.parse(path.read_text(encoding="utf-8"))

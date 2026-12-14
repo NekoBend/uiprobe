@@ -59,12 +59,12 @@ import pytest
 from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT, Clock
 from tests.crawl_driver.scroll_screens import screens as scroll_screens
 from tests.fake_device import FakeAndroid, Screen
-from uiprobe import crawl_driver
-from uiprobe.crawl import Limits, Relaunch, Tap
-from uiprobe.crawl_driver import crawl
+from uicrawl import crawl_driver
+from uicrawl.crawl import Limits, Relaunch, Tap
+from uicrawl.crawl_driver import crawl
+from uicrawl.guards import Policy
+from uicrawl.runlog import RunWriter
 from uiprobe.device import _CHANGING_COMMANDS, Device
-from uiprobe.guards import Policy
-from uiprobe.runlog import RunWriter
 
 if TYPE_CHECKING:
     from collections.abc import Callable

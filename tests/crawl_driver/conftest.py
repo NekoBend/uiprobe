@@ -10,8 +10,8 @@ import pytest
 from tests.fake_device import (
     FakeAndroid,
 )
+from uicrawl.runlog import RunFolderError
 from uiprobe.device import Device
-from uiprobe.runlog import RunFolderError
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer

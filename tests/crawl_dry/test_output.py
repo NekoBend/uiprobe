@@ -12,11 +12,11 @@ import pytest
 
 from tests.fake_adb_server import Fail
 from tests.fake_device import El, FakeAndroid, Screen
-from uiprobe import Device, Policy, cli, preview
-from uiprobe.guards import REASONS, judge
-from uiprobe.settings import (
+from uicrawl.guards import REASONS, judge
+from uicrawl.settings import (
     SETTINGS_FILE,
 )
+from uiprobe import Device, Policy, cli, preview
 
 if TYPE_CHECKING:
     from uiprobe.model import Screen as ModelScreen

@@ -19,7 +19,7 @@ from tests.crawl.helpers import (
     small_graph,
     started,
 )
-from uiprobe.crawl import (
+from uicrawl.crawl import (
     Back,
     Limits,
     Observation,
@@ -28,7 +28,7 @@ from uiprobe.crawl import (
     Stop,
     Tap,
 )
-from uiprobe.guards import judge
+from uicrawl.guards import judge
 
 # -- exploring -----------------------------------------------------------------
 

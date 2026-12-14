@@ -16,8 +16,8 @@ from tests.guards.helpers import (
     run,
     t_mobile_row,
 )
-from uiprobe import guards
-from uiprobe.guards import (
+from uicrawl import guards
+from uicrawl.guards import (
     REASONS,
     Policy,
     api36_fallback_areas,
