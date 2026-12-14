@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from adbwire import pin as device_pin
+from adbwire import state as device_state
 from tests.device.launch.helpers import (
     MISSING,
     SCREENS,
@@ -15,8 +17,6 @@ from tests.device.launch.helpers import (
 )
 from tests.fake_device import FakeAndroid
 from uiprobe.device import Device
-from uiprobe.device import pin as device_pin
-from uiprobe.device import state as device_state
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer

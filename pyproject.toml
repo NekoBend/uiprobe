@@ -29,6 +29,10 @@ uiprobe = "uiprobe.cli:main"
 requires = ["uv_build>=0.13.6,<0.14.0"]
 build-backend = "uv_build"
 
+[tool.uv.build-backend]
+# One wheel with two top-level packages.
+module-name = ["uiprobe", "adbwire"]
+
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
@@ -100,7 +104,7 @@ ignore = [
 "src/uiprobe/cli/__init__.py" = ["T20", "F401"]
 # Only this module runs the adb binary (to start the adb server), always with
 # list-form arguments and never through a shell.
-"src/uiprobe/adb.py" = ["S603"]
+"src/adbwire/adb.py" = ["S603"]
 
 [tool.ty.rules]
 unused-ignore-comment = "error"

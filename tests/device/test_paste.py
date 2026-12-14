@@ -1475,8 +1475,8 @@ def test_a_failed_send_on_the_stream_moves_the_pin_epoch(fake_adb, monkeypatch):
 def test_a_device_replaced_under_the_same_serial_never_gets_the_removal(
     fake_adb, monkeypatch
 ):
+    from adbwire import pin
     from uiprobe.adb import ExecStream
-    from uiprobe.device import pin
     from uiprobe.errors import AdbError
 
     android = FakeAndroid(
@@ -1723,7 +1723,8 @@ def test_a_dump_failure_in_the_guard_has_no_device_text(android, fake_adb, capsy
 
 def fake_clock(device, monkeypatch) -> list[float]:
     """Give `device` a clock that moves only when the test says so."""
-    from uiprobe.device import clipboard, pin
+    from adbwire import pin
+    from uiprobe.device import clipboard
 
     now = [1000.0]
     device._clock = lambda: now[0]
@@ -1756,7 +1757,7 @@ def test_a_slow_read_before_the_key_means_the_key_is_not_sent(
 def test_a_delayed_handshake_cannot_let_the_key_go_late(
     device, android, fake_adb, monkeypatch
 ):
-    from uiprobe.device import pin
+    from adbwire import pin
 
     now = fake_clock(device, monkeypatch)
     late = [0.0]
@@ -2317,7 +2318,7 @@ def test_two_seconds_after_the_check_the_key_still_goes(device, android, monkeyp
 def test_the_key_is_stopped_on_its_connection_after_the_cap(
     device, android, monkeypatch
 ):
-    from uiprobe.device import pin
+    from adbwire import pin
 
     now = fake_clock(device, monkeypatch)
     late = [0.0]

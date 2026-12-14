@@ -13,8 +13,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from adbwire import adb
 from tests.helpers import recording_adb, unused_address, unused_port
-from uiprobe import adb, cli
+from uiprobe import cli
 from uiprobe.adb import ServerAddress
 from uiprobe.device import Device, device_details, devices
 from uiprobe.errors import AdbServerUnavailableError

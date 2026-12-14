@@ -2,7 +2,7 @@
 
 For the package rule, the home command, `_CHANGING_COMMANDS` and the send
 methods it checks the values, the defining module by parsing the source, and
-that `device/state.py` imports none of `apps`, `clipboard`, `gestures` and
+that `adbwire/state.py` imports none of `apps`, `clipboard`, `gestures` and
 `keys` and the 20 send methods are declared by `_SendState`. For the screen
 layer it checks that `device/screen.py` defines the eight `_ScreenMixin`
 methods, the two functions, the four constants and the launcher parsers and
@@ -17,6 +17,7 @@ import ast
 from importlib.util import resolve_name
 from pathlib import Path
 
+import adbwire
 import uiprobe.also_target
 import uiprobe.crawl_preview
 import uiprobe.device.apps
@@ -27,6 +28,7 @@ import uiprobe.packagename
 
 PACKAGE_DIR = Path(uiprobe.__file__).parent
 DEVICE_DIR = PACKAGE_DIR / "device"
+ADBWIRE_DIR = Path(adbwire.__file__).parent
 SEND_NAMES = {
     "tap",
     "_wheel_scroll",
@@ -148,7 +150,7 @@ def imported_modules(source: str, package: str = "uiprobe.device") -> set[str]:
 
 
 def test_state_imports_no_send_module() -> None:
-    source = (DEVICE_DIR / "state.py").read_text(encoding="utf-8")
+    source = (ADBWIRE_DIR / "state.py").read_text(encoding="utf-8")
     assert not imported_modules(source) & SEND_MODULES
 
 
@@ -194,7 +196,7 @@ def class_declared(path: Path, class_name: str) -> set[str]:
 
 
 def test_script_start_is_assigned_in_pin_only() -> None:
-    assert "_SCRIPT_START" in module_assigns(DEVICE_DIR / "pin.py")
+    assert "_SCRIPT_START" in module_assigns(ADBWIRE_DIR / "pin.py")
     assert "_SCRIPT_START" not in module_assigns(DEVICE_DIR / "vibrate.py")
 
 
@@ -205,7 +207,7 @@ def test_home_command_is_assigned_in_screen_only() -> None:
 
 
 def test_package_rule_is_defined_in_packagename_only() -> None:
-    home, old = PACKAGE_DIR / "packagename.py", PACKAGE_DIR / "crawl_preview.py"
+    home, old = ADBWIRE_DIR / "packagename.py", PACKAGE_DIR / "crawl_preview.py"
     assert "check_package" in module_defs(home)
     assert {"PACKAGE_PATTERN", "MAX_PACKAGE_LENGTH"} <= module_assigns(home)
     assert "check_package" not in module_defs(old)
@@ -215,7 +217,7 @@ def test_package_rule_is_defined_in_packagename_only() -> None:
 def test_send_declarations_are_in_sendstate_only() -> None:
     declared = class_declared(DEVICE_DIR / "sendstate.py", "_SendState")
     assert declared == SEND_NAMES
-    assert not SEND_NAMES & class_declared(DEVICE_DIR / "state.py", "_DeviceState")
+    assert not SEND_NAMES & class_declared(ADBWIRE_DIR / "state.py", "_DeviceState")
 
 
 def test_screen_reads_are_defined_in_screen_only() -> None:

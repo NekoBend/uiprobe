@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import pytest
 
+from adbwire import adb
 from tests.device.core.helpers import (
     SERIAL,
 )
 from tests.fake_adb_server import Fail, FakeAdbServer
 from tests.helpers import unused_address
-from uiprobe import adb
 from uiprobe.adb import ServerAddress
 from uiprobe.device import Device, devices
 from uiprobe.errors import (

@@ -1,7 +1,9 @@
-"""Static checks: the package talks only to local adb and only creates new files.
+"""Static checks: the code talks only to local adb and only creates new files.
+
+The code is src/uiprobe and src/adbwire, held to the same rules.
 
 Network and process rules: no network library anywhere, `socket` and
-`subprocess` only in adb.py, and `subprocess` also in desktop.py (the desktop
+`subprocess` only in adbwire/adb.py, and `subprocess` also in desktop.py (the desktop
 notification), no import by name, no process started through `os`.
 
 Rules for files (an allowlist, not a denylist):
@@ -111,7 +113,22 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE_DIR = ROOT / "src" / "uiprobe"
-SOURCES = sorted(SOURCE_DIR.rglob("*.py"))
+# The adb transport package: held to the same rules as uiprobe.
+ADBWIRE_DIR = ROOT / "src" / "adbwire"
+SOURCES = sorted([*SOURCE_DIR.rglob("*.py"), *ADBWIRE_DIR.rglob("*.py")])
+
+
+def source_id(path):
+    """Return a test id that tells the two packages apart."""
+    return path.relative_to(ROOT / "src").as_posix()
+
+
+def allowlist_key(path):
+    """Return the key of `path` in ALLOWED_CALLS (no file of adbwire has one)."""
+    if path.is_relative_to(ADBWIRE_DIR):
+        return "adbwire/" + path.relative_to(ADBWIRE_DIR).as_posix()
+    return path.relative_to(SOURCE_DIR).as_posix()
+
 
 # A module is forbidden when its dotted name equals an entry or lies under it.
 FORBIDDEN_MODULES = frozenset(
@@ -145,7 +162,7 @@ FORBIDDEN_MODULES = frozenset(
     }
 )
 ADB_ONLY_MODULES = frozenset({"socket", "_socket", "subprocess"})
-ADB_MODULE = "adb.py"
+ADB_MODULE = ADBWIRE_DIR / "adb.py"
 # desktop.py starts the desktop notification tool: `subprocess`, not `socket`.
 DESKTOP_MODULE = "desktop.py"
 DESKTOP_ALLOWED = ["subprocess"]
@@ -245,11 +262,11 @@ APPROVED_IMPORTS: dict[str, str] = {
     "secrets": "random values",
     "selectors": "waits on sockets that are already open; no file access",
     "shlex": "string quoting",
-    "socket": "network, not files (adb.py only, see the test of that name)",
+    "socket": "network, not files (adbwire/adb.py only, see the test of that name)",
     "stat": "mode constants",
     "subprocess": (
-        "starts processes, not files (adb.py and desktop.py only, and the process"
-        " guard)"
+        "starts processes, not files (adbwire/adb.py and desktop.py only, and the"
+        " process guard)"
     ),
     "sys": (
         "streams; .write/.truncate are flagged on any receiver (sys.stdout.write "
@@ -466,7 +483,7 @@ def _qualified(node: ast.AST, aliases: dict[str, str]) -> str | None:
 
 
 def _is_own_module(name: str) -> bool:
-    return name == "uiprobe" or name.startswith("uiprobe.")
+    return name in ("uiprobe", "adbwire") or name.startswith(("uiprobe.", "adbwire."))
 
 
 def _is_submodule(name: str) -> bool:
@@ -606,38 +623,40 @@ def file_changes(
 def test_sources_were_found():
     assert SOURCE_DIR.joinpath("errors.py") in SOURCES
     assert SOURCE_DIR.joinpath("adb.py") in SOURCES
+    assert ADBWIRE_DIR.joinpath("errors.py") in SOURCES
+    assert ADBWIRE_DIR.joinpath("adb.py") in SOURCES
 
 
-@pytest.mark.parametrize("path", SOURCES, ids=lambda p: p.name)
+@pytest.mark.parametrize("path", SOURCES, ids=source_id)
 def test_no_network_libraries(path):
     found = banned_imports(path.read_text(encoding="utf-8"), FORBIDDEN_MODULES)
     assert not found, f"{path.name} imports forbidden modules: {found}"
 
 
-@pytest.mark.parametrize("path", SOURCES, ids=lambda p: p.name)
+@pytest.mark.parametrize("path", SOURCES, ids=source_id)
 def test_socket_and_subprocess_only_in_adb(path):
     found = banned_imports(path.read_text(encoding="utf-8"), ADB_ONLY_MODULES)
     if path == SOURCE_DIR / DESKTOP_MODULE:
         assert found == DESKTOP_ALLOWED, f"{path.name} imports {found}"
-    elif path.name != ADB_MODULE:
-        assert not found, f"{path.name} imports {found}; only adb.py may"
+    elif path != ADB_MODULE:
+        assert not found, f"{path.name} imports {found}; only adbwire/adb.py may"
 
 
-@pytest.mark.parametrize("path", SOURCES, ids=lambda p: p.name)
+@pytest.mark.parametrize("path", SOURCES, ids=source_id)
 def test_no_dynamic_imports(path):
     lines = dynamic_imports(path.read_text(encoding="utf-8"))
     assert not lines, f"{path.name} imports by name at lines {lines}"
 
 
-@pytest.mark.parametrize("path", SOURCES, ids=lambda p: p.name)
+@pytest.mark.parametrize("path", SOURCES, ids=source_id)
 def test_processes_are_started_only_by_subprocess_in_adb(path):
     lines = process_starters(path.read_text(encoding="utf-8"))
     assert not lines, f"{path.name} starts a process through os at lines {lines}"
 
 
-@pytest.mark.parametrize("path", SOURCES, ids=lambda p: p.name)
+@pytest.mark.parametrize("path", SOURCES, ids=source_id)
 def test_sources_only_create_new_files(path):
-    key = path.relative_to(SOURCE_DIR).as_posix()
+    key = allowlist_key(path)
     lines = file_changes(path.read_text(encoding="utf-8"), key)
     assert not lines, f"{path.name} can open or change files at lines {lines}"
 
@@ -1489,17 +1508,17 @@ def test_the_keyword_route_to_the_read_flags_is_flagged():
     )
 
 
-@pytest.mark.parametrize("path", SOURCES, ids=lambda p: p.name)
+@pytest.mark.parametrize("path", SOURCES, ids=source_id)
 def test_sources_have_no_routes_to_module_globals(path):
     routes = namespace_routes(path.read_text(encoding="utf-8"))
-    # The one known use: adb.py sets a field of a frozen dataclass in
+    # The one known use: adbwire/adb.py sets a field of a frozen dataclass in
     # `__post_init__` with `object.__setattr__`. Any other use fails here.
-    allowed = ["__setattr__"] if path.name == "adb.py" else []
+    allowed = ["__setattr__"] if path == ADB_MODULE else []
     assert routes == allowed, path
 
 
 def test_no_other_source_file_touches_the_read_flags():
-    for path in sorted(SOURCE_DIR.rglob("*.py")):
+    for path in SOURCES:
         if path.name == "settings.py" and path.parent == SOURCE_DIR:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -1586,7 +1605,7 @@ def test_ordinary_attribute_use_is_not_flagged_as_a_module_change(line):
     assert not module_attribute_changes("import os, sys\n" + line)
 
 
-@pytest.mark.parametrize("path", SOURCES, ids=lambda p: p.name)
+@pytest.mark.parametrize("path", SOURCES, ids=source_id)
 def test_sources_do_not_change_module_attributes(path):
     source = path.read_text(encoding="utf-8")
     assert not module_attribute_changes(source), path

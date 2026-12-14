@@ -4,7 +4,7 @@ CI has seen rare "cannot connect to the adb server: timed out" failures on a
 loopback connect, which normally completes in well under a millisecond. This
 module tells the possible causes apart when it happens again:
 
-* the number of 0.25 s waits (`uiprobe.adb.WAIT_SLICE`) the connect made: about
+* the number of 0.25 s waits (`adbwire.adb.WAIT_SLICE`) the connect made: about
   one per slice of the timeout means the process kept running, one or two over
   the whole timeout means it was paused (left out when a test put in its own
   selector, whose waits are not counted);
@@ -38,7 +38,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Protocol
 
-from uiprobe import adb
+from adbwire import adb
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -154,7 +154,7 @@ def _timed_connect(
     address: tuple[str, int] | tuple[str, int, int, int],
     timeout: float,
 ) -> None:
-    """`uiprobe.adb._connect_sliced`, noting the state when it times out."""
+    """`adbwire.adb._connect_sliced`, noting the state when it times out."""
     global _baseline
     if _baseline is None:
         _baseline = _guarded(_netstat, {})

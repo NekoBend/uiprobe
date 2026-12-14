@@ -267,8 +267,8 @@ def test_a_launch_never_goes_on_through_a_server_started_again(
     # the next connection is refused, and the client would start a server
     # (here a second fake with the same serial on transport 8). The launch
     # ends instead, and neither the stop nor the start reaches the second.
+    from adbwire import adb as adb_module
     from tests.helpers import recording_adb, unused_port
-    from uiprobe import adb as adb_module
     from uiprobe.adb import AdbClient, ServerAddress
     from uiprobe.errors import AdbServerUnavailableError
 
@@ -363,8 +363,8 @@ def test_a_launch_never_reaches_a_server_started_for_it(tmp_path, monkeypatch, c
     # server (here server 2, the same serial on transport 8 with another
     # boot id): no request of the launch starts one, so neither the stop nor
     # the start reaches server 2.
+    from adbwire import adb as adb_module
     from tests.helpers import recording_adb, unused_port
-    from uiprobe import adb as adb_module
     from uiprobe.adb import AdbClient, ServerAddress
     from uiprobe.errors import AdbServerUnavailableError
 

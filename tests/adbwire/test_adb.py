@@ -21,10 +21,8 @@ from typing import Any, cast
 
 import pytest
 
-from tests.fake_adb_server import Fail, FakeAdbServer, Stall, Trickle
-from tests.helpers import allow_port, recording_adb, unused_port
-from uiprobe import adb
-from uiprobe.adb import (
+from adbwire import adb
+from adbwire.adb import (
     DEFAULT_SERVER,
     AdbClient,
     DeviceInfo,
@@ -34,13 +32,15 @@ from uiprobe.adb import (
     quote_args,
     resolve_server_address,
 )
-from uiprobe.errors import (
+from adbwire.errors import (
     AdbError,
     AdbServerUnavailableError,
     DeviceNotFoundError,
     DeviceOfflineError,
     DeviceUnauthorizedError,
 )
+from tests.fake_adb_server import Fail, FakeAdbServer, Stall, Trickle
+from tests.helpers import allow_port, recording_adb, unused_port
 
 
 def client_for(server: FakeAdbServer) -> AdbClient:

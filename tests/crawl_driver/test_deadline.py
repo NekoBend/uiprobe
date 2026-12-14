@@ -10,6 +10,8 @@ from typing import Any
 
 import pytest
 
+from adbwire import pin as device_pin
+from adbwire import state as device_state
 from tests.crawl_driver.helpers import (
     _WRITERS,
     FORCE_STOP,
@@ -34,8 +36,6 @@ from uiprobe.crawl import (
 )
 from uiprobe.crawl_driver import crawl
 from uiprobe.device import Device
-from uiprobe.device import pin as device_pin
-from uiprobe.device import state as device_state
 from uiprobe.errors import (
     LaunchFailedError,
 )

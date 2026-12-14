@@ -397,7 +397,7 @@ def test_a_stop_that_followed_a_reconnect_gets_nothing(
 def test_a_transport_that_cannot_be_proven_gets_nothing(
     fake_adb, android, capsys, monkeypatch, listed
 ):
-    monkeypatch.setattr("uiprobe.device.pin.REPIN_WAIT", 0.0)  # no real wait
+    monkeypatch.setattr("adbwire.pin.REPIN_WAIT", 0.0)  # no real wait
 
     def swap() -> None:
         fake_adb.devices[:] = [listed]
