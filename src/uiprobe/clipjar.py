@@ -165,10 +165,16 @@ from adbguest.clipjar import (
     Final as Final,
 )
 from adbguest.clipjar import (
+    Insn as Insn,
+)
+from adbguest.clipjar import (
     Meth as Meth,
 )
 from adbguest.clipjar import (
     MethodDef as MethodDef,
+)
+from adbguest.clipjar import (
+    Operand as Operand,
 )
 from adbguest.clipjar import (
     Pools as Pools,

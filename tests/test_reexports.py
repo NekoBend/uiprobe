@@ -227,6 +227,8 @@ NAMES = {
         "re",
     ],
     "uiprobe.clipjar": [
+        "Insn",
+        "Operand",
         "ACC_PRIVATE",
         "ACC_PUBLIC",
         "ACC_STATIC",
