@@ -192,7 +192,9 @@ def test_the_source_names_no_moved_command_as_a_uiprobe_command() -> None:
         text = path.read_text(encoding="utf-8")
         for number, line in enumerate(text.splitlines(), 1):
             if OLD_COMMAND.search(line):
-                found.append(f"{path.relative_to(SRC)}:{number}: {line.strip()}")
+                found.append(
+                    f"{path.relative_to(SRC).as_posix()}:{number}: {line.strip()}"
+                )
     # The one place: the docstring of uiprobe's command line, which quotes
     # the pointer itself.
     assert found == [

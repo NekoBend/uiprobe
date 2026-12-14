@@ -34,7 +34,9 @@ def examples() -> list[tuple[str, str]]:
     for path in FILES:
         text = path.read_text(encoding="utf-8")
         for number, match in enumerate(BLOCK.finditer(text), 1):
-            found.append((f"{path.relative_to(ROOT)}#{number}", match.group(1)))
+            found.append(
+                (f"{path.relative_to(ROOT).as_posix()}#{number}", match.group(1))
+            )
     return found
 
 
