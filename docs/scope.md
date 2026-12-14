@@ -8,7 +8,7 @@ uiprobe is a command line tool and a Python library. It uses only the Python sta
 
 ## Commands
 
-Fourteen commands exist. The first group reads the device and sends no input, the second sends input, starts the app or makes the device vibrate, then comes the pressing crawl, and the last group works on files.
+Fourteen commands exist, in four programs: `uiprobe` (devices, dump, find, screenshot, diagnose) reads the device and sends no input; `uidrive` (tap, swipe, key, type) sends input; `stateset` (launch, vibrate) starts an app or makes the device vibrate; `uicrawl` (crawl, init, tree) previews and runs the crawl and works on its files. Below, the first group reads the device and sends no input, the second sends input, starts the app or makes the device vibrate, then comes the pressing crawl, and the last group works on files.
 
 Reads the device and sends no input (`dump` writes one temporary file on the device and tries to remove it; see [Network and privacy](network.md)):
 
@@ -16,30 +16,30 @@ Reads the device and sends no input (`dump` writes one temporary file on the dev
 - `dump` prints the screen showing now (text tree, or JSON with `--json`; `--brief` is a shorter text view).
 - `find` lists the visible elements of the screen that match all of the given `--text`, `--id` and `--desc` (at least one is needed), at most 20 of them.
 - `screenshot -o PATH` saves a PNG file. A screen that forbids screenshots can give an empty result (older Android: the command fails with exit 16) or a mostly black image (seen on API 36); see [Taking a screenshot](commands.md#taking-a-screenshot).
-- `crawl PACKAGE` previews by default: it judges the screen showing now and presses nothing. It does not start the app (see [Crawling an app](crawl.md)).
+- `uicrawl crawl PACKAGE` previews by default: it judges the screen showing now and presses nothing. It does not start the app (see [Crawling an app](uicrawl/crawl.md)).
 - `diagnose tap-window` tells why the tap window check cannot read a device, in a report that by default holds no device values (`--show-device-text` changes that; see [Diagnosing the tap window check](commands.md#diagnosing-the-tap-window-check)).
 
 Sends input or starts the app on whatever screen is showing, or makes the device vibrate, with no deny words:
 
-- `tap` (also `--long`), `swipe` (also `--direction` to scroll), `key` and `type`. `key` refuses device-wide keys such as power and calls always, and volume, media and others by default (the settings file's `[keys]` can change those). `type` sends printable ASCII only.
-- `launch PACKAGE` starts the app through its launcher activity (`am start -W --user current`). With `--restart` it first stops the app with `am force-stop --user current`.
-- `vibrate` makes the device vibrate once (`--ms`, 1 to 5000, default 500), a device send of its own kind: not input to the screen, one shell request in which the device reads its API level and runs at most one `cmd vibrator` or `cmd vibrator_manager` command chosen by it, none below API 26. uiprobe never requests force; the device's settings and policy can suppress the vibration, so exit 0 does not prove that the device vibrated (see [Making the device vibrate](commands.md#making-the-device-vibrate)).
+- `uidrive tap` (also `--long`), `swipe` (also `--direction` to scroll), `key` and `type`. `key` refuses device-wide keys such as power and calls always, and volume, media and others by default (the settings file's `[keys]` can change those). `type` sends printable ASCII only.
+- `stateset launch PACKAGE` starts the app through its launcher activity (`am start -W --user current`). With `--restart` it first stops the app with `am force-stop --user current`.
+- `stateset vibrate` makes the device vibrate once (`--ms`, 1 to 5000, default 500), a device send of its own kind: not input to the screen, one shell request in which the device reads its API level and runs at most one `cmd vibrator` or `cmd vibrator_manager` command chosen by it, none below API 26. uiprobe never requests force; the device's settings and policy can suppress the vibration, so exit 0 does not prove that the device vibrated (see [Making the device vibrate](stateset/commands.md#making-the-device-vibrate)).
 
 Pressing crawl:
 
-- `crawl PACKAGE --press --out DIR`, or `crawl PACKAGE --out DIR` when the settings file says `press = true`. It judges each screen with the preview's rules, taps what they allow, presses BACK, and starts the app again when it is stuck or another app comes to the front. Every step is written to the run folder (see [Run folder](run-folder.md)).
+- `uicrawl crawl PACKAGE --press --out DIR`, or `uicrawl crawl PACKAGE --out DIR` when the settings file says `press = true`. It judges each screen with the preview's rules, taps what they allow, presses BACK, and starts the app again when it is stuck or another app comes to the front. Every step is written to the run folder (see [Run folder](uicrawl/run-folder.md)).
 
 Files only, no device and no adb:
 
-- `init` writes the settings file `uiprobe.toml` and never overwrites a file.
-- `tree RUN_DIR` shows a run folder as a tree of screens: text, `--json`, or one HTML page with `--html OUT.html` (no script, nothing fetched).
+- `uicrawl init` writes the settings file `uiprobe.toml` and never overwrites a file.
+- `uicrawl tree RUN_DIR` shows a run folder as a tree of screens: text, `--json`, or one HTML page with `--html OUT.html` (no script, nothing fetched).
 
 Output: text by default, JSON with `--json` (schemas in [Output formats](output.md)). Errors have exit codes (same page).
 
 ## The Python API
 
 ```python
-from uiprobe import Device
+from uidrive import Device
 
 device = Device()
 screen = device.dump()
@@ -47,11 +47,11 @@ login = screen.find_one(text="Log in")
 device.tap(login)
 ```
 
-`Device`, `Screen`, `preview()` (the dry run) and `crawl_run()` (the pressing crawl, alpha) are the main names. See [Python API](python.md).
+`uiprobe.Device` (reads only) and `Screen`, `uidrive.Device` (input), `stateset.Device` (app start and stop, vibration), `uicrawl.preview()` (the dry run) and `uicrawl.crawl_run()` (the pressing crawl, alpha, on a `uicrawl.Device`) are the main names. See [Python API](python.md), [uidrive](uidrive/python.md), [stateset](stateset/python.md) and [uicrawl](uicrawl/python.md).
 
 ## What a crawl presses and what it never presses
 
-The preview and the pressing crawl use the same rules, and the pressing crawl adds live checks before each send (the pin, the window at the tap point, the focus, the time limit). The rules below are defaults: the settings file holds the words and switches, with the keys named here (see [Settings file](settings.md)). The reasons are listed in [Crawling an app](crawl.md).
+The preview and the pressing crawl use the same rules, and the pressing crawl adds live checks before each send (the pin, the window at the tap point, the focus, the time limit). The rules below are defaults: the settings file holds the words and switches, with the keys named here (see [Settings file](settings.md)). The reasons are listed in [Crawling an app](uicrawl/crawl.md).
 
 Where it presses:
 
@@ -80,7 +80,7 @@ Scrolling:
 
 Limits and restart:
 
-- The file `uiprobe init` writes sets 300 actions, 30 minutes and a depth of 5 screens on one path (`[limits]`, or `--actions`, `--minutes` and `--depth`). A run can stop earlier for other reasons, and a read in progress can run past the time limit (see [Pressing crawl](crawl.md#pressing-crawl---press)).
+- The file `uicrawl init` writes sets 300 actions, 30 minutes and a depth of 5 screens on one path (`[limits]`, or `--actions`, `--minutes` and `--depth`). A run can stop earlier for other reasons, and a read in progress can run past the time limit (see [Pressing crawl](uicrawl/crawl.md#pressing-crawl---press)).
 - By default it force-stops the app first, which loses unsaved state. `--no-restart` skips only that first force-stop: the launcher activity is still started, and later relaunches still force-stop the app.
 
 Records:
@@ -100,7 +100,7 @@ The guards are word lists and structure checks on what `uiautomator` reports. Th
 
 ## Not supported
 
-- Typing anything but printable ASCII (0x20 to 0x7E) with plain `type`. It refuses other characters before anything is sent: non-ASCII text, a newline or tab (use `key enter`), other control characters and empty text. Non-ASCII text goes through `type --via clipboard`, which overwrites the device clipboard (see [Non-ASCII text](commands.md#non-ascii-text-such-as-japanese)); a newline or tab is refused there too.
+- Typing anything but printable ASCII (0x20 to 0x7E) with plain `type`. It refuses other characters before anything is sent: non-ASCII text, a newline or tab (use `key enter`), other control characters and empty text. Non-ASCII text goes through `type --via clipboard`, which overwrites the device clipboard (see [Non-ASCII text](uidrive/commands.md#non-ascii-text-such-as-japanese)); a newline or tab is refused there too.
 - Crawling an app on a rotated display (landscape): every tap is refused while the check is on.
 - A foldable's cover screen: while it has the focus, the foreground app is unknown and nothing is pressed.
 - Operating an app by typing, long presses or swipes in a crawl. Other ways of operating the app are planned.
