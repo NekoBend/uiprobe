@@ -119,6 +119,8 @@ uiprobe uses the device given with `-s`, else the one named in `ANDROID_SERIAL`,
 
 `uiprobe tap` presses one point of the screen that is showing: a tap, or with `--long` a long press. Name the element with `--text`, `--id` and `--desc` (the same options and the same rules as `find`; they combine with AND), or give a point with `--xy X Y`. `--xy` cannot be combined with the other three, and one way or the other is required; `X` and `Y` are plain decimal integers from 0 to 32767.
 
+The same command is also available as `uidrive tap`, with the same options, output and exit codes.
+
 By default a tap holds still for 10 ms: it is sent as a swipe from the point to itself, so the point never moves. A plain Android `input tap` is barely visible in the "Pointer location" developer option, while a 10 ms hold is (measured on one device only, a Galaxy S25 Ultra at 60 Hz: 10 ms was visible, 6 ms was not). `--press-ms N` sets the hold, an integer from 0 to 200; `--press-ms 0` sends the old plain `input tap X Y`. `--press-ms` cannot be combined with `--long`, which keeps its fixed 800 ms. The upper bound stays below Android's usual default long-press time (about 400 to 500 ms, and longer when accessibility settings raise it), but an app may use its own shorter threshold; use `--long` when a long press is wanted. `--press-ms` may be repeated: every value is checked (one invalid value is a usage error with exit code 2 and nothing is sent) and the last one is used. The point where the finger lands is decided exactly as before; only how the press is sent changed. uiprobe adds no movement to the press.
 
 ```console
@@ -158,6 +160,8 @@ uiprobe sends each press once and never resends it, not even after a lost connec
 
 `uiprobe swipe` drags one finger across the screen that is showing. Give both ends with `--from X Y --to X Y`, or scroll with `--direction up|down|left|right`, where the direction is the way the finger moves (`up` shows content further down). With `--direction` you can limit the scroll to one element with `--text`, `--id` and `--desc` (the same rules as `find` and `tap`; they combine with AND); without them the whole display is used, and uiprobe reads only the display size (`dumpsys window displays`, one request) instead of dumping the screen, falling back to a dump of the screen elements and `wm size` (without the activity and API level reads) when that size cannot be read. A selector limits the swipe coordinates to the element; it does not check whether something covers the element, so an overlay can receive the gesture. `X` and `Y` are plain decimal integers from 0 to 32767. `--ms N` sets the duration in milliseconds: a plain decimal integer from 1 to 10000, 300 when not given.
 
+The same command is also available as `uidrive swipe`, with the same options, output and exit codes.
+
 ```console
 $ uiprobe swipe --direction up
 swiped 160,511 -> 160,128 in 300 ms
@@ -185,6 +189,8 @@ The exit status is read as for `tap`. uiprobe sends the swipe once and never res
 ## Pressing keys
 
 `uiprobe key NAME` presses one key. `NAME` is an alias (any case) or a full key code name:
+
+The same command is also available as `uidrive key`, with the same options, output and exit codes.
 
 | Alias | Key code |
 | --- | --- |
@@ -236,6 +242,8 @@ It is sent once and never resent. Exit 14 (`input_failed`) does not prove that n
 ## Typing text
 
 `uiprobe type TEXT` types text into the field that has focus, in whatever app is in front.
+
+The same command is also available as `uidrive type`, with the same options, output and exit codes.
 
 ```console
 $ uiprobe type "hello world"

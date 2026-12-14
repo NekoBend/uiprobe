@@ -149,6 +149,7 @@ from uiprobe.cli.parser import (
     _bounded_int,
     _build_parser,
     _build_stateset_parser,
+    _build_uidrive_parser,
     _GuidedUsageError,
     _Parser,
     _press_only,
@@ -233,7 +234,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
 
-__all__ = ["main", "run", "stateset_main"]
+__all__ = ["main", "run", "stateset_main", "uidrive_main"]
 
 
 _HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
@@ -332,10 +333,16 @@ def _parse(
     device.
     """
     where = _command_index(argv)
-    # The stateset program has neither command, so its words are never read so.
-    is_type = build is _build_parser and where is not None and argv[where] == "type"
+    # The stateset program has neither command, so its words are never read so;
+    # the uidrive program has ``type`` and reads it the same way as uiprobe.
+    is_type = (
+        build in (_build_parser, _build_uidrive_parser)
+        and where is not None
+        and argv[where] == "type"
+    )
     # Any argv naming diagnose: an unknown option before it (--ser SERIAL)
-    # can make argparse take its value for the command and quote it.
+    # can make argparse take its value for the command and quote it. Only the
+    # uiprobe program has that command.
     is_diagnose = build is _build_parser and not is_type and "diagnose" in argv
     if is_type and where is not None and _device_option_after_type(argv[where + 1 :]):
         raise _UsageError(_DEVICE_OPTION_AFTER_TYPE)
@@ -501,6 +508,16 @@ def stateset_main() -> None:
     vibrate``, so options, output, messages and exit codes are the same.
     """
     _main(_build_stateset_parser)
+
+
+def uidrive_main() -> None:
+    """Console-script entry point of ``uidrive``: ``tap``, ``swipe``, ``key``, ``type``.
+
+    It runs the parser and the handlers of ``uiprobe tap``, ``uiprobe swipe``,
+    ``uiprobe key`` and ``uiprobe type``, so options, output, messages, exit
+    codes and the requests sent to the device are the same.
+    """
+    _main(_build_uidrive_parser)
 
 
 def _main(build: Callable[[], _Parser]) -> None:

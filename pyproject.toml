@@ -25,6 +25,7 @@ dependencies = []
 [project.scripts]
 uiprobe = "uiprobe.cli:main"
 stateset = "uiprobe.cli:stateset_main"
+uidrive = "uiprobe.cli:uidrive_main"
 
 [build-system]
 requires = ["uv_build>=0.13.6,<0.14.0"]
