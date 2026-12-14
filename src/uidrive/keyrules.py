@@ -1,11 +1,11 @@
 """The part of the settings file that the ``key`` command uses: ``[keys]``.
 
-The settings file is read and checked by the crawl side (`uiprobe.settings`
-for now). Everything about ``[keys]`` that does not need the crawl lives here,
-below it, so that sending keys never has to import the crawl: the key names a
-file may list, the keys and prefixes a file receives from a later defaults
-version, the table's allowed names, the warnings for ``remove`` and the fixed
-keys that are always refused.
+The settings reader and its validation of the whole file stay in
+`uicrawl.settings`, and the ``key`` command still reads the file through it.
+Only the key rules that are independent of the rest of the file moved here, to
+the sending side: the key names a file may list, the keys and prefixes a file
+receives from a later defaults version, the table's allowed names, the
+warnings for ``remove`` and the fixed keys that are always refused.
 """
 
 from __future__ import annotations

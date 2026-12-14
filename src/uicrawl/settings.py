@@ -372,8 +372,10 @@ _IRREVERSIBLE_PHRASES: Final[tuple[tuple[int, str], ...]] = tuple(
     (_LATER_IRREVERSIBLE.get(phrase, _FIRST_IRREVERSIBLE), phrase)
     for phrase in IRREVERSIBLE_PHRASES
 )
-# The built-in key lists, and what a file may say about them, are in
-# `uidrive.keyrules`, so that the key command needs nothing of the crawl.
+# The key rules that are independent of the rest of the file (the built-in key
+# lists, and what a file may say about them) moved to `uidrive.keyrules`. The
+# reader and the validation of the whole file stay here, and the key command
+# still reads the file through this module.
 _REFUSE_KEYS: Final = REFUSE_KEYS
 _REFUSE_PREFIXES: Final = REFUSE_PREFIXES
 
