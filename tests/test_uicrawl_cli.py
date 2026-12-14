@@ -131,15 +131,29 @@ def run_as(
     captured = capsys.readouterr()
     after = snapshot(where)
     # The working folder differs between the two runs, and a run prints the
-    # absolute path of its folder: name it the same.
-    here = str(where)
+    # absolute path of its folder: name it the same, as the path is written
+    # (on Windows with backslashes, or escaped in JSON, or with slashes).
+    spellings = {
+        str(where),
+        json.dumps(str(where))[1:-1],
+        where.as_posix(),
+        json.dumps(where.as_posix())[1:-1],
+    }
+
+    def named(text: str) -> str:
+        for spelling in sorted(spellings, key=len, reverse=True):
+            text = text.replace(spelling, "<cwd>")
+        return text
+
     written = {
-        name: data.replace(here.encode(), b"<cwd>")
+        name: named(data.decode("utf-8", "surrogateescape")).encode(
+            "utf-8", "surrogateescape"
+        )
         for name, data in after.items()
         if before.get(name) != data
     }
-    out = captured.out.replace(here, "<cwd>")
-    err = captured.err.replace(here, "<cwd>")
+    out = named(captured.out)
+    err = named(captured.err)
     return (code, out, err, commands, inputs), trace, written
 
 
@@ -318,7 +332,7 @@ def test_crawl_press_into_the_runs_folder_of_the_settings_file(
     # The folder is named by the (frozen) time at the local zone.
     named = re.search(
         rf"run folder: (runs/{SHOP}-\d{{8}}-\d{{6}}) \(runs_dir in {SETTINGS_FILE}\)",
-        out,
+        out.replace("\\", "/"),
     )
     assert named is not None, out
     assert f"{named[1]}/run.json" in written
