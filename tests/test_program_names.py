@@ -59,7 +59,10 @@ def test_a_run_that_reports_while_another_is_active_prints_its_own_name(
     finally:
         first_done.set()
         second_inside.set()
-        two.join(10)
+        # Join the second run only if it started, so that a failure above
+        # shows as itself and not as a join of a thread never started.
+        if two.ident is not None:
+            two.join(10)
     assert codes == {"stateset": 2, "uidrive": 2}
     assert capsys.readouterr().err.splitlines() == [
         "stateset: error: from the first run",
