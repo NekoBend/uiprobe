@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from uicrawl import cli
 from uicrawl.crawl import Limits, fingerprint_of
 from uicrawl.crawl_tree import CUT_WARNING, GATE_WARNING, TREE_SCHEMA, read_tree
 from uicrawl.runlog import RunFolderError, RunWriter
-from uiprobe import cli
 from uiprobe.model import Bounds, Element, Screen
 
 if TYPE_CHECKING:
@@ -269,7 +269,7 @@ def test_the_command_own_wording_is_not_japanese(tmp_path, capsys):
 def test_rows_named_only_by_a_description_follow_the_switch(
     tmp_path, capsys, monkeypatch, mode, menu
 ):
-    monkeypatch.setattr("uiprobe.cli.tree.DESC_ONLY_ROWS", mode)
+    monkeypatch.setattr("uicrawl.cli.tree.DESC_ONLY_ROWS", mode)
     folder = full_run(tmp_path)
     _, out, _ = run_tree(capsys, str(folder.path))
     lines = out.splitlines()
@@ -300,7 +300,7 @@ def test_rows_named_only_by_a_description_follow_the_switch(
 def test_a_pressed_description_row_with_a_screen_stays_when_json_only(
     tmp_path, capsys, monkeypatch
 ):
-    monkeypatch.setattr("uiprobe.cli.tree.DESC_ONLY_ROWS", "json_only")
+    monkeypatch.setattr("uicrawl.cli.tree.DESC_ONLY_ROWS", "json_only")
     folder = Folder(tmp_path)
     home = make_screen(
         ".Home",
@@ -327,7 +327,7 @@ def test_the_notes_that_stay_in_the_text_follow_the_switch(
     tmp_path, capsys, monkeypatch
 ):
     folder = full_run(tmp_path)
-    monkeypatch.setattr("uiprobe.cli.tree.NOTES_IN_TEXT", frozenset())
+    monkeypatch.setattr("uicrawl.cli.tree.NOTES_IN_TEXT", frozenset())
     _, out, _ = run_tree(capsys, str(folder.path))
     lines = out.splitlines()
     assert "├─ About" in lines
@@ -338,7 +338,7 @@ def test_the_notes_that_stay_in_the_text_follow_the_switch(
     every = frozenset(
         {"other_app", "same_screen", "not_sent", "unknown", "not_read", "screen_above"}
     )
-    monkeypatch.setattr("uiprobe.cli.tree.NOTES_IN_TEXT", every)
+    monkeypatch.setattr("uicrawl.cli.tree.NOTES_IN_TEXT", every)
     _, out, _ = run_tree(capsys, str(folder.path))
     lines = out.splitlines()
     assert "├─ Same → (same screen)" in lines
@@ -392,7 +392,7 @@ def test_pressed_again_has_its_heading_and_its_legend_line(tmp_path, capsys):
 
 
 def test_another_app_without_a_package_adds_nothing():
-    from uiprobe.cli.tree import _note
+    from uicrawl.cli.tree import _note
 
     assert _note({"other_app": None}, "other_app") is None
     assert _note({"other_app": "com.a\x1bb"}, "other_app") == " → com.a\\x1bb"
@@ -940,7 +940,7 @@ def test_a_screen_file_of_another_package_fails_the_gate(tmp_path, capsys):
     folder.finish()
     code, out, err = run_tree(capsys, str(folder.path))
     assert code == 0
-    assert err == f"uiprobe: warning: {GATE_WARNING}\n"
+    assert err == f"uicrawl: warning: {GATE_WARNING}\n"
     assert "├─ Network ·" in out.splitlines()
     assert "→ com.other" not in out
     _, out, _ = run_tree(capsys, str(folder.path), "--json")
@@ -958,7 +958,7 @@ def test_a_foreign_screen_file_fails_the_gate_even_when_no_tap_names_it(
         foreign.to_json(), encoding="utf-8"
     )
     _, out, err = run_tree(capsys, str(folder.path))
-    assert err == f"uiprobe: warning: {GATE_WARNING}\n"
+    assert err == f"uicrawl: warning: {GATE_WARNING}\n"
     assert "├─ Network ·" in out.splitlines()
     assert "→ com.other" not in out
 
@@ -1017,7 +1017,7 @@ def test_a_key_that_appears_twice_fails_the_gate(tmp_path, capsys):
     _log(folder).write_bytes(data)
     code, out, err = run_tree(capsys, str(folder.path))
     assert code == 0
-    assert err == f"uiprobe: warning: {GATE_WARNING}\n"
+    assert err == f"uicrawl: warning: {GATE_WARNING}\n"
     # the damaged line itself names no usable tap; the others are unknown
     assert "├─ About ·" in out.splitlines()
     assert not any("→ (same screen)" in line for line in out.splitlines())
@@ -1034,7 +1034,7 @@ def test_a_kind_that_is_not_a_string_fails_the_gate(tmp_path, capsys, kind):
     _log(folder).write_bytes(data)
     code, _, err = run_tree(capsys, str(folder.path))
     assert code == 0
-    assert err == f"uiprobe: warning: {GATE_WARNING}\n"
+    assert err == f"uicrawl: warning: {GATE_WARNING}\n"
 
 
 @pytest.mark.parametrize("last", [b"{}", b"[1]", b'"text"', b"123", b'{"a": 1}'])
@@ -1045,7 +1045,7 @@ def test_a_last_line_that_is_json_but_the_wrong_shape_fails_the_gate(
     _log(folder).write_bytes(_log(folder).read_bytes() + last)  # no newline
     code, out, err = run_tree(capsys, str(folder.path))
     assert code == 0
-    assert err == f"uiprobe: warning: {GATE_WARNING}\n"
+    assert err == f"uicrawl: warning: {GATE_WARNING}\n"
     assert CUT_WARNING not in err
     assert "├─ Network ·" in out.splitlines()
 
@@ -1921,7 +1921,7 @@ def test_warnings_are_counted_and_only_twenty_are_kept(tmp_path, capsys):
     assert len(warnings) == 21
     assert warnings[-1] == "and 10 more warnings"
     code, _, err = run_tree(capsys, str(folder.path))
-    assert err.count("uiprobe: warning:") == 21
+    assert err.count("uicrawl: warning:") == 21
 
 
 def test_a_screen_with_too_many_elements_is_not_matched(tmp_path, capsys):
@@ -2067,7 +2067,7 @@ def _unknown_and_no_edge(tmp_path, capsys, lines, *, gated=True):
     code, out, err = run_tree(capsys, str(path))
     assert code == 0
     assert "├─ Network ·" in out.splitlines()
-    assert err.splitlines() == ([f"uiprobe: warning: {GATE_WARNING}"] if gated else [])
+    assert err.splitlines() == ([f"uicrawl: warning: {GATE_WARNING}"] if gated else [])
     _, out, _ = run_tree(capsys, str(path), "--json")
     data = json.loads(out)
     network = next(
@@ -2182,7 +2182,7 @@ def test_any_line_off_the_shape_means_no_press_results(tmp_path, capsys, name):
             assert element.get("to", {"unknown": True}) == {"unknown": True}
     code, out, err = run_tree(capsys, str(folder.path))
     assert code == 0
-    assert err == f"uiprobe: warning: {GATE_WARNING}\n"
+    assert err == f"uicrawl: warning: {GATE_WARNING}\n"
     assert out.count("(screen not reached from a pressed row") == 2
     for ending in ("→ (same screen)", "→ com.", "→ next screen", "(not sent"):
         assert ending not in out
@@ -2361,7 +2361,7 @@ def test_a_last_end_line_cut_short_leaves_only_that_tap_unknown(tmp_path, capsys
     code, out, err = run_tree(capsys, str(folder.path))
     lines = out.splitlines()
     assert code == 0
-    assert err == f"uiprobe: warning: {CUT_WARNING}\n"
+    assert err == f"uicrawl: warning: {CUT_WARNING}\n"
     assert "├─ Network [no change]" in lines
     assert "└─ 日本語の名前 ·" in lines
 
@@ -2376,7 +2376,7 @@ def test_a_last_start_line_cut_short_is_ignored(tmp_path, capsys):
     code, out, err = run_tree(capsys, str(folder.path))
     lines = out.splitlines()
     assert code == 0
-    assert err == f"uiprobe: warning: {CUT_WARNING}\n"
+    assert err == f"uicrawl: warning: {CUT_WARNING}\n"
     assert "├─ Network [no change]" in lines
     assert "└─ 日本語の名前 ·" in lines
     assert last_start
@@ -2394,7 +2394,7 @@ def test_a_line_cut_in_the_middle_of_a_character_is_cut_short(tmp_path, capsys):
     _log(folder).write_bytes(data[:cut])
     code, out, err = run_tree(capsys, str(folder.path))
     assert code == 0
-    assert err == f"uiprobe: warning: {CUT_WARNING}\n"
+    assert err == f"uicrawl: warning: {CUT_WARNING}\n"
     assert "├─ Network [no change]" in out.splitlines()
 
 
@@ -2414,7 +2414,7 @@ def test_a_cut_line_that_is_not_last_fails_the_gate(tmp_path, capsys):
     lines[2] = lines[2][:40]  # a line cut short, with its newline after it
     _log(folder).write_bytes(b"\n".join(lines))
     _, _, err = run_tree(capsys, str(folder.path))
-    assert err == f"uiprobe: warning: {GATE_WARNING}\n"
+    assert err == f"uicrawl: warning: {GATE_WARNING}\n"
 
 
 def test_off_target_does_not_make_a_screen_with_a_target_file_another_app(

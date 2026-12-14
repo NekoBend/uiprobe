@@ -17,9 +17,8 @@ from tests.device.gestures.helpers import (
 from tests.fake_device import (
     assert_no_resend_after_drop,
 )
-from uidrive import Device
+from uidrive import Device, cli
 from uidrive.gestures import DisplaySizeUnknownError
-from uiprobe import cli
 from uiprobe.device.parse import _parse_display_size
 
 if TYPE_CHECKING:
@@ -368,7 +367,7 @@ def test_cli_swipe_disabled_element_warns_on_stderr_only(capsys, fake_adb, andro
     assert code == 0
     assert out.startswith("swiped ")
     assert "warning" not in out
-    assert err == "uiprobe: warning: e10 is disabled; scrolling it anyway\n"
+    assert err == "uidrive: warning: e10 is disabled; scrolling it anyway\n"
     assert len(android.inputs) == 1
 
 

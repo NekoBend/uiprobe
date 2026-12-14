@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from tests import family
 from tests.crawl_dry.helpers import SCREENS, SERIAL, SHOP
 from tests.fake_device import El, FakeAndroid, Screen
 from tests.guards.helpers import (
@@ -29,6 +30,7 @@ from tests.guards.helpers import (
     run,
 )
 from uicrawl import Policy, settings
+from uicrawl.cli import crawl_dry
 from uicrawl.guards import judge
 from uicrawl.settings import (
     SETTINGS_FILE,
@@ -38,13 +40,13 @@ from uicrawl.settings import (
     render_default_settings,
 )
 from uidrive import Device
+from uidrive.cli import configpath
 from uidrive.keys import (
     DEVICE_WIDE_KEY_PREFIXES,
     DEVICE_WIDE_KEYS,
     FIXED_DEVICE_KEYS,
     RefusedKeys,
 )
-from uiprobe import cli
 from uiprobe.model import MIN_VISIBLE_PX
 
 if TYPE_CHECKING:
@@ -86,7 +88,7 @@ def android(fake_adb: FakeAdbServer) -> FakeAndroid:
 def invoke(
     capsys: pytest.CaptureFixture[str], fake_adb: FakeAdbServer, *argv: str
 ) -> tuple[int, str, str]:
-    code = cli.run(["--adb-server", fake_adb.address, *argv])
+    code = family.run(["--adb-server", fake_adb.address, *argv])
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
@@ -377,10 +379,10 @@ def test_crawl_without_a_file_stops_before_any_contact(
     code, out, err = invoke(capsys, fake_adb, "crawl", SHOP)
     assert (code, out) == (2, "")
     assert err == (
-        "uiprobe: error: crawl needs a settings file and none was found"
+        "uicrawl: error: crawl needs a settings file and none was found"
         " (looked for ./uiprobe.toml)\n"
-        "create it with:    uiprobe init\n"
-        f"or name one with:  uiprobe crawl {SHOP} --config PATH\n"
+        "create it with:    uicrawl init\n"
+        f"or name one with:  uicrawl crawl {SHOP} --config PATH\n"
     )
     assert fake_adb.requests == []
     assert android.inputs == []
@@ -395,13 +397,13 @@ def test_crawl_without_a_file_in_json(capsys, fake_adb) -> None:
     assert error["code"] == "usage_error"
     assert error["message"].splitlines() == [
         "crawl needs a settings file and none was found (looked for ./uiprobe.toml)",
-        "create it with:    uiprobe init",
-        f"or name one with:  uiprobe crawl {SHOP} --config PATH",
+        "create it with:    uicrawl init",
+        f"or name one with:  uicrawl crawl {SHOP} --config PATH",
     ]
     assert error["details"] == {
         "looked_for": "./uiprobe.toml",
-        "create": "uiprobe init",
-        "name_one": f"uiprobe crawl {SHOP} --config PATH",
+        "create": "uicrawl init",
+        "name_one": f"uicrawl crawl {SHOP} --config PATH",
     }
     assert fake_adb.requests == []
 
@@ -461,10 +463,10 @@ def test_crawl_config_that_is_missing_gets_the_guidance(
     )
     assert (code, out) == (2, "")
     assert err == (
-        "uiprobe: error: crawl needs a settings file and none was found"
+        "uicrawl: error: crawl needs a settings file and none was found"
         f" (looked for {path})\n"
-        f"create it with:    {cli._create_line(str(path))}\n"
-        f"or name one with:  uiprobe crawl {SHOP} --dry-run --config PATH\n"
+        f"create it with:    {crawl_dry._create_line(str(path))}\n"
+        f"or name one with:  uicrawl crawl {SHOP} --dry-run --config PATH\n"
     )
     assert fake_adb.requests == []
 
@@ -483,8 +485,8 @@ def test_crawl_config_that_is_missing_in_json(capsys, fake_adb, tmp_path) -> Non
     )
     assert error["details"] == {
         "looked_for": str(path),
-        "create": cli._create_line(str(path)),
-        "name_one": f"uiprobe crawl {SHOP} --dry-run --config PATH",
+        "create": crawl_dry._create_line(str(path)),
+        "name_one": f"uicrawl crawl {SHOP} --dry-run --config PATH",
     }
     assert fake_adb.requests == []
 
@@ -506,7 +508,7 @@ def test_the_missing_file_hint_works_with_a_press_file(
         "press.toml",
     )
     argv = [str(pressing) if word == "PATH" else word for word in hint.split()]
-    assert argv[:2] == ["uiprobe", "crawl"]
+    assert argv[:2] == ["uicrawl", "crawl"]
     code, _, err = invoke(capsys, fake_adb, *argv[1:], "--json")
     assert code == 0
     assert err == ""
@@ -544,7 +546,7 @@ def test_crawl_config_that_is_a_broken_link_stays_a_settings_error(
     assert (code, out) == (2, "")
     assert "none was found" not in err
     assert "create it with" not in err
-    assert err.startswith(f"uiprobe: error: {link}: ")
+    assert err.startswith(f"uicrawl: error: {link}: ")
     assert fake_adb.requests == []
 
 
@@ -592,7 +594,7 @@ def test_settings_warnings_go_to_stderr(capsys, fake_adb, folder) -> None:
     code, out, err = invoke(capsys, fake_adb, "crawl", SHOP, "--dry-run", "--json")
     assert code == 0
     assert json.loads(out)["schema"] == "uiprobe.crawl_preview/1"
-    assert err.startswith("uiprobe: warning: [keys] remove lists KEYCODE_POWER")
+    assert err.startswith("uicrawl: warning: [keys] remove lists KEYCODE_POWER")
 
 
 @pytest.mark.usefixtures("android")
@@ -735,7 +737,7 @@ def test_key_with_a_file_still_refuses_a_fixed_key(
     code, out, err = invoke(capsys, fake_adb, "key", "KEYCODE_POWER", "--json")
     assert code == 2
     assert "acts on the whole device" in json.loads(out)["error"]["message"]
-    assert err.startswith("uiprobe: warning: [keys] remove lists KEYCODE_POWER")
+    assert err.startswith("uidrive: warning: [keys] remove lists KEYCODE_POWER")
     assert fake_adb.requests == []
     assert android.inputs == []
 
@@ -790,7 +792,7 @@ def test_key_config_errors_are_usage_errors(
     missing = tmp_path / "missing.toml"
     code, out, err = invoke(capsys, fake_adb, "key", "--config", str(missing), "back")
     assert (code, out) == (2, "")
-    assert err == f"uiprobe: error: {missing}: no such file\n"
+    assert err == f"uidrive: error: {missing}: no such file\n"
     write(folder, "not toml = = =")
     code, _, err = invoke(capsys, fake_adb, "key", "back")
     assert code == 2
@@ -1014,20 +1016,20 @@ def test_too_large_screen_center_uses_the_fixed_visible_size() -> None:
     decision = next(d for d in found.decisions if d.element.id == "s1")
     assert decision.reasons == ("screen_too_large",)
     assert decision.point is None
-    assert cli._decision_center(screen, decision) == (106, 106)
+    assert crawl_dry._decision_center(screen, decision) == (106, 106)
     thin = el("s2", text="Thin", bounds=(100, 200, 112, 204))
     screen = make_screen([root(), thin, *buttons])
     found = judge(screen, screen.package, policy, foreground=screen.package)
     decision = next(d for d in found.decisions if d.element.id == "s2")
-    assert cli._decision_center(screen, decision) is None
+    assert crawl_dry._decision_center(screen, decision) is None
 
 
 @pytest.mark.usefixtures("android", "folder")
 @pytest.mark.parametrize(
     ("given", "create"),
     [
-        ("sub/my.toml", "uiprobe init sub/my.toml"),
-        ("my dir/my.toml", "uiprobe init PATH"),
+        ("sub/my.toml", "uicrawl init sub/my.toml"),
+        ("my dir/my.toml", "uicrawl init PATH"),
     ],
 )
 def test_crawl_missing_config_create_line_names_the_path(
@@ -1051,19 +1053,19 @@ def test_crawl_missing_config_create_line_names_the_path(
         (
             "C:\\Users\\me\\uiprobe.toml",
             True,
-            "uiprobe init C:\\Users\\me\\uiprobe.toml",
+            "uicrawl init C:\\Users\\me\\uiprobe.toml",
         ),
-        ("C:\\Program Files\\x.toml", True, "uiprobe init PATH"),
-        ("C:\\Users\\me\\uiprobe.toml", False, "uiprobe init PATH"),
-        ("-x.toml", True, "uiprobe init PATH"),
-        ("sub/my.toml", True, "uiprobe init sub/my.toml"),
+        ("C:\\Program Files\\x.toml", True, "uicrawl init PATH"),
+        ("C:\\Users\\me\\uiprobe.toml", False, "uicrawl init PATH"),
+        ("-x.toml", True, "uicrawl init PATH"),
+        ("sub/my.toml", True, "uicrawl init sub/my.toml"),
     ],
 )
 def test_create_line_follows_the_platform_rule(
     monkeypatch, given, windows, create
 ) -> None:
-    monkeypatch.setattr(cli.crawl_dry, "_ON_WINDOWS", windows)
-    assert cli._create_line(given) == create
+    monkeypatch.setattr(configpath, "_ON_WINDOWS", windows)
+    assert crawl_dry._create_line(given) == create
 
 
 @pytest.mark.usefixtures("android")
@@ -1119,7 +1121,7 @@ def test_a_missing_path_with_a_newline_is_escaped_in_the_guidance(
     code, out, err = invoke(capsys, fake_adb, *args)
     assert (code, out) == (2, "")
     assert err.splitlines()[0] == (
-        f"uiprobe: error: crawl needs a settings file and none was found"
+        f"uicrawl: error: crawl needs a settings file and none was found"
         f" (looked for {shown})"
     )
     assert len(err.splitlines()) == 3
@@ -1343,7 +1345,7 @@ def test_a_dropped_builtin_exception_warns(
     code, out, err = invoke(capsys, fake_adb, "crawl", SHOP, "--dry-run", "--json")
     assert code == 0
     assert err == (
-        "uiprobe: warning: [deny] the default exception 'orderly' is not applied"
+        "uicrawl: warning: [deny] the default exception 'orderly' is not applied"
         " because it equals the deny word 'orderly'\n"
     )
     assert pressed(json.loads(out)) == []
@@ -1360,7 +1362,7 @@ RECALL_SCREEN = Screen(
 )
 
 RECALL_WARNING = (
-    "uiprobe: warning: [deny] except lists 'recall', a deny word that defaults"
+    "uicrawl: warning: [deny] except lists 'recall', a deny word that defaults"
     " version 14 added after this file was written; the word is not added for"
     " this file. To add it to the deny list, drop it from [deny] except\n"
 )
@@ -1540,7 +1542,7 @@ def test_key_checks_only_its_own_table_so_another_broken_table_is_ignored(
     # The crawl still reads the whole file and stops on the same error.
     code, out, err = invoke(capsys, fake_adb, "crawl", SHOP, "--dry-run")
     assert (code, out) == (2, "")
-    assert err.startswith(f"uiprobe: error: {SETTINGS_FILE}: ")
+    assert err.startswith(f"uicrawl: error: {SETTINGS_FILE}: ")
 
 
 def test_key_still_refuses_what_the_file_lists_when_another_table_is_broken(
@@ -1565,7 +1567,7 @@ def test_key_with_broken_toml_is_a_usage_error(
     write(folder, _broken_other_section("syntax"))
     code, out, err = invoke(capsys, fake_adb, "key", "back")
     assert (code, out) == (2, "")
-    assert err.startswith(f"uiprobe: error: {SETTINGS_FILE}: ")
+    assert err.startswith(f"uidrive: error: {SETTINGS_FILE}: ")
     assert "the TOML could not be parsed: " in err
     assert err.endswith("\n")
     assert fake_adb.requests == []
@@ -1573,7 +1575,7 @@ def test_key_with_broken_toml_is_a_usage_error(
     code, out, err2 = invoke(capsys, fake_adb, "key", "back", "--json")
     assert code == 2
     assert json.loads(out)["error"]["message"] == err.removeprefix(
-        "uiprobe: error: "
+        "uidrive: error: "
     ).removesuffix("\n")
     assert err2 == ""
 
@@ -1593,7 +1595,7 @@ def test_key_still_checks_its_own_table_and_the_versions(
     write(folder, edited(old, new))
     code, out, err = invoke(capsys, fake_adb, "key", "back")
     assert (code, out) == (2, "")
-    assert err.startswith(f"uiprobe: error: {SETTINGS_FILE}: ")
+    assert err.startswith(f"uidrive: error: {SETTINGS_FILE}: ")
     assert detail in err
     assert fake_adb.requests == []
     assert android.inputs == []
@@ -1615,6 +1617,6 @@ def test_key_warns_only_about_its_own_table(
     code, _, err = invoke(capsys, fake_adb, "key", "back")
     assert code == 0
     assert err.splitlines() == [
-        "uiprobe: warning: [keys] remove lists KEYCODE_POWER, which is always"
+        "uidrive: warning: [keys] remove lists KEYCODE_POWER, which is always"
         " refused; the entry has no effect"
     ]

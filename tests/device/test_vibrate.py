@@ -23,11 +23,11 @@ from stateset import (
     MIN_VIBRATE_API,
     Device,
     VibrateResult,
+    cli,
 )
 from stateset.vibrate import _vibrate_script
 from tests.fake_adb_server import Fail
 from tests.fake_device import El, FakeAndroid, Screen, assert_no_resend_after_drop
-from uiprobe import cli
 
 if TYPE_CHECKING:
     from tests.conftest import LocalShell
@@ -182,7 +182,7 @@ def test_cli_the_default_is_refused_on_api_26(capsys, fake_adb):
     code, out, err = invoke(capsys, fake_adb, "vibrate")
     assert (code, out) == (14, "")
     assert err == (
-        "uiprobe: error: Android API 26 accepts at most 200 ms for a shell"
+        "stateset: error: Android API 26 accepts at most 200 ms for a shell"
         " vibration and 500 ms was asked; no vibration command ran\n"
     )
     code, out, err = invoke(capsys, fake_adb, "vibrate", "--json")
@@ -250,7 +250,7 @@ def test_cli_api_24_json_and_text(capsys, fake_adb):
     code, out, err = invoke(capsys, fake_adb, "vibrate")
     assert (code, out) == (14, "")
     assert err == (
-        "uiprobe: error: vibrate needs Android API 26 or later and this device"
+        "stateset: error: vibrate needs Android API 26 or later and this device"
         " has API 24; no vibration command ran\n"
     )
     assert log(fake_adb) == one_request() * 2

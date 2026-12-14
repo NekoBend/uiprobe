@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 
 from uicrawl.also_target import AlsoTargetError, check_also_target
+from uicrawl.cli.parser import _press_only
 from uicrawl.crawl_preview import check_package
 from uicrawl.device import Device  # noqa: TC001 (a runtime import in the former cli.py)
 from uicrawl.guards import REASONS, Policy
@@ -20,14 +21,13 @@ from uicrawl.settings import (
     SETTINGS_FILE,
     Settings,
     SettingsError,
-    _folder_form_base,
     _shown,
     _without_trailing_separators,
     load_settings,
     policy_from_settings,
 )
-from uiprobe._clishared import _emit, _GuidedUsageError, _printable, _UsageError
-from uiprobe.cli.parser import _press_only
+from uidrive.cli.configpath import _check_config_path, _hint_path, _is_missing
+from uiprobe._clishared import _GuidedUsageError, _printable, _UsageError, _warn
 from uiprobe.errors import UiprobeError
 from uiprobe.pngfile import check_new_path, depends_on_a_drive_folder
 
@@ -54,17 +54,6 @@ _MAX_RUN_NAME = 99
 CRAWL_PREVIEW_SCHEMA = "uiprobe.crawl_preview/1"
 
 
-_PLAIN_PATH_RE = re.compile(r"[A-Za-z0-9_./][A-Za-z0-9_./-]*")
-
-
-# On Windows a backslash and a colon need no quoting in cmd or PowerShell, so a
-# drive path such as C:\Users\me\uiprobe.toml is named as it is.
-_PLAIN_WINDOWS_PATH_RE = re.compile(r"[A-Za-z0-9_./\\:][A-Za-z0-9_./\\:-]*")
-
-
-_ON_WINDOWS = sys.platform == "win32"
-
-
 def _load_settings(path: str, *, warn: bool = True) -> Settings:
     """Read the settings file `path`; warnings go to stderr, errors are usage errors.
 
@@ -82,61 +71,12 @@ def _load_settings(path: str, *, warn: bool = True) -> Settings:
 def _settings_warnings(settings: Settings) -> None:
     """Write the warnings about the settings file to stderr."""
     for warning in settings.warnings:
-        _emit(f"uiprobe: warning: {_printable(warning)}", stream=sys.stderr)
-
-
-def _is_missing(path: str) -> bool:
-    """Tell whether nothing is at `path`; a broken link or entry counts as there.
-
-    The path is looked up as given, not normalised by `Path` (which drops a
-    trailing ``/.``), so ``rules.toml/.`` after a file is missing, as the
-    settings reader, which opens it as given, would find it.
-    """
-    try:
-        os.lstat(path)
-    except (FileNotFoundError, NotADirectoryError):
-        return True
-    except (OSError, ValueError):
-        return False  # let the reader name the problem
-    return False
-
-
-def _check_config_path(path: str | None) -> None:
-    """Refuse a ``--config`` value that ends with a path separator or ``/.``.
-
-    A folder-like name such as ``rules.toml/`` or ``rules.toml/.`` would
-    otherwise lose its ending when turned into a path and name the file
-    ``rules.toml``. The message names the file itself, never an init command
-    for the folder form.
-    """
-    if path is None:
-        return
-    file = _folder_form_base(path)
-    if file is None:
-        return
-    msg = (
-        f"--config {_shown(path)}: a settings file path cannot end with a path"
-        ' separator or "/." (that is the folder form of a path)'
-    )
-    if file:
-        hint = _hint_path(file)
-        if hint == "PATH":
-            hint = "PATH, the same path without that ending"
-        msg += f"; to use the file, give --config {hint}"
-    raise _UsageError(msg)
-
-
-def _hint_path(path: str) -> str:
-    """Return `path` for a printed hint; one that needs shell quoting gives PATH."""
-    pattern = _PLAIN_WINDOWS_PATH_RE if _ON_WINDOWS else _PLAIN_PATH_RE
-    if pattern.fullmatch(str(path)) is None:
-        return "PATH"
-    return path
+        _warn(_printable(warning))
 
 
 def _create_line(path: str) -> str:
     """Return the command that creates ``path``; a path needing quoting gives PATH."""
-    return f"uiprobe init {_hint_path(path)}"
+    return f"uicrawl init {_hint_path(path)}"
 
 
 def _crawl_settings(args: argparse.Namespace) -> Settings:
@@ -150,14 +90,14 @@ def _crawl_settings(args: argparse.Namespace) -> Settings:
     path = SETTINGS_FILE if args.config is None else args.config
     if _is_missing(path):
         looked = f"./{SETTINGS_FILE}" if args.config is None else path
-        create = "uiprobe init"
+        create = "uicrawl init"
         if args.config is not None:
             # Name the looked-for path only when it needs no shell quoting.
             create = _create_line(path)
         # Keep a --dry-run or --press the caller gave: a file that says
         # press = true presses without --dry-run, and --press stays visible.
         switch = " --dry-run" if args.dry_run else ""
-        name = f"uiprobe crawl {args.package}{switch} --config PATH"
+        name = f"uicrawl crawl {args.package}{switch} --config PATH"
         if args.press or any(given for _option, given in _press_only(args)):
             # A pressing run has more options (--out, limits, device) than a
             # line could repeat safely: name the one thing to add.

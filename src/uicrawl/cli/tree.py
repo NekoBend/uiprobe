@@ -4,24 +4,12 @@ from __future__ import annotations
 
 import argparse  # noqa: TC003 (a runtime import in the former cli.py)
 import re
-import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Final, Literal
 
 from adbwire._json import dumps
-from uicrawl.crawl_tree import (
-    Row,
-    RunTree,
-    ScreenNode,
-    TreeError,
-    read_tree,
-    tree_to_dict,
-)
-from uicrawl.htmlfile import HtmlFileError, check_html_path, save_html
-from uicrawl.settings import _shown
-from uiprobe._clishared import _emit, _printable, _UsageError
-from uiprobe.cli.tree_html import (
+from uicrawl.cli.tree_html import (
     FOLD_OTHER,
     FOLD_POPUP,
     HFold,
@@ -32,7 +20,18 @@ from uiprobe.cli.tree_html import (
     anchor_id,
     render_page,
 )
-from uiprobe.cli.tree_texts import Key, RowSpot, TextSpot, merge_lines, place_texts
+from uicrawl.cli.tree_texts import Key, RowSpot, TextSpot, merge_lines, place_texts
+from uicrawl.crawl_tree import (
+    Row,
+    RunTree,
+    ScreenNode,
+    TreeError,
+    read_tree,
+    tree_to_dict,
+)
+from uicrawl.htmlfile import HtmlFileError, check_html_path, save_html
+from uicrawl.settings import _shown
+from uiprobe._clishared import _emit, _printable, _UsageError, _warn
 
 LEGEND: Final = "· = not pressed, so nothing below it was looked at"
 
@@ -1156,7 +1155,7 @@ def _cmd_tree(args: argparse.Namespace) -> int:
         raise _UsageError(msg) from None
     if out is not None:
         for warning in tree.warnings:
-            _emit(f"uiprobe: warning: {_printable(warning)}", stream=sys.stderr)
+            _warn(_printable(warning))
         _save_html(out, render_html(tree, ids=args.ids, why=args.why))
         _emit(_printable(out))
         return 0
@@ -1164,7 +1163,7 @@ def _cmd_tree(args: argparse.Namespace) -> int:
         _emit(_json_text(tree))
         return 0
     for warning in tree.warnings:
-        _emit(f"uiprobe: warning: {_printable(warning)}", stream=sys.stderr)
+        _warn(_printable(warning))
     for line in render_text(tree, ids=args.ids, why=args.why):
         _emit(line)
     return 0

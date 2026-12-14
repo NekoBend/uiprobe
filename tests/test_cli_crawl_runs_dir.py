@@ -23,8 +23,9 @@ from tests.test_cli_crawl_settings_press import (
     settings_text,
     write_settings,
 )
-from uicrawl import crawl_driver, runlog
+from uicrawl import cli, crawl_driver, runlog
 from uicrawl import settings as settings_module
+from uicrawl.cli import crawl_dry, crawl_press
 from uicrawl.settings import (
     SETTINGS_FILE,
     SettingsError,
@@ -32,7 +33,7 @@ from uicrawl.settings import (
     load_settings,
     render_default_settings,
 )
-from uiprobe import cli
+from uiprobe._clishared import _parse_args
 from uiprobe.errors import AdbError
 
 if TYPE_CHECKING:
@@ -52,7 +53,7 @@ def android(fake_adb: FakeAdbServer) -> FakeAndroid:
 @pytest.fixture
 def here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(cli.crawl_dry, "_run_stamp", lambda: STAMP)
+    monkeypatch.setattr(crawl_dry, "_run_stamp", lambda: STAMP)
     return tmp_path
 
 
@@ -155,7 +156,7 @@ def test_without_out_or_runs_dir_the_run_asks_for_out(
     write_settings(here, settings_text(press=press))
     code, text, err = crawl(capsys, fake_adb, *switch)
     assert (code, text) == (2, "")
-    assert err == f"uiprobe: error: {message}\n"
+    assert err == f"uicrawl: error: {message}\n"
     assert fake_adb.requests == []
     assert connections == []
     assert android.inputs == []
@@ -192,7 +193,7 @@ def test_a_missing_runs_dir_says_what_to_do(
         assert (error["code"], error["message"]) == ("run_folder_error", message)
         assert error["details"] == {"path": "runs"}
     else:
-        assert err == f"uiprobe: error: {message}\n"
+        assert err == f"uicrawl: error: {message}\n"
     assert fake_adb.requests == []
     assert connections == []
     assert android.inputs == []
@@ -237,7 +238,7 @@ def test_a_runs_dir_that_is_a_junction_is_refused(fake_adb, capsys, here, monkey
     code, _text, err = crawl(capsys, fake_adb)
     assert code == 1
     assert err == (
-        f"uiprobe: error: the folder for run folders runs (runs_dir in"
+        f"uicrawl: error: the folder for run folders runs (runs_dir in"
         f" {SETTINGS_FILE}) is a link or junction; give the folder it points to"
         " in runs_dir, or add --out DIR\n"
     )
@@ -415,7 +416,7 @@ def take_planned_name(
     monkeypatch: pytest.MonkeyPatch, *, make: bool = True
 ) -> list[str]:
     """Let another crawl make the planned folder after the plan, before the run's."""
-    original = cli.crawl_run
+    original = crawl_press.crawl_run
     planned: list[str] = []
 
     def someone_else_first(device: object, package: str, out: str, **kwargs: object):
@@ -425,7 +426,7 @@ def take_planned_name(
             (Path(out) / "theirs.txt").write_text("theirs", encoding="utf-8")
         return original(device, package, out, **kwargs)  # ty: ignore[invalid-argument-type]
 
-    monkeypatch.setattr(cli.crawl_press, "crawl_run", someone_else_first)
+    monkeypatch.setattr(crawl_press, "crawl_run", someone_else_first)
     return planned
 
 
@@ -437,7 +438,7 @@ def test_a_name_taken_between_the_pick_and_the_early_check_moves_on(
     runs = here / "runs"
     runs.mkdir()
     write_settings(here, with_runs_dir("runs"))
-    real = cli.crawl_dry.check_new_path
+    real = crawl_dry.check_new_path
     calls: list[str] = []
 
     def other_crawl_after_the_first_lookup(path: str) -> None:
@@ -446,9 +447,7 @@ def test_a_name_taken_between_the_pick_and_the_early_check_moves_on(
         if len(calls) == 1:
             Path(path).mkdir()
 
-    monkeypatch.setattr(
-        cli.crawl_dry, "check_new_path", other_crawl_after_the_first_lookup
-    )
+    monkeypatch.setattr(crawl_dry, "check_new_path", other_crawl_after_the_first_lookup)
     code, text, _err = crawl(capsys, fake_adb, *FAST, "--json")
     assert code == 0
     assert Path(json.loads(text)["out"]) == runs / f"{NAME}-2"
@@ -485,7 +484,7 @@ def test_a_last_name_taken_in_a_race_with_free_names_gives_a_true_message(
     for number in range(1, 99):
         (runs / (NAME if number == 1 else f"{NAME}-{number}")).mkdir()
     write_settings(here, with_runs_dir("runs"))
-    original = cli.crawl_run
+    original = crawl_press.crawl_run
 
     def swap(device: object, package: str, out: str, **kwargs: object):
         assert out.endswith(f"{NAME}-99")
@@ -493,7 +492,7 @@ def test_a_last_name_taken_in_a_race_with_free_names_gives_a_true_message(
         (runs / NAME).rmdir()  # ... and an earlier one is free again
         return original(device, package, out, **kwargs)  # ty: ignore[invalid-argument-type]
 
-    monkeypatch.setattr(cli.crawl_press, "crawl_run", swap)
+    monkeypatch.setattr(crawl_press, "crawl_run", swap)
     code, text, _err = crawl(capsys, fake_adb, *FAST, "--json")
     assert code == 1
     message = str(error_of(text)["message"])
@@ -646,7 +645,7 @@ def test_a_run_that_presses_nothing_leaves_no_folder(
 
 
 def test_the_name_uses_local_time_without_a_zone():
-    assert re.fullmatch(r"[0-9]{8}-[0-9]{6}", cli._run_stamp())
+    assert re.fullmatch(r"[0-9]{8}-[0-9]{6}", crawl_dry._run_stamp())
 
 
 # --- the device ------------------------------------------------------------------
@@ -792,7 +791,7 @@ WINDOWS_PARENTS = [
 
 @pytest.mark.parametrize(("folder", "parent"), POSIX_PARENTS)
 def test_the_run_folder_parent_by_posix_rules(folder, parent):
-    found = cli._run_folder_parent(
+    found = crawl_dry._run_folder_parent(
         folder,
         windows=False,
         splitdrive=posixpath.splitdrive,
@@ -803,7 +802,7 @@ def test_the_run_folder_parent_by_posix_rules(folder, parent):
 
 @pytest.mark.parametrize(("folder", "parent"), WINDOWS_PARENTS)
 def test_the_run_folder_parent_by_windows_rules(folder, parent):
-    found = cli._run_folder_parent(
+    found = crawl_dry._run_folder_parent(
         folder, windows=True, splitdrive=ntpath.splitdrive, dirname=ntpath.dirname
     )
     assert found == parent
@@ -865,7 +864,7 @@ def test_a_folder_made_by_another_program_during_an_interrupt_is_not_named(
         out.mkdir()  # another program, while the run had not made its own
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(cli.crawl_press, "crawl_run", interrupted_before_the_folder)
+    monkeypatch.setattr(crawl_press, "crawl_run", interrupted_before_the_folder)
     code, text, _err = crawl(capsys, fake_adb, "--out", str(out), "--json")
     assert code == 130
     error = error_of(text)
@@ -890,7 +889,7 @@ def test_a_folder_another_run_made_and_wrote_is_not_named(
             raise KeyboardInterrupt
         raise AdbError("the device went away")
 
-    monkeypatch.setattr(cli.crawl_press, "crawl_run", the_other_run_was_first)
+    monkeypatch.setattr(crawl_press, "crawl_run", the_other_run_was_first)
     code, text, _err = crawl(capsys, fake_adb, "--out", str(out), "--json")
     assert code != 0
     assert "out" not in error_of(text).get("details", {})
@@ -949,9 +948,11 @@ def test_a_str_subclass_cannot_change_the_package(fake_adb, android, here):
         def __str__(self) -> str:
             return "com.other.app"
 
-    args = cli._parse(["--adb-server", fake_adb.address, "crawl", SHOP])
+    args = _parse_args(
+        ["--adb-server", fake_adb.address, "crawl", SHOP], cli._program()
+    )
     args.package = Other(SHOP)
-    setup = cli._crawl_policy(args)
+    setup = crawl_dry._crawl_policy(args)
     assert type(args.package) is str
     assert args.package == SHOP
     assert setup.out is not None
@@ -997,11 +998,11 @@ def test_the_leaf_check_follows_windows_separators(here):
     taken = here / "taken"
     taken.write_text("mine", encoding="utf-8")
     with pytest.raises(runlog.RunFolderError, match="already exists"):
-        cli._check_run_folder_leaf(
+        crawl_dry._check_run_folder_leaf(
             str(taken) + "\\\\", windows=True, splitdrive=ntpath.splitdrive
         )
     # Under POSIX rules a backslash is part of the name, and nothing is there.
-    cli._check_run_folder_leaf(str(taken) + "\\", windows=False)
+    crawl_dry._check_run_folder_leaf(str(taken) + "\\", windows=False)
 
 
 # --- the ownership mark ---------------------------------------------------------
@@ -1023,7 +1024,7 @@ def test_an_interrupt_while_the_writer_closes_names_the_folder(
     )
     assert code == 130
     assert (
-        err == f"uiprobe: error: interrupted; the run so far is in {_shown(str(out))}\n"
+        err == f"uicrawl: error: interrupted; the run so far is in {_shown(str(out))}\n"
     )
 
 
@@ -1042,14 +1043,14 @@ def test_a_reused_interrupt_does_not_carry_the_folder_into_the_next_run(
             setattr(shared, "_uiprobe_own_run_folder", True)  # noqa: B010
         raise shared
 
-    monkeypatch.setattr(cli.crawl_press, "crawl_run", interrupted)
+    monkeypatch.setattr(crawl_press, "crawl_run", interrupted)
     first = here / "first"
     code, _text, err = crawl(capsys, fake_adb, "--out", str(first))
     assert code == 130
     assert _shown(str(first)) in err
     code, _text, err = crawl(capsys, fake_adb, "--out", str(here / "second"))
     assert code == 130
-    assert err == "uiprobe: error: interrupted\n"
+    assert err == "uicrawl: error: interrupted\n"
 
 
 def test_an_error_that_refuses_the_mark_keeps_its_identity():
@@ -1061,4 +1062,4 @@ def test_an_error_that_refuses_the_mark_keeps_its_identity():
     crawl_driver._mark_own_run_folder(error)
     assert type(error) is Strict
     assert not hasattr(error, "_uiprobe_own_run_folder")
-    assert cli._made_by_this_run(error) is False
+    assert crawl_press._made_by_this_run(error) is False

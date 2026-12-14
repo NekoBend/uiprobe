@@ -12,11 +12,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+import uidrive.cli
 from adbwire.select import IDENTITY_COMMAND
 from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT
 from tests.fake_device import FakeAndroid
 from tests.helpers import no_out_message
+from uicrawl import cli
 from uicrawl import settings as settings_module
+from uicrawl.cli import crawl_dry, crawl_press
 from uicrawl.crawl import Limits
 from uicrawl.settings import (
     DEFAULTS_VERSION,
@@ -26,7 +29,6 @@ from uicrawl.settings import (
     policy_from_settings,
     render_default_settings,
 )
-from uiprobe import cli
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer
@@ -194,7 +196,7 @@ def test_press_true_with_dry_run_still_refuses_press_options(
     code, text, err = crawl(capsys, fake_adb, "--dry-run", *argv)
     assert (code, text) == (2, "")
     assert err == (
-        f"uiprobe: error: {argv[0]} is used only when the crawl presses,"
+        f"uicrawl: error: {argv[0]} is used only when the crawl presses,"
         " and --dry-run never presses\n"
     )
     assert fake_adb.requests == []
@@ -247,7 +249,7 @@ def test_press_true_without_out_is_a_usage_error(
         assert (error["code"], error["message"]) == ("usage_error", NO_OUT)
         assert "details" not in error
     else:
-        assert (text, err) == ("", f"uiprobe: error: {NO_OUT}\n")
+        assert (text, err) == ("", f"uicrawl: error: {NO_OUT}\n")
     assert fake_adb.requests == []
     assert connections == []
     assert android.inputs == []
@@ -255,12 +257,12 @@ def test_press_true_without_out_is_a_usage_error(
 
 @pytest.mark.usefixtures("android")
 def test_the_out_choice_is_made_in_one_place(fake_adb, capsys, here, monkeypatch):
-    # Only cli._file_press_out decides the run folder: what it returns is the
+    # Only crawl_dry._file_press_out decides the run folder: what it returns is the
     # run folder of the run.
     write_settings(here, settings_text(press=True))
     chosen = here / "chosen"
     monkeypatch.setattr(
-        cli.crawl_dry, "_file_press_out", lambda *_args: (str(chosen), "option")
+        crawl_dry, "_file_press_out", lambda *_args: (str(chosen), "option")
     )
     code, text, _err = crawl(capsys, fake_adb, *FAST, "--actions", "3")
     assert code == 0
@@ -392,10 +394,10 @@ def _args(**given: int | None) -> argparse.Namespace:
 
 
 def test_limits_without_a_file_value_take_the_defaults():
-    limits, sources = cli._press_limits(_args(), None)
+    limits, sources = crawl_press._press_limits(_args(), None)
     assert (limits.depth, limits.actions, limits.minutes) == (5, 300, 30)
     assert sources == {"depth": "default", "actions": "default", "minutes": "default"}
-    limits, sources = cli._press_limits(_args(actions=12), None)
+    limits, sources = crawl_press._press_limits(_args(actions=12), None)
     assert (limits.depth, limits.actions, limits.minutes) == (5, 12, 30)
     assert sources == {"depth": "default", "actions": "option", "minutes": "default"}
 
@@ -405,7 +407,7 @@ def test_the_plan_names_a_default_limit():
         "limits": {"depth": 5, "actions": 12, "minutes": 30},
         "limits_source": {"depth": "default", "actions": "option", "minutes": "file"},
     }
-    assert cli._press_limits_text(plan) == (
+    assert crawl_press._press_limits_text(plan) == (
         "limits: depth 5 (default), actions 12 (--actions), minutes 30 (settings file)"
     )
 
@@ -415,14 +417,14 @@ def test_init_writes_the_no_flag_defaults(tmp_path, capsys):
     assert cli.run(["init", str(target)]) == 0
     capsys.readouterr()
     written = load_settings(target)
-    no_flag, _sources = cli._press_limits(_args(), None)
+    no_flag, _sources = crawl_press._press_limits(_args(), None)
     assert (written.depth, written.actions, written.minutes) == (
         no_flag.depth,
         no_flag.actions,
         no_flag.minutes,
     )
     assert (no_flag.depth, no_flag.actions, no_flag.minutes) == (5, 300, 30)
-    from_file, _sources = cli._press_limits(_args(), written)
+    from_file, _sources = crawl_press._press_limits(_args(), written)
     assert from_file == no_flag
     # The Python default of crawl_run() agrees too.
     assert Limits() == no_flag
@@ -437,13 +439,13 @@ def test_init_writes_the_scroll_settings_a_run_uses(tmp_path, capsys):
     assert written.scrolls_per_screen == 10
     assert (written.scroll_amount, written.scroll_incidents) == (3, 2)
     assert policy_from_settings(written).scroll_lists is False
-    no_flag, _sources = cli._press_limits(_args(), None)
-    from_file, _sources = cli._press_limits(_args(), written)
+    no_flag, _sources = crawl_press._press_limits(_args(), None)
+    from_file, _sources = crawl_press._press_limits(_args(), written)
     assert no_flag.scrolls_per_screen == from_file.scrolls_per_screen == 10
     assert Limits().scrolls_per_screen == 10
     # a file's value is the run's, with no option to override it
     other = dataclasses.replace(written, scrolls_per_screen=3)
-    assert cli._press_limits(_args(), other)[0].scrolls_per_screen == 3
+    assert crawl_press._press_limits(_args(), other)[0].scrolls_per_screen == 3
 
 
 def test_the_plan_says_whether_lists_are_scrolled():
@@ -469,7 +471,7 @@ def test_the_plan_says_whether_lists_are_scrolled():
     )
 
     def text(**more):
-        return cli._press_plan_text({**plan, **more}, settings=SETTINGS_FILE)
+        return crawl_press._press_plan_text({**plan, **more}, settings=SETTINGS_FILE)
 
     assert (
         f"{line}yes (--scroll), at most 4 per screen, wheel amount 2{tail}"
@@ -505,7 +507,7 @@ def test_the_help_states_the_defaults(capsys):
     text = " ".join(capsys.readouterr().out.split())
     for name, value in (("depth", 5), ("actions", 300), ("minutes", 30)):
         assert (
-            f"(default: [limits] {name} of the settings file; uiprobe init writes"
+            f"(default: [limits] {name} of the settings file; uicrawl init writes"
             f" {value})"
         ) in text
 
@@ -514,7 +516,7 @@ def test_the_help_states_the_defaults(capsys):
 
 
 def _old_file(version: int) -> str:
-    """The file `uiprobe init` wrote at `version`; the current one is rendered."""
+    """The file `uicrawl init` wrote at `version`; the current one is rendered."""
     if version == DEFAULTS_VERSION:
         text = render_default_settings()
     else:
@@ -705,10 +707,10 @@ def test_a_folder_form_config_path_names_the_file(
     code, text, err = crawl(capsys, fake_adb, *switch, *pressing, "--config", given)
     assert (code, text) == (2, "")
     assert err == (
-        f"uiprobe: error: --config {given}: {FOLDER_FORM}; to use the file, give"
+        f"uicrawl: error: --config {given}: {FOLDER_FORM}; to use the file, give"
         f" --config {path}\n"
     )
-    assert "uiprobe init" not in err
+    assert "uicrawl init" not in err
     assert fake_adb.requests == []
     assert connections == []
     assert android.inputs == []
@@ -718,13 +720,13 @@ def test_a_folder_form_config_path_names_the_file(
 @pytest.mark.usefixtures("android")
 def test_key_refuses_a_folder_form_config_path(fake_adb, capsys, here):
     path = write_settings(here, settings_text())
-    code = cli.run(
+    code = uidrive.cli.run(
         ["--adb-server", fake_adb.address, "key", "back", "--config", f"{path}/."]
     )
     captured = capsys.readouterr()
     assert (code, captured.out) == (2, "")
     assert captured.err == (
-        f"uiprobe: error: --config {path}/.: {FOLDER_FORM}; to use the file, give"
+        f"uidrive: error: --config {path}/.: {FOLDER_FORM}; to use the file, give"
         f" --config {path}\n"
     )
     assert fake_adb.requests == []
@@ -818,7 +820,7 @@ def test_a_stream_closed_by_the_warnings_is_refused_before_the_device(
     def close_stderr(_settings: object) -> None:
         monkeypatch.setattr("sys.stderr", None)  # as a caller's writer might
 
-    monkeypatch.setattr(cli.crawl_dry, "_settings_warnings", close_stderr)
+    monkeypatch.setattr(crawl_dry, "_settings_warnings", close_stderr)
     code = cli.run(
         ["--adb-server", fake_adb.address, "crawl", SHOP, "--out", "run", "--json"]
     )

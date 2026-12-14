@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from stateset import Device
+from stateset import Device, cli
 from tests.device.launch.helpers import (
     MARK,
     MISSING,
@@ -24,7 +24,6 @@ from tests.device.launch.helpers import (
 )
 from tests.fake_adb_server import FakeAdbServer
 from tests.fake_device import FakeAndroid
-from uiprobe import cli
 from uiprobe.errors import AdbError
 
 
@@ -99,7 +98,7 @@ def test_cli_launch_text_error_goes_to_stderr(capsys, fake_adb, android):
     code, out, err = invoke(capsys, fake_adb, "launch", SHOP)
     assert (code, out) == (15, "")
     assert err.startswith(
-        f"uiprobe: error: am start of {SHOP} printed an unknown line; its output:"
+        f"stateset: error: am start of {SHOP} printed an unknown line; its output:"
         " 'hello'"
     )
 

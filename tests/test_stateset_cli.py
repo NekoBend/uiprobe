@@ -1,8 +1,10 @@
-"""``stateset launch`` and ``stateset vibrate`` act exactly as the uiprobe commands.
+"""``stateset launch`` and ``stateset vibrate``: the commands that left uiprobe.
 
-Each case runs the same arguments twice, once as ``uiprobe`` and once as
-``stateset``, each time on a fresh fake adb server and device, and compares
-stdout, stderr, the exit code and the commands the server received.
+Each case runs one command line as ``stateset`` on a fresh fake adb server
+and device and returns stdout, stderr, the exit code and the commands the
+server received. The checks here pin what matters of each result; the same
+cases, run as ``uiprobe`` on the source before the switch, give the same
+results but for the program name at the start of an error line.
 """
 
 from __future__ import annotations
@@ -16,16 +18,16 @@ import pytest
 
 from adbwire import pin as device_pin
 from adbwire import state as device_state
+from stateset import cli
+from stateset.cli import commands as cli_commands
 from tests.device.launch.helpers import MISSING, SCREENS, SERIAL, SHOP, Clock
 from tests.fake_adb_server import FakeAdbServer
 from tests.fake_device import FakeAndroid
-from uiprobe import __version__, cli
-from uiprobe.cli import commands as cli_commands
+from uiprobe import __version__
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
-    from uiprobe.cli.parser import _Parser
 
 Result = tuple[int, str, str, list[tuple[str, str, str]]]
 
@@ -53,7 +55,7 @@ class FrozenDatetime(datetime):
 
 
 def run_as(
-    build: Callable[[], _Parser],
+    run: Callable[[Sequence[str]], int],
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     argv: list[str],
@@ -76,7 +78,7 @@ def run_as(
             api=api,
             vibrator=True,
         )
-        code = cli._run(["--adb-server", server.address, *argv], build)
+        code = run(["--adb-server", server.address, *argv])
         commands = list(server.commands)
         assert not server.protocol_errors, server.protocol_errors
         assert not server.handler_errors, server.handler_errors
@@ -92,17 +94,8 @@ def both(
     *,
     api: int = 33,
 ) -> Result:
-    """Return the result of `argv` as stateset, after checking it equals uiprobe's."""
-    first = run_as(cli._build_parser, capsys, monkeypatch, argv, api=api)
-    second = run_as(
-        cli._build_stateset_parser,
-        capsys,
-        monkeypatch,
-        argv,
-        api=api,
-    )
-    assert second == first
-    return second
+    """Return the result of `argv` as stateset."""
+    return run_as(cli.run, capsys, monkeypatch, argv, api=api)
 
 
 def test_launch_success(capsys, monkeypatch):
@@ -114,7 +107,7 @@ def test_launch_success(capsys, monkeypatch):
 def test_launch_usage_error(capsys, monkeypatch):
     code, out, err, commands = both(capsys, monkeypatch, ["launch", "not a package"])
     assert (code, out) == (2, "")
-    assert err.startswith("uiprobe: error: ")
+    assert err.startswith("stateset: error: ")
     assert commands == []
 
 
@@ -127,7 +120,7 @@ def test_launch_usage_error_json(capsys, monkeypatch):
 def test_launch_device_error(capsys, monkeypatch):
     code, out, err, commands = both(capsys, monkeypatch, ["launch", MISSING])
     assert (code, out) == (15, "")
-    assert err.startswith("uiprobe: error: ")
+    assert err.startswith("stateset: error: ")
     assert commands
 
 
@@ -161,14 +154,14 @@ def test_vibrate_success_json(capsys, monkeypatch):
 def test_vibrate_usage_error(capsys, monkeypatch):
     code, out, err, commands = both(capsys, monkeypatch, ["vibrate", "--ms", "0"])
     assert (code, out) == (2, "")
-    assert err.startswith("uiprobe: error: --ms needs an integer from 1 to 5000")
+    assert err.startswith("stateset: error: --ms needs an integer from 1 to 5000")
     assert commands == []
 
 
 def test_vibrate_device_error(capsys, monkeypatch):
     code, out, err, commands = both(capsys, monkeypatch, ["vibrate"], api=26)
     assert (code, out) == (14, "")
-    assert err.startswith("uiprobe: error: Android API 26 accepts at most 200 ms")
+    assert err.startswith("stateset: error: Android API 26 accepts at most 200 ms")
     assert len(commands) == 1
 
 
@@ -179,7 +172,7 @@ def test_vibrate_device_error_json(capsys, monkeypatch):
 
 
 def test_help_lists_only_launch_and_vibrate(capsys):
-    assert cli._run(["--help"], cli._build_stateset_parser) == 0
+    assert cli.run(["--help"]) == 0
     out = capsys.readouterr().out
     assert out.startswith("usage: stateset ")
     assert "{launch,vibrate}" in out or "COMMAND" in out
@@ -189,31 +182,26 @@ def test_help_lists_only_launch_and_vibrate(capsys):
         assert f"\n    {name} " not in out
 
 
-def test_the_command_help_is_the_one_of_uiprobe(capsys):
+def test_each_command_has_its_help(capsys):
     for command in ("launch", "vibrate"):
-        assert cli._run([command, "--help"], cli._build_stateset_parser) == 0
-        stateset = capsys.readouterr().out
         assert cli.run([command, "--help"]) == 0
-        uiprobe = capsys.readouterr().out
-        # The usage lines wrap at another width for the longer program name.
-        stateset = stateset.replace("usage: stateset ", "usage: uiprobe ")
-        assert " ".join(stateset.split()) == " ".join(uiprobe.split())
+        assert capsys.readouterr().out.startswith(f"usage: stateset {command} ")
 
 
 def test_version_names_the_program(capsys):
-    assert cli._run(["--version"], cli._build_stateset_parser) == 0
+    assert cli.run(["--version"]) == 0
     assert capsys.readouterr().out == f"stateset {__version__}\n"
 
 
 @pytest.mark.parametrize("word", ["tap", "swipe", "key", "type", "dump", "crawl"])
 def test_another_command_is_an_invalid_choice(capsys, word):
-    code = cli._run([word], cli._build_stateset_parser)
+    code = cli.run([word])
     captured = capsys.readouterr()
     assert (code, captured.out) == (2, "")
     # The wording of argparse's message differs between Python versions (the
     # choices are quoted from 3.13 on), so check the parts that matter.
     assert captured.err.startswith(
-        f"uiprobe: error: argument COMMAND: invalid choice: {word!r}"
+        f"stateset: error: argument COMMAND: invalid choice: {word!r}"
     )
     for allowed in ("launch", "vibrate"):
         assert allowed in captured.err
@@ -221,15 +209,15 @@ def test_another_command_is_an_invalid_choice(capsys, word):
 
 
 def test_no_command_is_a_usage_error(capsys):
-    code = cli._run([], cli._build_stateset_parser)
+    code = cli.run([])
     captured = capsys.readouterr()
     assert (code, captured.out) == (2, "")
-    assert captured.err.startswith("uiprobe: error: ")
+    assert captured.err.startswith("stateset: error: ")
 
 
 def test_the_entry_point_runs_the_stateset_parser(capsys, monkeypatch):
     monkeypatch.setattr("sys.argv", ["stateset", "tap"])
     with pytest.raises(SystemExit) as info:
-        cli.stateset_main()
+        cli.main()
     assert info.value.code == 2
     assert "invalid choice: 'tap'" in capsys.readouterr().err

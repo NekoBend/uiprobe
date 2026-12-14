@@ -16,11 +16,11 @@ from typing import TYPE_CHECKING
 import pytest
 
 from adbwire.errors import InputFailedError
+from tests import family
 from tests.fake_adb_server import Fail
 from tests.fake_device import INPUT_MARKER_SUFFIX, El, FakeAndroid, Screen
-from uidrive import Device
+from uidrive import Device, cli
 from uidrive.text import TYPE_PIECE_SIZE, TextNotTypedError
-from uiprobe import cli
 from uiprobe.errors import AdbError, UiprobeError
 
 if TYPE_CHECKING:
@@ -63,7 +63,7 @@ def pieces(fake_adb: FakeAdbServer) -> list[str]:
 def invoke(
     capsys: pytest.CaptureFixture[str], fake_adb: FakeAdbServer, *argv: str
 ) -> tuple[int, str, str]:
-    code = cli.run(["--adb-server", fake_adb.address, *argv])
+    code = family.run(["--adb-server", fake_adb.address, *argv])
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
@@ -237,7 +237,7 @@ def test_control_characters_are_refused_before_anything_is_sent(device, fake_adb
 
 @pytest.mark.parametrize("char", ["\n", "\t"])
 def test_newline_and_tab_point_to_the_enter_key(device, char):
-    with pytest.raises(ValueError, match="uiprobe key enter"):
+    with pytest.raises(ValueError, match="uidrive key enter"):
         device.type_text(char)
 
 
@@ -599,7 +599,7 @@ def test_a_device_option_after_type_is_refused(capsys, fake_adb, words):
         assert code == 2
         assert TYPED_TEXT not in out + err
         assert "go before the type command" in out + err
-        assert "uiprobe -s SERIAL type TEXT" in out + err
+        assert "uidrive -s SERIAL type TEXT" in out + err
     assert fake_adb.requests == []
 
 
@@ -643,7 +643,7 @@ def test_h_inside_an_unquoted_text_is_not_help(capsys, fake_adb):
     )
     assert (code, err) == (2, "")
     message = json.loads(out)["error"]["message"]
-    assert "uiprobe type --help" in message
+    assert "uidrive type --help" in message
     assert "Beforeword" not in message
     assert "Afterword" not in message
     assert fake_adb.requests == []

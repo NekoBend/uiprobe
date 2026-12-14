@@ -236,6 +236,9 @@ Before release, the tools were split into packages of their own, with no compati
 | `uiprobe.device.state` | `adbwire.state` |
 | `uiprobe.device.failure` | `adbwire.failure` |
 | `uiprobe.cli.output` | none (it was private) |
+| `uiprobe.cli.uidrive_main` | `uidrive.cli.main` |
+| `uiprobe.cli.stateset_main` | `stateset.cli.main` |
+| `uiprobe.cli.uicrawl_main` | `uicrawl.cli.main` |
 | `uiprobe.device.AdbClient` | `adbwire.adb.AdbClient` |
 | `uiprobe.device.AdbError` | `uiprobe.AdbError` |
 | `uiprobe.device.AdbServerUnavailableError` | `uiprobe.AdbServerUnavailableError` |

@@ -1,4 +1,4 @@
-"""Tests for the progress lines of ``uiprobe crawl --press`` (stderr only)."""
+"""Tests for the progress lines of ``uicrawl crawl --press`` (stderr only)."""
 
 from __future__ import annotations
 
@@ -12,16 +12,16 @@ import pytest
 
 from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT
 from tests.fake_device import FakeAndroid
-from uicrawl.crawl_driver import Progress
-from uicrawl.settings import SETTINGS_FILE, render_default_settings
-from uiprobe import cli
-from uiprobe.cli import crawl_press
-from uiprobe.cli.crawl_press import (
+from uicrawl import cli
+from uicrawl.cli import crawl_press
+from uicrawl.cli.crawl_press import (
     PROGRESS_INTERVAL,
     _duration_text,
     _progress_text,
     _ProgressPrinter,
 )
+from uicrawl.crawl_driver import Progress
+from uicrawl.settings import SETTINGS_FILE, render_default_settings
 
 if TYPE_CHECKING:
     from pathlib import Path

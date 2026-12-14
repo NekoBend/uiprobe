@@ -120,7 +120,7 @@ class _AppsMixin(_StateSetState):
         ``in_launch``, when it is gone). After its first request, a request
         that fails (also one a read swallows) ends the launch (`AdbError` with
         ``launch_interrupted`` when the error itself was swallowed).
-        On a device that is not pinned (as ``uiprobe launch`` uses), each
+        On a device that is not pinned (as ``stateset launch`` uses), each
         request selects the device by its serial. Accepted limit: when the
         device behind the serial is replaced between the launcher read and
         the start, the start uses the component read just before (it fails,

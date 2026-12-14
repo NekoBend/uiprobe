@@ -208,7 +208,7 @@ class _InputMixin(_SendState):
         the elements of the `Screen` returned by the latest `dump` of this
         device (the same object, not an equal copy); the point is then
         ``screen.tap_point(element)``, the center of the part of the element
-        that is on the display, the same point ``uiprobe tap`` presses and
+        that is on the display, the same point ``uidrive tap`` presses and
         ``uiprobe find`` prints as ``center``. An element that has no visible
         part (under 8 x 8 pixels counts as none) is not pressed, and neither is
         one that is covered: the topmost meaningful element at the point must

@@ -28,7 +28,7 @@ from tests.test_tree import (
     full_run,
     run_tree,
 )
-from uiprobe.cli.tree_html import (
+from uicrawl.cli.tree_html import (
     CSP,
     FOLD_OTHER,
     FOLD_POPUP,
@@ -322,7 +322,7 @@ def test_the_page_is_self_contained(tmp_path, capsys):
     assert re.search(r"\son[a-z]+=", text) is None
     assert '<meta charset="utf-8">' in text
     assert 'name="viewport"' in text
-    assert "<title>uiprobe tree: com.example.app</title>" in text
+    assert "<title>uicrawl tree: com.example.app</title>" in text
     for forbidden in (
         "<link",
         "<img",
@@ -583,7 +583,7 @@ def test_the_text_path_does_no_html_work(tmp_path, capsys, monkeypatch):
         "HRow",
         "HFold",
     ):
-        monkeypatch.setattr(f"uiprobe.cli.tree.{name}", boom)
+        monkeypatch.setattr(f"uicrawl.cli.tree.{name}", boom)
     after = [run_tree(capsys, str(r.path))[1] for r in runs]
     assert after == before
     assert all(after)

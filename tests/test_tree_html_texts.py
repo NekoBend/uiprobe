@@ -20,8 +20,8 @@ from tests.test_tree_groups import html_of, json_of, listing, run_of
 from tests.test_tree_scroll import listing as scroll_listing
 from tests.test_tree_scroll import scroll
 from uicrawl import crawl_tree
-from uiprobe.cli.tree_html import FOLD_OTHER
-from uiprobe.cli.tree_texts import LINE_JOIN, RowSpot, TextSpot, place_texts, same_line
+from uicrawl.cli.tree_html import FOLD_OTHER
+from uicrawl.cli.tree_texts import LINE_JOIN, RowSpot, TextSpot, place_texts, same_line
 from uiprobe.model import Bounds
 
 LINES = re.compile(r'<li class="outside">(.*?)</li>|<span class="name">(.*?)</span>')

@@ -295,7 +295,7 @@ def _read_bytes(
     path: str | os.PathLike[str], shown: str, limit: int | None = None
 ) -> bytes:
     """Read the file `path` (at most one byte more than `limit`, which is the
-    current `MAX_SETTINGS_BYTES` unless the caller gives another; `uiprobe tree`
+    current `MAX_SETTINGS_BYTES` unless the caller gives another; `uicrawl tree`
     reads its run folder files through here).
 
     The path is opened once, as given (a str is not normalised, so a trailing

@@ -6,14 +6,16 @@ its parser, its handlers and what it does beyond these rules:
 
 * the exit status of every error code (`EXIT_CODES`);
 * the output: printing (`_emit`, `_flush`), the ``uiprobe.error/1`` object
-  and the error line (`_fail`, `_report`), and a closed output pipe;
+  and the error line (`_fail`, `_report`), the warning line (`_warn`), and a
+  closed output pipe; an error or warning line starts with the name of the
+  program that runs (`_program_name`);
 * the usage errors and the parser that raises them instead of exiting
   (`_UsageError`, `_GuidedUsageError`, `_Parser`), the ``--version`` option
   and the top-level parser (`_new_parser`);
 * the device options before and after the command (`_add_common_options`,
   `_single_serial`, `_command_index`, `_device_option_after_type`);
-* running one program (`_Program`, `_run`): reading the command line, the
-  handler, and the report of a failure with its exit code;
+* running one program (`_Program`, `_run`): its name, reading the command
+  line, the handler, and the report of a failure with its exit code;
 * the stream set-up and flush of a console entry point (`_main`).
 
 Results go to stdout; progress and warnings go to stderr. With ``--json``
@@ -45,7 +47,7 @@ from uiprobe.errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Generator, Mapping, Sequence
 
 
 # The exit status of every error code, as docs/output.md lists them (0 is
@@ -73,6 +75,30 @@ EXIT_CODES: Final[dict[str, int]] = {
     "not_emulator": 17,
     "interrupted": 130,
 }
+
+
+class _Running:
+    """The name of the program that runs: the start of its error and warning
+    lines. `_run` and `_main` set it for the duration of one program and put
+    the earlier one back after it."""
+
+    name = "uiprobe"
+
+    @classmethod
+    @contextlib.contextmanager
+    def program(cls, name: str) -> Generator[None]:
+        """Run the body as the program `name`."""
+        before = cls.name
+        cls.name = name
+        try:
+            yield
+        finally:
+            cls.name = before
+
+
+def _program_name() -> str:
+    """Return the name of the program that runs (``uiprobe`` outside a run)."""
+    return _Running.name
 
 
 # --- Output -----------------------------------------------------------------
@@ -166,8 +192,17 @@ def _report(error: dict[str, object], status: int, *, as_json: bool) -> int:
     else:
         inner = error["error"]
         message = inner["message"] if isinstance(inner, dict) else ""
-        _emit(f"uiprobe: error: {_printable(str(message))}", stream=sys.stderr)
+        line = f"{_program_name()}: error: {_printable(str(message))}"
+        _emit(line, stream=sys.stderr)
     return status
+
+
+def _warn(text: str) -> None:
+    """Print a warning line on stderr: the program's name, then `text` as given.
+
+    `text` is printed as it is: escape what came from outside first.
+    """
+    _emit(f"{_program_name()}: warning: {text}", stream=sys.stderr)
 
 
 def _json_requested(argv: Sequence[str]) -> bool:
@@ -264,9 +299,12 @@ def _add_common_options(parser: argparse.ArgumentParser, *, in_command: bool) ->
     )
 
 
-def _new_parser(prog: str) -> _Parser:
-    """Return the top-level parser of `prog`, with the options before a command."""
-    parser = _Parser(prog=prog, allow_abbrev=False)
+def _new_parser(prog: str, *, epilog: str | None = None) -> _Parser:
+    """Return the top-level parser of `prog`, with the options before a command.
+
+    `epilog` is a line printed under the commands in the help.
+    """
+    parser = _Parser(prog=prog, allow_abbrev=False, epilog=epilog)
     parser.add_argument(
         "--version",
         action=_VersionAction,
@@ -349,13 +387,20 @@ class _InterruptReport(Protocol):
     def __call__(self, exc: KeyboardInterrupt, *, as_json: bool) -> int: ...
 
 
+class _EarlyReport(Protocol):
+    """Answer a command line before it is parsed: an exit code, or None to go on."""
+
+    def __call__(self, argv: Sequence[str], *, as_json: bool) -> int | None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class _Program:
-    """One command line: its parser, its handlers and its own rules.
+    """One command line: its name, its parser, its handlers and its own rules.
 
+    `name` starts its error and warning lines (``uidrive: error: ...``).
     `build` returns the parser; `handlers` maps each command word to its
-    handler, which returns the exit code. The three hooks are what a program
-    does beyond the shared rules; None means it does nothing more:
+    handler, which returns the exit code. The hooks are what a program does
+    beyond the shared rules; None means it does nothing more:
 
     * `hidden_words` gets the command line before it is parsed. It may raise
       a usage error at once, and it returns the message that replaces any
@@ -365,13 +410,18 @@ class _Program:
       its ``details``, or None for none.
     * `interrupted` reports Ctrl+C (``KeyboardInterrupt``) and returns its
       exit code; without it the report is a plain ``interrupted``.
+    * `before` gets the command line before it is parsed and may answer it
+      with an exit code (it reports the failure itself), or return None to
+      go on.
     """
 
+    name: str
     build: Callable[[], _Parser]
     handlers: Mapping[str, Callable[[argparse.Namespace], int]]
     hidden_words: Callable[[Sequence[str]], str | None] | None = None
     usage_details: Callable[[Exception], dict[str, object] | None] | None = None
     interrupted: _InterruptReport | None = None
+    before: _EarlyReport | None = None
 
 
 def _parse_args(argv: Sequence[str], program: _Program) -> argparse.Namespace:
@@ -398,7 +448,7 @@ def _guided_failure(exc: _GuidedUsageError, *, as_json: bool) -> int:
     if as_json:
         return _fail(USAGE_ERROR, str(exc), as_json=True, details=exc.details)
     for index, line in enumerate(exc.lines):
-        prefix = "uiprobe: error: " if index == 0 else ""
+        prefix = f"{_program_name()}: error: " if index == 0 else ""
         _emit(prefix + _printable(line), stream=sys.stderr)
     return USAGE_ERROR[1]
 
@@ -438,8 +488,18 @@ def _report_failure(exc: BaseException, program: _Program, *, as_json: bool) -> 
 def _run(argv: Sequence[str], program: _Program) -> int:
     """Run the command line `argv` (without the program name) as `program`;
     return the exit code."""
+    with _Running.program(program.name):
+        return _run_named(argv, program)
+
+
+def _run_named(argv: Sequence[str], program: _Program) -> int:
+    """`_run`, with the program's name already set."""
     as_json = _json_requested(argv)
     try:
+        if program.before is not None:
+            early = program.before(argv, as_json=as_json)
+            if early is not None:
+                return early
         args = _parse_args(argv, program)
         return program.handlers[args.command](args)
     except SystemExit as exc:
@@ -525,12 +585,13 @@ def _flush_streams(code: int) -> int:
 def _main(program: _Program) -> NoReturn:
     """Run `program` on ``sys.argv`` as a console script and exit with its code."""
     argv = sys.argv[1:]
-    try:
-        _configure_streams(argv)
-        code = _flush_streams(_run(argv, program))
-    except KeyboardInterrupt:
-        # Ctrl+C outside `_run`: while the streams are set up or flushed.
-        code = _interrupted(as_json=_json_requested(argv))
+    with _Running.program(program.name):
+        try:
+            _configure_streams(argv)
+            code = _flush_streams(_run(argv, program))
+        except KeyboardInterrupt:
+            # Ctrl+C outside `_run`: while the streams are set up or flushed.
+            code = _interrupted(as_json=_json_requested(argv))
     sys.exit(code)
 
 

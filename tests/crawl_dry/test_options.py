@@ -8,12 +8,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from uicrawl import cli
 from uicrawl.settings import (
     SETTINGS_FILE,
     _shown,
     render_default_settings,
 )
-from uiprobe import cli
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -152,7 +152,7 @@ def test_press_is_refused_before_any_contact(
         )
     else:
         assert out == ""
-        assert err == f"uiprobe: error: {press_message(SETTINGS_FILE)}\n"
+        assert err == f"uicrawl: error: {press_message(SETTINGS_FILE)}\n"
     assert fake_adb.requests == []
     assert connections == []
     assert android.inputs == []
@@ -164,7 +164,7 @@ def test_press_in_the_file_without_out_is_refused(
     set_press(settings_dir)
     code, out, err = invoke(capsys, fake_adb, "crawl", SHOP)
     assert (code, out) == (2, "")
-    assert err == f"uiprobe: error: {file_press_message(SETTINGS_FILE)}\n"
+    assert err == f"uicrawl: error: {file_press_message(SETTINGS_FILE)}\n"
     assert fake_adb.requests == []
     assert connections == []
     assert android.inputs == []
@@ -176,7 +176,7 @@ def test_press_in_the_file_with_press_names_the_file_and_dry_run(
     set_press(settings_dir)
     code, out, err = invoke(capsys, fake_adb, "crawl", SHOP, "--press")
     assert (code, out) == (2, "")
-    assert err == f"uiprobe: error: {press_message(SETTINGS_FILE)}\n"
+    assert err == f"uicrawl: error: {press_message(SETTINGS_FILE)}\n"
     assert fake_adb.requests == []
     assert connections == []
     assert android.inputs == []
@@ -184,7 +184,7 @@ def test_press_in_the_file_with_press_names_the_file_and_dry_run(
     # only --press is still refused because the file presses and needs --out.
     code, out, err = invoke(capsys, fake_adb, "crawl", SHOP)
     assert (code, out) == (2, "")
-    assert err == f"uiprobe: error: {file_press_message(SETTINGS_FILE)}\n"
+    assert err == f"uicrawl: error: {file_press_message(SETTINGS_FILE)}\n"
     assert fake_adb.requests == []
     code, out, err = invoke(capsys, fake_adb, "crawl", SHOP, "--dry-run")
     assert (code, err) == (0, "")
@@ -222,7 +222,7 @@ def test_press_refusals_show_an_unambiguous_path(
     assert err.count("\n") == (3 if switch else 4)
     shown = _shown(str(other))
     expected = press_message(shown) if switch else file_press_message(shown)
-    assert err == f"uiprobe: error: {expected}\n"
+    assert err == f"uicrawl: error: {expected}\n"
     assert fake_adb.requests == []
     assert connections == []
     assert android.inputs == []
@@ -241,7 +241,7 @@ def test_missing_file_guidance_keeps_press(fake_adb, android, capsys, tmp_path):
     plain = crawl_usage_error(capsys, fake_adb, SHOP)
     assert (
         plain.splitlines()[-1]
-        == f"or name one with:  uiprobe crawl {SHOP} --config PATH"
+        == f"or name one with:  uicrawl crawl {SHOP} --config PATH"
     )
     assert android.inputs == []
 
@@ -255,7 +255,7 @@ def test_press_in_another_file_names_that_file(
     other.write_text(text.replace("press = false", "press = true"), encoding="utf-8")
     code, out, err = invoke(capsys, fake_adb, "crawl", SHOP, "--config", str(other))
     assert (code, out) == (2, "")
-    assert err == f"uiprobe: error: {file_press_message(_shown(str(other)))}\n"
+    assert err == f"uicrawl: error: {file_press_message(_shown(str(other)))}\n"
     assert fake_adb.requests == []
     assert connections == []
     assert android.inputs == []
@@ -286,7 +286,7 @@ def test_press_is_refused_after_the_file_is_checked(
         capsys, fake_adb, "crawl", SHOP, *switch, "--config", str(bad)
     )
     assert (code, out) == (2, "")
-    assert err == f"uiprobe: error: {bad}: press: must be true or false\n"
+    assert err == f"uicrawl: error: {bad}: press: must be true or false\n"
     assert fake_adb.requests == []
     assert connections == []
 

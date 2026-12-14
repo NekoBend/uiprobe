@@ -15,6 +15,19 @@ from adbwire.select import PIN_NOT_PROVEN
 from stateset.vibrate import DEFAULT_VIBRATE_MS
 from uicrawl import desktop
 from uicrawl.also_target import AlsoTargetError
+from uicrawl.cli.crawl_dry import (
+    _check_plan_stream,
+    _crawl_policy,
+    _CrawlSetup,
+    _preview_guidance,
+    _preview_json,
+    _preview_text,
+)
+from uicrawl.cli.parser import (
+    _DEFAULT_LIMITS,
+    _PRESS_LIMITS,
+    _PRESS_SETTLE,
+)
 from uicrawl.crawl import Limits
 from uicrawl.crawl_driver import CrawlResult, _check_device, row_part_notes
 from uicrawl.crawl_driver import crawl as crawl_run
@@ -36,19 +49,6 @@ from uiprobe._clishared import (
     _printable,
     _single_serial,
     _UsageError,
-)
-from uiprobe.cli.crawl_dry import (
-    _check_plan_stream,
-    _crawl_policy,
-    _CrawlSetup,
-    _preview_guidance,
-    _preview_json,
-    _preview_text,
-)
-from uiprobe.cli.parser import (
-    _DEFAULT_LIMITS,
-    _PRESS_LIMITS,
-    _PRESS_SETTLE,
 )
 from uiprobe.errors import INTERRUPTED, DeviceNotFoundError, UiprobeError
 
@@ -114,7 +114,7 @@ def _press_limits(
 
     Each of depth, actions and minutes is the option when it was given, else
     the settings file's [limits] value (every defaults version holds them),
-    else `_DEFAULT_LIMITS`, the value `uiprobe init` writes.
+    else `_DEFAULT_LIMITS`, the value `uicrawl init` writes.
     """
     given = {"depth": args.depth, "actions": args.actions, "minutes": args.minutes}
     from_file = (
@@ -145,7 +145,7 @@ def _press_limits(
         values[name] = value
         sources[name] = source
     # The scroll values have no option: the file's [limits] value, else the
-    # default (`uiprobe init` writes the same).
+    # default (`uicrawl init` writes the same).
     scrolls = (
         {
             "scrolls_per_screen": _DEFAULT_SCROLLS_PER_SCREEN,

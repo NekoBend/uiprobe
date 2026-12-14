@@ -59,7 +59,7 @@ def _check_text(text: str) -> str:
         elif char in "\n\t":
             msg = (
                 f"{head} is not typed: a newline or tab can act as Enter or"
-                " move the focus; to press Enter use uiprobe key enter"
+                " move the focus; to press Enter use uidrive key enter"
             )
         else:
             msg = f"{head} is a control character; only printable ASCII is typed"
@@ -105,7 +105,7 @@ def _check_clipboard_text(text: str) -> str:
         if char in "\n\t":
             msg = (
                 f"{head} is not pasted: a newline or tab can act as Enter or"
-                " move the focus; to press Enter use uiprobe key enter"
+                " move the focus; to press Enter use uidrive key enter"
             )
         else:
             msg = (

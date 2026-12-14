@@ -1,4 +1,4 @@
-"""Tests for ``uiprobe crawl --press`` (fake adb server and fake device)."""
+"""Tests for ``uicrawl crawl --press`` (fake adb server and fake device)."""
 
 from __future__ import annotations
 
@@ -13,11 +13,10 @@ import pytest
 from tests.crawl_driver.helpers import OTHER, SCREENS, SERIAL, SHOP, TRANSPORT
 from tests.fake_device import FakeAndroid
 from tests.helpers import no_out_message
-from uicrawl import Device
+from uicrawl import Device, cli
+from uicrawl.cli import crawl_press
 from uicrawl.crawl_driver import CrawlResult
 from uicrawl.settings import SETTINGS_FILE, _shown, render_default_settings
-from uiprobe import cli
-from uiprobe.cli import crawl_press
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer
@@ -50,7 +49,7 @@ def here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 PERSON_LINE = (
-    "uiprobe: the crawl stopped and needs a person: {};"
+    "uicrawl: the crawl stopped and needs a person: {};"
     " fix the device, then start a new run\n"
 )
 
@@ -231,7 +230,7 @@ def test_wrong_press_options_are_refused_before_any_contact(
 ):
     code, text, err = press(capsys, fake_adb, *argv)
     assert (code, text) == (2, "")
-    assert err == f"uiprobe: error: {message}\n"
+    assert err == f"uicrawl: error: {message}\n"
     assert android.inputs == []
     assert fake_adb.requests == []
 
@@ -263,7 +262,7 @@ def test_ctrl_c_writes_the_run_and_exits_130(fake_adb, capsys, tmp_path, monkeyp
     code, _text, err = press(capsys, fake_adb, "--press", "--out", str(out), "--quiet")
     assert code == 130
     assert (
-        err == f"uiprobe: error: interrupted; the run so far is in {_shown(str(out))}\n"
+        err == f"uicrawl: error: interrupted; the run so far is in {_shown(str(out))}\n"
     )
     run_json = json.loads((out / "run.json").read_bytes())
     assert run_json["stop_reason"] == "interrupted"
@@ -324,7 +323,7 @@ def test_press_true_without_out_names_out_and_the_file(fake_adb, android, capsys
     code, out, err = press(capsys, fake_adb)
     assert (code, out) == (2, "")
     message = no_out_message(SETTINGS_FILE, press_in_file=True)
-    assert err == f"uiprobe: error: {message}\n"
+    assert err == f"uicrawl: error: {message}\n"
     assert fake_adb.requests == []
     assert android.inputs == []
 
@@ -424,7 +423,7 @@ def test_a_wrong_value_given_before_a_good_one_is_refused(
         capsys, fake_adb, "--press", "--out", str(tmp_path / "r"), *argv
     )
     assert (code, text) == (2, "")
-    assert err == f"uiprobe: error: {message}\n"
+    assert err == f"uicrawl: error: {message}\n"
     assert fake_adb.requests == []
     assert android.inputs == []
 
@@ -532,7 +531,7 @@ def test_every_pin_check_still_requires_an_emulator(
 def test_the_driver_gets_the_callers_own_real_device_choice(
     fake_adb, capsys, tmp_path, monkeypatch
 ):
-    import uiprobe.cli.crawl_press as cli_module
+    import uicrawl.cli.crawl_press as cli_module
 
     seen: list[object] = []
     original = cli_module.crawl_run
@@ -712,7 +711,7 @@ def _parenthesis(other_apps: tuple[tuple[str, int], ...]) -> str:
     result = _result("relaunch_limit", OTHER, other_apps=other_apps)
     [hint] = [
         h
-        for h in cli._press_hints(result, package=SHOP, back=False)
+        for h in cli.crawl_press._press_hints(result, package=SHOP, back=False)
         if "--back-on-other-screens" in h
     ]
     head, _, tail = hint.partition(" (")
@@ -738,7 +737,7 @@ def test_the_relaunch_limit_hint_escapes_package_names():
 
 def test_the_relaunch_limit_hint_needs_a_landing():
     result = _result("relaunch_limit", OTHER, other_apps=())
-    assert cli._press_hints(result, package=SHOP, back=False) == []
+    assert cli.crawl_press._press_hints(result, package=SHOP, back=False) == []
 
 
 @pytest.mark.parametrize(
@@ -753,12 +752,14 @@ def test_the_relaunch_limit_hint_needs_a_landing():
     ],
 )
 def test_the_relaunch_limit_hint_only_when_it_applies(stop_reason, front, back, shown):
-    hints = cli._press_hints(_result(stop_reason, front), package=SHOP, back=back)
+    hints = cli.crawl_press._press_hints(
+        _result(stop_reason, front), package=SHOP, back=back
+    )
     assert any("--back-on-other-screens" in h for h in hints) is shown
 
 
 def test_the_relaunch_limit_hint_escapes_the_package():
-    hints = cli._press_hints(
+    hints = cli.crawl_press._press_hints(
         _result("relaunch_limit", "com.evil\x1b[2J"), package=SHOP, back=False
     )
     hint = next(h for h in hints if "--back-on-other-screens" in h)
@@ -785,7 +786,7 @@ SYSTEM_UI = "com.android.systemui"
 )
 def test_the_locked_screen_hint_only_when_it_applies(stop_reason, front, focus, shown):
     for back in (False, True):
-        hints = cli._press_hints(
+        hints = cli.crawl_press._press_hints(
             _result(stop_reason, front, focus), package=SHOP, back=back
         )
         assert len([h for h in hints if "unlock it" in h]) == int(shown)
@@ -794,7 +795,7 @@ def test_the_locked_screen_hint_only_when_it_applies(stop_reason, front, focus, 
 def test_the_locked_screen_hint_says_what_to_do():
     [hint] = [
         h
-        for h in cli._press_hints(
+        for h in cli.crawl_press._press_hints(
             _result("relaunch_limit", SHOP, SYSTEM_UI), package=SHOP, back=False
         )
         if "unlock" in h
@@ -805,7 +806,7 @@ def test_the_locked_screen_hint_says_what_to_do():
     # the BACK hint does not apply: the app itself was in front
     assert not any(
         "--back-on-other-screens" in h
-        for h in cli._press_hints(
+        for h in cli.crawl_press._press_hints(
             _result("relaunch_limit", SHOP, SYSTEM_UI), package=SHOP, back=False
         )
     )
@@ -869,7 +870,7 @@ def test_no_restart_starts_the_app_without_a_force_stop(
 
 @pytest.mark.usefixtures("here", "android")
 def test_the_driver_gets_the_restart_choice(fake_adb, capsys, tmp_path, monkeypatch):
-    import uiprobe.cli.crawl_press as cli_module
+    import uicrawl.cli.crawl_press as cli_module
 
     seen: list[object] = []
     original = cli_module.crawl_run
@@ -901,10 +902,12 @@ def test_the_plan_text_names_the_start_choice():
         "screenshots": False,
     }
     settings = SETTINGS_FILE
-    restart = cli._press_plan_text(
+    restart = cli.crawl_press._press_plan_text(
         {**plan, "restart": True}, settings=settings
     ).splitlines()
-    kept = cli._press_plan_text({**plan, "restart": False}, settings=settings)
+    kept = cli.crawl_press._press_plan_text(
+        {**plan, "restart": False}, settings=settings
+    )
     kept = kept.splitlines()
     assert restart[-1] == (
         "start: the app is stopped first (am force-stop --user current), then"
@@ -998,7 +1001,7 @@ def test_screenshots_with_the_option_are_refused_before_any_contact(
         "--no-record-text",
     )
     assert (code, text) == (2, "")
-    assert err.startswith("uiprobe: error: --screenshots cannot be used with")
+    assert err.startswith("uicrawl: error: --screenshots cannot be used with")
     assert "--no-record-text" in err
     assert "shows the text" in err
     assert not out.exists()
@@ -1063,7 +1066,7 @@ def test_an_error_reply_is_hidden_when_texts_are_not_recorded(
         capsys, fake_adb, "--press", "--out", str(out), "--no-record-text"
     )
     assert code == 10
-    assert err == (f"uiprobe: error: adb server refused the request: {HIDDEN_REPLY}\n")
+    assert err == (f"uicrawl: error: adb server refused the request: {HIDDEN_REPLY}\n")
     found = (
         text
         + err

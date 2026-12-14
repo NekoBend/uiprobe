@@ -27,9 +27,8 @@ from tests.device.test_paste import (
     shown,
 )
 from tests.fake_device import El, FakeAndroid, Screen
-from uidrive import Device
+from uidrive import Device, cli
 from uidrive.clipboard import PasteResult
-from uiprobe import cli
 from uiprobe.errors import ElementNotFoundError
 
 SYSTEM_UI = "com.android.systemui"

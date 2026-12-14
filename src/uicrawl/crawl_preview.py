@@ -81,7 +81,7 @@ def preview(device: Device, package: str, policy: Policy | None = None) -> Previ
         # The checks that need no device: a listed system UI, fixed home app,
         # the target itself, a duplicate or a bad name never marks an element
         # pressable (the device's own home app is checked by a pressing run
-        # and by `uiprobe crawl --dry-run`).
+        # and by `uicrawl crawl --dry-run`).
         from uicrawl.also_target import check_also_target
 
         check_also_target(package, policy.also_target)

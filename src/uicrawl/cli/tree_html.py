@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Final
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-TITLE_PREFIX: Final = "uiprobe tree"
+TITLE_PREFIX: Final = "uicrawl tree"
 FOLD_OTHER: Final = "Other items on this screen"
 FOLD_POPUP: Final = "Rows inside this popup"
 CSP: Final = "default-src 'none'; style-src 'unsafe-inline'"

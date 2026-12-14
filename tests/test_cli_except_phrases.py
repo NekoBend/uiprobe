@@ -1,4 +1,4 @@
-"""``uiprobe crawl --press`` with ``[deny] except_phrases``: the plan line, the
+"""``uicrawl crawl --press`` with ``[deny] except_phrases``: the plan line, the
 run folder and the empty list that changes nothing."""
 
 from __future__ import annotations
@@ -10,8 +10,8 @@ import pytest
 
 from tests.crawl_driver.helpers import SERIAL, SHOP, TRANSPORT, button
 from tests.fake_device import El, FakeAndroid, Screen
+from uicrawl import cli
 from uicrawl.settings import SETTINGS_FILE, render_default_settings
-from uiprobe import cli
 
 if TYPE_CHECKING:
     from pathlib import Path

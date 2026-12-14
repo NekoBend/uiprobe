@@ -11,9 +11,8 @@ import pytest
 from tests.crawl_driver.helpers import SERIAL, SHOP, TRANSPORT
 from tests.crawl_driver.scroll_screens import screens
 from tests.fake_device import FakeAndroid
-from uicrawl import Device
+from uicrawl import Device, cli
 from uicrawl.settings import SETTINGS_FILE, render_default_settings
-from uiprobe import cli
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -260,7 +259,7 @@ def test_both_options_are_refused_before_anything_happens(
         capsys, fake_adb, *press, *both[:: 1 - 2 * order], "--out", str(here / "run")
     )
     assert code == 2
-    assert err == f"uiprobe: error: {BOTH}\n"
+    assert err == f"uicrawl: error: {BOTH}\n"
     assert fake_adb.requests == []
     assert android.inputs == []
     assert not (here / "run").exists()

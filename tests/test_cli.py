@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from tests import family
 from tests.helpers import unused_address
 from uicrawl import Device
 from uiprobe import _clishared as clishared
@@ -32,7 +33,7 @@ SERIAL = "emulator-5554"
 
 
 def invoke(capsys, *argv: str) -> tuple[int, str, str]:
-    code = cli.run(list(argv))
+    code = family.run(list(argv))
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
@@ -498,7 +499,7 @@ def test_closed_stdout_in_the_middle_of_a_large_output(
     monkeypatch, capfd, closed_pipe_stdout, flag
 ):
     def big(_args) -> int:
-        cli._emit("x" * 1_000_000)
+        clishared._emit("x" * 1_000_000)
         return 0
 
     monkeypatch.setitem(cli._HANDLERS, "dump", big)
@@ -627,7 +628,7 @@ def test_broken_pipe_while_reporting_an_error_exits_1_without_redirecting(
 ):
     _fail_with(monkeypatch, ValueError("bad value"))
     monkeypatch.setattr(sys, "stdout", _ClosedPipe())
-    assert cli.run(["dump", "--json"]) == 1
+    assert family.run(["dump", "--json"]) == 1
     assert redirected == []  # run() leaves descriptors to main()
 
 
@@ -636,7 +637,7 @@ def test_broken_pipe_on_stderr_while_reporting_a_message_exits_1(
 ):
     _fail_with(monkeypatch, ValueError("bad value"))
     monkeypatch.setattr(sys, "stderr", _ClosedPipe())
-    assert cli.run(["dump"]) == 1
+    assert family.run(["dump"]) == 1
     assert redirected == []
 
 
@@ -645,7 +646,7 @@ def test_broken_pipe_while_reporting_keeps_one_exit_code_for_every_error(monkeyp
     assert DumpError.exit_code != 1
     _fail_with(monkeypatch, DumpError("boom"))
     monkeypatch.setattr(sys, "stdout", _ClosedPipe())
-    assert cli.run(["dump", "--json"]) == 1
+    assert family.run(["dump", "--json"]) == 1
 
 
 def test_main_discards_a_broken_stdout_after_reporting_an_error(
@@ -688,7 +689,7 @@ def test_a_missing_stdout_object_keeps_the_exit_code(monkeypatch):
 def test_discard_output_redirects_the_descriptor_to_the_null_device(tmp_path):
     path = tmp_path / "out.txt"
     with path.open("w") as stream:
-        cli._discard_output(stream)
+        clishared._discard_output(stream)
         stream.write("lost")
     assert path.read_text() == ""
 
@@ -715,7 +716,7 @@ def test_windows_closed_output_is_handled_like_a_broken_pipe(
     monkeypatch.setattr(sys, "platform", "win32")
     _fail_with(monkeypatch, ValueError("bad value"))
     monkeypatch.setattr(sys, stream_name, _FailingOutput(pipe_descriptor))
-    assert cli.run(["dump", *flag]) == 1
+    assert family.run(["dump", *flag]) == 1
     captured = capfd.readouterr()
     assert (captured.out, captured.err) == ("", "")
 
@@ -724,7 +725,7 @@ def test_windows_closed_stdout_on_the_success_path_exits_1(
     monkeypatch, redirected, pipe_descriptor
 ):
     def hello(_args) -> int:
-        cli._emit("hello")
+        clishared._emit("hello")
         return 0
 
     monkeypatch.setattr(sys, "platform", "win32")
@@ -741,13 +742,13 @@ def test_windows_closed_stdout_in_the_middle_of_a_large_output(
     monkeypatch, capfd, pipe_descriptor, flag
 ):
     def big(_args) -> int:
-        cli._emit("x" * 1_000_000)
+        clishared._emit("x" * 1_000_000)
         return 0
 
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setitem(cli._HANDLERS, "dump", big)
     monkeypatch.setattr(sys, "stdout", _FailingOutput(pipe_descriptor))
-    assert cli.run(["dump", *flag]) == 1
+    assert family.run(["dump", *flag]) == 1
     captured = capfd.readouterr()
     assert (captured.out, captured.err) == ("", "")
 
@@ -757,8 +758,10 @@ def test_invalid_argument_is_unexpected_on_other_platforms(monkeypatch, capsys):
     stdout = _FailingOutput()
     monkeypatch.setattr(sys, "stdout", stdout)
     with pytest.raises(OSError, match="Invalid argument"):
-        cli._emit("text")
-    code = cli._failure_code(OSError(errno.EINVAL, "Invalid argument"), as_json=False)
+        clishared._emit("text")
+    code = clishared._report_failure(
+        OSError(errno.EINVAL, "Invalid argument"), cli._program(), as_json=False
+    )
     assert code == 1
     assert "unexpected OSError" in capsys.readouterr().err
 
@@ -787,10 +790,10 @@ def test_windows_invalid_argument_on_a_stream_that_is_not_a_pipe_is_unexpected(
     stdout = _FailingOutput(descriptor)
     monkeypatch.setattr(sys, "stdout", stdout)
     with pytest.raises(OSError, match="Invalid argument"):
-        cli._emit("text")
+        clishared._emit("text")
     stdout._fail_write = False
     with pytest.raises(OSError, match="Invalid argument"):
-        cli._flush_streams(0)
+        clishared._flush_streams(0)
     assert redirected == []
 
 
@@ -816,7 +819,7 @@ def test_flush_errors_that_are_not_a_closed_output_propagate(
     stdout = _FailingOutput(descriptor, error=error, fail_write=False)
     monkeypatch.setattr(sys, "stdout", stdout)
     with pytest.raises(OSError, match=os.strerror(error)):
-        cli._flush_streams(0)
+        clishared._flush_streams(0)
     assert redirected == []
 
 
@@ -836,7 +839,7 @@ def test_real_commands_write_through_emit_so_a_closed_windows_pipe_exits_1(
     monkeypatch.setattr(clishared, "_emit", spy)
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(sys, "stdout", _FailingOutput(pipe_descriptor))
-    code = cli.run([command, *flag, "--adb-server", phone.address])
+    code = family.run([command, *flag, "--adb-server", phone.address])
     assert code == 1
     assert capsys.readouterr().err == ""
     assert redirected == []

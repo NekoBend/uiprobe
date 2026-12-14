@@ -95,7 +95,7 @@ def row_members(i: int, children: Callable[[int], Iterable[int]]) -> list[int]:
     `ROW_NAME_MEMBERS` of them (a parent cycle cannot loop either).
 
     `children` gives the indexes of the children of an index, in element
-    order. This is the walk `uiprobe tree` makes to name a row, and the judge's
+    order. This is the walk `uicrawl tree` makes to name a row, and the judge's
     `[deny] except_phrases` rule uses the same one.
     """
     found = [i]

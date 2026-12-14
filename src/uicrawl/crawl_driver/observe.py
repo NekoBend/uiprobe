@@ -187,7 +187,7 @@ class _ObserveMixin(_RunState):
             reads.append((None, screen.elements))
         if scrolled is not None:
             # What a scroll showed, whatever the screen's id: its rows are
-            # listed under the screen it was scrolled from (`uiprobe tree`).
+            # listed under the screen it was scrolled from (`uicrawl tree`).
             self.writer.write_scroll_screen(scrolled, screen)
             reads.append((scrolled, screen.elements))
         if first and self.screenshots:

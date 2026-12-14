@@ -7,11 +7,11 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
+from tests import family
 from tests.fake_device import El, FakeAndroid, Screen
 from tests.guards.helpers import el, reasons, run
 from tests.test_model import make_element, make_screen
 from uicrawl.guards import normalize
-from uiprobe import cli
 from uiprobe.errors import ElementNotFoundError
 from uiprobe.model import Bounds
 
@@ -57,7 +57,7 @@ def android(fake_adb: FakeAdbServer) -> FakeAndroid:
 
 
 def _cli(capsys, fake_adb, *argv):
-    code = cli.run(["--adb-server", fake_adb.address, *argv])
+    code = family.run(["--adb-server", fake_adb.address, *argv])
     out = capsys.readouterr()
     return code, out.out, out.err
 

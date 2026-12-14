@@ -431,7 +431,7 @@ class Screen:
 
         It is the center of the visible part (see `visible_bounds`), rounded
         down. This is the ``center`` that ``uiprobe find`` prints and the point
-        ``uiprobe tap`` presses.
+        ``uidrive tap`` presses.
 
         The element must also be on top there: `hit_target` at the point must
         be the element or one of its descendants (a label inside a button is

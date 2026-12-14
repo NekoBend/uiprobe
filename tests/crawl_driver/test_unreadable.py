@@ -46,7 +46,7 @@ NOT_SENT_NOTE = (
 
 def person_line(words: str) -> str:
     return (
-        f"uiprobe: the crawl stopped and needs a person: {words};"
+        f"uicrawl: the crawl stopped and needs a person: {words};"
         " fix the device, then start a new run"
     )
 

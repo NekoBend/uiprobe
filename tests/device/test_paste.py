@@ -19,8 +19,7 @@ import pytest
 
 from adbguest.clipjar import DEVICE_JAR, pinned_jar
 from tests.fake_device import El, FakeAndroid, Screen
-from uidrive import Device
-from uiprobe import cli
+from uidrive import Device, cli
 from uiprobe.errors import UiprobeError
 
 SERIAL = "emulator-5554"
@@ -1030,7 +1029,7 @@ def test_a_denied_unlink_is_a_warning_when_the_paste_worked(android, fake_adb, c
     code, out, err = run_cli(capsys, fake_adb, *paste_argv())
     assert code == 0  # the text is in the field: a second run would paste again
     assert out == "typed 6 characters via clipboard (checked)\n"
-    assert err == f"uiprobe: warning: {JAR_NOTE}\n"
+    assert err == f"uidrive: warning: {JAR_NOTE}\n"
     assert shown(android) == JAPANESE
     assert DEVICE_JAR in android._files
 
@@ -2541,7 +2540,7 @@ def screen_changed(capsys, fake_adb, android) -> dict:
     error = late_refusal(capsys, fake_adb, android, "screen_changed")
     assert error["message"] == (
         "the screen changed after it was checked; the paste key was not sent;"
-        " try again on a still screen, or use plain uiprobe type for ASCII text"
+        " try again on a still screen, or use plain uidrive type for ASCII text"
     )
     return error
 
@@ -2720,8 +2719,8 @@ def test_an_unreadable_boot_id_stops_the_step(fake_adb, capsys):
 
 
 def test_invalid_utf8_on_stdin_is_a_usage_error_without_context(monkeypatch):
-    from uiprobe.cli.commands import _stdin_text
-    from uiprobe.cli.parser import _UsageError
+    from uidrive.cli.commands import _stdin_text
+    from uiprobe._clishared import _UsageError
 
     stdin_text(monkeypatch, b"ab\xff\xfecd")
     with pytest.raises(_UsageError) as caught:

@@ -189,7 +189,7 @@ def crawl(
     (see the run folder page). A screen of
     another app gets a relaunch, not BACK, unless
     ``policy.back_on_other_screens`` is True. It is alpha;
-    ``uiprobe crawl --press`` runs it from the command line.
+    ``uicrawl crawl --press`` runs it from the command line.
 
     The order is: check the arguments, check the device, make the run folder,
     run. Nothing is written and no input is sent before the first two have
@@ -423,7 +423,7 @@ def _crawl_on(
     # and before anything is sent or written; no caller can say what it lists.
     # When it cannot be read or does not list the wheel scroll, the run does not
     # scroll (the engine gets the policy with the switch off). With the switch
-    # off nothing is read. `uiprobe crawl --press` is told the answer (or None
+    # off nothing is read. `uicrawl crawl --press` is told the answer (or None
     # when nothing was read) through `_on_checked` to print it in its plan.
     asked = policy.scroll_lists
     wheel = False

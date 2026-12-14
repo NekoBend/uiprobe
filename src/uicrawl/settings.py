@@ -1,13 +1,13 @@
 """The settings file: where uiprobe's no-press defaults live.
 
 The defaults are written out in a TOML file, ``uiprobe.toml``, that
-``uiprobe init`` creates and that users edit freely. This module holds the
+``uicrawl init`` creates and that users edit freely. This module holds the
 file format, the generator (`render_default_settings`,
-`write_default_settings`) and a strict reader (`load_settings`). ``uiprobe crawl``
+`write_default_settings`) and a strict reader (`load_settings`). ``uicrawl crawl``
 reads the file for its no-press defaults, through `policy_from_settings`, and
-``uiprobe key`` reads the keys it refuses. ``press = true`` makes ``crawl``
+``uidrive key`` reads the keys it refuses. ``press = true`` makes ``crawl``
 press without ``--press`` (``--dry-run`` still previews), and a pressing crawl
-takes the ``[limits]`` that no option overrides. The limits ``uiprobe init``
+takes the ``[limits]`` that no option overrides. The limits ``uicrawl init``
 writes (`_DEFAULT_DEPTH`, `_DEFAULT_ACTIONS`, `_DEFAULT_MINUTES`) are also the
 command line's defaults when no file value applies.
 
@@ -19,7 +19,7 @@ toolbar up buttons, sliders,
 confirm buttons in dialogs, irreversible
 screens, the screen-edge
 sizes, the smallest visible size), the crawl limits, ``press`` and the
-device-wide keys that ``uiprobe key`` refuses. What it never holds: the
+device-wide keys that ``uidrive key`` refuses. What it never holds: the
 ``--allow-real-device`` flag, permission screens, password fields, typing,
 the target-app check, the re-read before a press and Ctrl+C.
 
@@ -50,7 +50,7 @@ version 6 file. It is about the run folder, not about judging: with false the
 records of a pressing crawl hold no screen text (see `uicrawl.crawl_driver`).
 Version 8 added the rule ``also_target``, a list of package names (empty by
 default) that a pressing crawl may also press in (see `uicrawl.also_target`).
-It is optional in every file, like ``[deny] except``, and ``uiprobe init``
+It is optional in every file, like ``[deny] except``, and ``uicrawl init``
 writes it as a comment, so no file needs it; an older file reads as ``[]``.
 Version 10 added the rule ``back_on_other_screens`` (a missing one reads False);
 a file written at version 10 must have it, and an older uiprobe refuses a
@@ -110,16 +110,16 @@ screen: ``"stop"`` (the default: the run ends with ``dump_failed_repeatedly``)
 or ``"relaunch"`` (restart the app once, then end the run with
 ``unreadable_restarted``). It is optional in every file and a missing
 one reads ``"stop"``, which is what every run did before, so it needed no
-defaults version; ``uiprobe init`` writes it as a comment (like
+defaults version; ``uicrawl init`` writes it as a comment (like
 ``also_target``), so a file it wrote still loads in an older uiprobe, and an
 older uiprobe refuses a file that sets it (an unknown key), which fails closed.
 Any other value is refused.
 
 The table ``[notify]`` with its keys ``device`` and ``desktop`` (true or
-false) says whether ``uiprobe crawl --press`` makes the device vibrate once,
+false) says whether ``uicrawl crawl --press`` makes the device vibrate once,
 and whether it shows a desktop notification, when a run stops and needs a
 person. The table and the keys are optional in every file (missing reads
-false) and ``uiprobe init`` writes them as comments, like
+false) and ``uicrawl init`` writes them as comments, like
 ``on_unreadable_screen``, for the same reasons.
 
 ``[deny] except`` holds exception words (see `uicrawl.guards.word_matches`): a
@@ -141,7 +141,7 @@ text) equals a phrase after `normalize`, and whose only reason is a deny word,
 is let through when it has no reason left with that name text taken out.
 Each phrase is 1 to 80 characters, has no control or invisible character and
 at least one letter, and two phrases that are equal after `normalize` are
-refused. ``uiprobe init`` writes the key as a comment
+refused. ``uicrawl init`` writes the key as a comment
 (like ``also_target``), so a file it wrote still loads in an older uiprobe.
 
 An exception word must be one word of letters and digits without invisible
@@ -292,7 +292,7 @@ __all__ = [
 # top-level key record_text (no list items; a missing one reads True).
 # Version 7 added the state-changing deny words (forget, disconnect, ...).
 # Version 8 added the rule also_target (a list of packages; optional in every
-# file, a missing one reads as the empty list; `uiprobe init` writes it
+# file, a missing one reads as the empty list; `uicrawl init` writes it
 # commented). Version 9 added the confirm words turn on, enable, オンにする
 # and 有効にする (a dialog's "Turn on" button changes a device setting).
 # Version 10 added the rule back_on_other_screens (no list items; a missing one
@@ -385,7 +385,7 @@ _IRREVERSIBLE_PHRASES: Final[tuple[tuple[int, str], ...]] = tuple(
 _REFUSE_KEYS: Final = REFUSE_KEYS
 _REFUSE_PREFIXES: Final = REFUSE_PREFIXES
 
-# The crawl limits: what `uiprobe init` writes under [limits] and what a
+# The crawl limits: what `uicrawl init` writes under [limits] and what a
 # pressing crawl uses when neither an option nor the file gives a value. The
 # command line imports these, so both always agree.
 _DEFAULT_DEPTH: Final = 5
@@ -718,7 +718,7 @@ def _flag(value: bool) -> str:  # noqa: FBT001 - a plain formatter for TOML bool
 def render_default_settings() -> str:
     """Return the text of a settings file with every default written out."""
     lines = [
-        '# uiprobe settings, generated by "uiprobe init". Edit it freely.',
+        '# uiprobe settings, generated by "uicrawl init". Edit it freely.',
         "#",
         "# Delete a word or a key to stop applying it; that is your responsibility.",
         "# Words and keys that a later uiprobe version adds apply automatically",
@@ -856,7 +856,7 @@ def render_default_settings() -> str:
         f"scroll_incidents = {_DEFAULT_SCROLL_INCIDENTS}",
         "",
         "[keys]",
-        "# Keys that act on the whole device; `uiprobe key` refuses them.",
+        "# Keys that act on the whole device; `uidrive key` refuses them.",
         *_toml_list("refuse", _current(_REFUSE_KEYS)),
         "# Every key whose name starts with one of these is refused too.",
         *_toml_list("refuse_prefixes", _current(_REFUSE_PREFIXES)),
@@ -1310,7 +1310,7 @@ def load_settings(path: str | os.PathLike[str]) -> Settings:
         "rules",
         "also_target",
         _package_identity,
-        optional=True,  # written commented by `uiprobe init`, so never required
+        optional=True,  # written commented by `uicrawl init`, so never required
     )
     unreadable = _unreadable_rule(reader, rules)
     sizes = {

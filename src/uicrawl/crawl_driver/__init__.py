@@ -5,7 +5,7 @@ every step, `Device` sends it, and `RunWriter` records it. It lives in its own
 module, not in ``crawl/``, because that module is the pure engine (no device,
 clock or file), and the writer imports it, so the driver sits above both.
 
-``uiprobe crawl --press`` runs it from the command line; the function is alpha.
+``uicrawl crawl --press`` runs it from the command line; the function is alpha.
 
 What is sent. Only what the engine returned, and for a tap or a scroll only
 what `CrawlEngine.recheck` allowed for that very `Tap` or `Scroll` object, in

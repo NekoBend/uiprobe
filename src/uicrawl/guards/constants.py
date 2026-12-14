@@ -719,7 +719,7 @@ _NAVIGATE_UP: Final = "Navigate up"
 # The class name endings of adjustable controls (see the ``slider`` rule).
 _SLIDER_CLASSES: Final = ("SeekBar", "RatingBar", "Slider")
 # The crawl's scrolling (see `Policy.scroll_lists`). Every default lives here
-# and nowhere else: the policy, the limits, the settings file and `uiprobe init`
+# and nowhere else: the policy, the limits, the settings file and `uicrawl init`
 # read them.
 DEFAULT_SCROLL_LISTS: Final = False
 # What a pressing crawl does once a screen cannot be read 3 times in a row (see

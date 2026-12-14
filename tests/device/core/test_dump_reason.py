@@ -9,14 +9,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from tests import family
 from tests.crawl_driver.helpers import SCREENS, SHOP, TRANSPORT
 from tests.crawl_driver.helpers import SERIAL as CRAWL_SERIAL
 from tests.device.core.helpers import SERIAL, requests_of, script_dump
 from tests.fake_device import FakeAndroid
 from uicrawl import Device
+from uicrawl.cli import crawl_press
 from uicrawl.settings import SETTINGS_FILE, render_default_settings
-from uiprobe import cli
-from uiprobe.cli import crawl_press
 from uiprobe.device.reads import DUMP_REASON_LIMIT, dump_failure_reason
 from uiprobe.errors import DumpError
 
@@ -62,7 +62,7 @@ def test_the_null_root_failure_names_the_reason(phone):
 
 def test_the_json_error_carries_the_reason(phone, capsys):
     failing(phone, IDLE)
-    code = cli.run(["--adb-server", phone.address, "dump", "--json"])
+    code = family.run(["--adb-server", phone.address, "dump", "--json"])
     payload = json.loads(capsys.readouterr().out)
     assert code == 11
     assert payload["error"]["code"] == "dump_failed"
@@ -74,7 +74,7 @@ def test_the_json_error_carries_the_reason(phone, capsys):
 
 def test_the_text_error_shows_the_clause(phone, capsys):
     failing(phone, IDLE)
-    code = cli.run(["--adb-server", phone.address, "dump"])
+    code = family.run(["--adb-server", phone.address, "dump"])
     err = capsys.readouterr().err
     assert code == 11
     assert err == (
@@ -88,14 +88,14 @@ def test_a_hostile_reason_reaches_neither_the_terminal_nor_json_raw(phone, capsy
         b"ERROR: \x1b[31mred\x1b[0m \x1b]0;title\x07bad\x00\x08 \xe2\x80\xaeevil\n"
     )
     failing(phone, hostile)
-    code = cli.run(["--adb-server", phone.address, "dump"])
+    code = family.run(["--adb-server", phone.address, "dump"])
     err = capsys.readouterr().err
     assert code == 11
     assert "\x1b" not in err
     assert err.count("\n") == 1
     assert "(the device said: red bad evil)" in err
     failing(phone, hostile)
-    cli.run(["--adb-server", phone.address, "dump", "--json"])
+    family.run(["--adb-server", phone.address, "dump", "--json"])
     out = capsys.readouterr().out
     assert "\x1b" not in out
     assert json.loads(out)["error"]["details"]["device_reason"] == "red bad evil"
@@ -184,7 +184,7 @@ def test_the_run_folder_never_holds_the_reason(
     )
     android.fail_dump(3, 4, 5, 6, 7, 8)
     out = tmp_path / "run"
-    code = cli.run(
+    code = family.run(
         [
             "--adb-server",
             fake_adb.address,

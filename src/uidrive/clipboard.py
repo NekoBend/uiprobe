@@ -1215,7 +1215,7 @@ def _refusal(
         what = "the dump does not say that the focused field is not a password field"
     end = "the paste key was not sent" if late else "nothing was sent"
     if reason == "screen_changed":
-        end += "; try again on a still screen, or use plain uiprobe type for ASCII text"
+        end += "; try again on a still screen, or use plain uidrive type for ASCII text"
     kept = {k: v for k, v in extra.items() if k != "unknown"}
     if package is not None:
         kept = {"package": package, **kept}

@@ -11,10 +11,10 @@ import pytest
 
 from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT
 from tests.fake_device import FakeAndroid
+from uicrawl import cli
+from uicrawl.cli.crawl_press import _press_hints
 from uicrawl.crawl_driver import CrawlResult
 from uicrawl.settings import SETTINGS_FILE, render_default_settings
-from uiprobe import cli
-from uiprobe.cli.crawl_press import _press_hints
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer

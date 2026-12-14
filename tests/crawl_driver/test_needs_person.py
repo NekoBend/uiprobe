@@ -22,7 +22,7 @@ OWN = {SHOP, "com.example.helper"}
 
 def _note(words: str) -> str:
     return (
-        f'Note: "uiprobe: the crawl stopped and needs a person: {words};'
+        f'Note: "uicrawl: the crawl stopped and needs a person: {words};'
         ' fix the device, then start a new run"'
     )
 

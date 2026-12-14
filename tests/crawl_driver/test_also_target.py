@@ -520,8 +520,8 @@ def test_permission_screens_are_never_pressed_even_when_listed(
 
 
 def _tree_text(out: Path) -> list[str]:
+    from uicrawl.cli.tree import render_text
     from uicrawl.crawl_tree import read_tree
-    from uiprobe.cli.tree import render_text
 
     return render_text(read_tree(out))
 

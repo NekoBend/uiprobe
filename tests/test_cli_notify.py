@@ -1,4 +1,4 @@
-"""Tests for ``uiprobe crawl --press`` when a run stops and needs a person: the
+"""Tests for ``uicrawl crawl --press`` when a run stops and needs a person: the
 stderr line (BEL only on a terminal), ``--notify-device`` and ``[notify]
 device`` (fake adb server and fake device), ``--notify-desktop`` and
 ``[notify] desktop`` (a fake `uicrawl.desktop.notify`: no process starts)."""
@@ -15,9 +15,11 @@ from typing import TYPE_CHECKING, NoReturn
 import pytest
 
 from adbwire.select import IDENTITY_COMMAND
+from tests import family
 from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT
 from tests.fake_device import FakeAndroid
 from uicrawl import Device, desktop
+from uicrawl.cli import crawl_press
 from uicrawl.crawl_driver.person import NOT_STARTED
 from uicrawl.settings import (
     SETTINGS_FILE,
@@ -25,8 +27,6 @@ from uicrawl.settings import (
     load_settings,
     render_default_settings,
 )
-from uiprobe import cli
-from uiprobe.cli import crawl_press
 from uiprobe.errors import AdbError
 
 if TYPE_CHECKING:
@@ -57,7 +57,7 @@ NO_VIBRATION = "note: the device could not be made to vibrate"
 
 def person_line(words: str) -> str:
     return (
-        f"uiprobe: the crawl stopped and needs a person: {words};"
+        f"uicrawl: the crawl stopped and needs a person: {words};"
         " fix the device, then start a new run"
     )
 
@@ -85,7 +85,7 @@ def press(
     capsys: pytest.CaptureFixture[str], fake_adb: FakeAdbServer, *argv: str
 ) -> tuple[int, str, str]:
     base = ["--adb-server", fake_adb.address, "crawl", SHOP, "--press", "--out"]
-    code = cli.run([*base, "run", "--actions", "3", "--quiet", *argv])
+    code = family.run([*base, "run", "--actions", "3", "--quiet", *argv])
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
@@ -502,7 +502,7 @@ def test_both_options_together_are_a_usage_error(fake_adb, capsys):
 @pytest.mark.usefixtures("here", "android")
 @pytest.mark.parametrize("option", ["--notify-device", "--no-notify-device"])
 def test_the_options_are_used_only_when_pressing(fake_adb, capsys, option):
-    code = cli.run(["--adb-server", fake_adb.address, "crawl", SHOP, option])
+    code = family.run(["--adb-server", fake_adb.address, "crawl", SHOP, option])
     err = capsys.readouterr().err
     assert code == 2
     assert f"{option} is used only when the crawl presses" in err
@@ -757,7 +757,7 @@ def test_both_desktop_options_together_are_a_usage_error(fake_adb, capsys):
 @pytest.mark.usefixtures("here", "android")
 @pytest.mark.parametrize("option", ["--notify-desktop", "--no-notify-desktop"])
 def test_the_desktop_options_are_used_only_when_pressing(fake_adb, capsys, option):
-    code = cli.run(["--adb-server", fake_adb.address, "crawl", SHOP, option])
+    code = family.run(["--adb-server", fake_adb.address, "crawl", SHOP, option])
     err = capsys.readouterr().err
     assert code == 2
     assert f"{option} is used only when the crawl presses" in err

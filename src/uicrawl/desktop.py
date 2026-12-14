@@ -1,4 +1,4 @@
-"""The desktop notification of ``uiprobe crawl --press --notify-desktop``.
+"""The desktop notification of ``uicrawl crawl --press --notify-desktop``.
 
 When a pressing run stops and needs a person, and only when asked, the CLI
 shows one notification on the PC through a notification tool: the title
@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Final
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-TITLE: Final = "uiprobe"
+TITLE: Final = "uicrawl"
 TIMEOUT_SECONDS: Final = 10
 
 OSASCRIPT: Final = "/usr/bin/osascript"
