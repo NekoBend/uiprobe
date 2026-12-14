@@ -28,6 +28,16 @@ from stateset.apps import (  # noqa: F401
     START_MIN_WAIT,
     _AppsMixin,
 )
+from stateset.clipboard import (  # noqa: F401
+    CLEANUP_CLEAR_TIMEOUT,
+    HELPER_CLEAR_TIMEOUT,
+    HELPER_COMMAND,
+    HELPER_START_TIMEOUT,
+    JAR_MAY_REMAIN,
+    KNOWN_HELPER_ERRORS,
+    MAX_HELPER_NOISE,
+    _ClipboardSetMixin,
+)
 from stateset.launch import (  # noqa: F401
     _CLASS_NAME,
     _CONTROL,
@@ -74,15 +84,8 @@ from uiprobe.adb import (  # noqa: F401
 # as when they were real modules (`uiprobe.device.apps` after `import uiprobe`).
 from uiprobe.device import apps, launch, vibrate  # noqa: F401
 from uiprobe.device.clipboard import (  # noqa: F401
-    CLEANUP_CLEAR_TIMEOUT,
     EDIT_TEXT,
-    HELPER_CLEAR_TIMEOUT,
-    HELPER_COMMAND,
-    HELPER_START_TIMEOUT,
-    JAR_MAY_REMAIN,
     KEY_AFTER_DUMP,
-    KNOWN_HELPER_ERRORS,
-    MAX_HELPER_NOISE,
     PASTE_KEY,
     PASTE_WINDOW,
     ROUTE_LIMIT,
@@ -321,6 +324,7 @@ class Device(
     _ReadDevice,
     _InputMixin,
     _ClipboardMixin,
+    _ClipboardSetMixin,
     _AppsMixin,
     _VibrateMixin,
 ):

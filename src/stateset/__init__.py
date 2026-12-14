@@ -1,4 +1,7 @@
-"""stateset: change the state of an Android device (start and stop an app, vibrate)."""
+"""stateset: change the state of an Android device.
+
+Start and stop an app, vibrate, and put text on the clipboard and clear it.
+"""
 
 # stateset reads through uiprobe's read layer, and importing any module of
 # uiprobe first runs the package `uiprobe`, which in turn imports stateset

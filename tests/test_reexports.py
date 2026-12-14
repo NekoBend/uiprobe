@@ -8,6 +8,12 @@ fb133c9 and now re-export from `stateset`. For
 each one, `NAMES` is the exact set of its non-dunder module-level names then
 (generated from that commit and pasted in), and `ALL` is its `__all__` where it
 had one. Every name is the same object as in the new module.
+
+`uiprobe.device.clipboard` was split on main at f7ce013: putting text on the
+clipboard and clearing it moved to `stateset.clipboard`, and the paste route
+stayed. It keeps every name it had then (`NAMES`, generated the same way) plus
+the two it now imports to build on (`ADDED`); the names that moved (`MOVED`),
+and every other name that both modules hold, are the same objects in both.
 """
 
 from __future__ import annotations
@@ -392,6 +398,105 @@ NAMES = {
         "annotations",
         "re",
     ],
+    "uiprobe.device.clipboard": [
+        "AdbError",
+        "AdbServerUnavailableError",
+        "BOUNDS_SHIFT",
+        "CLEANUP_CLEAR_TIMEOUT",
+        "CLIP_MAY_REMAIN",
+        "DEVICE_JAR",
+        "DeviceNotFoundError",
+        "DeviceOfflineError",
+        "DeviceUnauthorizedError",
+        "DumpError",
+        "EDIT_TEXT",
+        "Element",
+        "ElementNotFoundError",
+        "ExecStream",
+        "Final",
+        "HELPER_CLEAR_TIMEOUT",
+        "HELPER_COMMAND",
+        "HELPER_START_TIMEOUT",
+        "InputFailedError",
+        "JAR_MAY_REMAIN",
+        "KEY_AFTER_DUMP",
+        "KNOWN_HELPER_ERRORS",
+        "MAX_HELPER_NOISE",
+        "MultipleDevicesError",
+        "NamedTuple",
+        "NoReturn",
+        "OAT_DIRECTORY",
+        "PASTE_KEY",
+        "PASTE_WINDOW",
+        "PIN_NOT_PROVEN",
+        "PasteInterrupted",
+        "PasteResult",
+        "ROUTE_LIMIT",
+        "SEND_STOPPED",
+        "STREAM_RESET",
+        "SYSTEM_UI_PACKAGES",
+        "TYPE_CHECKING",
+        "UiprobeError",
+        "_CLEAR_BYTE",
+        "_CONTENT_FLAGS",
+        "_ClipboardMixin",
+        "_Dispatch",
+        "_EXIT_SUFFIX",
+        "_FIXED_MESSAGES",
+        "_Field",
+        "_HELPER_ERROR",
+        "_JOINED_LIMIT",
+        "_KEPT_DETAILS",
+        "_KEPT_REASONS",
+        "_NORMAL_LIMIT",
+        "_Outcome",
+        "_PasteState",
+        "_REFUSALS",
+        "_SELECTION_TRIES",
+        "_SendState",
+        "_WINDOW",
+        "_Where",
+        "_bounds_after_ok",
+        "_chain",
+        "_clipboard_text",
+        "_could_compose",
+        "_details",
+        "_fixed_error",
+        "_front_package",
+        "_helper_ended",
+        "_input_failure",
+        "_inserted",
+        "_is_label",
+        "_judge_paste",
+        "_key_code",
+        "_monotonic",
+        "_neighbours",
+        "_normal",
+        "_normal_forms_explain",
+        "_normal_inserted",
+        "_outcome_for",
+        "_owns",
+        "_placeholder_replaced",
+        "_raise_detached",
+        "_refusal",
+        "_replaced",
+        "_same_after",
+        "_twins",
+        "_window_content",
+        "_with_origin",
+        "annotations",
+        "check_package",
+        "contextlib",
+        "dataclass",
+        "fixed_failure",
+        "parse_uiautomator_dump",
+        "pinned_jar",
+        "quote_args",
+        "re",
+        "require_pinned",
+        "shlex",
+        "unicodedata",
+    ],
     "uiprobe.device.vibrate": [
         "DEFAULT_VIBRATE_MS",
         "EXIT_MARKER",
@@ -437,6 +542,32 @@ NAMES = {
     ],
 }
 
+# The module that was split, and where the names that left it went.
+SPLIT = {"uiprobe.device.clipboard": "stateset.clipboard"}
+
+# Names the split module did not have, imported now to build the paste route
+# on the clipboard part.
+ADDED = {"uiprobe.device.clipboard": ["_ClipState", "_ClipboardSetMixin"]}
+
+# Names whose definition moved out of the split module.
+MOVED = {
+    "uiprobe.device.clipboard": [
+        "CLEANUP_CLEAR_TIMEOUT",
+        "CLIP_MAY_REMAIN",
+        "HELPER_CLEAR_TIMEOUT",
+        "HELPER_COMMAND",
+        "HELPER_START_TIMEOUT",
+        "JAR_MAY_REMAIN",
+        "KNOWN_HELPER_ERRORS",
+        "MAX_HELPER_NOISE",
+        "OAT_DIRECTORY",
+        "_CLEAR_BYTE",
+        "_HELPER_ERROR",
+        "_details",
+        "_helper_ended",
+    ]
+}
+
 # `__all__` of the original, for the modules that had one.
 ALL = {
     "uiprobe._json": [
@@ -472,7 +603,7 @@ def public_and_private_names(module: object) -> set[str]:
 @pytest.mark.parametrize("old", sorted(NAMES))
 def test_the_old_path_offers_exactly_the_old_names(old: str) -> None:
     module = importlib.import_module(old)
-    assert public_and_private_names(module) == set(NAMES[old])
+    assert public_and_private_names(module) == set(NAMES[old]) | set(ADDED.get(old, []))
 
 
 @pytest.mark.parametrize("old", sorted(NAMES))
@@ -484,7 +615,7 @@ def test_the_old_path_has_the_old_all(old: str) -> None:
         assert not hasattr(module, "__all__")
 
 
-@pytest.mark.parametrize("old", sorted(NAMES))
+@pytest.mark.parametrize("old", sorted(NEW_PATHS))
 def test_every_name_is_the_object_in_the_new_module(old: str) -> None:
     module = importlib.import_module(old)
     new = importlib.import_module(NEW_PATHS[old])
@@ -496,6 +627,28 @@ def test_every_name_is_the_object_in_the_new_module(old: str) -> None:
             continue
         assert hasattr(new, name), f"{NEW_PATHS[old]} has no {name}"
         assert getattr(module, name) is getattr(new, name), name
+
+
+@pytest.mark.parametrize("old", sorted(SPLIT))
+def test_the_split_module_shares_its_moved_names_with_the_new_one(old: str) -> None:
+    module = importlib.import_module(old)
+    new = importlib.import_module(SPLIT[old])
+    assert set(MOVED[old]) <= set(NAMES[old])
+    shared = set(NAMES[old]) & set(vars(new))
+    assert set(MOVED[old]) <= shared
+    for name in sorted(shared):
+        assert getattr(module, name) is getattr(new, name), name
+    for name in MOVED[old]:
+        value = getattr(new, name)
+        if callable(value) and hasattr(value, "__module__"):
+            assert value.__module__ == SPLIT[old], name
+    for name in ADDED[old]:
+        assert getattr(module, name) is getattr(new, name), name
+
+
+def test_the_whole_and_the_split_moves_are_told_apart() -> None:
+    assert set(NAMES) == set(NEW_PATHS) | set(SPLIT)
+    assert not set(NEW_PATHS) & set(SPLIT)
 
 
 @pytest.mark.parametrize("old", sorted(ALL))

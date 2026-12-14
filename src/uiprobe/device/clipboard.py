@@ -1,20 +1,43 @@
-"""`_ClipboardMixin`: pasting text through the device clipboard."""
+"""`_ClipboardMixin`: pasting text through the device clipboard.
+
+Putting the text on the clipboard and clearing it (the helper, its push, its
+run and its clean-up) is `stateset.clipboard`; this module checks the field,
+presses the paste key and checks the result, and calls those methods. The
+names that moved are still offered here, as the same objects.
+"""
 
 from __future__ import annotations
 
-import contextlib
-import re
-import shlex
+import contextlib  # noqa: F401
+import re  # noqa: F401
+import shlex  # noqa: F401
 import unicodedata
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, NamedTuple, NoReturn
 
-from adbguest.clipjar import DEVICE_JAR, pinned_jar, require_pinned
-from uiprobe.adb import STREAM_RESET, ExecStream, quote_args
+from adbguest.clipjar import DEVICE_JAR, pinned_jar, require_pinned  # noqa: F401
+from stateset.clipboard import (  # noqa: F401
+    _CLEAR_BYTE,
+    _HELPER_ERROR,
+    CLEANUP_CLEAR_TIMEOUT,
+    CLIP_MAY_REMAIN,
+    HELPER_CLEAR_TIMEOUT,
+    HELPER_COMMAND,
+    HELPER_START_TIMEOUT,
+    JAR_MAY_REMAIN,
+    KNOWN_HELPER_ERRORS,
+    MAX_HELPER_NOISE,
+    OAT_DIRECTORY,
+    _ClipboardSetMixin,
+    _ClipState,
+    _details,
+    _helper_ended,
+)
+from uiprobe.adb import STREAM_RESET, ExecStream, quote_args  # noqa: F401
 from uiprobe.device.failure import _EXIT_SUFFIX, _input_failure
 from uiprobe.device.keys import _key_code
-from uiprobe.device.pin import SEND_STOPPED, _monotonic
-from uiprobe.device.select import PIN_NOT_PROVEN, _Dispatch
+from uiprobe.device.pin import SEND_STOPPED, _monotonic  # noqa: F401
+from uiprobe.device.select import PIN_NOT_PROVEN, _Dispatch  # noqa: F401
 from uiprobe.device.sendstate import _SendState
 from uiprobe.device.text import _clipboard_text
 from uiprobe.errors import (
@@ -37,23 +60,7 @@ if TYPE_CHECKING:
 
     from uiprobe.device.focus import FocusedWindow
 
-OAT_DIRECTORY: Final = "/data/local/tmp/oat"
-"""Where ART may leave the compiled copies of the jar (``<abi>/uiprobe-clip.odex``,
-``.vdex`` and ``.art``) on some Android versions."""
-
-HELPER_COMMAND: Final = f"CLASSPATH={DEVICE_JAR} app_process / uiprobe.ClipHelper"
-"""The exec command that runs the helper; the text goes to its input."""
-
 PASTE_KEY: Final = "KEYCODE_PASTE"
-
-HELPER_START_TIMEOUT: Final = 20.0
-"""Seconds of silence allowed while the helper starts and sets the clipboard."""
-
-HELPER_CLEAR_TIMEOUT: Final = 10.0
-"""Seconds of silence allowed while the helper clears the clipboard."""
-
-CLEANUP_CLEAR_TIMEOUT: Final = 3.0
-"""Seconds the clean-up waits for the helper's last word."""
 
 ROUTE_LIMIT: Final = 60.0
 """Seconds the whole paste route may take, from the first request to the check."""
@@ -74,44 +81,11 @@ much; three seconds leaves room for a slow device and still bounds how old
 the screen the check rests on can be when the key is handled.
 """
 
-KNOWN_HELPER_ERRORS: Final = frozenset(
-    {
-        "java.lang.NoSuchMethodException",
-        "java.lang.SecurityException",
-        "java.lang.ClassNotFoundException",
-        "java.lang.IllegalAccessException",
-        "java.lang.IllegalArgumentException",
-        "java.lang.IllegalStateException",
-        "java.lang.NullPointerException",
-        "java.lang.RuntimeException",
-        "java.lang.Exception",
-        "java.io.IOException",
-        "android.os.RemoteException",
-    }
-)
-"""The exception classes a helper error is reported as; any other is ``other``."""
-
-JAR_MAY_REMAIN: Final = f"the helper jar may remain on the device at {DEVICE_JAR}"
-CLIP_MAY_REMAIN: Final = (
-    "the text may remain on the device clipboard: copy something else"
-)
-
-MAX_HELPER_NOISE: Final = 20
-"""Lines the helper may print besides its own words before it is given up on."""
-
 EDIT_TEXT: Final = "android.widget.EditText"
 
 SYSTEM_UI_PACKAGES: Final = frozenset({"com.android.systemui"})
 """The packages that are never taken as the app in front when `package` is None:
 the system UI (notification shade, lock screen, status bar), not an app."""
-
-_CLEAR_BYTE: Final = b"x"
-_HELPER_ERROR: Final = re.compile(r"error: ([A-Za-z0-9_.$]{1,200})")
-
-
-def _details(**more: object) -> dict[str, object]:
-    """The details every error of the clipboard path starts with."""
-    return {"command": "type", "via": "clipboard", **more}
 
 
 class PasteResult(NamedTuple):
@@ -215,16 +189,9 @@ class _Field:
 
 
 @dataclass(slots=True)
-class _PasteState:
+class _PasteState(_ClipState):
     """Where a paste has got to, for its error and its clean-up."""
 
-    step: str = "guard"
-    stream: ExecStream | None = None
-    started: bool = False  # the push began: something may be on the device
-    sent: bool = False  # the text was sent to the helper
-    cleared: bool = False  # the helper printed ``cleared``
-    jar_removed: bool = False  # the jar is confirmed gone
-    deadline: float = 0.0  # when the whole route must be over
     window_end: float = 0.0  # when the paste key must be done
     epoch: int = 0  # the pin epoch when the text was sent to the helper
     dump_start: float = 0.0  # when the latest dump was asked for
@@ -470,7 +437,7 @@ def _fixed_error(error: UiprobeError) -> UiprobeError:
     return fixed
 
 
-class _ClipboardMixin(_SendState):
+class _ClipboardMixin(_SendState, _ClipboardSetMixin):
     """Pasting text through the device clipboard."""
 
     def paste_text(self, text: str, *, package: str | None) -> PasteResult:
@@ -605,40 +572,7 @@ class _ClipboardMixin(_SendState):
         self._verify(text, package, fresh, state)
         self._time(state)  # a pause in the comparison is no success past the limit
 
-    # --- time ---
-
-    def _time(self, state: _PasteState) -> None:
-        """Raise `InputFailedError` (``deadline``) when the route's time is up."""
-        if self._clock() >= state.deadline:
-            msg = "the paste took longer than its time limit"
-            raise InputFailedError(
-                msg, details=_details(step=state.step, reason="deadline")
-            )
-
-    def _dispatch(
-        self, state: _PasteState, until: float, epoch: int | None = None
-    ) -> _Dispatch:
-        """The last check of a request that changes the device: it must be
-        written before `until` (a value of the device's clock), and, with
-        `epoch`, while the pin epoch is still that value."""
-        send_by = _monotonic() + (min(until, state.deadline) - self._clock())
-        return _Dispatch(send_by, epoch)
-
     # --- before anything is sent ---
-
-    @staticmethod
-    def _helper_jar() -> bytes:
-        """The pinned helper bytes; an error before any contact when they differ."""
-        try:
-            return pinned_jar()
-        except ValueError:
-            msg = (
-                "the clipboard helper built here is not the one uiprobe was"
-                " tested with, so it is not sent; nothing was sent"
-            )
-            raise InputFailedError(
-                msg, details=_details(step="build", reason="helper_not_pinned")
-            ) from None
 
     def _guard(self, wanted: str | None, state: _PasteState) -> _Field:
         """Read the screen once; refuse unless the paste has one safe target.
@@ -742,41 +676,12 @@ class _ClipboardMixin(_SendState):
 
         Returns the field as the fresh dump right before the key showed it.
         """
-        state.step = "push"
-        self._time(state)
-        self._prove_boot(state)
-        state.started = True
-        self._call(
-            lambda pin, guard=None: self._client.push(
-                self.serial,
-                DEVICE_JAR,
-                require_pinned(jar),  # the very bytes, checked right before
-                _before_send=guard,
-                **pin,
-            ),
-            strict=True,
-            changing=True,
-            dispatch=self._dispatch(state, state.deadline),
-        )
-        state.step = "set_clip"
-        self._time(state)
-        state.stream = stream = self._call(
-            lambda pin, guard=None: self._client.open_exec(
-                self.serial, HELPER_COMMAND, _before_send=guard, **pin
-            ),
-            strict=True,
-            changing=True,
-            dispatch=self._dispatch(state, state.deadline),
-        )
-        self._prove_boot(state)  # right before the text goes to the helper
-        self._time(state)  # a slow proof must not carry the text past the limit
-        state.sent = True  # from here the text may be on the clipboard
+        stream = self._start_helper(jar, state)
         # The helper's own timer runs from the moment it has the text, so the
         # key's time and the pin epoch it is bound to start here, not at ``ok``.
         state.window_end = self._clock() + PASTE_WINDOW
         state.epoch = self._epoch
-        self._send_stream(stream, text.encode("utf-8") + b"\n", "set_clip")
-        self._helper_said(stream, "ok", "set_clip", HELPER_START_TIMEOUT, state)
+        self._set_clip(stream, text, state)
         state.step = "paste"
         self._epoch_unmoved(state)
         # The device is proven before the pre-key dump, so that nothing slow
@@ -788,10 +693,7 @@ class _ClipboardMixin(_SendState):
         # changed since the first check, so this is False whenever it is read.
         state.baseline_changed = fresh.element.text != before.element.text
         self._press_paste(state)
-        state.step = "clear"
-        self._send_stream(stream, _CLEAR_BYTE, "clear")
-        self._helper_said(stream, "cleared", "clear", HELPER_CLEAR_TIMEOUT, state)
-        state.cleared = True
+        self._clear_clip(stream, state)
         return fresh
 
     def _recheck(self, package: str, before: _Field, state: _PasteState) -> _Field:
@@ -862,26 +764,6 @@ class _ClipboardMixin(_SendState):
                 InputFailedError(msg, details=_details(step="paste", reason=reason))
             )
 
-    def _prove_boot(self, state: _PasteState) -> None:
-        """Read the device's identity again, through the pin, and compare it
-        with the pinned one (the boot id above all), as the pin does.
-
-        A device that is not the pinned one, or whose boot id cannot be read,
-        stops the route at this step with a fixed message, before the next
-        thing is sent. Nothing about the device is shown, the boot id included.
-        """
-        pinned = self.pinned_identity
-        try:
-            self.check_pin(emulator=pinned.emulator if pinned else False)
-        except DeviceNotFoundError:
-            msg = (
-                "the device is not the one that was proven (its boot id differs"
-                " or cannot be read); nothing more was sent"
-            )
-            raise InputFailedError(
-                msg, details=_details(step=state.step, reason="device_changed")
-            ) from None
-
     def _epoch_unmoved(self, state: _PasteState) -> None:
         """Raise unless the pin epoch is still what it was when the helper got
         the text: after a reconnect or a renumbering the helper's own timer may
@@ -915,86 +797,6 @@ class _ClipboardMixin(_SendState):
             " the paste key was not sent"
         )
         return InputFailedError(msg, details=_details(step="paste", reason="deadline"))
-
-    def _stream_failed(self) -> None:
-        """The helper's stream broke or ended: what was proven about the
-        device is stale, like after any failed request on the pin."""
-        if self._transport_id is not None:
-            self._epoch += 1
-
-    def _send_stream(self, stream: ExecStream, data: bytes, step: str) -> None:
-        """Send on the helper's input; a failed stream moves the pin epoch.
-
-        A stream that was reset or closed (the helper ended) is the same
-        outcome as a helper that ended without answering, on every host system.
-        """
-        try:
-            stream.send(data)
-        except AdbError as error:
-            self._stream_failed()
-            if error.details.get("reason") != STREAM_RESET:
-                raise
-            raise _helper_ended(step) from None
-
-    def _helper_said(
-        self,
-        stream: ExecStream,
-        word: str,
-        step: str,
-        timeout: float,
-        state: _PasteState,
-        *,
-        until: float | None = None,
-    ) -> None:
-        """Wait for the helper to print `word` on a line of its own.
-
-        Other lines are ignored (up to `MAX_HELPER_NOISE`) and never shown:
-        only a class name from `KNOWN_HELPER_ERRORS` is. The wait ends at one
-        absolute time (`timeout` from now, or `until`, and never after the
-        route's own end), which lines and partial reads do not extend. A
-        stream that fails or ends moves the pin epoch.
-        """
-        end = min(
-            until if until is not None else self._clock() + timeout, state.deadline
-        )
-        for _ in range(MAX_HELPER_NOISE + 1):
-            left = end - self._clock()
-            if left <= 0:
-                msg = "the paste took longer than its time limit"
-                raise InputFailedError(
-                    msg, details=_details(step=step, reason="deadline")
-                )
-            try:
-                line = stream.read_line(left)
-            except AdbError as error:
-                self._stream_failed()
-                if error.details.get("reason") == STREAM_RESET:
-                    raise _helper_ended(step) from None
-                if error.details.get("reason") != "timeout":
-                    raise
-                msg = "the clipboard helper did not answer in time"
-                raise InputFailedError(
-                    msg, details=_details(step=step, reason="helper_timeout")
-                ) from None
-            if line is None:
-                self._stream_failed()
-                raise _helper_ended(step)
-            if line == word.encode("ascii"):
-                return
-            failed = _HELPER_ERROR.fullmatch(line.decode("utf-8", "replace"))
-            if failed is not None:
-                name = failed[1] if failed[1] in KNOWN_HELPER_ERRORS else "other"
-                msg = "the clipboard helper reported an error"
-                raise InputFailedError(
-                    msg,
-                    details=_details(
-                        step=step, reason="helper_error", helper_error=name
-                    ),
-                )
-        msg = "the clipboard helper printed unexpected output"
-        raise InputFailedError(
-            msg, details=_details(step=step, reason="unexpected_output")
-        )
 
     def _scrub_pin(self) -> None:
         """Keep a failed pin without the identifiers in its message.
@@ -1034,26 +836,6 @@ class _ClipboardMixin(_SendState):
         fixed.args = (fixed.message,)
         return fixed
 
-    @staticmethod
-    def _left_behind(state: _PasteState, details: dict[str, object]) -> list[str]:
-        """Say what may remain on the device, in `details`; return the notes.
-
-        Only what was confirmed is called cleared or removed.
-        """
-        notes = []
-        if not state.started:
-            return notes
-        if state.sent:
-            if state.cleared:
-                details["clip_cleared"] = True
-            else:
-                details["clip_may_hold_text"] = True
-                notes.append(CLIP_MAY_REMAIN)
-        if not state.jar_removed:
-            details["jar_may_remain"] = True
-            notes.append(JAR_MAY_REMAIN)
-        return notes
-
     def _interrupted_report(
         self, interrupt: KeyboardInterrupt, state: _PasteState
     ) -> PasteInterrupted:
@@ -1066,119 +848,6 @@ class _ClipboardMixin(_SendState):
         report.__suppress_context__ = True
         del interrupt
         return report
-
-    def _release(self, state: _PasteState) -> None:
-        """Have the helper clear the clipboard if it must, and close its stream.
-
-        Safe to call again. Nothing here raises an error: ``state.cleared``
-        becomes True only when the helper printed ``cleared``.
-        """
-        stream, state.stream = state.stream, None
-        if stream is None:
-            return
-        try:
-            if state.sent and not state.cleared:
-                with contextlib.suppress(Exception):
-                    self._send_stream(stream, _CLEAR_BYTE, "clear")
-                    self._helper_said(
-                        stream,
-                        "cleared",
-                        "clear",
-                        CLEANUP_CLEAR_TIMEOUT,
-                        _PasteState(deadline=self._clock() + CLEANUP_CLEAR_TIMEOUT),
-                    )
-                    state.cleared = True
-        finally:
-            with contextlib.suppress(Exception):
-                stream.close()
-
-    def _remove_helper(self) -> bool:
-        """Remove the helper's jar and check it is gone; say whether it is.
-
-        One device-side command proves the device is the pinned one and
-        removes the file: it compares the boot id with the pinned one (the
-        route is refused up front when no boot id can be read) and runs
-        ``rm -f`` only when they are equal. It prints only fixed markers, so
-        no identifier comes back. The request goes through the pin check and
-        the last check on its connection. When anything fails or does not
-        match, nothing was removed and the answer is False (the jar may
-        remain).
-        """
-        command = self._cleanup_command()
-        if command is None:
-            return False
-        try:
-            output = self._cleanup_shell(command)
-        except UiprobeError:
-            return False
-        lines = {line.removesuffix("\r") for line in output.split("\n")}
-        return (
-            "uiprobe-rm:0" in lines
-            and "uiprobe-jar:gone" in lines
-            and "uiprobe-oat:gone" in lines
-        )
-
-    def _cleanup_command(self) -> str | None:
-        """The one command that proves the device and removes the jar.
-
-        None when the pinned identity has no boot id (the route does not start
-        then, so this is only a guard). The boot id is the pinned device's own
-        value, quoted for the shell; it is in the command line only, which is
-        never printed. The command prints ``uiprobe-rm:STATUS`` and
-        ``uiprobe-jar:gone`` or ``:present``, or ``uiprobe-identity:mismatch``,
-        and nothing else of its own.
-        """
-        pinned = self.pinned_identity
-        if pinned is None or not pinned.boot_id:
-            return None
-        same = (
-            '[ "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" = '
-            f"{shlex.quote(pinned.boot_id)} ]"
-        )
-        path = DEVICE_JAR
-        oat = OAT_DIRECTORY
-        # The compiled copies of the jar that app_process may leave: only the
-        # three files by name, in each real (not linked) abi folder directly
-        # under a real oat folder. No folder is removed (an empty one stays:
-        # uiprobe cannot tell that it made it), and nothing is removed
-        # recursively. A link (the oat folder itself or any entry under it is
-        # checked with -L before -d), a folder that cannot be read, searched
-        # or listed, a failed `rm`, or a file still there, counts as present.
-        compiled = (
-            f"left=0; if [ -L {oat} ]; then left=1; elif [ -d {oat} ]; then"
-            f" if [ ! -r {oat} ] || [ ! -x {oat} ] || ! ls {oat} >/dev/null 2>&1;"
-            " then left=1; else"
-            f" for d in {oat}/*; do"
-            ' if [ -L "$d" ]; then left=1;'
-            ' elif [ -d "$d" ]; then'
-            ' if [ ! -r "$d" ] || [ ! -x "$d" ] || ! ls "$d" >/dev/null 2>&1;'
-            " then left=1; else"
-            " for n in odex vdex art; do"
-            ' rm -f "$d/uiprobe-clip.$n" || left=1;'
-            ' if [ -e "$d/uiprobe-clip.$n" ]; then left=1; fi; done;'
-            " fi; fi; done; fi; fi;"
-            " if [ $left = 0 ]; then echo uiprobe-oat:gone;"
-            " else echo uiprobe-oat:present; fi;"
-        )
-        return (
-            f"if {same}; then rm -f {path}; echo uiprobe-rm:$?;"
-            f" if [ -e {path} ]; then echo uiprobe-jar:present;"
-            " else echo uiprobe-jar:gone; fi;"
-            f" {compiled}"
-            " else echo uiprobe-identity:mismatch; fi"
-        )
-
-    def _cleanup_shell(self, command: str) -> str:
-        """Run a clean-up command like a request that changes the device:
-        the pin is proven first and checked again on the connection."""
-        raw = self._call(
-            lambda pin, guard=None: self._client.shell(
-                self.serial, command, **pin, **self._extras(guard)
-            ),
-            strict=False,
-            changing=True,
-        )
-        return raw.decode("utf-8", errors="replace")
 
     # --- after the paste ---
 
@@ -1547,9 +1216,3 @@ def _refusal(
         kept = {"package": package, **kept}
     details = _details(reason=reason, **kept)
     return ElementNotFoundError(f"{what}; {end}", details=details)
-
-
-def _helper_ended(step: str) -> InputFailedError:
-    """The helper's stream ended, was reset or was aborted without its answer."""
-    msg = "the clipboard helper ended without answering"
-    return InputFailedError(msg, details=_details(step=step, reason="no_answer"))

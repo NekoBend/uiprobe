@@ -832,7 +832,7 @@ def test_a_helper_that_cannot_start_leaves_no_answer(android, fake_adb, capsys):
 def test_a_silent_helper_times_out_and_is_told_to_clear(
     android, fake_adb, capsys, monkeypatch
 ):
-    from uiprobe.device import clipboard
+    from stateset import clipboard
 
     monkeypatch.setattr(clipboard, "HELPER_START_TIMEOUT", 0.3)
     android.helper_fault = "silent"
@@ -1724,7 +1724,7 @@ def test_a_dump_failure_in_the_guard_has_no_device_text(android, fake_adb, capsy
 def fake_clock(device, monkeypatch) -> list[float]:
     """Give `device` a clock that moves only when the test says so."""
     from adbwire import pin
-    from uiprobe.device import clipboard
+    from stateset import clipboard
 
     now = [1000.0]
     device._clock = lambda: now[0]
