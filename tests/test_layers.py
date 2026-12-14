@@ -205,6 +205,7 @@ UICRAWL = (
 ABOVE = (
     *UICRAWL,
     "",  # the package itself
+    "_clishared",  # the parts that the command lines share
     "also_target",
     "cli",
     "cli.commands",

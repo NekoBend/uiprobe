@@ -25,9 +25,8 @@ from uicrawl.settings import _shown
 from uiprobe import crawl_tree as _old_crawl_tree  # noqa: F401
 from uiprobe import htmlfile as _old_htmlfile  # noqa: F401
 from uiprobe import settings as _old_settings  # noqa: F401
+from uiprobe._clishared import _emit, _printable, _UsageError
 from uiprobe._json import dumps
-from uiprobe.cli.output import _emit, _printable
-from uiprobe.cli.parser import _UsageError
 from uiprobe.cli.tree_html import (
     FOLD_OTHER,
     FOLD_POPUP,

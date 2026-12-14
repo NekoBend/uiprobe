@@ -60,7 +60,7 @@ well when ``y`` is a submodule. Add a regression vector to
 `test_file_changes_are_found` or `test_a_never_approved_import_is_flagged`.
 
 How to allow a call site: add an entry to ALLOWED_CALLS, keyed by the path
-relative to src (`uiprobe/cli/__init__.py`, `uicrawl/runlog.py`), holding the
+relative to src (`uiprobe/_clishared.py`, `uicrawl/runlog.py`), holding the
 call exactly as `ast.unparse` prints it (so quotes, spacing and argument
 order must match; an alias, an extra argument or other flags no longer match). The entry
 exempts only that call's function reference; its arguments are checked as
@@ -145,7 +145,7 @@ def source_id(path):
 def allowlist_key(path):
     """Return the key of `path` in ALLOWED_CALLS: its path under src.
 
-    Every package is keyed the same way (``uiprobe/cli/__init__.py``,
+    Every package is keyed the same way (``uiprobe/_clishared.py``,
     ``uicrawl/runlog.py``), so a file of one package cannot take the
     allowance of a file of the same name in another, or in a folder below it.
     """
@@ -447,7 +447,7 @@ HTMLFILE_CALLS = (RUNLOG_OPEN_TEXT, RUNLOG_WRITE)
 # prints them. Each has a reason; keep the list short.
 ALLOWED_CALLS: dict[str, frozenset[str]] = {
     # Discard output after a broken pipe: only the null device, write-only.
-    "uiprobe/cli/__init__.py": frozenset({"os.open(os.devnull, os.O_WRONLY)"}),
+    "uiprobe/_clishared.py": frozenset({"os.open(os.devnull, os.O_WRONLY)"}),
     # Not files: `datetime.replace` and `bytes.replace`.
     "uiprobe/device/reads.py": frozenset(
         {"datetime.now(UTC).astimezone().replace(microsecond=0)"}
@@ -1114,7 +1114,7 @@ DEVNULL_VARIANTS = [
 
 
 @pytest.mark.parametrize("source", DEVNULL_VARIANTS)
-@pytest.mark.parametrize("filename", ["uiprobe/cli/__init__.py", "other.py"])
+@pytest.mark.parametrize("filename", ["uiprobe/_clishared.py", "other.py"])
 def test_a_changed_devnull_call_is_flagged_in_every_file(source, filename):
     assert file_changes(source, filename)
 
@@ -1127,18 +1127,19 @@ def test_a_changed_devnull_call_is_flagged_in_every_file(source, filename):
     ],
 )
 def test_the_allowed_call_is_accepted_only_in_its_file(source):
-    assert not file_changes(source, "uiprobe/cli/__init__.py")
+    assert not file_changes(source, "uiprobe/_clishared.py")
     assert file_changes(source, "uiprobe/device/reads.py")
     assert file_changes(source, "uiprobe/cli/commands.py")  # the key is the whole path
-    assert file_changes(source, "sub/cli/__init__.py")
+    assert file_changes(source, "sub/uiprobe/_clishared.py")
+    assert file_changes(source, "_clishared.py")
     assert file_changes(source)
 
 
 def test_an_allowed_call_still_has_its_arguments_checked():
     source = "import os\nos.open(os.devnull, os.O_WRONLY)\nopen('x', 'w')"
-    assert file_changes(source, "uiprobe/cli/__init__.py") == [3]
+    assert file_changes(source, "uiprobe/_clishared.py") == [3]
     nested = "import os\nos.open(os.devnull, os.O_WRONLY or os.remove('x'))"
-    assert file_changes(nested, "uiprobe/cli/__init__.py") == [2]
+    assert file_changes(nested, "uiprobe/_clishared.py") == [2]
 
 
 # The settings file's create-only open, with anything different.

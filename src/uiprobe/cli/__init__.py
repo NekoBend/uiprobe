@@ -61,7 +61,42 @@ from uicrawl.settings import (
     write_default_settings,
 )
 from uiprobe import __version__
+from uiprobe._clishared import (
+    _DEVICE_OPTIONS,
+    _TOP_OPTIONS_WITH_VALUE,
+    _add_common_options,
+    _command_index,
+    _configure_streams,
+    _device_option_after_type,
+    _discard_output,
+    _emit,
+    _error_object,
+    _fail,
+    _flush,
+    _flush_streams,
+    _guided_failure,
+    _GuidedUsageError,
+    _interrupted,
+    _is_closed_output,
+    _is_pipe,
+    _json_requested,
+    _names_a_device_option,
+    _parse_args,
+    _Parser,
+    _printable,
+    _Program,
+    _report,
+    _report_failure,
+    _UsageError,
+    _VersionAction,
+)
+from uiprobe._clishared import _main as _main_program
+from uiprobe._clishared import _run as _run_program
 from uiprobe._json import dumps
+
+# The output helpers moved to uiprobe._clishared; their old module stays an
+# attribute of this package.
+from uiprobe.cli import output
 from uiprobe.cli.commands import (
     _COORDINATE_RE,
     _DIRECTIONS,
@@ -158,24 +193,12 @@ from uiprobe.cli.diagnose import (
     _diagnose_on,
     _diagnose_package,
 )
-from uiprobe.cli.output import (
-    _emit,
-    _error_object,
-    _fail,
-    _flush,
-    _is_closed_output,
-    _is_pipe,
-    _json_requested,
-    _printable,
-    _report,
-)
 from uiprobe.cli.parser import (
     _DEFAULT_LIMITS,
     _MAX_MS,
     _NOT_CHECKED,
     _PRESS_LIMITS,
     _PRESS_SETTLE,
-    _add_common_options,
     _add_crawl_parser,
     _add_diagnose_parser,
     _add_launch_parser,
@@ -186,12 +209,8 @@ from uiprobe.cli.parser import (
     _build_stateset_parser,
     _build_uicrawl_parser,
     _build_uidrive_parser,
-    _GuidedUsageError,
-    _Parser,
     _press_only,
     _settle_seconds,
-    _UsageError,
-    _VersionAction,
 )
 from uiprobe.cli.tree import _cmd_tree
 from uiprobe.device import (
@@ -265,13 +284,6 @@ _TYPE_USAGE_MESSAGE = (
 )
 
 
-# Options before the command that take a value: their value is not a command.
-_TOP_OPTIONS_WITH_VALUE = frozenset({"-s", "--serial", "--adb", "--adb-server"})
-
-
-_DEVICE_OPTIONS = ("--serial", "--adb", "--adb-server")
-
-
 _DEVICE_OPTION_AFTER_TYPE = (
     "-s, --serial, --adb and --adb-server go before the type command, as in"
     " uiprobe -s SERIAL type TEXT; after it they are refused (the value is not"
@@ -280,45 +292,59 @@ _DEVICE_OPTION_AFTER_TYPE = (
 )
 
 
-def _command_index(argv: Sequence[str]) -> int | None:
-    """Return where the command word is in `argv`, or None if there is none."""
-    skip = False
-    for index, word in enumerate(argv):
-        if skip:
-            skip = False
-        elif word in _TOP_OPTIONS_WITH_VALUE:
-            skip = True
-        elif word == "--":
-            return index + 1 if index + 1 < len(argv) else None
-        elif word == "-" or not word.startswith("-"):
-            return index
-    return None
+def _type_words(argv: Sequence[str]) -> str | None:
+    """The words of the ``type`` command are never shown (see `_parse`).
 
-
-def _names_a_device_option(word: str) -> bool:
-    """Whether argparse could read `word` as -s, --serial, --adb or --adb-server.
-
-    That covers ``-s``, ``-sVALUE``, ``--serial=VALUE`` and every leading part
-    of a long name (``--ser``, ``--adb-s``), whether or not argparse would
-    accept the shortened form. A word with a space is read as text by
-    argparse, so it is not one.
+    A device option after ``type`` is refused at once; for any other argparse
+    error the message is `_TYPE_USAGE_MESSAGE`. None when the command is not
+    ``type``.
     """
-    if " " in word:
-        return False
-    name = word.split("=", 1)[0]
-    if name.startswith("-s"):
-        return True
-    return len(name) > 2 and any(option.startswith(name) for option in _DEVICE_OPTIONS)
+    where = _command_index(argv)
+    if where is None or argv[where] != "type":
+        return None
+    if _device_option_after_type(argv[where + 1 :]):
+        raise _UsageError(_DEVICE_OPTION_AFTER_TYPE)
+    return _TYPE_USAGE_MESSAGE
 
 
-def _device_option_after_type(words: Sequence[str]) -> bool:
-    """Whether a device option comes in `words` before any ``--``."""
-    for word in words:
-        if word == "--":
-            return False
-        if _names_a_device_option(word):
-            return True
-    return False
+def _uiprobe_words(argv: Sequence[str]) -> str | None:
+    """As `_type_words`; and the arguments are not shown either whenever they
+    hold the word ``diagnose``, whose arguments can name the device.
+
+    Any argv naming diagnose counts: an unknown option before it (--ser
+    SERIAL) can make argparse take its value for the command and quote it.
+    """
+    hidden = _type_words(argv)
+    if hidden is None and "diagnose" in argv:
+        return _DIAGNOSE_USAGE_MESSAGE
+    return hidden
+
+
+def _usage_details(exc: Exception) -> dict[str, object] | None:
+    """The ``details`` of a usage error: a text that cannot be typed has some."""
+    return exc.details if isinstance(exc, TextNotTypedError) else None
+
+
+def _program(build: Callable[[], _Parser]) -> _Program:
+    """Return the program whose parser `build` returns.
+
+    Every program runs the handlers of `_HANDLERS` and reports usage errors
+    and Ctrl+C the same way. The words of ``type`` are hidden in the uiprobe
+    and uidrive programs, and those of ``diagnose`` in the uiprobe program
+    only; the stateset and uicrawl programs have neither command.
+    """
+    hidden_words = None
+    if build is _build_parser:
+        hidden_words = _uiprobe_words
+    elif build is _build_uidrive_parser:
+        hidden_words = _type_words
+    return _Program(
+        build,
+        _HANDLERS,
+        hidden_words=hidden_words,
+        usage_details=_usage_details,
+        interrupted=_interrupt_failure,
+    )
 
 
 def _parse(
@@ -333,40 +359,7 @@ def _parse(
     arguments hold the word ``diagnose``, whose arguments can name the
     device.
     """
-    where = _command_index(argv)
-    # The stateset and uicrawl programs have neither command, so their words are
-    # never read so; the uidrive program has ``type`` and reads it the same way
-    # as uiprobe.
-    is_type = (
-        build in (_build_parser, _build_uidrive_parser)
-        and where is not None
-        and argv[where] == "type"
-    )
-    # Any argv naming diagnose: an unknown option before it (--ser SERIAL)
-    # can make argparse take its value for the command and quote it. Only the
-    # uiprobe program has that command.
-    is_diagnose = build is _build_parser and not is_type and "diagnose" in argv
-    if is_type and where is not None and _device_option_after_type(argv[where + 1 :]):
-        raise _UsageError(_DEVICE_OPTION_AFTER_TYPE)
-    try:
-        args = build().parse_args(argv)
-    except _UsageError:
-        if not (is_type or is_diagnose):
-            raise
-    else:
-        _single_serial(args)
-        return args
-    raise _UsageError(_DIAGNOSE_USAGE_MESSAGE if is_diagnose else _TYPE_USAGE_MESSAGE)
-
-
-def _guided_failure(exc: _GuidedUsageError, *, as_json: bool) -> int:
-    """Report a usage error that has several lines; return its exit code."""
-    if as_json:
-        return _fail(USAGE_ERROR, str(exc), as_json=True, details=exc.details)
-    for index, line in enumerate(exc.lines):
-        prefix = "uiprobe: error: " if index == 0 else ""
-        _emit(prefix + _printable(line), stream=sys.stderr)
-    return USAGE_ERROR[1]
+    return _parse_args(argv, _program(build))
 
 
 def _interrupt_failure(exc: KeyboardInterrupt, *, as_json: bool) -> int:
@@ -389,25 +382,7 @@ def _interrupt_failure(exc: KeyboardInterrupt, *, as_json: bool) -> int:
 
 def _failure_code(exc: BaseException, *, as_json: bool) -> int:
     """Report `exc` the way the contract says; return the exit code."""
-    if isinstance(exc, BrokenPipeError):
-        # The reader of our output went away; there is nobody to tell.
-        return INTERNAL_ERROR[1]
-    if isinstance(exc, UiprobeError):
-        return _report(exc.to_dict(), exc.exit_code, as_json=as_json)
-    if isinstance(exc, _GuidedUsageError):
-        return _guided_failure(exc, as_json=as_json)
-    if isinstance(exc, _UsageError | TypeError | ValueError):
-        details = exc.details if isinstance(exc, TextNotTypedError) else None
-        return _fail(USAGE_ERROR, str(exc), as_json=as_json, details=details)
-    if isinstance(exc, KeyboardInterrupt):
-        return _interrupt_failure(exc, as_json=as_json)
-    name = type(exc).__name__
-    return _fail(
-        INTERNAL_ERROR,
-        f"unexpected {name}: {exc}",
-        as_json=as_json,
-        details={"type": name},
-    )
+    return _report_failure(exc, _program(_build_parser), as_json=as_json)
 
 
 def run(argv: Sequence[str]) -> int:
@@ -417,85 +392,7 @@ def run(argv: Sequence[str]) -> int:
 
 def _run(argv: Sequence[str], build: Callable[[], _Parser]) -> int:
     """Run `argv` with the parser that `build` returns (see `run`)."""
-    as_json = _json_requested(argv)
-    try:
-        args = _parse(argv, build)
-        return _HANDLERS[args.command](args)
-    except SystemExit as exc:
-        # argparse exits for --help and --version; it never exits for an error
-        # (see _Parser).
-        return exc.code if isinstance(exc.code, int) else 0
-    except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 - last resort: never show a traceback
-        try:
-            return _failure_code(exc, as_json=as_json)
-        except BrokenPipeError:
-            # Reporting the error failed because its reader is gone. The rule
-            # is the same as for a broken pipe on the success path: stop
-            # writing and exit with status 1, whatever the error was. `main`
-            # redirects the broken descriptor; `run` leaves descriptors alone.
-            return INTERNAL_ERROR[1]
-
-
-def _configure_streams(argv: Sequence[str]) -> None:
-    """Make the output safe to read: UTF-8 JSON, and no crash on odd characters.
-
-    JSON is exchanged as UTF-8 (RFC 8259), whatever the locale says; on Windows
-    a pipe would otherwise carry the ANSI code page and break the JSON. Text
-    output keeps the locale's encoding, which is what a terminal expects.
-    """
-    json_mode = _json_requested(argv)
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper):
-            if json_mode and stream is sys.stdout:
-                stream.reconfigure(encoding="utf-8", errors="backslashreplace")
-            else:
-                stream.reconfigure(errors="backslashreplace")
-
-
-def _discard_output(stream: TextIO) -> None:
-    """Point `stream` at the null device so later writes cannot fail.
-
-    This is what Python's documentation recommends after a broken pipe; it
-    keeps the flush at interpreter shutdown from failing too.
-    """
-    try:
-        devnull = os.open(os.devnull, os.O_WRONLY)
-    except OSError:
-        return
-    try:
-        os.dup2(devnull, stream.fileno())
-    except (AttributeError, OSError, ValueError):
-        pass
-    finally:
-        os.close(devnull)
-
-
-def _flush_streams(code: int) -> int:
-    """Flush stdout and stderr now; discard the output of one whose reader is gone.
-
-    Without this the buffered output fails to flush at interpreter shutdown,
-    which ends the process with Python's own exit code 120 and a message. A
-    stream that is None (its descriptor was closed at startup) has nothing to
-    flush.
-    """
-    unexpected: OSError | None = None
-    for stream in (sys.stdout, sys.stderr):
-        if stream is None:
-            continue
-        try:
-            stream.flush()
-        except OSError as exc:
-            if not _is_closed_output(exc, stream):
-                # Keep going: the other stream may still need discarding.
-                unexpected = unexpected or exc
-                continue
-            _discard_output(stream)
-            code = INTERNAL_ERROR[1]
-        except ValueError:
-            continue  # the stream was closed; nothing is left to lose
-    if unexpected is not None:
-        raise unexpected
-    return code
+    return _run_program(argv, _program(build))
 
 
 def main() -> None:
@@ -533,28 +430,4 @@ def uicrawl_main() -> None:
 
 
 def _main(build: Callable[[], _Parser]) -> None:
-    argv = sys.argv[1:]
-    try:
-        _configure_streams(argv)
-        code = _flush_streams(_run(argv, build))
-    except KeyboardInterrupt:
-        # Ctrl+C outside `run`: while the streams are set up or flushed.
-        code = _interrupted(as_json=_json_requested(argv))
-    sys.exit(code)
-
-
-def _interrupted(*, as_json: bool) -> int:
-    """Report an interrupt that `run` did not see; return its exit code.
-
-    The exit code is always the interrupt's. Reporting and flushing are tried
-    separately: when the report fails because the reader is gone, the
-    buffered output must still be discarded, or the flush at interpreter
-    shutdown fails and ends the process with Python's exit code 120.
-    """
-    # A second Ctrl+C or a gone reader: the exit code says it all.
-    gone = (OSError, ValueError, KeyboardInterrupt)
-    with contextlib.suppress(*gone):
-        _fail(INTERRUPTED, "interrupted", as_json=as_json)
-    with contextlib.suppress(*gone):
-        _flush_streams(INTERRUPTED[1])
-    return INTERRUPTED[1]
+    _main_program(_program(build))

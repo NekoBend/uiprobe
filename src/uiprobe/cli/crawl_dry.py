@@ -25,8 +25,8 @@ from uicrawl.settings import (
     load_settings,
     policy_from_settings,
 )
-from uiprobe.cli.output import _emit, _printable
-from uiprobe.cli.parser import _GuidedUsageError, _press_only, _UsageError
+from uiprobe._clishared import _emit, _GuidedUsageError, _printable, _UsageError
+from uiprobe.cli.parser import _press_only
 from uiprobe.device import Device  # noqa: TC001 (a runtime import in the former cli.py)
 from uiprobe.errors import UiprobeError
 from uiprobe.pngfile import check_new_path, depends_on_a_drive_folder

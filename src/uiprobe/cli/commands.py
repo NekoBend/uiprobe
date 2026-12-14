@@ -18,10 +18,10 @@ from uicrawl.settings import (
     _shown,
     write_default_settings,
 )
+from uiprobe._clishared import _emit, _printable, _single_serial, _UsageError
 from uiprobe._json import dumps
 from uiprobe.cli.crawl_dry import _check_config_path, _is_missing, _load_settings
-from uiprobe.cli.output import _emit, _printable
-from uiprobe.cli.parser import _MAX_MS, _UsageError
+from uiprobe.cli.parser import _MAX_MS
 from uiprobe.device import (
     CLIPBOARD_TEXT_LIMIT,
     DEFAULT_LAUNCH_TIMEOUT,
@@ -81,17 +81,6 @@ _TIMEOUT_TEXT = re.compile(r"[0-9]+(?:\.[0-9]+)?")
 
 
 _DIRECTIONS = ("up", "down", "left", "right")
-
-
-def _single_serial(args: argparse.Namespace) -> str | None:
-    serials: list[str] = [
-        *(args.serial or []),
-        *(getattr(args, "command_serial", None) or []),
-    ]
-    if len(serials) > 1:
-        msg = "--serial may be given only once"
-        raise _UsageError(msg)
-    return serials[0] if serials else None
 
 
 def _device_json(details: DeviceDetails) -> dict[str, object]:

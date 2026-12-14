@@ -8,10 +8,8 @@ from typing import TYPE_CHECKING
 
 from uicrawl.crawl_driver import _app_named, _app_window, _takes_named
 from uicrawl.crawl_preview import MAX_PACKAGE_LENGTH, check_package
+from uiprobe._clishared import _emit, _fail, _single_serial, _UsageError
 from uiprobe._json import dumps
-from uiprobe.cli.commands import _single_serial
-from uiprobe.cli.output import _emit, _fail
-from uiprobe.cli.parser import _UsageError
 from uiprobe.device import Device
 from uiprobe.errors import INTERNAL_ERROR, USAGE_ERROR, UiprobeError
 from uiprobe.windowdiag import APP_CRAWL_TESTED, APP_UID_UNREADABLE, TapWindowDiagnosis

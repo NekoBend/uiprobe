@@ -10,7 +10,9 @@ main at 4158faf and now re-export from `uidrive`; and the crawler, the settings
 file and their neighbours (`uiprobe.crawl`, `crawl_driver`, `guards` with their
 submodules, and `crawl_preview`, `crawl_tree`, `also_target`, `runlog`,
 `settings`, `htmlfile` and `desktop`) were real modules on main at 2a45cfd and
-now re-export from `uicrawl`. For each one, `NAMES` is the exact set of its
+now re-export from `uicrawl`; and `uiprobe.cli.output` was a real module on main
+at b6f91d2 and now re-exports from `uiprobe._clishared`, the private module of
+the parts the command lines share. For each one, `NAMES` is the exact set of its
 non-dunder module-level names then (generated from that commit and pasted in),
 and `ALL` is its `__all__` where it had one. Every name is the same object as
 in the new module. Where a name is a
@@ -25,11 +27,21 @@ stayed (it moved to `uidrive.clipboard` after that). Its `NAMES` are the names
 it had on main at 4158faf, the two it imports to build on (`ADDED`) included;
 the names that moved to stateset (`MOVED`), and every other name that both
 modules hold, are the same objects in both.
+
+Some definitions moved out of modules that stay modules of their own
+(`MOVED_OUT`): on main at b6f91d2 the parts the command lines share were in
+`uiprobe.cli`, `uiprobe.cli.parser` and `uiprobe.cli.commands` (and
+`uiprobe.cli.diagnose` imported them from there). Each name is still offered
+where it was, as
+the object of its new home, which defines it; each of those modules offers
+exactly the names it had then (`KEPT`, generated from that commit; the names of
+the package `uiprobe.cli` are pinned in tests/test_cold_imports.py).
 """
 
 from __future__ import annotations
 
 import importlib
+import inspect
 import sys
 from pathlib import Path
 
@@ -85,6 +97,7 @@ NEW_PATHS = {
     "uiprobe.settings": "uicrawl.settings",
     "uiprobe.htmlfile": "uicrawl.htmlfile",
     "uiprobe.desktop": "uicrawl.desktop",
+    "uiprobe.cli.output": "uiprobe._clishared",
 }
 
 # A name that the old module imported from a module that is not its new home:
@@ -107,6 +120,26 @@ OTHER_HOMES = {
 }
 
 NAMES = {
+    "uiprobe.cli.output": [
+        "ERROR_SCHEMA",
+        "TYPE_CHECKING",
+        "TextIO",
+        "_emit",
+        "_error_object",
+        "_fail",
+        "_flush",
+        "_is_closed_output",
+        "_is_pipe",
+        "_json_requested",
+        "_printable",
+        "_report",
+        "annotations",
+        "dumps",
+        "errno",
+        "os",
+        "stat",
+        "sys",
+    ],
     "uiprobe._json": [
         "Final",
         "_JOINERS",
@@ -2531,6 +2564,233 @@ SUBMODULES = {
     ],
 }
 
+# Names whose definition moved out of a module that stays a module of its own
+# (on main at b6f91d2), and their new home.
+MOVED_OUT = {
+    "uiprobe.cli": {
+        "_DEVICE_OPTIONS": "uiprobe._clishared",
+        "_GuidedUsageError": "uiprobe._clishared",
+        "_Parser": "uiprobe._clishared",
+        "_TOP_OPTIONS_WITH_VALUE": "uiprobe._clishared",
+        "_UsageError": "uiprobe._clishared",
+        "_VersionAction": "uiprobe._clishared",
+        "_add_common_options": "uiprobe._clishared",
+        "_command_index": "uiprobe._clishared",
+        "_configure_streams": "uiprobe._clishared",
+        "_device_option_after_type": "uiprobe._clishared",
+        "_discard_output": "uiprobe._clishared",
+        "_emit": "uiprobe._clishared",
+        "_error_object": "uiprobe._clishared",
+        "_fail": "uiprobe._clishared",
+        "_flush": "uiprobe._clishared",
+        "_flush_streams": "uiprobe._clishared",
+        "_guided_failure": "uiprobe._clishared",
+        "_interrupted": "uiprobe._clishared",
+        "_is_closed_output": "uiprobe._clishared",
+        "_is_pipe": "uiprobe._clishared",
+        "_json_requested": "uiprobe._clishared",
+        "_names_a_device_option": "uiprobe._clishared",
+        "_printable": "uiprobe._clishared",
+        "_report": "uiprobe._clishared",
+        "_single_serial": "uiprobe._clishared",
+    },
+    "uiprobe.cli.parser": {
+        "_GuidedUsageError": "uiprobe._clishared",
+        "_Parser": "uiprobe._clishared",
+        "_UsageError": "uiprobe._clishared",
+        "_VersionAction": "uiprobe._clishared",
+        "_add_common_options": "uiprobe._clishared",
+        "_emit": "uiprobe._clishared",
+        "_new_parser": "uiprobe._clishared",
+    },
+    "uiprobe.cli.commands": {
+        "_UsageError": "uiprobe._clishared",
+        "_emit": "uiprobe._clishared",
+        "_printable": "uiprobe._clishared",
+        "_single_serial": "uiprobe._clishared",
+    },
+    "uiprobe.cli.diagnose": {
+        "_UsageError": "uiprobe._clishared",
+        "_emit": "uiprobe._clishared",
+        "_fail": "uiprobe._clishared",
+        "_single_serial": "uiprobe._clishared",
+    },
+}
+
+# The non-dunder names of each module of `MOVED_OUT` but `uiprobe.cli` on main
+# at b6f91d2 (generated from that commit's `vars()` and pasted in).
+KEPT = {
+    "uiprobe.cli.commands": [
+        "ACTION_SCHEMA",
+        "CLIPBOARD_TEXT_LIMIT",
+        "DEFAULT_LAUNCH_TIMEOUT",
+        "DEFAULT_PRESS_MS",
+        "DEFAULT_SWIPE_MS",
+        "DEFAULT_VIBRATE_MS",
+        "DISPLAY_ON_FIELD",
+        "Device",
+        "DeviceDetails",
+        "DisplaySizeUnknownError",
+        "FIND_SCHEMA",
+        "INIT_SCHEMA",
+        "IncompleteFileError",
+        "JAR_MAY_REMAIN",
+        "MAX_CANDIDATES",
+        "MAX_LAUNCH_TIMEOUT",
+        "MAX_PRESS_MS",
+        "NamedTuple",
+        "PngFileError",
+        "RefusedKeys",
+        "SCREENSHOT_SCHEMA",
+        "SETTINGS_FILE",
+        "Settings",
+        "TYPE_CHECKING",
+        "UTC",
+        "UiprobeError",
+        "_COORDINATE_RE",
+        "_DIRECTIONS",
+        "_MAX_COORDINATE",
+        "_MAX_MS",
+        "_MAX_TIMEOUT_TEXT",
+        "_Pasted",
+        "_TIMEOUT_TEXT",
+        "_UsageError",
+        "_check_config_path",
+        "_check_new_file",
+        "_clipboard_text",
+        "_cmd_devices",
+        "_cmd_dump",
+        "_cmd_find",
+        "_cmd_init",
+        "_cmd_key",
+        "_cmd_launch",
+        "_cmd_screenshot",
+        "_cmd_swipe",
+        "_cmd_tap",
+        "_cmd_type",
+        "_cmd_vibrate",
+        "_describe",
+        "_device_json",
+        "_devices_text",
+        "_emit",
+        "_find_text",
+        "_is_missing",
+        "_key_code",
+        "_key_settings",
+        "_load_settings",
+        "_parse_ms",
+        "_parse_press_ms",
+        "_parse_timeout",
+        "_parse_xy",
+        "_printable",
+        "_report_type",
+        "_shown",
+        "_single_serial",
+        "_stdin_text",
+        "_stock_screenshot",
+        "_swipe_arguments",
+        "_text_pieces",
+        "_type_device",
+        "_type_text_argument",
+        "annotations",
+        "argparse",
+        "check_new_path",
+        "check_package",
+        "check_png",
+        "contextlib",
+        "datetime",
+        "device_details",
+        "devices",
+        "dumps",
+        "fixed_failure",
+        "re",
+        "save_png",
+        "sys",
+        "write_default_settings",
+    ],
+    "uiprobe.cli.diagnose": [
+        "APP_CRAWL_TESTED",
+        "APP_UID_UNREADABLE",
+        "Device",
+        "INTERNAL_ERROR",
+        "MAX_PACKAGE_LENGTH",
+        "TYPE_CHECKING",
+        "TapWindowDiagnosis",
+        "USAGE_ERROR",
+        "UiprobeError",
+        "_DIAGNOSE_PACKAGE_MESSAGE",
+        "_DIAGNOSE_USAGE_MESSAGE",
+        "_UsageError",
+        "_app_named",
+        "_app_window",
+        "_cmd_diagnose",
+        "_crawl_named",
+        "_crawl_owned",
+        "_diagnose_failure",
+        "_diagnose_on",
+        "_diagnose_package",
+        "_emit",
+        "_fail",
+        "_single_serial",
+        "_takes_named",
+        "annotations",
+        "argparse",
+        "check_package",
+        "dumps",
+        "replace",
+    ],
+    "uiprobe.cli.parser": [
+        "DEFAULT_PRESS_MS",
+        "DEFAULT_SWIPE_MS",
+        "DEFAULT_VIBRATE_MS",
+        "Final",
+        "MAX_PRESS_MS",
+        "MAX_VIBRATE_MS",
+        "NoReturn",
+        "SETTINGS_FILE",
+        "TYPE_CHECKING",
+        "UNREADABLE_SCREEN_ACTIONS",
+        "_DEFAULT_ACTIONS",
+        "_DEFAULT_DEPTH",
+        "_DEFAULT_LIMITS",
+        "_DEFAULT_MINUTES",
+        "_GuidedUsageError",
+        "_MAX_MS",
+        "_NOT_CHECKED",
+        "_PRESS_LIMITS",
+        "_PRESS_SETTLE",
+        "_Parser",
+        "_UsageError",
+        "_VersionAction",
+        "_add_common_options",
+        "_add_crawl_parser",
+        "_add_diagnose_parser",
+        "_add_init_parser",
+        "_add_key_parser",
+        "_add_launch_parser",
+        "_add_press_options",
+        "_add_swipe_parser",
+        "_add_tap_parser",
+        "_add_tree_parser",
+        "_add_type_parser",
+        "_add_vibrate_parser",
+        "_bounded_int",
+        "_build_parser",
+        "_build_stateset_parser",
+        "_build_uicrawl_parser",
+        "_build_uidrive_parser",
+        "_emit",
+        "_new_parser",
+        "_press_only",
+        "_settle_seconds",
+        "_shown",
+        "_vibrate_ms",
+        "annotations",
+        "argparse",
+        "override",
+    ],
+}
+
 # Names of the original that the old path does not offer. `_READ_FLAGS` is the
 # one constant that the offline guard lets only `uicrawl/settings.py` bind
 # (`test_no_other_source_file_touches_the_read_flags`), so the old path cannot
@@ -2885,3 +3145,29 @@ def test_every_old_path_of_a_moved_module_is_a_module_of_its_own() -> None:
         if not new.startswith("uicrawl"):
             continue
         assert importlib.import_module(old) is not importlib.import_module(new), old
+
+
+@pytest.mark.parametrize("old", sorted(MOVED_OUT))
+def test_a_name_that_moved_out_is_still_offered_as_the_new_object(old: str) -> None:
+    module = importlib.import_module(old)
+    for name, home_name in MOVED_OUT[old].items():
+        home = importlib.import_module(home_name)
+        assert getattr(module, name) is getattr(home, name), name
+        value = getattr(home, name)
+        if inspect.isfunction(value) or inspect.isclass(value):
+            assert value.__module__ == home_name, name
+
+
+@pytest.mark.parametrize("old", sorted(KEPT))
+def test_a_module_that_lost_definitions_offers_exactly_its_old_names(
+    old: str,
+) -> None:
+    module = importlib.import_module(old)
+    assert public_and_private_names(module) == set(KEPT[old])
+    assert set(MOVED_OUT[old]) <= set(KEPT[old])
+
+
+def test_every_module_that_lost_definitions_has_its_names_pinned() -> None:
+    # `uiprobe.cli` is a package: its names are pinned with the other
+    # packages in tests/test_cold_imports.py.
+    assert set(KEPT) == set(MOVED_OUT) - {"uiprobe.cli"}
