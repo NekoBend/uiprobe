@@ -19,6 +19,12 @@ from uicrawl.crawl_tree import (
 )
 from uicrawl.htmlfile import HtmlFileError, check_html_path, save_html
 from uicrawl.settings import _shown
+
+# The old paths of the modules above were imported here, so they stayed
+# attributes of `uiprobe` after `import uiprobe.cli`; they still are.
+from uiprobe import crawl_tree as _old_crawl_tree  # noqa: F401
+from uiprobe import htmlfile as _old_htmlfile  # noqa: F401
+from uiprobe import settings as _old_settings  # noqa: F401
 from uiprobe._json import dumps
 from uiprobe.cli.output import _emit, _printable
 from uiprobe.cli.parser import _UsageError

@@ -1,6 +1,7 @@
 """Re-exports from `uicrawl.crawl_tree` for now."""
 
 # ruff: noqa: I001 (generated list of names, sorted)
+from uiprobe.settings import SettingsError as SettingsError
 from uicrawl.crawl_tree import (
     AlsoTargetError as AlsoTargetError,
     Bounds as Bounds,
@@ -22,7 +23,6 @@ from uicrawl.crawl_tree import (
     SCROLLED_REPEATS as SCROLLED_REPEATS,
     Screen as Screen,
     ScreenNode as ScreenNode,
-    SettingsError as SettingsError,
     TREE_SCHEMA as TREE_SCHEMA,
     TYPE_CHECKING as TYPE_CHECKING,
     TreeError as TreeError,

@@ -23,6 +23,7 @@ from uicrawl.settings import (
     Settings,
     _shown,
 )
+from uiprobe import desktop as _old_desktop  # noqa: F401 (keeps uiprobe.desktop loaded)
 from uiprobe._json import dumps
 from uiprobe.cli.commands import _single_serial
 from uiprobe.cli.crawl_dry import (
