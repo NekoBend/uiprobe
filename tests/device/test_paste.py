@@ -2460,11 +2460,11 @@ def test_a_slow_unlink_of_the_dump_file_does_not_hide_a_stale_screen(
     now = fake_clock(device, monkeypatch)
     real = type(device)._shell
 
-    def shell(self, command):
+    def shell(self, command, *, read_only=False):
         dump_file = command.startswith("rm -f /data/local/tmp/uiprobe-")
         if dump_file and command.endswith(".xml") and android.dumps == 2:
             now[0] += 8.0  # the dump right before the key
-        return real(self, command)
+        return real(self, command, read_only=read_only)
 
     monkeypatch.setattr(type(device), "_shell", shell)
     with pytest.raises(UiprobeError) as caught:
