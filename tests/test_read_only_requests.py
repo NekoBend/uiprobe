@@ -19,7 +19,7 @@ import uiprobe
 from adbwire.pin import _CHANGING_COMMANDS, _PinMixin
 
 SOURCE_DIR = Path(uiprobe.__file__).parent
-SRC = SOURCE_DIR.parent  # src/uiprobe, src/adbwire and src/stateset
+SRC = SOURCE_DIR.parent  # src/uiprobe, src/adbwire, src/stateset and src/uidrive
 
 # The only marks that are not literal: the pin hands its own flags on.
 FORWARDING = {
@@ -34,8 +34,8 @@ READ_ONLY = {
     ("uiprobe/device/foreground.py", "window_at"): 1,
     ("uiprobe/device/foreground.py", "diagnose_tap_window"): 1,
     ("uiprobe/device/foreground.py", "_trusted_component"): 3,
-    ("uiprobe/device/input.py", "scroll_display"): 1,
-    ("uiprobe/device/input.py", "_wheel_supported"): 1,
+    ("uidrive/input.py", "scroll_display"): 1,
+    ("uidrive/input.py", "_wheel_supported"): 1,
     ("uiprobe/device/reads.py", "api_level"): 1,
     ("uiprobe/device/reads.py", "is_emulator"): 1,
     ("uiprobe/device/reads.py", "package_uid"): 1,
@@ -66,6 +66,7 @@ def read_only_sites() -> dict[tuple[str, str], int]:
             *SRC.joinpath("uiprobe").rglob("*.py"),
             *SRC.joinpath("adbwire").rglob("*.py"),
             *SRC.joinpath("stateset").rglob("*.py"),
+            *SRC.joinpath("uidrive").rglob("*.py"),
         ]
     ):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -95,6 +96,7 @@ def test_no_mark_is_computed_except_the_pins_own_forwarding() -> None:
             *SRC.joinpath("uiprobe").rglob("*.py"),
             *SRC.joinpath("adbwire").rglob("*.py"),
             *SRC.joinpath("stateset").rglob("*.py"),
+            *SRC.joinpath("uidrive").rglob("*.py"),
         ]
     ):
         tree = ast.parse(path.read_text(encoding="utf-8"))

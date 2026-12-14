@@ -4,7 +4,7 @@ The helper (`adbguest.clipjar`) is pushed to the device, run with
 ``app_process``, given the text on its input and later told to clear the
 clipboard; afterwards one command proves the device and removes the jar and
 its compiled copies. These methods send nothing on their own: the paste route
-of the input side (`Device.paste_text` in `uiprobe.device.clipboard`) calls
+of the input side (`Device.paste_text` in `uidrive.clipboard`) calls
 them around its own steps (the checks of the field and the paste key).
 """
 
