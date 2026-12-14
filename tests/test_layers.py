@@ -1,12 +1,17 @@
 """The layers of uiprobe and the direction of their imports.
 
-Every module under src/uiprobe has a layer in `LAYERS`: base (the adb
-transport and the pin), read (reads the device and the screen), send (changes
-the device) or above (the crawl, the CLI and the rest). A module may import
-only modules of its own layer or of a layer before it in that order. Every
-import counts: at run time, inside a function, and for type checking only;
-relative imports are resolved first. A module missing from the table fails, so
-a new module has to pick a layer.
+Every module under src/uiprobe and src/adbwire has a layer in `LAYERS`: base
+(the adb transport and the pin, which is the whole `adbwire` package; the
+modules of uiprobe in this layer only re-export from it, apart from
+`errors`), read (reads the device and the screen), send (changes the device)
+or above (the crawl, the CLI and the rest). A module may import only modules
+of its own layer or of a layer before it in that order. Every import counts:
+at run time, inside a function, and for type checking only; relative imports
+are resolved first. A module missing from the table fails, so a new module has
+to pick a layer. Names in `LAYERS` are below uiprobe ("device.pin"), or start
+with ``adbwire`` ("adbwire.pin").
+
+`adbwire` must import nothing from uiprobe at all, whatever the layers say.
 
 `_ReadDevice` is built from the pin and the read mixins only, and `Device` is
 `_ReadDevice` plus the send mixins.
@@ -15,28 +20,48 @@ a new module has to pick a layer.
 from __future__ import annotations
 
 import ast
+import importlib
 import inspect
+import sys
 import typing
 from importlib.util import resolve_name
 from pathlib import Path
 
+import adbwire
 import uiprobe
+from adbwire.pin import _PinMixin
 from uiprobe.device import Device
 from uiprobe.device.apps import _AppsMixin
 from uiprobe.device.clipboard import _ClipboardMixin
 from uiprobe.device.foreground import _ForegroundMixin
 from uiprobe.device.input import _InputMixin
-from uiprobe.device.pin import _PinMixin
 from uiprobe.device.readdevice import _ReadDevice
 from uiprobe.device.reads import _ReadsMixin
 from uiprobe.device.screen import _ScreenMixin
 from uiprobe.device.vibrate import _VibrateMixin
 
+if typing.TYPE_CHECKING:
+    import pytest
+
 SOURCE_DIR = Path(uiprobe.__file__).parent
+ADBWIRE_DIR = Path(adbwire.__file__).parent
+SRC_DIR = SOURCE_DIR.parent
 
 ORDER = ("base", "read", "send", "above")
 
+ADBWIRE = (
+    "adbwire",  # the package itself
+    "adbwire._json",
+    "adbwire.adb",
+    "adbwire.errors",
+    "adbwire.failure",
+    "adbwire.packagename",
+    "adbwire.pin",
+    "adbwire.select",
+    "adbwire.state",
+)
 BASE = (
+    *ADBWIRE,
     "_json",
     "adb",
     "device.failure",
@@ -184,20 +209,33 @@ def is_method_or_property(value: object) -> bool:
 
 
 def module_name(path: Path) -> str:
-    """Return the dotted name of `path` below uiprobe ("" for the package)."""
-    parts = list(path.relative_to(SOURCE_DIR).with_suffix("").parts)
+    """Return the name of `path` in `LAYERS`.
+
+    Below uiprobe ("device.pin", "" for the package), or starting with
+    ``adbwire`` ("adbwire.pin", "adbwire" for the package).
+    """
+    parts = list(path.relative_to(SRC_DIR).with_suffix("").parts)
     if parts[-1] == "__init__":
         parts.pop()
+    if parts[0] == "uiprobe":
+        parts.pop(0)
     return ".".join(parts)
 
 
-def imported_modules(source: str, name: str, *, package: bool) -> set[str]:
-    """Return every uiprobe module that `source` (module `name`) imports.
+def full_name(name: str) -> str:
+    """Return the importable name of the module `name` in `LAYERS`."""
+    if name == "adbwire" or name.startswith("adbwire."):
+        return name
+    return f"uiprobe.{name}" if name else "uiprobe"
 
-    Names come back below uiprobe ("device.pin"); ``from a import b`` counts
-    both ``a`` and ``a.b``, since ``b`` may be a module.
+
+def imported_names(source: str, name: str, *, package: bool) -> set[str]:
+    """Return every absolute module name that `source` (module `name`) imports.
+
+    Relative imports are resolved; ``from a import b`` counts both ``a`` and
+    ``a.b``, since ``b`` may be a module.
     """
-    full = f"uiprobe.{name}" if name else "uiprobe"
+    full = full_name(name)
     anchor = full if package else full.rpartition(".")[0]
     found: set[str] = set()
     for node in ast.walk(ast.parse(source)):
@@ -213,11 +251,34 @@ def imported_modules(source: str, name: str, *, package: bool) -> set[str]:
             # ``uiprobe.x.__init__`` is the package ``uiprobe.x`` itself.
             while target.endswith(".__init__"):
                 target = target.removesuffix(".__init__")
-            if target == "uiprobe":
-                found.add("")
-            elif target.startswith("uiprobe."):
-                found.add(target.removeprefix("uiprobe."))
+            found.add(target)
     return found
+
+
+def imported_modules(source: str, name: str, *, package: bool) -> set[str]:
+    """Return every module of `LAYERS` that `source` (module `name`) imports.
+
+    Names come back as in `LAYERS`: below uiprobe ("device.pin"), or starting
+    with ``adbwire``.
+    """
+    found: set[str] = set()
+    for target in imported_names(source, name, package=package):
+        if target == "uiprobe":
+            found.add("")
+        elif target.startswith("uiprobe."):
+            found.add(target.removeprefix("uiprobe."))
+        elif target == "adbwire" or target.startswith("adbwire."):
+            found.add(target)
+    return found
+
+
+def uiprobe_imports(source: str, name: str, *, package: bool) -> list[str]:
+    """Return every import of uiprobe (or of a module in it) in `source`."""
+    return sorted(
+        target
+        for target in imported_names(source, name, package=package)
+        if target == "uiprobe" or target.startswith("uiprobe.")
+    )
 
 
 def layer_of(module: str) -> str | None:
@@ -241,7 +302,7 @@ def violations(source: str, name: str, *, package: bool) -> list[str]:
 
 
 def sources() -> list[Path]:
-    return sorted(SOURCE_DIR.rglob("*.py"))
+    return sorted([*SOURCE_DIR.rglob("*.py"), *ADBWIRE_DIR.rglob("*.py")])
 
 
 def test_every_module_has_a_layer() -> None:
@@ -259,6 +320,57 @@ def test_no_module_imports_a_later_layer() -> None:
             path.read_text(encoding="utf-8"), name, package=path.name == "__init__.py"
         )
     assert bad == []
+
+
+def test_adbwire_imports_nothing_from_uiprobe() -> None:
+    bad = {}
+    for path in sorted(ADBWIRE_DIR.rglob("*.py")):
+        name = module_name(path)
+        found = uiprobe_imports(
+            path.read_text(encoding="utf-8"), name, package=path.name == "__init__.py"
+        )
+        if found:
+            bad[name] = found
+    assert bad == {}
+
+
+def test_the_checker_finds_each_kind_of_uiprobe_import() -> None:
+    for source in (
+        "import uiprobe",
+        "import uiprobe.errors",
+        "from uiprobe import errors",
+        "from uiprobe.errors import UiprobeError",
+        "from uiprobe.device.pin import REPIN_WAIT",
+        "def f():\n    import uiprobe.model",
+        "if TYPE_CHECKING:\n    from uiprobe.model import Screen",
+    ):
+        assert uiprobe_imports(source, "adbwire.pin", package=False), source
+    for source in (
+        "from adbwire.errors import UiprobeError",
+        "from . import errors",
+        "import os",
+    ):
+        assert not uiprobe_imports(source, "adbwire.pin", package=False), source
+    # The same rule holds for the package's own __init__.
+    assert uiprobe_imports("from uiprobe import x", "adbwire", package=True)
+
+
+def test_adbwire_modules_import_without_uiprobe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Import every adbwire module afresh while uiprobe cannot be imported at
+    # all (a None entry in sys.modules makes its import fail); the original
+    # modules come back when the test ends.
+    for name in [n for n in sys.modules if n.split(".")[0] in {"uiprobe", "adbwire"}]:
+        if name.startswith("adbwire"):
+            monkeypatch.delitem(sys.modules, name)
+        else:
+            monkeypatch.setitem(sys.modules, name, None)
+    monkeypatch.setitem(sys.modules, "uiprobe", None)
+    for name in sorted(n for n in LAYERS if n.startswith("adbwire")):
+        importlib.import_module(name)
+    # Only adbwire modules were loaded by that.
+    assert not [m for m, v in sys.modules.items() if m.startswith("uiprobe") and v]
 
 
 def test_the_checker_catches_each_kind_of_import() -> None:
