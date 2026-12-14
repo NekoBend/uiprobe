@@ -196,10 +196,14 @@ def test_another_command_is_an_invalid_choice(capsys, word):
     code = cli._run([word], cli._build_stateset_parser)
     captured = capsys.readouterr()
     assert (code, captured.out) == (2, "")
-    assert captured.err == (
+    # The wording of argparse's message differs between Python versions (the
+    # choices are quoted from 3.13 on), so check the parts that matter.
+    assert captured.err.startswith(
         f"uiprobe: error: argument COMMAND: invalid choice: {word!r}"
-        " (choose from launch, vibrate)\n"
     )
+    for allowed in ("launch", "vibrate"):
+        assert allowed in captured.err
+    assert captured.err.count("\n") == 1
 
 
 def test_no_command_is_a_usage_error(capsys):
