@@ -140,3 +140,11 @@ def test_a_missing_file_fails_as_for_the_crawl(tmp_path: Path) -> None:
     with pytest.raises(SettingsError) as whole:
         load_settings(path)
     assert str(whole.value) == str(info.value)
+
+
+def test_the_size_limit_is_still_a_name_of_the_crawls_settings_module() -> None:
+    from uicrawl import settings
+    from uidrive import settingsfile
+
+    assert settings.MAX_SETTINGS_BYTES is settingsfile.MAX_SETTINGS_BYTES
+    assert settings.MAX_SETTINGS_BYTES == 1024 * 1024

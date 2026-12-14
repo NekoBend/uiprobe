@@ -168,10 +168,12 @@ warning. The fixed keys
 (`FIXED_DEVICE_KEYS`) are always refused: they are added back whatever the
 file says, and listing one under ``[keys] remove`` only adds a warning.
 
-Reading is race-resistant (`_read_bytes`): the path is opened once, read-only
+Reading is race-resistant (`uidrive.settingsfile._read_bytes`, shared with
+`uidrive key`): the path is opened once, read-only
 (O_NONBLOCK on POSIX, so a FIFO or device does not wait for a writer), and
 every check and every byte comes from that descriptor: regular file, size at most
-`MAX_SETTINGS_BYTES`, at most `MAX_SETTINGS_BYTES` + 1 bytes read, size and
+`MAX_SETTINGS_BYTES` (the reader's; the name here is the same object), at most
+`MAX_SETTINGS_BYTES` + 1 bytes read, size and
 times unchanged after the read, and the path still naming the same file
 (st_dev, st_ino). The path is opened as given, not as `pathlib` normalises
 it, so ``rules.toml/.`` fails on POSIX as it does for any program instead of
@@ -252,6 +254,9 @@ from uidrive.settingsfile import (
     merge_versioned,
     read_toml,
 )
+
+# Still a name of this module, the same object as uidrive's.
+from uidrive.settingsfile import MAX_SETTINGS_BYTES as MAX_SETTINGS_BYTES
 from uiprobe.model import MIN_VISIBLE_PX
 from uiprobe.pngfile import check_new_path
 
