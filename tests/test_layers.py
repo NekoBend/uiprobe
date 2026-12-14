@@ -78,6 +78,9 @@ SRC_DIR = SOURCE_DIR.parent
 
 ORDER = ("base", "read", "send", "above")
 PACKAGES = frozenset({"adbwire", "adbguest", "stateset", "uidrive"})
+# Every top-level package of the wheel: a cold import unloads all of them, so
+# that no module of one keeps an object of another from before.
+EVERY_PACKAGE = PACKAGES | {"uiprobe"}
 
 ADBWIRE = (
     "adbwire",  # the package itself
@@ -700,9 +703,7 @@ def test_each_stateset_module_can_be_imported_first(
     # the module that comes first in a process decides whether the two packages
     # wait for each other half-loaded. Unload both (the originals come back
     # when the test ends), then import `name` first.
-    for loaded in [
-        n for n in sys.modules if n.split(".")[0] in {"uiprobe", "stateset"}
-    ]:
+    for loaded in [n for n in sys.modules if n.split(".")[0] in EVERY_PACKAGE]:
         monkeypatch.delitem(sys.modules, loaded)
     importlib.import_module(name)
     assert "uiprobe.device" in sys.modules
@@ -716,8 +717,7 @@ def test_each_uidrive_module_can_be_imported_first(
     # read modules, so the module that comes first in a process decides
     # whether the two packages wait for each other half-loaded. Unload both
     # (and stateset, which uiprobe imports too), then import `name` first.
-    mine = {"uiprobe", "stateset", "uidrive"}
-    for loaded in [n for n in sys.modules if n.split(".")[0] in mine]:
+    for loaded in [n for n in sys.modules if n.split(".")[0] in EVERY_PACKAGE]:
         monkeypatch.delitem(sys.modules, loaded)
     importlib.import_module(name)
     assert "uiprobe.device" in sys.modules
@@ -758,7 +758,7 @@ def test_adbwire_modules_import_without_uiprobe(
     # Import every adbwire module afresh while uiprobe cannot be imported at
     # all (a None entry in sys.modules makes its import fail); the original
     # modules come back when the test ends.
-    for name in [n for n in sys.modules if n.split(".")[0] in {"uiprobe", "adbwire"}]:
+    for name in [n for n in sys.modules if n.split(".")[0] in EVERY_PACKAGE]:
         if name.startswith("adbwire"):
             monkeypatch.delitem(sys.modules, name)
         else:
@@ -775,7 +775,9 @@ def test_adbguest_modules_import_without_uiprobe(
 ) -> None:
     # As for adbwire: import every adbguest module afresh while uiprobe cannot
     # be imported at all. adbwire stays loaded, since adbguest may use it.
-    for name in [n for n in sys.modules if n.split(".")[0] in {"uiprobe", "adbguest"}]:
+    for name in [n for n in sys.modules if n.split(".")[0] in EVERY_PACKAGE]:
+        if name.split(".")[0] == "adbwire":
+            continue
         if name.startswith("adbguest"):
             monkeypatch.delitem(sys.modules, name)
         else:

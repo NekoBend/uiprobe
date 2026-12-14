@@ -2,9 +2,13 @@
 
 Each case runs the same arguments twice, once as ``uiprobe`` and once as
 ``uidrive``, each time on a fresh fake adb server and device, and compares
-stdout, stderr, the exit code and the commands the server received (the random
-name of the dump file is replaced by a fixed one). None of the four commands
-prints a time, so no clock needs to be frozen.
+stdout, stderr, the exit code, the commands, the whole request log (transport
+selection included), the bytes on the wire (clipboard payloads included), the
+files pushed and the inputs the device took. The random name of the dump file
+is replaced by a fixed one. The wall clock is frozen in both runs: ``type``
+prints ``captured_at`` and a dump records one (the two places that read the
+wall clock for these commands are `uiprobe.cli.commands` and
+`uiprobe.device.reads`).
 """
 
 from __future__ import annotations
@@ -12,13 +16,18 @@ from __future__ import annotations
 import io
 import json
 import re
-from typing import TYPE_CHECKING
+import sys
+from datetime import UTC, datetime, tzinfo
+from typing import TYPE_CHECKING, Self
 
 import pytest
 
+from adbwire.adb import ExecStream
 from tests.fake_adb_server import FakeAdbServer
 from tests.fake_device import El, FakeAndroid, Screen
 from uiprobe import __version__, cli
+from uiprobe.cli import commands as cli_commands
+from uiprobe.device import reads
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -26,6 +35,8 @@ if TYPE_CHECKING:
     from uiprobe.cli.parser import _Parser
 
 Result = tuple[int, str, str, list[tuple[str, str]], list[str]]
+Trace = tuple[list[str], bytes, list[tuple[str, str, int, bytes, tuple[int, ...]]]]
+REAL_READ_LINE = ExecStream.read_line
 
 SERIAL = "emulator-5554"
 SHOP = "com.example.shop"
@@ -52,6 +63,19 @@ SCREENS = (
 )
 
 
+class FrozenDatetime(datetime):
+    """The wall clock the commands print or record, always one value."""
+
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> Self:
+        return cls(2026, 12, 14, 9, 0, 0, tzinfo=UTC).astimezone(tz)
+
+
+def anonymous(text: str) -> str:
+    """Replace the random name of the dump file."""
+    return re.sub(r"uiprobe-[0-9a-f]{16}", "uiprobe-<id>", text)
+
+
 def run_as(
     build: Callable[[], _Parser],
     capsys: pytest.CaptureFixture[str],
@@ -60,8 +84,26 @@ def run_as(
     *,
     stdin: bytes | None = None,
     refuse_input: str | None = None,
-) -> Result:
-    """Run `argv` with the parser of one program on a fresh fake device."""
+    interrupt: bool = False,
+) -> tuple[Result, Trace]:
+    """Run `argv` with the parser of one program on a fresh fake device.
+
+    With `interrupt` the first read of the clipboard helper's output raises
+    ``KeyboardInterrupt``, as Ctrl+C would.
+    """
+    monkeypatch.setattr(cli_commands, "datetime", FrozenDatetime)
+    monkeypatch.setattr(reads, "datetime", FrozenDatetime)
+    reads_seen: list[int] = []
+
+    def read_line(self, timeout=None):
+        reads_seen.append(1)
+        if len(reads_seen) == 1:
+            raise KeyboardInterrupt
+        return REAL_READ_LINE(self, timeout)
+
+    monkeypatch.setattr(
+        ExecStream, "read_line", read_line if interrupt else REAL_READ_LINE
+    )
     if stdin is not None:
         monkeypatch.setattr(
             "sys.stdin", io.TextIOWrapper(io.BytesIO(stdin), encoding="utf-8")
@@ -79,16 +121,21 @@ def run_as(
         if refuse_input is not None:
             android.answer_input(output=refuse_input)
         code = cli._run(["--adb-server", server.address, *argv], build)
-        commands = [
-            (kind, re.sub(r"uiprobe-[0-9a-f]{16}", "uiprobe-<id>", command))
-            for _, kind, command in server.commands
-        ]
+        commands = [(kind, anonymous(command)) for _, kind, command in server.commands]
+        trace: Trace = (
+            [anonymous(request) for request in server.requests],
+            re.sub(rb"uiprobe-[0-9a-f]{16}", b"uiprobe-<id>", b"".join(server.wire)),
+            [
+                (push.serial, push.path, push.mode, push.data, push.chunks)
+                for push in server.pushes
+            ],
+        )
         assert not server.protocol_errors, server.protocol_errors
         assert not server.handler_errors, server.handler_errors
         assert not server.unexpected, server.unexpected
         inputs = [repr(item) for item in android.inputs]
     captured = capsys.readouterr()
-    return code, captured.out, captured.err, commands, inputs
+    return (code, captured.out, captured.err, commands, inputs), trace
 
 
 def both(
@@ -98,6 +145,7 @@ def both(
     *,
     stdin: bytes | None = None,
     refuse_input: str | None = None,
+    interrupt: bool = False,
 ) -> Result:
     """Return the result of `argv` as uidrive, after checking it equals uiprobe's."""
     first = run_as(
@@ -107,6 +155,7 @@ def both(
         argv,
         stdin=stdin,
         refuse_input=refuse_input,
+        interrupt=interrupt,
     )
     second = run_as(
         cli._build_uidrive_parser,
@@ -115,9 +164,11 @@ def both(
         argv,
         stdin=stdin,
         refuse_input=refuse_input,
+        interrupt=interrupt,
     )
-    assert second == first
-    return second
+    assert second[1] == first[1]
+    assert second[0] == first[0]
+    return second[0]
 
 
 def error_code(out: str) -> str:
@@ -474,6 +525,60 @@ def test_type_through_the_clipboard_device_error_json(capsys, monkeypatch):
     assert code != 0
     assert err == ""
     assert json.loads(out)["schema"] == "uiprobe.error/1"
+
+
+# --- Ctrl+C in the middle of the paste ---
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_type_through_the_clipboard_interrupted(capsys, monkeypatch, as_json):
+    argv = ["type", "--via", "clipboard", "--package", SHOP, JAPANESE]
+    if as_json:
+        argv.insert(0, "--json")
+    code, out, err, commands, _ = both(capsys, monkeypatch, argv, interrupt=True)
+    assert code == cli.INTERRUPTED[1]
+    assert JAPANESE not in out + err
+    # the helper was told to clear and the jar was removed before the exit
+    assert any("rm -f" in command for _, command in commands)
+    if as_json:
+        assert err == ""
+        assert json.loads(out)["error"]["code"] == "interrupted"
+        assert json.loads(out)["error"]["details"]["clip_cleared"] is True
+    else:
+        assert out == ""
+        assert err.startswith("uiprobe: error: ")
+
+
+def test_a_paste_interrupted_error_is_the_one_that_reaches_the_caller(
+    capsys, monkeypatch
+):
+    # Through the console entry points, which end the process with the code.
+    results = []
+    for entry in (cli.main, cli.uidrive_main):
+        monkeypatch.setattr(cli_commands, "datetime", FrozenDatetime)
+        monkeypatch.setattr(ExecStream, "read_line", REAL_READ_LINE)
+        with FakeAdbServer() as server:
+            FakeAndroid(
+                server, SERIAL, SCREENS, start="main", clipboard=True, transport_id=7
+            )
+            seen: list[int] = []
+
+            def read_line(self, timeout=None, seen=seen):
+                seen.append(1)
+                if len(seen) == 1:
+                    raise KeyboardInterrupt
+                return REAL_READ_LINE(self, timeout)
+
+            monkeypatch.setattr(ExecStream, "read_line", read_line)
+            argv = ["--json", "--adb-server", server.address, "type", "--via"]
+            argv += ["clipboard", "--package", SHOP, JAPANESE]
+            monkeypatch.setattr(sys, "argv", ["prog", *argv])
+            with pytest.raises(SystemExit) as info:
+                entry()
+        captured = capsys.readouterr()
+        results.append((info.value.code, captured.out, captured.err))
+    assert results[0] == results[1]
+    assert results[0][0] == cli.INTERRUPTED[1]
 
 
 # --- the program itself ---
