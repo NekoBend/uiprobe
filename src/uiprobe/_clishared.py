@@ -300,9 +300,16 @@ def _add_common_options(parser: argparse.ArgumentParser, *, in_command: bool) ->
 def _new_parser(prog: str, *, epilog: str | None = None) -> _Parser:
     """Return the top-level parser of `prog`, with the options before a command.
 
-    `epilog` is a line printed under the commands in the help.
+    `epilog` is a line printed under the commands in the help, as it is
+    written: it is never wrapped to the terminal width. (The top-level parser
+    has no description, so the raw formatter changes nothing else.)
     """
-    parser = _Parser(prog=prog, allow_abbrev=False, epilog=epilog)
+    parser = _Parser(
+        prog=prog,
+        allow_abbrev=False,
+        epilog=epilog,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument(
         "--version",
         action=_VersionAction,

@@ -148,19 +148,27 @@ def test_the_entry_point_points_too(
     )
 
 
+MOVED_LINE = (
+    "tap, swipe, key and type moved to uidrive; launch and vibrate moved to"
+    " stateset; crawl, init and tree moved to uicrawl."
+)
+
+
+@pytest.mark.parametrize("columns", ["40", "80", "200"])
 def test_the_help_lists_the_five_commands_and_says_where_the_others_went(
+    columns: str,
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # The line is printed as it is written, one line whatever the width.
+    monkeypatch.setenv("COLUMNS", columns)
     assert cli.run(["--help"]) == 0
     out = capsys.readouterr().out
     for name in ("devices", "dump", "find", "screenshot", "diagnose"):
         assert f"\n    {name} " in out
     for name in MOVED:
         assert f"\n    {name} " not in out
-    assert " ".join(out.split()).endswith(
-        "tap, swipe, key and type moved to uidrive; launch and vibrate moved"
-        " to stateset; crawl, init and tree moved to uicrawl."
-    )
+    assert out.splitlines()[-1] == MOVED_LINE
 
 
 @pytest.mark.parametrize("word", ["devices", "dump", "find", "screenshot", "diagnose"])
