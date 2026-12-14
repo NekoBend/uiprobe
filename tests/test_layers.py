@@ -1,22 +1,29 @@
 """The layers of uiprobe and the direction of their imports.
 
-Every module under src/uiprobe, src/adbwire and src/adbguest has a layer in
-`LAYERS`: base
+Every module under src/uiprobe, src/adbwire, src/adbguest and src/stateset has
+a layer in `LAYERS`: base
 (the adb transport and the pin, which is the whole `adbwire` package; the
 modules of uiprobe in this layer only re-export from it, apart from
 `errors`), read (reads the device and the screen), send (changes the device)
 or above (the crawl, the CLI and the rest). `adbguest` (the helpers that uiprobe
 places on a device) is in the send layer: above `adbwire`, and the send layer
-of uiprobe may import it. A module may import only modules
+of uiprobe may import it. `stateset` (the app start and stop and the vibration)
+is a package of its own in the send layer too. A module may import only modules
 of its own layer or of a layer before it in that order. Every import counts:
 at run time, inside a function, and for type checking only; relative imports
 are resolved first. A module missing from the table fails, so a new module has
 to pick a layer. Names in `LAYERS` are below uiprobe ("device.pin"), or start
-with ``adbwire`` ("adbwire.pin") or ``adbguest`` ("adbguest.clipjar").
+with ``adbwire`` ("adbwire.pin"), ``adbguest`` ("adbguest.clipjar") or
+``stateset`` ("stateset.apps").
 
 `adbwire` must import nothing from uiprobe at all, whatever the layers say.
 `adbguest` must import nothing from uiprobe either, and nothing but `adbwire`
 and the standard library.
+`stateset` may import `adbwire`, `adbguest`, the standard library and the base
+and read layers of uiprobe (the read modules, and `errors`, the one base module
+of uiprobe that is not a re-export); it must import no send module of uiprobe
+(`device.input`, `device.gestures`, `device.keys`, `device.text`,
+`device.clipboard`, `device.sendstate`) and nothing above.
 
 `_ReadDevice` is built from the pin and the read mixins only, and `Device` is
 `_ReadDevice` plus the send mixins.
@@ -32,29 +39,31 @@ import typing
 from importlib.util import resolve_name
 from pathlib import Path
 
+import pytest
+
 import adbguest
 import adbwire
+import stateset
 import uiprobe
 from adbwire.pin import _PinMixin
+from stateset.apps import _AppsMixin
+from stateset.vibrate import _VibrateMixin
 from uiprobe.device import Device
-from uiprobe.device.apps import _AppsMixin
 from uiprobe.device.clipboard import _ClipboardMixin
 from uiprobe.device.foreground import _ForegroundMixin
 from uiprobe.device.input import _InputMixin
 from uiprobe.device.readdevice import _ReadDevice
 from uiprobe.device.reads import _ReadsMixin
 from uiprobe.device.screen import _ScreenMixin
-from uiprobe.device.vibrate import _VibrateMixin
-
-if typing.TYPE_CHECKING:
-    import pytest
 
 SOURCE_DIR = Path(uiprobe.__file__).parent
 ADBWIRE_DIR = Path(adbwire.__file__).parent
 ADBGUEST_DIR = Path(adbguest.__file__).parent
+STATESET_DIR = Path(stateset.__file__).parent
 SRC_DIR = SOURCE_DIR.parent
 
 ORDER = ("base", "read", "send", "above")
+PACKAGES = frozenset({"adbwire", "adbguest", "stateset"})
 
 ADBWIRE = (
     "adbwire",  # the package itself
@@ -97,18 +106,26 @@ ADBGUEST = (
     "adbguest",  # the package itself
     "adbguest.clipjar",
 )
+STATESET = (
+    "stateset",  # the package itself
+    "stateset.apps",
+    "stateset.launch",
+    "stateset.state",
+    "stateset.vibrate",
+)
 SEND = (
     *ADBGUEST,
+    *STATESET,
     "clipjar",  # re-exports adbguest.clipjar
-    "device.apps",
+    "device.apps",  # re-exports stateset.apps
     "device.clipboard",
     "device.gestures",
     "device.input",
     "device.keys",
-    "device.launch",
+    "device.launch",  # re-exports stateset.launch
     "device.sendstate",
     "device.text",
-    "device.vibrate",
+    "device.vibrate",  # re-exports stateset.vibrate
 )
 ABOVE = (
     "",  # the package itself
@@ -225,7 +242,7 @@ def module_name(path: Path) -> str:
 
     Below uiprobe ("device.pin", "" for the package), or starting with
     ``adbwire`` ("adbwire.pin", "adbwire" for the package) or ``adbguest``
-    ("adbguest.clipjar").
+    ("adbguest.clipjar"), or ``stateset`` ("stateset.apps").
     """
     parts = list(path.relative_to(SRC_DIR).with_suffix("").parts)
     if parts[-1] == "__init__":
@@ -236,8 +253,8 @@ def module_name(path: Path) -> str:
 
 
 def is_package_module(name: str) -> bool:
-    """Return True when `name` is, or is under, adbwire or adbguest."""
-    return name.split(".")[0] in {"adbwire", "adbguest"}
+    """Return True when `name` is, or is under, adbwire, adbguest or stateset."""
+    return name.split(".")[0] in PACKAGES
 
 
 def full_name(name: str) -> str:
@@ -277,7 +294,7 @@ def imported_modules(source: str, name: str, *, package: bool) -> set[str]:
     """Return every module of `LAYERS` that `source` (module `name`) imports.
 
     Names come back as in `LAYERS`: below uiprobe ("device.pin"), or starting
-    with ``adbwire`` or ``adbguest``.
+    with ``adbwire``, ``adbguest`` or ``stateset``.
     """
     found: set[str] = set()
     for target in imported_names(source, name, package=package):
@@ -325,6 +342,7 @@ def sources() -> list[Path]:
             *SOURCE_DIR.rglob("*.py"),
             *ADBWIRE_DIR.rglob("*.py"),
             *ADBGUEST_DIR.rglob("*.py"),
+            *STATESET_DIR.rglob("*.py"),
         ]
     )
 
@@ -387,6 +405,114 @@ def test_adbguest_imports_only_adbwire_and_the_standard_library() -> None:
         if found:
             bad[name] = found
     assert bad == {}
+
+
+# The layers of uiprobe that stateset may import from.
+STATESET_UIPROBE_LAYERS = ("base", "read")
+
+
+def stateset_problems(source: str, name: str, *, package: bool) -> list[str]:
+    """Return the imports of `source` (module `name`) that stateset forbids.
+
+    Allowed: the standard library, `adbwire`, `adbguest`, `stateset` itself and
+    the modules of uiprobe in the base and read layers. Everything else is
+    named, a send or above module of uiprobe (the package `uiprobe` itself
+    and `uiprobe.device` included, which are above) and any other package.
+    """
+    bad = []
+    for target in sorted(imported_names(source, name, package=package)):
+        top = target.split(".")[0]
+        if top in sys.stdlib_module_names or top in PACKAGES:
+            continue
+        if top == "uiprobe":
+            layer = layer_of(target.removeprefix("uiprobe.") if "." in target else "")
+            if layer in STATESET_UIPROBE_LAYERS:
+                continue
+            bad.append(f"{target} ({layer})")
+        else:
+            bad.append(target)
+    return bad
+
+
+def test_stateset_imports_only_what_the_rule_allows() -> None:
+    bad = {}
+    for path in sorted(STATESET_DIR.rglob("*.py")):
+        name = module_name(path)
+        found = stateset_problems(
+            path.read_text(encoding="utf-8"), name, package=path.name == "__init__.py"
+        )
+        if found:
+            bad[name] = found
+    assert bad == {}
+
+
+def test_the_stateset_checker_catches_each_forbidden_import() -> None:
+    for source in (
+        "from uiprobe.device.input import _InputMixin",
+        "import uiprobe.device.keys",
+        "from uiprobe.device import gestures",
+        "from uiprobe.device.text import x",
+        "from uiprobe.device.clipboard import PasteResult",
+        "from uiprobe.device.sendstate import _SendState",
+        "from uiprobe.device import Device",
+        "import uiprobe",
+        "from uiprobe import crawl_run",
+        "from uiprobe.crawl import Policy",
+        "from uiprobe.cli import main",
+        "def f():\n    from uiprobe.device.input import x",
+        "import requests",
+    ):
+        assert stateset_problems(source, "stateset.apps", package=False), source
+    for source in (
+        "from adbwire.pin import _PinMixin",
+        "from adbguest.clipjar import DEVICE_JAR",
+        "from uiprobe.device.screen import HOME_COMMAND",
+        "from uiprobe.device.readstate import _ReadState",
+        "from uiprobe.errors import LaunchFailedError",
+        "import uiprobe.device.screen",
+        "from stateset.state import _StateSetState",
+        "from . import state",
+        "import re",
+    ):
+        assert not stateset_problems(source, "stateset.apps", package=False), source
+
+
+def test_stateset_modules_import_with_the_send_and_above_modules_blocked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # uiprobe itself cannot be blocked: importing any module of it runs the
+    # package, which imports `Device` and so every send module. So load stateset
+    # afresh while every send and above module of uiprobe (but the package and
+    # `uiprobe.device`, parents of the read modules) is blocked; the read
+    # modules and the already loaded `adbwire` and `adbguest` stay.
+    blocked = [
+        full_name(n)
+        for n, layer in LAYERS.items()
+        if layer in {"send", "above"} and n not in {"", "device"}
+        if not is_package_module(n)
+    ]
+    for name in [n for n in sys.modules if n.split(".")[0] == "stateset"]:
+        monkeypatch.delitem(sys.modules, name)
+    for name in blocked:
+        monkeypatch.setitem(sys.modules, name, None)
+    for name in sorted(n for n in LAYERS if n.startswith("stateset")):
+        importlib.import_module(name)
+
+
+@pytest.mark.parametrize("name", sorted(n for n in LAYERS if n.startswith("stateset")))
+def test_each_stateset_module_can_be_imported_first(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # uiprobe imports stateset and stateset imports uiprobe's read modules, so
+    # the module that comes first in a process decides whether the two packages
+    # wait for each other half-loaded. Unload both (the originals come back
+    # when the test ends), then import `name` first.
+    for loaded in [
+        n for n in sys.modules if n.split(".")[0] in {"uiprobe", "stateset"}
+    ]:
+        monkeypatch.delitem(sys.modules, loaded)
+    importlib.import_module(name)
+    assert "uiprobe.device" in sys.modules
 
 
 def test_the_checker_finds_each_kind_of_uiprobe_import() -> None:

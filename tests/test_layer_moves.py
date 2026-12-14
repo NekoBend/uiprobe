@@ -18,10 +18,10 @@ from importlib.util import resolve_name
 from pathlib import Path
 
 import adbwire
+import stateset.apps
+import stateset.launch
 import uiprobe.also_target
 import uiprobe.crawl_preview
-import uiprobe.device.apps
-import uiprobe.device.launch
 import uiprobe.device.pin
 import uiprobe.device.screen
 import uiprobe.packagename
@@ -29,6 +29,7 @@ import uiprobe.packagename
 PACKAGE_DIR = Path(uiprobe.__file__).parent
 DEVICE_DIR = PACKAGE_DIR / "device"
 ADBWIRE_DIR = Path(adbwire.__file__).parent
+STATESET_DIR = Path(stateset.__file__).parent
 SEND_NAMES = {
     "tap",
     "_wheel_scroll",
@@ -63,6 +64,9 @@ SCREEN_SEND_MODULES = SEND_MODULES | {
     "uiprobe.device.input",
     "uiprobe.device.vibrate",
     "uiprobe.device.text",
+    "stateset.apps",
+    "stateset.launch",
+    "stateset.vibrate",
 }
 SCREEN_METHODS = {
     "screenshot",
@@ -197,12 +201,12 @@ def class_declared(path: Path, class_name: str) -> set[str]:
 
 def test_script_start_is_assigned_in_pin_only() -> None:
     assert "_SCRIPT_START" in module_assigns(ADBWIRE_DIR / "pin.py")
-    assert "_SCRIPT_START" not in module_assigns(DEVICE_DIR / "vibrate.py")
+    assert "_SCRIPT_START" not in module_assigns(STATESET_DIR / "vibrate.py")
 
 
 def test_home_command_is_assigned_in_screen_only() -> None:
     assert "HOME_COMMAND" in module_assigns(DEVICE_DIR / "screen.py")
-    assert "HOME_COMMAND" not in module_assigns(DEVICE_DIR / "apps.py")
+    assert "HOME_COMMAND" not in module_assigns(STATESET_DIR / "apps.py")
     assert "HOME_COMMAND" not in module_assigns(PACKAGE_DIR / "also_target.py")
 
 
@@ -221,7 +225,7 @@ def test_send_declarations_are_in_sendstate_only() -> None:
 
 
 def test_screen_reads_are_defined_in_screen_only() -> None:
-    screen, apps = DEVICE_DIR / "screen.py", DEVICE_DIR / "apps.py"
+    screen, apps = DEVICE_DIR / "screen.py", STATESET_DIR / "apps.py"
     assert class_declared(screen, "_ScreenMixin") == SCREEN_METHODS
     assert not SCREEN_METHODS & class_declared(apps, "_AppsMixin")
     assert module_defs(screen) >= SCREEN_FUNCTIONS
@@ -238,7 +242,7 @@ def test_screen_imports_no_send_module() -> None:
 def test_device_uses_the_screen_mixin_methods() -> None:
     mixin, apps_mixin = (
         uiprobe.device.screen._ScreenMixin,
-        vars(uiprobe.device.apps._AppsMixin),
+        vars(stateset.apps._AppsMixin),
     )
     for name in SCREEN_METHODS:
         assert getattr(uiprobe.device.Device, name) is getattr(mixin, name), name
@@ -247,16 +251,16 @@ def test_device_uses_the_screen_mixin_methods() -> None:
 
 def test_apps_re_exports_the_screen_names() -> None:
     for name in APPS_RE_EXPORTS:
-        assert getattr(uiprobe.device.apps, name) is getattr(
-            uiprobe.device.screen, name
-        ), name
+        assert getattr(stateset.apps, name) is getattr(uiprobe.device.screen, name), (
+            name
+        )
 
 
 def test_launch_re_exports_the_launcher_parsers() -> None:
     for name in LAUNCH_RE_EXPORTS:
-        assert getattr(uiprobe.device.launch, name) is getattr(
-            uiprobe.device.screen, name
-        ), name
+        assert getattr(stateset.launch, name) is getattr(uiprobe.device.screen, name), (
+            name
+        )
 
 
 def test_launcher_parsers_are_defined_in_screen_only() -> None:

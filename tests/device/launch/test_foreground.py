@@ -6,6 +6,7 @@ import re
 
 import pytest
 
+from stateset import apps as device_apps
 from tests.device.launch.helpers import (
     RESOLVE,
     SHOP,
@@ -13,7 +14,6 @@ from tests.device.launch.helpers import (
     sent,
 )
 from tests.fake_adb_server import Stall
-from uiprobe.device import apps as device_apps
 from uiprobe.errors import LaunchFailedError
 
 # --- the start's wait ---

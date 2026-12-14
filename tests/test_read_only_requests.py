@@ -19,7 +19,7 @@ import uiprobe
 from adbwire.pin import _CHANGING_COMMANDS, _PinMixin
 
 SOURCE_DIR = Path(uiprobe.__file__).parent
-SRC = SOURCE_DIR.parent  # src/uiprobe and src/adbwire
+SRC = SOURCE_DIR.parent  # src/uiprobe, src/adbwire and src/stateset
 
 # The only marks that are not literal: the pin hands its own flags on.
 FORWARDING = {
@@ -62,7 +62,11 @@ def _marked(call: ast.Call) -> bool:
 def read_only_sites() -> dict[tuple[str, str], int]:
     found: dict[tuple[str, str], int] = {}
     for path in sorted(
-        [*SRC.joinpath("uiprobe").rglob("*.py"), *SRC.joinpath("adbwire").rglob("*.py")]
+        [
+            *SRC.joinpath("uiprobe").rglob("*.py"),
+            *SRC.joinpath("adbwire").rglob("*.py"),
+            *SRC.joinpath("stateset").rglob("*.py"),
+        ]
     ):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for function in ast.walk(tree):
@@ -87,7 +91,11 @@ def test_every_read_only_request_is_listed() -> None:
 def test_no_mark_is_computed_except_the_pins_own_forwarding() -> None:
     computed = set()
     for path in sorted(
-        [*SRC.joinpath("uiprobe").rglob("*.py"), *SRC.joinpath("adbwire").rglob("*.py")]
+        [
+            *SRC.joinpath("uiprobe").rglob("*.py"),
+            *SRC.joinpath("adbwire").rglob("*.py"),
+            *SRC.joinpath("stateset").rglob("*.py"),
+        ]
     ):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for function in ast.walk(tree):

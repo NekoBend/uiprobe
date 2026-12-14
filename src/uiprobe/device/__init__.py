@@ -19,6 +19,47 @@ from typing import (  # noqa: F401
     NamedTuple,
 )
 
+from stateset.apps import (  # noqa: F401
+    DEFAULT_LAUNCH_TIMEOUT,
+    LAUNCH_POLL_INTERVAL,
+    LAUNCHER_CATEGORY,
+    MAIN_ACTION,
+    SCREENSHOT_TIMEOUT,
+    START_MIN_WAIT,
+    _AppsMixin,
+)
+from stateset.launch import (  # noqa: F401
+    _CLASS_NAME,
+    _CONTROL,
+    _FOREGROUND_LIMIT,
+    _MAX_CLASS_NAME,
+    _RESOLVE_INFO,
+    _START_ACTIVITY,
+    _START_DONE,
+    _START_ECHO,
+    _START_INFO,
+    _START_OK,
+    _START_WARNINGS,
+    MAX_LAUNCH_TIMEOUT,
+    SYSTEM_PACKAGE,
+    _check_launch_timeout,
+    _home_package,
+    _is_component,
+    _launcher_component,
+    _shown_foreground,
+    _spellings,
+    _start_failure,
+    _start_line_kind,
+    _start_report_failure,
+    _StartFailure,
+)
+from stateset.vibrate import (
+    DEFAULT_VIBRATE_MS,
+    MAX_VIBRATE_MS,
+    MIN_VIBRATE_API,
+    VibrateResult,
+    _VibrateMixin,
+)
 from uiprobe.adb import (  # noqa: F401
     AdbClient,
     DeviceInfo,
@@ -27,15 +68,6 @@ from uiprobe.adb import (  # noqa: F401
     quote_args,
     resolve_server_address,
     start_blocked_by_environment,
-)
-from uiprobe.device.apps import (  # noqa: F401
-    DEFAULT_LAUNCH_TIMEOUT,
-    LAUNCH_POLL_INTERVAL,
-    LAUNCHER_CATEGORY,
-    MAIN_ACTION,
-    SCREENSHOT_TIMEOUT,
-    START_MIN_WAIT,
-    _AppsMixin,
 )
 from uiprobe.device.clipboard import (  # noqa: F401
     CLEANUP_CLEAR_TIMEOUT,
@@ -154,31 +186,6 @@ from uiprobe.device.keys import (  # noqa: F401
     _key_code,
     _refuse_device_wide,
 )
-from uiprobe.device.launch import (  # noqa: F401
-    _CLASS_NAME,
-    _CONTROL,
-    _FOREGROUND_LIMIT,
-    _MAX_CLASS_NAME,
-    _RESOLVE_INFO,
-    _START_ACTIVITY,
-    _START_DONE,
-    _START_ECHO,
-    _START_INFO,
-    _START_OK,
-    _START_WARNINGS,
-    MAX_LAUNCH_TIMEOUT,
-    SYSTEM_PACKAGE,
-    _check_launch_timeout,
-    _home_package,
-    _is_component,
-    _launcher_component,
-    _shown_foreground,
-    _spellings,
-    _start_failure,
-    _start_line_kind,
-    _start_report_failure,
-    _StartFailure,
-)
 from uiprobe.device.parse import (  # noqa: F401
     _CURRENT_SIZE,
     _DISPLAY_ZERO_LINE,
@@ -243,13 +250,6 @@ from uiprobe.device.text import (  # noqa: F401
     _single_quoted,
     _text_pieces,
     _typing_stopped,
-)
-from uiprobe.device.vibrate import (
-    DEFAULT_VIBRATE_MS,
-    MAX_VIBRATE_MS,
-    MIN_VIBRATE_API,
-    VibrateResult,
-    _VibrateMixin,
 )
 from uiprobe.errors import (  # noqa: F401
     AdbError,

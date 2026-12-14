@@ -148,6 +148,7 @@ from uiprobe.cli.parser import (
     _add_type_parser,
     _bounded_int,
     _build_parser,
+    _build_stateset_parser,
     _GuidedUsageError,
     _Parser,
     _press_only,
@@ -232,7 +233,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
 
-__all__ = ["main", "run"]
+__all__ = ["main", "run", "stateset_main"]
 
 
 _HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
@@ -318,8 +319,10 @@ def _device_option_after_type(words: Sequence[str]) -> bool:
     return False
 
 
-def _parse(argv: Sequence[str]) -> argparse.Namespace:
-    """Read the command line.
+def _parse(
+    argv: Sequence[str], build: Callable[[], _Parser] = _build_parser
+) -> argparse.Namespace:
+    """Read the command line with the parser that `build` returns.
 
     When the command is ``type``, a device option after it is refused before
     anything else, and an argparse error is replaced by a message that shows
@@ -329,14 +332,15 @@ def _parse(argv: Sequence[str]) -> argparse.Namespace:
     device.
     """
     where = _command_index(argv)
-    is_type = where is not None and argv[where] == "type"
+    # The stateset program has neither command, so its words are never read so.
+    is_type = build is _build_parser and where is not None and argv[where] == "type"
     # Any argv naming diagnose: an unknown option before it (--ser SERIAL)
     # can make argparse take its value for the command and quote it.
-    is_diagnose = not is_type and "diagnose" in argv
+    is_diagnose = build is _build_parser and not is_type and "diagnose" in argv
     if is_type and where is not None and _device_option_after_type(argv[where + 1 :]):
         raise _UsageError(_DEVICE_OPTION_AFTER_TYPE)
     try:
-        args = _build_parser().parse_args(argv)
+        args = build().parse_args(argv)
     except _UsageError:
         if not (is_type or is_diagnose):
             raise
@@ -399,9 +403,14 @@ def _failure_code(exc: BaseException, *, as_json: bool) -> int:
 
 def run(argv: Sequence[str]) -> int:
     """Run the command line `argv` (without the program name); return the exit code."""
+    return _run(argv, _build_parser)
+
+
+def _run(argv: Sequence[str], build: Callable[[], _Parser]) -> int:
+    """Run `argv` with the parser that `build` returns (see `run`)."""
     as_json = _json_requested(argv)
     try:
-        args = _parse(argv)
+        args = _parse(argv, build)
         return _HANDLERS[args.command](args)
     except SystemExit as exc:
         # argparse exits for --help and --version; it never exits for an error
@@ -482,10 +491,23 @@ def _flush_streams(code: int) -> int:
 
 def main() -> None:
     """Console-script entry point."""
+    _main(_build_parser)
+
+
+def stateset_main() -> None:
+    """Console-script entry point of ``stateset``: ``launch`` and ``vibrate``.
+
+    It runs the parser and the handlers of ``uiprobe launch`` and ``uiprobe
+    vibrate``, so options, output, messages and exit codes are the same.
+    """
+    _main(_build_stateset_parser)
+
+
+def _main(build: Callable[[], _Parser]) -> None:
     argv = sys.argv[1:]
     try:
         _configure_streams(argv)
-        code = _flush_streams(run(argv))
+        code = _flush_streams(_run(argv, build))
     except KeyboardInterrupt:
         # Ctrl+C outside `run`: while the streams are set up or flushed.
         code = _interrupted(as_json=_json_requested(argv))

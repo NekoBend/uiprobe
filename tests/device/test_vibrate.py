@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from stateset.vibrate import _vibrate_script
 from tests.fake_adb_server import Fail
 from tests.fake_device import El, FakeAndroid, Screen, assert_no_resend_after_drop
 from uiprobe import cli
@@ -26,7 +27,6 @@ from uiprobe.device import (
     Device,
     VibrateResult,
 )
-from uiprobe.device.vibrate import _vibrate_script
 from uiprobe.errors import InputFailedError
 
 if TYPE_CHECKING:
