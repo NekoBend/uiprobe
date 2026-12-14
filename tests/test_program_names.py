@@ -18,6 +18,55 @@ import uiprobe.cli
 from uiprobe import _clishared
 
 
+def test_a_run_that_reports_while_another_is_active_prints_its_own_name(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # stateset starts first and uidrive second; stateset reports while
+    # uidrive is still in the middle of its run, then uidrive reports.
+    first_inside = threading.Event()
+    second_inside = threading.Event()
+    first_done = threading.Event()
+
+    def first(_args: object) -> int:
+        first_inside.set()
+        assert second_inside.wait(10)
+        msg = "from the first run"
+        raise ValueError(msg)
+
+    def second(_args: object) -> int:
+        second_inside.set()
+        assert first_done.wait(10)
+        msg = "from the second run"
+        raise ValueError(msg)
+
+    monkeypatch.setitem(stateset.cli._HANDLERS, "vibrate", first)
+    monkeypatch.setitem(uidrive.cli._HANDLERS, "key", second)
+    codes: dict[str, int] = {}
+
+    def run_first() -> None:
+        codes["stateset"] = stateset.cli.run(["vibrate"])
+
+    def run_second() -> None:
+        codes["uidrive"] = uidrive.cli.run(["key", "back"])
+
+    one = threading.Thread(target=run_first)
+    two = threading.Thread(target=run_second)
+    one.start()
+    try:
+        assert first_inside.wait(10)
+        two.start()
+        one.join(10)
+    finally:
+        first_done.set()
+        second_inside.set()
+        two.join(10)
+    assert codes == {"stateset": 2, "uidrive": 2}
+    assert capsys.readouterr().err.splitlines() == [
+        "stateset: error: from the first run",
+        "uidrive: error: from the second run",
+    ]
+
+
 def test_two_runs_that_overlap_each_print_their_own_name(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
