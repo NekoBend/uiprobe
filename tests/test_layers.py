@@ -199,6 +199,7 @@ CLI = (
     "cli",
     "cli.commands",
     "cli.diagnose",
+    "cli.name",
     "cli.parser",
 )
 STATESET_CLI = ("stateset.cli", "stateset.cli.commands", "stateset.cli.parser")
@@ -753,8 +754,9 @@ def test_the_diagnose_command_imports_no_crawl_module() -> None:
     assert crawl_modules(source, "cli.diagnose") == []
     reached = reached_modules(source, "cli.diagnose")
     assert "inputwindows" in reached
-    # It needs uiprobe's parser module only for the program's name.
-    assert not reached & {"cli", "cli.commands", "crawl_driver"}
+    # It takes only the program's name from the command line (`cli.name`).
+    assert not reached & {"cli", "cli.commands", "cli.parser", "crawl_driver"}
+    assert "cli.name" in reached
 
 
 def test_the_crawl_module_checker_follows_every_import() -> None:
@@ -1011,6 +1013,11 @@ def test_the_command_lines_import_with_the_other_command_lines_blocked(
         assert cli in blocked
         for module in blocked:
             monkeypatch.setitem(sys.modules, module, None)
+        # A loaded command line is also an attribute of its package
+        # (`from stateset import cli`): take that away too for the test.
+        loaded = sys.modules.get(tool)
+        if loaded is not None:
+            monkeypatch.delattr(loaded, "cli", raising=False)
     mine = [
         full_name(n)
         for n in LAYERS

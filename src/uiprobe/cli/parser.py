@@ -11,13 +11,11 @@ import argparse  # noqa: TC003 (a runtime import in the former cli.py)
 from typing import TYPE_CHECKING, Final
 
 from uiprobe._clishared import _add_common_options, _new_parser, _Parser
+from uiprobe.cli.name import PROGRAM
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-
-# The name of the program: the start of its usage, error and warning lines.
-PROGRAM: Final = "uiprobe"
 
 # The line under the commands in ``uiprobe --help``.
 MOVED_EPILOG: Final = (

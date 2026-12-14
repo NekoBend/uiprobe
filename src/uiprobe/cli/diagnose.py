@@ -17,7 +17,7 @@ from uiprobe._clishared import (
     _single_serial,
     _UsageError,
 )
-from uiprobe.cli.parser import PROGRAM
+from uiprobe.cli.name import PROGRAM
 from uiprobe.device import Device
 from uiprobe.errors import UiprobeError
 from uiprobe.inputwindows import _app_named, _app_window, _takes_named

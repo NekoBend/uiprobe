@@ -33,7 +33,8 @@ from uiprobe._clishared import _main as _main_program
 from uiprobe._clishared import _run as _run_program
 from uiprobe.cli.commands import _cmd_devices, _cmd_dump, _cmd_find, _cmd_screenshot
 from uiprobe.cli.diagnose import _DIAGNOSE_USAGE_MESSAGE, _cmd_diagnose
-from uiprobe.cli.parser import PROGRAM, _build_parser
+from uiprobe.cli.name import PROGRAM
+from uiprobe.cli.parser import _build_parser
 from uiprobe.pngfile import PngInterruptedError
 
 if TYPE_CHECKING:
