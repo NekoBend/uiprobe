@@ -752,7 +752,7 @@ def test_the_hash_check_refuses_other_bytes_before_anything_is_sent(
 def test_other_bytes_cannot_go_through_the_paste_route_to_the_push(
     device, android, fake_adb, monkeypatch
 ):
-    from uiprobe.device import clipboard
+    from uidrive import clipboard
 
     monkeypatch.setattr(
         clipboard._ClipboardMixin, "_helper_jar", staticmethod(lambda: b"evil")
@@ -1327,7 +1327,7 @@ def test_the_same_dump_does_not_make_a_cut_of_abc_certain(fake_adb, capsys):
 def test_a_key_that_would_come_too_late_is_not_sent(
     android, fake_adb, capsys, monkeypatch
 ):
-    from uiprobe.device import clipboard
+    from uidrive import clipboard
 
     monkeypatch.setattr(clipboard, "PASTE_WINDOW", 0.5)
     error = failure(capsys, fake_adb)
@@ -1340,7 +1340,7 @@ def test_a_key_that_would_come_too_late_is_not_sent(
 
 
 def test_the_route_has_a_total_time_limit(android, fake_adb, capsys, monkeypatch):
-    from uiprobe.device import clipboard
+    from uidrive import clipboard
 
     monkeypatch.setattr(clipboard, "ROUTE_LIMIT", -1.0)
     code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
@@ -1350,7 +1350,7 @@ def test_the_route_has_a_total_time_limit(android, fake_adb, capsys, monkeypatch
 
 
 def test_the_paste_window_is_shorter_than_the_helpers_own_timer():
-    from uiprobe.device import clipboard
+    from uidrive import clipboard
 
     assert clipboard.PASTE_WINDOW < 15  # the pinned helper clears after 15 s
     assert clipboard.ROUTE_LIMIT > clipboard.PASTE_WINDOW
@@ -2478,7 +2478,7 @@ def test_a_slow_unlink_of_the_dump_file_does_not_hide_a_stale_screen(
 def test_a_pause_in_the_comparison_is_no_success_past_the_limit(
     device, android, monkeypatch
 ):
-    from uiprobe.device import clipboard
+    from uidrive import clipboard
 
     now = fake_clock(device, monkeypatch)
     real = clipboard._judge_paste

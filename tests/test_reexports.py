@@ -4,16 +4,19 @@ Each of the seven modules below was a real module of uiprobe on main at
 9ee3361 and is now a thin module that re-exports from `adbwire`; `uiprobe.clipjar`
 was a real module on main at decef8e and now re-exports from `adbguest`; and
 `uiprobe.device.apps`, `launch` and `vibrate` were real modules on main at
-fb133c9 and now re-export from `stateset`. For
+fb133c9 and now re-export from `stateset`; and `uiprobe.device.input`,
+`gestures`, `keys`, `text`, `sendstate` and `clipboard` were real modules on
+main at 4158faf and now re-export from `uidrive`. For
 each one, `NAMES` is the exact set of its non-dunder module-level names then
 (generated from that commit and pasted in), and `ALL` is its `__all__` where it
 had one. Every name is the same object as in the new module.
 
 `uiprobe.device.clipboard` was split on main at f7ce013: putting text on the
 clipboard and clearing it moved to `stateset.clipboard`, and the paste route
-stayed. It keeps every name it had then (`NAMES`, generated the same way) plus
-the two it now imports to build on (`ADDED`); the names that moved (`MOVED`),
-and every other name that both modules hold, are the same objects in both.
+stayed (it moved to `uidrive.clipboard` after that). Its `NAMES` are the names
+it had on main at 4158faf, the two it imports to build on (`ADDED`) included;
+the names that moved to stateset (`MOVED`), and every other name that both
+modules hold, are the same objects in both.
 """
 
 from __future__ import annotations
@@ -36,14 +39,20 @@ NEW_PATHS = {
     "uiprobe.device.apps": "stateset.apps",
     "uiprobe.device.launch": "stateset.launch",
     "uiprobe.device.vibrate": "stateset.vibrate",
+    "uiprobe.device.clipboard": "uidrive.clipboard",
+    "uiprobe.device.gestures": "uidrive.gestures",
+    "uiprobe.device.input": "uidrive.input",
+    "uiprobe.device.keys": "uidrive.keys",
+    "uiprobe.device.sendstate": "uidrive.sendstate",
+    "uiprobe.device.text": "uidrive.text",
 }
 
-# A name that the old module imported from a module that did not move: it is
-# still that object, taken from there (`_SendState` is a send-layer class of
-# uiprobe, which stateset must not import).
+# A name that the old module imported from a module that is not its new home:
+# it is still that object, taken from there (`_SendState` is a send-layer class
+# of the input side, which stateset must not import).
 OTHER_HOMES = {
-    "uiprobe.device.apps": {"_SendState": "uiprobe.device.sendstate"},
-    "uiprobe.device.vibrate": {"_SendState": "uiprobe.device.sendstate"},
+    "uiprobe.device.apps": {"_SendState": "uidrive.sendstate"},
+    "uiprobe.device.vibrate": {"_SendState": "uidrive.sendstate"},
 }
 
 NAMES = {
@@ -398,6 +407,49 @@ NAMES = {
         "annotations",
         "re",
     ],
+    "uiprobe.device.vibrate": [
+        "DEFAULT_VIBRATE_MS",
+        "EXIT_MARKER",
+        "Final",
+        "InputFailedError",
+        "MAX_VIBRATE_MS",
+        "MIN_VIBRATE_API",
+        "NamedTuple",
+        "VibrateResult",
+        "_API_LINE",
+        "_API_MARKER",
+        "_BACKGROUND_API",
+        "_CAPPED_API",
+        "_CAPPED_MAX_MS",
+        "_DESCRIPTION",
+        "_FORM_PATTERNS",
+        "_MAX_SHELL_STATUS",
+        "_OUTPUT_LIMIT",
+        "_OVER_LIMIT_LINE",
+        "_REPLY_LIMIT",
+        "_SCRIPT_START",
+        "_SHELL_PACKAGE",
+        "_SHELL_STATUS",
+        "_SendState",
+        "_UNKNOWN_LINE",
+        "_UNSUPPORTED_LINE",
+        "_UNSUPPORTED_PATTERN",
+        "_VIBRATE_MESSAGES",
+        "_VIBRATE_SLACK",
+        "_VIBRATOR_MANAGER_API",
+        "_VibrateMixin",
+        "_check_vibrate_ms",
+        "_failure",
+        "_reply",
+        "_shell_status",
+        "_unexpected",
+        "_vibrate_command",
+        "_vibrate_script",
+        "_vibrated",
+        "annotations",
+        "quote_args",
+        "re",
+    ],
     "uiprobe.device.clipboard": [
         "AdbError",
         "AdbServerUnavailableError",
@@ -439,7 +491,9 @@ NAMES = {
         "UiprobeError",
         "_CLEAR_BYTE",
         "_CONTENT_FLAGS",
+        "_ClipState",
         "_ClipboardMixin",
+        "_ClipboardSetMixin",
         "_Dispatch",
         "_EXIT_SUFFIX",
         "_FIXED_MESSAGES",
@@ -497,48 +551,132 @@ NAMES = {
         "shlex",
         "unicodedata",
     ],
-    "uiprobe.device.vibrate": [
-        "DEFAULT_VIBRATE_MS",
-        "EXIT_MARKER",
+    "uiprobe.device.gestures": [
+        "Bounds",
+        "DEFAULT_PRESS_MS",
+        "DEFAULT_SWIPE_MS",
+        "DisplaySizeUnknownError",
+        "Element",
         "Final",
+        "LONG_PRESS_MS",
+        "MAX_PRESS_MS",
+        "MAX_WHEEL_AMOUNT",
+        "SCROLL_EDGE_PERCENT",
+        "SCROLL_INSET_PERCENT",
+        "Screen",
+        "_DIRECTIONS",
+        "_MAX_COORDINATE",
+        "_MAX_SWIPE_MS",
+        "_SWIPE_SLACK",
+        "_check_coordinate",
+        "_check_direction",
+        "_check_duration",
+        "_check_press_ms",
+        "_press_point",
+        "_scroll_area",
+        "_scroll_points",
+        "_scroll_rectangle",
+        "annotations",
+    ],
+    "uiprobe.device.input": [
+        "AdbError",
+        "Bounds",
+        "DEFAULT_PRESS_MS",
+        "DEFAULT_SWIPE_MS",
+        "DisplaySizeUnknownError",
+        "Element",
         "InputFailedError",
-        "MAX_VIBRATE_MS",
-        "MIN_VIBRATE_API",
-        "NamedTuple",
-        "VibrateResult",
-        "_API_LINE",
-        "_API_MARKER",
-        "_BACKGROUND_API",
-        "_CAPPED_API",
-        "_CAPPED_MAX_MS",
-        "_DESCRIPTION",
-        "_FORM_PATTERNS",
-        "_MAX_SHELL_STATUS",
-        "_OUTPUT_LIMIT",
-        "_OVER_LIMIT_LINE",
-        "_REPLY_LIMIT",
-        "_SCRIPT_START",
-        "_SHELL_PACKAGE",
-        "_SHELL_STATUS",
+        "LONG_PRESS_MS",
+        "MAX_WHEEL_AMOUNT",
+        "PIN_NOT_PROVEN",
+        "RefusedKeys",
+        "UiprobeError",
+        "_AXIS_IN_BRACKET",
+        "_AXIS_NAMES",
+        "_AXIS_OPTIONS_LINE",
+        "_BRACKET",
+        "_DEFAULT_SOURCES",
+        "_EXIT_SUFFIX",
+        "_InputMixin",
+        "_NEGATIVE",
+        "_PLACEHOLDER",
+        "_POINTER_SOURCES",
+        "_SCROLL_LINE",
+        "_SOURCE_WORDS",
+        "_SWIPE_SLACK",
         "_SendState",
-        "_UNKNOWN_LINE",
-        "_UNSUPPORTED_LINE",
-        "_UNSUPPORTED_PATTERN",
-        "_VIBRATE_MESSAGES",
-        "_VIBRATE_SLACK",
-        "_VIBRATOR_MANAGER_API",
-        "_VibrateMixin",
-        "_check_vibrate_ms",
-        "_failure",
-        "_reply",
-        "_shell_status",
-        "_unexpected",
-        "_vibrate_command",
-        "_vibrate_script",
-        "_vibrated",
+        "_block_supports_vscroll",
+        "_bracket_axes",
+        "_check_direction",
+        "_check_duration",
+        "_check_press_ms",
+        "_dispatch",
+        "_input_failure",
+        "_key_code",
+        "_line_sources",
+        "_lines",
+        "_lists_wheel",
+        "_parse_display_size",
+        "_piece_failure",
+        "_press_point",
+        "_scroll_area",
+        "_scroll_blocks",
+        "_scroll_points",
+        "_single_quoted",
+        "_text_pieces",
+        "_typing_stopped",
         "annotations",
         "quote_args",
         "re",
+    ],
+    "uiprobe.device.keys": [
+        "DEVICE_WIDE_KEYS",
+        "DEVICE_WIDE_KEY_PREFIXES",
+        "FIXED_DEVICE_KEYS",
+        "Final",
+        "KEY_ALIASES",
+        "RefusedKeys",
+        "_KEYCODE_DIGITS",
+        "_KEYCODE_NAME",
+        "_KEY_CODES",
+        "_NUMBER",
+        "_exact_key_name",
+        "_key_code",
+        "_refuse_device_wide",
+        "annotations",
+        "re",
+    ],
+    "uiprobe.device.sendstate": [
+        "TYPE_CHECKING",
+        "_ReadState",
+        "_SendState",
+        "annotations",
+    ],
+    "uiprobe.device.text": [
+        "AdbServerUnavailableError",
+        "CLIPBOARD_TEXT_LIMIT",
+        "DeviceNotFoundError",
+        "DeviceOfflineError",
+        "DeviceUnauthorizedError",
+        "Final",
+        "InputFailedError",
+        "PIN_NOT_PROVEN",
+        "TYPE_PIECE_SIZE",
+        "TextNotTypedError",
+        "UiprobeError",
+        "_DIRECTION_CONTROLS",
+        "_TYPING_STOPPED_BECAUSE",
+        "_check_clipboard_text",
+        "_check_text",
+        "_clipboard_text",
+        "_input_failure",
+        "_piece_failure",
+        "_plain_text",
+        "_single_quoted",
+        "_text_pieces",
+        "_typing_stopped",
+        "annotations",
+        "unicodedata",
     ],
 }
 
@@ -646,9 +784,10 @@ def test_the_split_module_shares_its_moved_names_with_the_new_one(old: str) -> N
         assert getattr(module, name) is getattr(new, name), name
 
 
-def test_the_whole_and_the_split_moves_are_told_apart() -> None:
-    assert set(NAMES) == set(NEW_PATHS) | set(SPLIT)
-    assert not set(NEW_PATHS) & set(SPLIT)
+def test_every_old_path_has_a_new_home_and_the_split_one_has_two() -> None:
+    assert set(NAMES) == set(NEW_PATHS)
+    assert set(SPLIT) == {"uiprobe.device.clipboard"}
+    assert set(SPLIT) <= set(NEW_PATHS)
 
 
 @pytest.mark.parametrize("old", sorted(ALL))
@@ -665,12 +804,22 @@ def test_the_moved_modules_are_attributes_of_the_device_package_after_import(
     # imported yet) every module of `uiprobe.device` is an attribute of it,
     # the three re-exporting ones included. Unload the four packages first;
     # monkeypatch puts the loaded modules back when the test ends.
-    mine = {"uiprobe", "stateset", "adbwire", "adbguest"}
+    mine = {"uiprobe", "stateset", "uidrive", "adbwire", "adbguest"}
     for name in [n for n in sys.modules if n.split(".")[0] in mine]:
         monkeypatch.delitem(sys.modules, name)
     uiprobe = importlib.import_module("uiprobe")
     device = uiprobe.device
-    for name in ("apps", "launch", "vibrate"):
+    for name in (
+        "apps",
+        "clipboard",
+        "gestures",
+        "input",
+        "keys",
+        "launch",
+        "sendstate",
+        "text",
+        "vibrate",
+    ):
         assert getattr(device, name) is sys.modules[f"uiprobe.device.{name}"], name
     folder = Path(device.__file__).parent
     for path in sorted(folder.glob("*.py")):

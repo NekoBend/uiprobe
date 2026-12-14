@@ -1,7 +1,7 @@
 """The layers of uiprobe and the direction of their imports.
 
-Every module under src/uiprobe, src/adbwire, src/adbguest and src/stateset has
-a layer in `LAYERS`: base
+Every module under src/uiprobe, src/adbwire, src/adbguest, src/stateset and
+src/uidrive has a layer in `LAYERS`: base
 (the adb transport and the pin, which is the whole `adbwire` package; the
 modules of uiprobe in this layer only re-export from it, apart from
 `errors`), read (reads the device and the screen), send (changes the device)
@@ -9,13 +9,14 @@ or above (the crawl, the CLI and the rest). `adbguest` (the helpers that uiprobe
 places on a device) is in the send layer: above `adbwire`, and the send layer
 of uiprobe may import it. `stateset` (the app start and stop, the vibration,
 and putting text on the device clipboard and clearing it) is a package of its
-own in the send layer too. A module may import only modules
+own in the send layer too, and so is `uidrive` (taps, swipes, keys, typed text
+and the paste key of the paste route). A module may import only modules
 of its own layer or of a layer before it in that order. Every import counts:
 at run time, inside a function, and for type checking only; relative imports
 are resolved first. A module missing from the table fails, so a new module has
 to pick a layer. Names in `LAYERS` are below uiprobe ("device.pin"), or start
 with ``adbwire`` ("adbwire.pin"), ``adbguest`` ("adbguest.clipjar") or
-``stateset`` ("stateset.apps").
+``stateset`` ("stateset.apps") or ``uidrive`` ("uidrive.input").
 
 `adbwire` must import nothing from uiprobe at all, whatever the layers say.
 `adbguest` must import nothing from uiprobe either, and nothing but `adbwire`
@@ -24,12 +25,16 @@ and the standard library.
 and read layers of uiprobe (the read modules, and `errors`, the one base module
 of uiprobe that is not a re-export); it must import no send module of uiprobe
 (`device.input`, `device.gestures`, `device.keys`, `device.text`,
-`device.clipboard`, `device.sendstate`) and nothing above.
+`device.clipboard`, `device.sendstate`) and nothing above; it must not import
+`uidrive` either.
+`uidrive` may import `adbwire`, `adbguest`, `stateset`, the standard library and
+the base and read layers of uiprobe, and it must import no send module of
+uiprobe (the old paths of its own modules included) and nothing above.
 
 `_ReadDevice` is built from the pin and the read mixins only, and `Device` is
 `_ReadDevice` plus the send mixins. The paste route is split between the two
 sides: stateset's clipboard mixin holds the helper (its push, its run, the
-text on the clipboard, the clear and the clean-up), and uiprobe's clipboard
+text on the clipboard, the clear and the clean-up), and uidrive's clipboard
 mixin (the input side) is built on it and holds the checks of the field, the
 paste key and the check of the result.
 """
@@ -49,28 +54,33 @@ import pytest
 import adbguest
 import adbwire
 import stateset
+import uidrive
 import uiprobe
 from adbwire.pin import _PinMixin
 from stateset.apps import _AppsMixin
 from stateset.clipboard import _ClipboardSetMixin
 from stateset.vibrate import _VibrateMixin
+from uidrive.clipboard import _ClipboardMixin
+from uidrive.input import _InputMixin
+from uidrive.sendstate import _SendState
 from uiprobe.device import Device
-from uiprobe.device.clipboard import _ClipboardMixin
 from uiprobe.device.foreground import _ForegroundMixin
-from uiprobe.device.input import _InputMixin
 from uiprobe.device.readdevice import _ReadDevice
 from uiprobe.device.reads import _ReadsMixin
 from uiprobe.device.screen import _ScreenMixin
-from uiprobe.device.sendstate import _SendState
 
 SOURCE_DIR = Path(uiprobe.__file__).parent
 ADBWIRE_DIR = Path(adbwire.__file__).parent
 ADBGUEST_DIR = Path(adbguest.__file__).parent
 STATESET_DIR = Path(stateset.__file__).parent
+UIDRIVE_DIR = Path(uidrive.__file__).parent
 SRC_DIR = SOURCE_DIR.parent
 
 ORDER = ("base", "read", "send", "above")
-PACKAGES = frozenset({"adbwire", "adbguest", "stateset"})
+PACKAGES = frozenset({"adbwire", "adbguest", "stateset", "uidrive"})
+# Every top-level package of the wheel: a cold import unloads all of them, so
+# that no module of one keeps an object of another from before.
+EVERY_PACKAGE = PACKAGES | {"uiprobe"}
 
 ADBWIRE = (
     "adbwire",  # the package itself
@@ -121,18 +131,28 @@ STATESET = (
     "stateset.state",
     "stateset.vibrate",
 )
+UIDRIVE = (
+    "uidrive",  # the package itself
+    "uidrive.clipboard",
+    "uidrive.gestures",
+    "uidrive.input",
+    "uidrive.keys",
+    "uidrive.sendstate",
+    "uidrive.text",
+)
 SEND = (
     *ADBGUEST,
     *STATESET,
+    *UIDRIVE,
     "clipjar",  # re-exports adbguest.clipjar
     "device.apps",  # re-exports stateset.apps
-    "device.clipboard",
-    "device.gestures",
-    "device.input",
-    "device.keys",
+    "device.clipboard",  # re-exports uidrive.clipboard
+    "device.gestures",  # re-exports uidrive.gestures
+    "device.input",  # re-exports uidrive.input
+    "device.keys",  # re-exports uidrive.keys
     "device.launch",  # re-exports stateset.launch
-    "device.sendstate",
-    "device.text",
+    "device.sendstate",  # re-exports uidrive.sendstate
+    "device.text",  # re-exports uidrive.text
     "device.vibrate",  # re-exports stateset.vibrate
 )
 ABOVE = (
@@ -300,7 +320,8 @@ def module_name(path: Path) -> str:
 
     Below uiprobe ("device.pin", "" for the package), or starting with
     ``adbwire`` ("adbwire.pin", "adbwire" for the package) or ``adbguest``
-    ("adbguest.clipjar"), or ``stateset`` ("stateset.apps").
+    ("adbguest.clipjar"), ``stateset`` ("stateset.apps") or ``uidrive``
+    ("uidrive.input").
     """
     parts = list(path.relative_to(SRC_DIR).with_suffix("").parts)
     if parts[-1] == "__init__":
@@ -311,7 +332,7 @@ def module_name(path: Path) -> str:
 
 
 def is_package_module(name: str) -> bool:
-    """Return True when `name` is, or is under, adbwire, adbguest or stateset."""
+    """Return True when `name` is, or is under, a package of its own."""
     return name.split(".")[0] in PACKAGES
 
 
@@ -352,7 +373,7 @@ def imported_modules(source: str, name: str, *, package: bool) -> set[str]:
     """Return every module of `LAYERS` that `source` (module `name`) imports.
 
     Names come back as in `LAYERS`: below uiprobe ("device.pin"), or starting
-    with ``adbwire``, ``adbguest`` or ``stateset``.
+    with ``adbwire``, ``adbguest``, ``stateset`` or ``uidrive``.
     """
     found: set[str] = set()
     for target in imported_names(source, name, package=package):
@@ -401,6 +422,7 @@ def sources() -> list[Path]:
             *ADBWIRE_DIR.rglob("*.py"),
             *ADBGUEST_DIR.rglob("*.py"),
             *STATESET_DIR.rglob("*.py"),
+            *UIDRIVE_DIR.rglob("*.py"),
         ]
     )
 
@@ -465,26 +487,38 @@ def test_adbguest_imports_only_adbwire_and_the_standard_library() -> None:
     assert bad == {}
 
 
-# The layers of uiprobe that stateset may import from.
+# The layers of uiprobe that stateset and uidrive may import from.
 STATESET_UIPROBE_LAYERS = ("base", "read")
+UIDRIVE_UIPROBE_LAYERS = ("base", "read")
+# The packages of its own that each of the two may import.
+STATESET_PACKAGES = frozenset({"adbwire", "adbguest", "stateset"})
+UIDRIVE_PACKAGES = frozenset({"adbwire", "adbguest", "stateset", "uidrive"})
 
 
-def stateset_problems(source: str, name: str, *, package: bool) -> list[str]:
-    """Return the imports of `source` (module `name`) that stateset forbids.
+def restricted_problems(
+    source: str,
+    name: str,
+    *,
+    package: bool,
+    packages: frozenset[str],
+    layers: tuple[str, ...],
+) -> list[str]:
+    """Return the imports of `source` (module `name`) that the rule forbids.
 
-    Allowed: the standard library, `adbwire`, `adbguest`, `stateset` itself and
-    the modules of uiprobe in the base and read layers. Everything else is
-    named, a send or above module of uiprobe (the package `uiprobe` itself
-    and `uiprobe.device` included, which are above) and any other package.
+    Allowed: the standard library, the packages in `packages` and the modules
+    of uiprobe in `layers`. Everything else is named: a send or above module
+    of uiprobe (the package `uiprobe` itself and `uiprobe.device` included,
+    which are above), a package of its own that is not in `packages` and any
+    other package.
     """
     bad = []
     for target in sorted(imported_names(source, name, package=package)):
         top = target.split(".")[0]
-        if top in sys.stdlib_module_names or top in PACKAGES:
+        if top in sys.stdlib_module_names or top in packages:
             continue
         if top == "uiprobe":
             layer = layer_of(target.removeprefix("uiprobe.") if "." in target else "")
-            if layer in STATESET_UIPROBE_LAYERS:
+            if layer in layers:
                 continue
             bad.append(f"{target} ({layer})")
         else:
@@ -492,11 +526,55 @@ def stateset_problems(source: str, name: str, *, package: bool) -> list[str]:
     return bad
 
 
+def stateset_problems(source: str, name: str, *, package: bool) -> list[str]:
+    """Return the imports of `source` (module `name`) that stateset forbids.
+
+    Allowed: the standard library, `adbwire`, `adbguest`, `stateset` itself and
+    the modules of uiprobe in the base and read layers. Everything else is
+    named, a send or above module of uiprobe, `uidrive` and any other package.
+    """
+    return restricted_problems(
+        source,
+        name,
+        package=package,
+        packages=STATESET_PACKAGES,
+        layers=STATESET_UIPROBE_LAYERS,
+    )
+
+
+def uidrive_problems(source: str, name: str, *, package: bool) -> list[str]:
+    """Return the imports of `source` (module `name`) that uidrive forbids.
+
+    Allowed: the standard library, `adbwire`, `adbguest`, `stateset`, `uidrive`
+    itself and the modules of uiprobe in the base and read layers. Everything
+    else is named, a send or above module of uiprobe and any other package.
+    """
+    return restricted_problems(
+        source,
+        name,
+        package=package,
+        packages=UIDRIVE_PACKAGES,
+        layers=UIDRIVE_UIPROBE_LAYERS,
+    )
+
+
 def test_stateset_imports_only_what_the_rule_allows() -> None:
     bad = {}
     for path in sorted(STATESET_DIR.rglob("*.py")):
         name = module_name(path)
         found = stateset_problems(
+            path.read_text(encoding="utf-8"), name, package=path.name == "__init__.py"
+        )
+        if found:
+            bad[name] = found
+    assert bad == {}
+
+
+def test_uidrive_imports_only_what_the_rule_allows() -> None:
+    bad = {}
+    for path in sorted(UIDRIVE_DIR.rglob("*.py")):
+        name = module_name(path)
+        found = uidrive_problems(
             path.read_text(encoding="utf-8"), name, package=path.name == "__init__.py"
         )
         if found:
@@ -519,6 +597,8 @@ def test_the_stateset_checker_catches_each_forbidden_import() -> None:
         "from uiprobe.cli import main",
         "def f():\n    from uiprobe.device.input import x",
         "import requests",
+        "import uidrive",
+        "from uidrive.input import _InputMixin",
     ):
         assert stateset_problems(source, "stateset.apps", package=False), source
     for source in (
@@ -533,6 +613,41 @@ def test_the_stateset_checker_catches_each_forbidden_import() -> None:
         "import re",
     ):
         assert not stateset_problems(source, "stateset.apps", package=False), source
+
+
+def test_the_uidrive_checker_catches_each_forbidden_import() -> None:
+    for source in (
+        "from uiprobe.device.input import _InputMixin",
+        "import uiprobe.device.keys",
+        "from uiprobe.device import gestures",
+        "from uiprobe.device.text import x",
+        "from uiprobe.device.clipboard import PasteResult",
+        "from uiprobe.device.sendstate import _SendState",
+        "from uiprobe.device.apps import _AppsMixin",
+        "from uiprobe.device import Device",
+        "import uiprobe",
+        "from uiprobe import crawl_run",
+        "from uiprobe.crawl import Policy",
+        "from uiprobe.cli import main",
+        "def f():\n    from uiprobe.device.input import x",
+        "import requests",
+    ):
+        assert uidrive_problems(source, "uidrive.input", package=False), source
+    for source in (
+        "from adbwire.pin import _PinMixin",
+        "from adbguest.clipjar import DEVICE_JAR",
+        "from stateset.clipboard import _ClipboardSetMixin",
+        "from uiprobe.device.screen import HOME_COMMAND",
+        "from uiprobe.device.readstate import _ReadState",
+        "from uiprobe.device.parse import _parse_display_size",
+        "from uiprobe.errors import InputFailedError",
+        "from uiprobe.model import Bounds",
+        "import uiprobe.device.screen",
+        "from uidrive.sendstate import _SendState",
+        "from . import sendstate",
+        "import re",
+    ):
+        assert not uidrive_problems(source, "uidrive.input", package=False), source
 
 
 def test_stateset_modules_import_with_the_send_and_above_modules_blocked(
@@ -553,7 +668,30 @@ def test_stateset_modules_import_with_the_send_and_above_modules_blocked(
         monkeypatch.delitem(sys.modules, name)
     for name in blocked:
         monkeypatch.setitem(sys.modules, name, None)
+    for name in [n for n in sys.modules if n.split(".")[0] == "uidrive"]:
+        monkeypatch.setitem(sys.modules, name, None)
     for name in sorted(n for n in LAYERS if n.startswith("stateset")):
+        importlib.import_module(name)
+
+
+def test_uidrive_modules_import_with_the_send_and_above_modules_blocked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # As for stateset: load uidrive afresh while every send and above module
+    # of uiprobe (but the package and `uiprobe.device`, parents of the read
+    # modules) is blocked; the read modules and the already loaded `adbwire`,
+    # `adbguest` and `stateset` stay.
+    blocked = [
+        full_name(n)
+        for n, layer in LAYERS.items()
+        if layer in {"send", "above"} and n not in {"", "device"}
+        if not is_package_module(n)
+    ]
+    for name in [n for n in sys.modules if n.split(".")[0] == "uidrive"]:
+        monkeypatch.delitem(sys.modules, name)
+    for name in blocked:
+        monkeypatch.setitem(sys.modules, name, None)
+    for name in sorted(n for n in LAYERS if n.startswith("uidrive")):
         importlib.import_module(name)
 
 
@@ -565,9 +703,21 @@ def test_each_stateset_module_can_be_imported_first(
     # the module that comes first in a process decides whether the two packages
     # wait for each other half-loaded. Unload both (the originals come back
     # when the test ends), then import `name` first.
-    for loaded in [
-        n for n in sys.modules if n.split(".")[0] in {"uiprobe", "stateset"}
-    ]:
+    for loaded in [n for n in sys.modules if n.split(".")[0] in EVERY_PACKAGE]:
+        monkeypatch.delitem(sys.modules, loaded)
+    importlib.import_module(name)
+    assert "uiprobe.device" in sys.modules
+
+
+@pytest.mark.parametrize("name", sorted(n for n in LAYERS if n.startswith("uidrive")))
+def test_each_uidrive_module_can_be_imported_first(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # As for stateset: uiprobe imports uidrive and uidrive imports uiprobe's
+    # read modules, so the module that comes first in a process decides
+    # whether the two packages wait for each other half-loaded. Unload both
+    # (and stateset, which uiprobe imports too), then import `name` first.
+    for loaded in [n for n in sys.modules if n.split(".")[0] in EVERY_PACKAGE]:
         monkeypatch.delitem(sys.modules, loaded)
     importlib.import_module(name)
     assert "uiprobe.device" in sys.modules
@@ -608,7 +758,7 @@ def test_adbwire_modules_import_without_uiprobe(
     # Import every adbwire module afresh while uiprobe cannot be imported at
     # all (a None entry in sys.modules makes its import fail); the original
     # modules come back when the test ends.
-    for name in [n for n in sys.modules if n.split(".")[0] in {"uiprobe", "adbwire"}]:
+    for name in [n for n in sys.modules if n.split(".")[0] in EVERY_PACKAGE]:
         if name.startswith("adbwire"):
             monkeypatch.delitem(sys.modules, name)
         else:
@@ -625,7 +775,9 @@ def test_adbguest_modules_import_without_uiprobe(
 ) -> None:
     # As for adbwire: import every adbguest module afresh while uiprobe cannot
     # be imported at all. adbwire stays loaded, since adbguest may use it.
-    for name in [n for n in sys.modules if n.split(".")[0] in {"uiprobe", "adbguest"}]:
+    for name in [n for n in sys.modules if n.split(".")[0] in EVERY_PACKAGE]:
+        if name.split(".")[0] == "adbwire":
+            continue
         if name.startswith("adbguest"):
             monkeypatch.delitem(sys.modules, name)
         else:
@@ -721,7 +873,7 @@ def test_the_paste_route_is_split_between_stateset_and_the_input_side() -> None:
     assert own_methods(_ClipboardSetMixin) == CLIPBOARD_SET_METHODS
     assert own_methods(_ClipboardMixin) == PASTE_METHODS
     assert _ClipboardSetMixin.__module__ == "stateset.clipboard"
-    assert _ClipboardMixin.__module__ == "uiprobe.device.clipboard"
+    assert _ClipboardMixin.__module__ == "uidrive.clipboard"
     for name in CLIPBOARD_SET_METHODS | PASTE_METHODS:
         owner = next(cls for cls in Device.__mro__ if name in vars(cls))
         assert owner in {_ClipboardMixin, _ClipboardSetMixin}, name

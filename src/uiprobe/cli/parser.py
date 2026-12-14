@@ -346,68 +346,8 @@ def _vibrate_ms(text: str) -> int:
     return number
 
 
-def _new_parser(prog: str) -> _Parser:
-    """Return the top-level parser of `prog`, with the options before a command."""
-    parser = _Parser(prog=prog, allow_abbrev=False)
-    parser.add_argument(
-        "--version",
-        action=_VersionAction,
-        nargs=0,
-        default=argparse.SUPPRESS,
-        help="print the version and exit",
-    )
-    _add_common_options(parser, in_command=False)
-    return parser
-
-
-def _build_stateset_parser() -> _Parser:
-    """Return the parser of the `stateset` program: ``launch`` and ``vibrate``.
-
-    Both commands are added by the functions that add them to the uiprobe
-    parser, so their options, help and checks are the same.
-    """
-    parser = _new_parser("stateset")
-    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
-    _add_launch_parser(commands.add_parser)
-    _add_vibrate_parser(commands.add_parser)
-    return parser
-
-
-def _build_parser() -> _Parser:
-    parser = _new_parser("uiprobe")
-    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
-    for name, text in (
-        ("devices", "list devices"),
-        ("dump", "print the current screen"),
-    ):
-        command = commands.add_parser(name, allow_abbrev=False, help=text)
-        _add_common_options(command, in_command=True)
-        if name == "dump":
-            command.add_argument(
-                "--brief",
-                action="store_true",
-                help=(
-                    "text view only: list just the elements with text, a"
-                    " description, a hint, [tap] or [scroll] (not with --json)"
-                ),
-            )
-    find = commands.add_parser(
-        "find",
-        allow_abbrev=False,
-        help="find elements on the current screen",
-        description=(
-            "List the elements of the current screen that match all of --text,"
-            " --id and --desc. Only visible elements count: at least 8 x 8"
-            " pixels of the element must be on the display. An element that"
-            " another element covers at its press point is listed without a"
-            " center, because tap refuses it."
-        ),
-    )
-    _add_common_options(find, in_command=True)
-    find.add_argument("--text", help="the element's text (surrounding space ignored)")
-    find.add_argument("--id", dest="resource_id", help="the resource id, full or short")
-    find.add_argument("--desc", help="the element's content description")
-    tap = commands.add_parser(
+def _add_tap_parser(add_parser: Callable[..., _Parser]) -> None:
+    tap = add_parser(
         "tap",
         allow_abbrev=False,
         help="tap or long-press an element or a point",
@@ -454,7 +394,10 @@ def _build_parser() -> _Parser:
             " repeated value is checked and the last one is used"
         ),
     )
-    swipe = commands.add_parser(
+
+
+def _add_swipe_parser(add_parser: Callable[..., _Parser]) -> None:
+    swipe = add_parser(
         "swipe",
         allow_abbrev=False,
         help="swipe between two points, or scroll the screen or an element",
@@ -496,7 +439,10 @@ def _build_parser() -> _Parser:
         "--ms",
         help=f"duration in ms, 1 to {_MAX_MS} (default {DEFAULT_SWIPE_MS})",
     )
-    key = commands.add_parser(
+
+
+def _add_key_parser(add_parser: Callable[..., _Parser]) -> None:
+    key = add_parser(
         "key",
         allow_abbrev=False,
         help="press a key such as back or home",
@@ -524,6 +470,87 @@ def _build_parser() -> _Parser:
         ),
     )
     key.add_argument("name", metavar="NAME", help="an alias or a KEYCODE_ name")
+
+
+def _new_parser(prog: str) -> _Parser:
+    """Return the top-level parser of `prog`, with the options before a command."""
+    parser = _Parser(prog=prog, allow_abbrev=False)
+    parser.add_argument(
+        "--version",
+        action=_VersionAction,
+        nargs=0,
+        default=argparse.SUPPRESS,
+        help="print the version and exit",
+    )
+    _add_common_options(parser, in_command=False)
+    return parser
+
+
+def _build_stateset_parser() -> _Parser:
+    """Return the parser of the `stateset` program: ``launch`` and ``vibrate``.
+
+    Both commands are added by the functions that add them to the uiprobe
+    parser, so their options, help and checks are the same.
+    """
+    parser = _new_parser("stateset")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    _add_launch_parser(commands.add_parser)
+    _add_vibrate_parser(commands.add_parser)
+    return parser
+
+
+def _build_uidrive_parser() -> _Parser:
+    """Return the parser of the `uidrive` program: tap, swipe, key and type.
+
+    The four commands are added by the functions that add them to the uiprobe
+    parser, so their options, help and checks are the same.
+    """
+    parser = _new_parser("uidrive")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    _add_tap_parser(commands.add_parser)
+    _add_swipe_parser(commands.add_parser)
+    _add_key_parser(commands.add_parser)
+    _add_type_parser(commands.add_parser)
+    return parser
+
+
+def _build_parser() -> _Parser:
+    parser = _new_parser("uiprobe")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    for name, text in (
+        ("devices", "list devices"),
+        ("dump", "print the current screen"),
+    ):
+        command = commands.add_parser(name, allow_abbrev=False, help=text)
+        _add_common_options(command, in_command=True)
+        if name == "dump":
+            command.add_argument(
+                "--brief",
+                action="store_true",
+                help=(
+                    "text view only: list just the elements with text, a"
+                    " description, a hint, [tap] or [scroll] (not with --json)"
+                ),
+            )
+    find = commands.add_parser(
+        "find",
+        allow_abbrev=False,
+        help="find elements on the current screen",
+        description=(
+            "List the elements of the current screen that match all of --text,"
+            " --id and --desc. Only visible elements count: at least 8 x 8"
+            " pixels of the element must be on the display. An element that"
+            " another element covers at its press point is listed without a"
+            " center, because tap refuses it."
+        ),
+    )
+    _add_common_options(find, in_command=True)
+    find.add_argument("--text", help="the element's text (surrounding space ignored)")
+    find.add_argument("--id", dest="resource_id", help="the resource id, full or short")
+    find.add_argument("--desc", help="the element's content description")
+    _add_tap_parser(commands.add_parser)
+    _add_swipe_parser(commands.add_parser)
+    _add_key_parser(commands.add_parser)
     _add_type_parser(commands.add_parser)
     screenshot = commands.add_parser(
         "screenshot",

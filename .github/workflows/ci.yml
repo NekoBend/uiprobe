@@ -68,3 +68,4 @@ jobs:
           "$bin"/python -I -c "import uiprobe; assert 'site-packages' in uiprobe.__file__"
           "$bin"/uiprobe --help
           "$bin"/stateset --help
+          "$bin"/uidrive --help

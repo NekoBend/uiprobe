@@ -25,14 +25,15 @@ dependencies = []
 [project.scripts]
 uiprobe = "uiprobe.cli:main"
 stateset = "uiprobe.cli:stateset_main"
+uidrive = "uiprobe.cli:uidrive_main"
 
 [build-system]
 requires = ["uv_build>=0.13.6,<0.14.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-# One wheel with four top-level packages.
-module-name = ["uiprobe", "adbwire", "adbguest", "stateset"]
+# One wheel with five top-level packages.
+module-name = ["uiprobe", "adbwire", "adbguest", "stateset", "uidrive"]
 
 [dependency-groups]
 dev = [

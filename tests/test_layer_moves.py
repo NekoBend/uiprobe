@@ -20,6 +20,7 @@ from pathlib import Path
 import adbwire
 import stateset.apps
 import stateset.launch
+import uidrive
 import uiprobe.also_target
 import uiprobe.crawl_preview
 import uiprobe.device.pin
@@ -30,6 +31,7 @@ PACKAGE_DIR = Path(uiprobe.__file__).parent
 DEVICE_DIR = PACKAGE_DIR / "device"
 ADBWIRE_DIR = Path(adbwire.__file__).parent
 STATESET_DIR = Path(stateset.__file__).parent
+UIDRIVE_DIR = Path(uidrive.__file__).parent
 SEND_NAMES = {
     "tap",
     "_wheel_scroll",
@@ -57,6 +59,9 @@ SEND_MODULES = {
     "uiprobe.device.clipboard",
     "uiprobe.device.gestures",
     "uiprobe.device.keys",
+    "uidrive.clipboard",
+    "uidrive.gestures",
+    "uidrive.keys",
 }
 SCREEN_SEND_MODULES = SEND_MODULES | {
     "uiprobe.device.sendstate",
@@ -64,6 +69,9 @@ SCREEN_SEND_MODULES = SEND_MODULES | {
     "uiprobe.device.input",
     "uiprobe.device.vibrate",
     "uiprobe.device.text",
+    "uidrive.input",
+    "uidrive.sendstate",
+    "uidrive.text",
     "stateset.apps",
     "stateset.clipboard",
     "stateset.launch",
@@ -220,7 +228,7 @@ def test_package_rule_is_defined_in_packagename_only() -> None:
 
 
 def test_send_declarations_are_in_sendstate_only() -> None:
-    declared = class_declared(DEVICE_DIR / "sendstate.py", "_SendState")
+    declared = class_declared(UIDRIVE_DIR / "sendstate.py", "_SendState")
     assert declared == SEND_NAMES
     assert not SEND_NAMES & class_declared(ADBWIRE_DIR / "state.py", "_DeviceState")
 

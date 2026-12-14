@@ -70,6 +70,70 @@ from stateset.vibrate import (
     VibrateResult,
     _VibrateMixin,
 )
+from uidrive.clipboard import (  # noqa: F401
+    EDIT_TEXT,
+    KEY_AFTER_DUMP,
+    PASTE_KEY,
+    PASTE_WINDOW,
+    ROUTE_LIMIT,
+    SYSTEM_UI_PACKAGES,
+    PasteInterrupted,
+    PasteResult,
+    _ClipboardMixin,
+    _judge_paste,
+    fixed_failure,
+)
+from uidrive.gestures import (  # noqa: F401
+    _DIRECTIONS,
+    _MAX_COORDINATE,
+    _MAX_SWIPE_MS,
+    _SWIPE_SLACK,
+    DEFAULT_PRESS_MS,
+    DEFAULT_SWIPE_MS,
+    LONG_PRESS_MS,
+    MAX_PRESS_MS,
+    MAX_WHEEL_AMOUNT,
+    SCROLL_EDGE_PERCENT,
+    SCROLL_INSET_PERCENT,
+    DisplaySizeUnknownError,
+    _check_coordinate,
+    _check_direction,
+    _check_duration,
+    _check_press_ms,
+    _press_point,
+    _scroll_area,
+    _scroll_points,
+    _scroll_rectangle,
+)
+from uidrive.input import _InputMixin
+from uidrive.keys import (  # noqa: F401
+    _KEY_CODES,
+    _KEYCODE_DIGITS,
+    _KEYCODE_NAME,
+    _NUMBER,
+    DEVICE_WIDE_KEY_PREFIXES,
+    DEVICE_WIDE_KEYS,
+    FIXED_DEVICE_KEYS,
+    KEY_ALIASES,
+    RefusedKeys,
+    _exact_key_name,
+    _key_code,
+    _refuse_device_wide,
+)
+from uidrive.text import (  # noqa: F401
+    _TYPING_STOPPED_BECAUSE,
+    CLIPBOARD_TEXT_LIMIT,
+    TYPE_PIECE_SIZE,
+    TextNotTypedError,
+    _check_clipboard_text,
+    _check_text,
+    _clipboard_text,
+    _piece_failure,
+    _plain_text,
+    _single_quoted,
+    _text_pieces,
+    _typing_stopped,
+)
 from uiprobe.adb import (  # noqa: F401
     AdbClient,
     DeviceInfo,
@@ -82,19 +146,16 @@ from uiprobe.adb import (  # noqa: F401
 
 # The old module paths of the moved modules stay attributes of this package,
 # as when they were real modules (`uiprobe.device.apps` after `import uiprobe`).
-from uiprobe.device import apps, launch, vibrate  # noqa: F401
-from uiprobe.device.clipboard import (  # noqa: F401
-    EDIT_TEXT,
-    KEY_AFTER_DUMP,
-    PASTE_KEY,
-    PASTE_WINDOW,
-    ROUTE_LIMIT,
-    SYSTEM_UI_PACKAGES,
-    PasteInterrupted,
-    PasteResult,
-    _ClipboardMixin,
-    _judge_paste,
-    fixed_failure,
+from uiprobe.device import (  # noqa: F401
+    apps,
+    clipboard,
+    gestures,
+    input,  # noqa: A004 (the module path `uiprobe.device.input`)
+    keys,
+    launch,
+    sendstate,
+    text,
+    vibrate,
 )
 from uiprobe.device.failure import (  # noqa: F401
     _EXIT_SUFFIX,
@@ -156,43 +217,6 @@ from uiprobe.device.focus import (  # noqa: F401
     forget_displays,
 )
 from uiprobe.device.foreground import _ForegroundMixin  # noqa: F401
-from uiprobe.device.gestures import (  # noqa: F401
-    _DIRECTIONS,
-    _MAX_COORDINATE,
-    _MAX_SWIPE_MS,
-    _SWIPE_SLACK,
-    DEFAULT_PRESS_MS,
-    DEFAULT_SWIPE_MS,
-    LONG_PRESS_MS,
-    MAX_PRESS_MS,
-    MAX_WHEEL_AMOUNT,
-    SCROLL_EDGE_PERCENT,
-    SCROLL_INSET_PERCENT,
-    DisplaySizeUnknownError,
-    _check_coordinate,
-    _check_direction,
-    _check_duration,
-    _check_press_ms,
-    _press_point,
-    _scroll_area,
-    _scroll_points,
-    _scroll_rectangle,
-)
-from uiprobe.device.input import _InputMixin
-from uiprobe.device.keys import (  # noqa: F401
-    _KEY_CODES,
-    _KEYCODE_DIGITS,
-    _KEYCODE_NAME,
-    _NUMBER,
-    DEVICE_WIDE_KEY_PREFIXES,
-    DEVICE_WIDE_KEYS,
-    FIXED_DEVICE_KEYS,
-    KEY_ALIASES,
-    RefusedKeys,
-    _exact_key_name,
-    _key_code,
-    _refuse_device_wide,
-)
 from uiprobe.device.parse import (  # noqa: F401
     _CURRENT_SIZE,
     _DISPLAY_ZERO_LINE,
@@ -243,20 +267,6 @@ from uiprobe.device.select import (  # noqa: F401
     device_details,
     devices,
     select_device,
-)
-from uiprobe.device.text import (  # noqa: F401
-    _TYPING_STOPPED_BECAUSE,
-    CLIPBOARD_TEXT_LIMIT,
-    TYPE_PIECE_SIZE,
-    TextNotTypedError,
-    _check_clipboard_text,
-    _check_text,
-    _clipboard_text,
-    _piece_failure,
-    _plain_text,
-    _single_quoted,
-    _text_pieces,
-    _typing_stopped,
 )
 from uiprobe.errors import (  # noqa: F401
     AdbError,
