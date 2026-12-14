@@ -1256,14 +1256,18 @@ def test_the_crawl_device_is_both_and_keeps_every_attribute() -> None:
     # mixins in the same order: every attribute (private ones included)
     # resolves to the very same object, so the new MRO changes no behaviour.
     before = type("Before", (_ReadDevice, *SEND_MIXINS), {})
-    # The class object's own bookkeeping, not behaviour: Python caches the
-    # annotations of a class on it once something has read them.
+    # The class object's own bookkeeping, not behaviour: Python keeps the
+    # annotations of a class on it, and before 3.14 reading them makes an empty
+    # dict on a class that has none (3.14 caches them as `__annotations_cache__`).
+    # Which class holds such a dict depends on what read it first, so the
+    # annotations are compared by content below instead.
     machinery = {
         "__doc__",
         "__module__",
         "__qualname__",
         "__firstlineno__",
         "__static_attributes__",
+        "__annotations__",
         "__annotations_cache__",
     }
     names = (set(dir(before)) | set(dir(Device))) - machinery
@@ -1272,6 +1276,18 @@ def test_the_crawl_device_is_both_and_keeps_every_attribute() -> None:
         n for n in sorted(names) if vars_of(before, n) is not vars_of(Device, n)
     ]
     assert differing == []
+    # The annotations each class declares itself, merged along the MRO as
+    # `typing.get_type_hints` merges them: the same names with the same values.
+    assert merged_annotations(before) == merged_annotations(Device)
+
+
+def merged_annotations(cls: type) -> dict[str, object]:
+    """Return the annotations of `cls` and of its bases, unevaluated, the
+    nearest class winning as in `typing.get_type_hints`."""
+    merged: dict[str, object] = {}
+    for owner in reversed(cls.__mro__):
+        merged.update(inspect.get_annotations(owner))
+    return merged
 
 
 def own_methods(cls: type) -> set[str]:
