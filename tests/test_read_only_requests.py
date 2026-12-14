@@ -19,27 +19,34 @@ import uiprobe
 from adbwire.pin import _CHANGING_COMMANDS, _PinMixin
 
 SOURCE_DIR = Path(uiprobe.__file__).parent
+SRC = SOURCE_DIR.parent  # src/uiprobe and src/adbwire
 
-# (file under src/uiprobe, enclosing function, how many marked requests)
+# The only marks that are not literal: the pin hands its own flags on.
+FORWARDING = {
+    ("adbwire/pin.py", "_shell", "read_only"),
+    ("adbwire/pin.py", "_shell_text", "changing"),
+}
+
+# (file under src, enclosing function, how many marked requests)
 READ_ONLY = {
-    ("device/foreground.py", "focused_window"): 3,
-    ("device/foreground.py", "identity"): 1,
-    ("device/foreground.py", "window_at"): 1,
-    ("device/foreground.py", "diagnose_tap_window"): 1,
-    ("device/foreground.py", "_trusted_component"): 3,
-    ("device/input.py", "scroll_display"): 1,
-    ("device/input.py", "_wheel_supported"): 1,
-    ("device/reads.py", "api_level"): 1,
-    ("device/reads.py", "is_emulator"): 1,
-    ("device/reads.py", "package_uid"): 1,
-    ("device/reads.py", "keyboard_shown"): 1,
-    ("device/reads.py", "_dump_xml"): 2,
-    ("device/reads.py", "_run_uiautomator"): 1,
-    ("device/reads.py", "_display_size"): 1,
-    ("device/screen.py", "_screenshot_and_display"): 1,
-    ("device/screen.py", "_screencap"): 1,
-    ("device/screen.py", "home_package"): 1,
-    ("device/screen.py", "_launcher_activity"): 1,
+    ("uiprobe/device/foreground.py", "focused_window"): 3,
+    ("uiprobe/device/foreground.py", "identity"): 1,
+    ("uiprobe/device/foreground.py", "window_at"): 1,
+    ("uiprobe/device/foreground.py", "diagnose_tap_window"): 1,
+    ("uiprobe/device/foreground.py", "_trusted_component"): 3,
+    ("uiprobe/device/input.py", "scroll_display"): 1,
+    ("uiprobe/device/input.py", "_wheel_supported"): 1,
+    ("uiprobe/device/reads.py", "api_level"): 1,
+    ("uiprobe/device/reads.py", "is_emulator"): 1,
+    ("uiprobe/device/reads.py", "package_uid"): 1,
+    ("uiprobe/device/reads.py", "keyboard_shown"): 1,
+    ("uiprobe/device/reads.py", "_dump_xml"): 2,
+    ("uiprobe/device/reads.py", "_run_uiautomator"): 1,
+    ("uiprobe/device/reads.py", "_display_size"): 1,
+    ("uiprobe/device/screen.py", "_screenshot_and_display"): 1,
+    ("uiprobe/device/screen.py", "_screencap"): 1,
+    ("uiprobe/device/screen.py", "home_package"): 1,
+    ("uiprobe/device/screen.py", "_launcher_activity"): 1,
 }
 
 
@@ -54,7 +61,9 @@ def _marked(call: ast.Call) -> bool:
 
 def read_only_sites() -> dict[tuple[str, str], int]:
     found: dict[tuple[str, str], int] = {}
-    for path in sorted(SOURCE_DIR.rglob("*.py")):
+    for path in sorted(
+        [*SRC.joinpath("uiprobe").rglob("*.py"), *SRC.joinpath("adbwire").rglob("*.py")]
+    ):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for function in ast.walk(tree):
             if not isinstance(function, ast.FunctionDef):
@@ -66,13 +75,45 @@ def read_only_sites() -> dict[tuple[str, str], int]:
                     and node.func.attr in {"_shell", "_shell_text", "_call"}
                     and _marked(node)
                 ):
-                    key = (path.relative_to(SOURCE_DIR).as_posix(), function.name)
+                    key = (path.relative_to(SRC).as_posix(), function.name)
                     found[key] = found.get(key, 0) + 1
     return found
 
 
 def test_every_read_only_request_is_listed() -> None:
     assert read_only_sites() == READ_ONLY
+
+
+def test_no_mark_is_computed_except_the_pins_own_forwarding() -> None:
+    computed = set()
+    for path in sorted(
+        [*SRC.joinpath("uiprobe").rglob("*.py"), *SRC.joinpath("adbwire").rglob("*.py")]
+    ):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for function in ast.walk(tree):
+            if not isinstance(function, ast.FunctionDef):
+                continue
+            for node in ast.walk(function):
+                if not isinstance(node, ast.Call):
+                    continue
+                for keyword in node.keywords:
+                    if keyword.arg in {"read_only", "changing"} and not isinstance(
+                        keyword.value, ast.Constant
+                    ):
+                        computed.add(
+                            (
+                                path.relative_to(SRC).as_posix(),
+                                function.name,
+                                keyword.arg,
+                            )
+                        )
+    assert computed == FORWARDING
+
+
+def test_an_unmarked_request_counts_as_changing_by_default() -> None:
+    device = _Recorder()
+    device._shell_text("dumpsys window")
+    assert device.calls == [{"strict": True, "changing": True}]
 
 
 class _Recorder(_PinMixin):

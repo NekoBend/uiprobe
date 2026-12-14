@@ -166,6 +166,14 @@ class _PinMixin(_DeviceState):
         the pin since this method began (`pin_epoch`), and uiprobe's own clock
         has not reached the time it had to go out by. Only uiprobe's code runs
         there, never a caller's.
+
+        The two flags are independent. `strict` refuses to follow a
+        renumbered transport (the request needs the pinned one, proven);
+        `changing` adds the last check on the connection. Through
+        `_shell_text` a request is either both (it changes the device) or
+        neither (a read); a strict read (the launcher read of a launch) and a
+        changing request that may follow (the clean-up of the clipboard
+        helper) are the mixed cases, set by their callers.
         """
         pin = self._pin(strict=strict)  # moves the epoch itself on a failure
         guard = self._dispatch_guard(self._epoch, dispatch) if changing else None
