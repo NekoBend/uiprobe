@@ -18,15 +18,11 @@ from typing import Final
 
 from adbguest.clipjar import DEVICE_JAR, pinned_jar, require_pinned
 from adbwire.adb import STREAM_RESET, ExecStream
-from adbwire.errors import (
-    AdbError,
-    DeviceNotFoundError,
-    InputFailedError,
-    UiprobeError,
-)
+from adbwire.errors import AdbError, DeviceNotFoundError, InputFailedError
 from adbwire.pin import _monotonic
 from adbwire.select import _Dispatch
 from stateset.state import _StateSetState
+from uiprobe.errors import UiprobeError
 
 OAT_DIRECTORY: Final = "/data/local/tmp/oat"
 """Where ART may leave the compiled copies of the jar (``<abi>/uiprobe-clip.odex``,

@@ -23,6 +23,7 @@ from tests.device.launch.helpers import (
 )
 from tests.fake_adb_server import Reset
 from tests.fake_device import FakeAndroid
+from uiprobe._clishared import EXIT_CODES
 from uiprobe.errors import AdbError, LaunchFailedError
 
 # --- the start: real outputs ---
@@ -81,7 +82,7 @@ def test_real_error_outputs_fail_whatever_the_exit_status(
     assert output.startswith("Error: Activity class {com.android.settings/")
     assert output.endswith("} does not exist.")
     assert details.get("exit_status") == status
-    assert info.value.exit_code == 15
+    assert EXIT_CODES[info.value.code] == 15
 
 
 def test_a_start_that_names_another_apps_activity_fails_a_launch(
@@ -103,7 +104,7 @@ def test_a_start_that_names_another_apps_activity_fails_a_launch(
         "activity": "com.google.android.settings.intelligence"
         "/.modules.search.activity.SearchActivity",
     }
-    assert info.value.exit_code == 15
+    assert EXIT_CODES[info.value.code] == 15
     assert sent(fake_adb) == [
         RESOLVE_PREFIX + SETTINGS + MARK,
         start_of(f"{SETTINGS}/.Settings"),

@@ -2,7 +2,7 @@
 
 `OLD_NAMES` is the one table: each row is a name that uiprobe offered before
 the split and the name to use now (None for one that was private and has no
-public successor). For each row the new name resolves, the old one raises
+successor). For each row the new name resolves, the old one raises
 `ImportError` or `AttributeError` (there is no compatibility layer), and the
 row is in the table of docs/python.md, which lists exactly these rows.
 """
@@ -92,6 +92,14 @@ OLD_NAMES: Final[tuple[tuple[str, str | None], ...]] = (
     ("uiprobe.cli.uidrive_main", "uidrive.cli.main"),
     ("uiprobe.cli.stateset_main", "stateset.cli.main"),
     ("uiprobe.cli.uicrawl_main", "uicrawl.cli.main"),
+    ("uiprobe.UiprobeError.exit_code", None),
+    ("uiprobe.UiprobeError.to_dict", None),
+    ("uiprobe.errors.ERROR_SCHEMA", None),
+    ("uiprobe.errors.USAGE_ERROR", None),
+    ("uiprobe.errors.INTERRUPTED", None),
+    ("uiprobe.errors.INTERNAL_ERROR", None),
+    ("adbwire.errors.UiprobeError", "adbwire.errors.AdbwireError"),
+    ("adbwire.errors.ERROR_SCHEMA", None),
     ("uiprobe.device.AdbClient", "adbwire.adb.AdbClient"),
     ("uiprobe.device.AdbError", "uiprobe.AdbError"),
     ("uiprobe.device.AdbServerUnavailableError", "uiprobe.AdbServerUnavailableError"),
@@ -242,7 +250,7 @@ def test_the_resolver_tells_a_missing_name_from_a_missing_module() -> None:
 def test_the_docs_list_exactly_these_rows() -> None:
     text = DOCS.read_text(encoding="utf-8")
     rows = re.findall(
-        r"^\| `(uiprobe\.[^`]+)` \| (?:`([^`]+)`|none \(it was private\)) \|$",
+        r"^\| `((?:uiprobe|adbwire)\.[^`]+)` \| (?:`([^`]+)`|none) \|$",
         text,
         flags=re.MULTILINE,
     )

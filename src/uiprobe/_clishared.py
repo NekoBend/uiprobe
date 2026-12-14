@@ -38,22 +38,16 @@ from typing import TYPE_CHECKING, Final, NoReturn, Protocol, TextIO, override
 
 from adbwire._json import dumps
 from uiprobe import __version__
-from uiprobe.errors import (
-    ERROR_SCHEMA,
-    INTERNAL_ERROR,
-    INTERRUPTED,
-    USAGE_ERROR,
-    UiprobeError,
-)
+from uiprobe.errors import UiprobeError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping, Sequence
 
 
 # The exit status of every error code, as docs/output.md lists them (0 is
-# success and has no code). For now each error class also carries its own
-# `exit_code`, which the command lines still use, and `to_dict()`;
-# tests/test_exit_codes.py checks that this table and the classes agree.
+# success and has no code). The error classes carry only their code; every
+# command line of the family takes the status from here
+# (tests/test_exit_codes.py checks the table against the docs and the classes).
 EXIT_CODES: Final[dict[str, int]] = {
     "internal_error": 1,
     "file_error": 1,
@@ -75,6 +69,14 @@ EXIT_CODES: Final[dict[str, int]] = {
     "not_emulator": 17,
     "interrupted": 130,
 }
+
+# The schema of the error object every command line prints with ``--json``.
+ERROR_SCHEMA: Final = "uiprobe.error/1"
+
+# (code, exit code) pairs for failures that only the command line produces.
+USAGE_ERROR: Final = ("usage_error", EXIT_CODES["usage_error"])
+INTERRUPTED: Final = ("interrupted", EXIT_CODES["interrupted"])
+INTERNAL_ERROR: Final = ("internal_error", EXIT_CODES["internal_error"])
 
 
 class _Running:
@@ -120,6 +122,12 @@ def _flush(stream: TextIO) -> None:
         if isinstance(exc, BrokenPipeError) or not _is_closed_output(exc, stream):
             raise
         raise BrokenPipeError(errno.EPIPE, "the output was closed") from exc
+
+
+def _exit_code(error: UiprobeError) -> int:
+    """Return the exit status of `error`, by its code (`EXIT_CODES`); a code
+    the table does not know is an unexpected error (1)."""
+    return EXIT_CODES.get(error.code, INTERNAL_ERROR[1])
 
 
 def _error_object(
@@ -468,7 +476,11 @@ def _report_failure(exc: BaseException, program: _Program, *, as_json: bool) -> 
         # The reader of our output went away; there is nobody to tell.
         return INTERNAL_ERROR[1]
     if isinstance(exc, UiprobeError):
-        return _report(exc.to_dict(), exc.exit_code, as_json=as_json)
+        return _report(
+            _error_object(exc.code, exc.message, exc.details),
+            _exit_code(exc),
+            as_json=as_json,
+        )
     if isinstance(exc, _GuidedUsageError):
         return _guided_failure(exc, as_json=as_json)
     if isinstance(exc, _UsageError | TypeError | ValueError):

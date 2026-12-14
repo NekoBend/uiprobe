@@ -16,6 +16,7 @@ from tests.device.core.helpers import (
 )
 from tests.fake_adb_server import Fail, FakeAdbServer, Stall, Trickle
 from uiprobe import Device
+from uiprobe._clishared import EXIT_CODES
 from uiprobe.errors import (
     DumpError,
 )
@@ -72,7 +73,7 @@ def test_a_dump_that_never_finishes_is_a_dump_error_not_an_adb_error(
     with pytest.raises(DumpError) as caught:
         Device(adb_server=phone.address).dump()
     assert caught.value.code == "dump_failed"
-    assert caught.value.exit_code == 11
+    assert EXIT_CODES[caught.value.code] == 11
     assert caught.value.details == {"reason": "timeout", "timeout_seconds": 0.2}
     assert isinstance(caught.value.__cause__, uiprobe.AdbError)
     assert caught.value.__cause__.details["stage"] == "output"
@@ -87,7 +88,7 @@ def test_a_handshake_timeout_during_the_dump_stays_an_adb_error(phone, monkeypat
     with pytest.raises(uiprobe.AdbError) as caught:
         device.dump()
     assert not isinstance(caught.value, DumpError)
-    assert caught.value.exit_code == 10
+    assert EXIT_CODES[caught.value.code] == 10
     assert caught.value.details["reason"] == "timeout"
     assert caught.value.details["request"] == f"host:transport:{SERIAL}"
 
@@ -104,7 +105,7 @@ def test_a_stalled_shell_okay_during_the_dump_stays_an_adb_error(phone, monkeypa
     with pytest.raises(uiprobe.AdbError) as caught:
         device.dump()
     assert not isinstance(caught.value, DumpError)
-    assert caught.value.exit_code == 10
+    assert EXIT_CODES[caught.value.code] == 10
     assert caught.value.details["reason"] == "timeout"
     assert caught.value.details["request"] == request
     assert caught.value.details["timeout_seconds"] == 0.2

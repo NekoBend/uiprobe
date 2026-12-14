@@ -20,6 +20,7 @@ import pytest
 from adbguest.clipjar import DEVICE_JAR, pinned_jar
 from tests.fake_device import El, FakeAndroid, Screen
 from uidrive import Device, cli
+from uiprobe._clishared import EXIT_CODES, _error_object
 from uiprobe.errors import UiprobeError
 
 SERIAL = "emulator-5554"
@@ -588,7 +589,7 @@ def test_a_refusal_from_python_is_the_same_error(device, android, fake_adb):
     android.show("other")
     with pytest.raises(ElementNotFoundError) as caught:
         device.paste_text("x", package=SHOP)
-    assert caught.value.exit_code == 12
+    assert EXIT_CODES[caught.value.code] == 12
     sent_nothing(fake_adb, android)
 
 
@@ -727,7 +728,7 @@ def test_a_cut_text_in_python_is_an_input_failed_error(device, android):
 
     with pytest.raises(InputFailedError) as caught:
         device.paste_text(JAPANESE, package=SHOP)
-    assert caught.value.exit_code == 14
+    assert EXIT_CODES[caught.value.code] == 14
     assert caught.value.details["shown_length"] == 2
 
 
@@ -1684,7 +1685,9 @@ def test_every_error_class_leaves_with_a_fixed_message(
     error = caught.value
     assert isinstance(error, UiprobeError)
     assert timed_out or error.message.startswith(message)
-    assert SECRET not in json.dumps(error.to_dict()) + str(error)
+    assert SECRET not in json.dumps(
+        _error_object(error.code, error.message, error.details)
+    ) + str(error)
     assert error.__cause__ is None
     assert error.__context__ is None
     assert error.details["via"] == "clipboard"
@@ -1700,7 +1703,9 @@ def test_a_pin_failure_leaves_with_a_fixed_message(device, fake_adb):
 
     with pytest.raises(DeviceNotFoundError) as caught:
         device.paste_text(JAPANESE, package=SHOP)
-    assert SECRET not in json.dumps(caught.value.to_dict())
+    assert SECRET not in json.dumps(
+        _error_object(caught.value.code, caught.value.message, caught.value.details)
+    )
     assert caught.value.__context__ is None
     assert fake_adb.requests == ["host:devices-l"]
 
@@ -2105,7 +2110,9 @@ def test_a_raw_reason_from_the_os_is_not_kept(device, monkeypatch, stage):
     with pytest.raises(AdbError) as caught:
         device.paste_text(JAPANESE, package=SHOP)
     assert "reason" not in caught.value.details
-    assert "SECRET" not in json.dumps(caught.value.to_dict())
+    assert "SECRET" not in json.dumps(
+        _error_object(caught.value.code, caught.value.message, caught.value.details)
+    )
 
 
 @pytest.mark.usefixtures("android")
@@ -2852,7 +2859,9 @@ def test_a_failed_pin_after_a_swap_shows_no_identifier_to_a_later_read(fake_adb)
         device.paste_text(JAPANESE, package=SHOP)
     with pytest.raises(DeviceNotFoundError) as later:
         device.foreground()  # a later read through the same object
-    shown_text = json.dumps(later.value.to_dict()) + str(later.value)
+    shown_text = json.dumps(
+        _error_object(later.value.code, later.value.message, later.value.details)
+    ) + str(later.value)
     assert SERIAL not in shown_text
     assert NEW_BOOT not in shown_text
     assert BOOT not in shown_text
@@ -3375,7 +3384,10 @@ def test_every_error_of_the_route_is_a_uiprobe_error_without_the_text(
     device = Device(adb_server=fake_adb.address)
     with pytest.raises(UiprobeError) as caught:
         device.paste_text(JAPANESE, package=SHOP)
-    assert JAPANESE not in json.dumps(caught.value.to_dict(), ensure_ascii=False)
+    assert JAPANESE not in json.dumps(
+        _error_object(caught.value.code, caught.value.message, caught.value.details),
+        ensure_ascii=False,
+    )
     assert JAPANESE not in str(caught.value)
 
 

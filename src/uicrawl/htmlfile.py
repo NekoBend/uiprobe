@@ -46,7 +46,6 @@ class HtmlFileError(UiprobeError):
     """
 
     code = "file_error"
-    exit_code = 1
 
 
 class HtmlInterruptedError(KeyboardInterrupt):

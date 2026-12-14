@@ -28,6 +28,7 @@ from stateset import (
 from stateset.vibrate import _vibrate_script
 from tests.fake_adb_server import Fail
 from tests.fake_device import El, FakeAndroid, Screen, assert_no_resend_after_drop
+from uiprobe._clishared import EXIT_CODES
 
 if TYPE_CHECKING:
     from tests.conftest import LocalShell
@@ -133,7 +134,7 @@ def test_api_26_to_28_refuse_more_than_200_ms_on_the_device(fake_adb, api, ms):
     android = make_android(fake_adb, api)
     with pytest.raises(InputFailedError) as info:
         Device(adb_server=fake_adb.address).vibrate(ms)
-    assert info.value.exit_code == 14
+    assert EXIT_CODES[info.value.code] == 14
     assert info.value.message == (
         f"Android API {api} accepts at most 200 ms for a shell vibration and"
         f" {ms} ms was asked; no vibration command ran"
@@ -206,7 +207,7 @@ def test_dnd_on_api_27_to_30_is_other_output(fake_adb):
     android.answer_input(output="Ignoring because device is on DND mode\n")
     with pytest.raises(InputFailedError) as info:
         Device(adb_server=fake_adb.address).vibrate(200)
-    assert info.value.exit_code == 14
+    assert EXIT_CODES[info.value.code] == 14
     assert info.value.message == (
         "the vibrate command printed a line other than the exit status marker"
     )
@@ -224,7 +225,7 @@ def test_below_api_26_no_vibration_command_runs(fake_adb, api):
     android = make_android(fake_adb, api)
     with pytest.raises(InputFailedError) as info:
         Device(adb_server=fake_adb.address).vibrate()
-    assert info.value.exit_code == 14
+    assert EXIT_CODES[info.value.code] == 14
     assert info.value.message == (
         f"vibrate needs Android API 26 or later and this device has API {api};"
         " no vibration command ran"

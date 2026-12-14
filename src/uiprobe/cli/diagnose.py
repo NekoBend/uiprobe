@@ -8,9 +8,17 @@ from typing import TYPE_CHECKING
 
 from adbwire._json import dumps
 from adbwire.packagename import MAX_PACKAGE_LENGTH, check_package
-from uiprobe._clishared import _emit, _fail, _single_serial, _UsageError
+from uiprobe._clishared import (
+    INTERNAL_ERROR,
+    USAGE_ERROR,
+    _emit,
+    _exit_code,
+    _fail,
+    _single_serial,
+    _UsageError,
+)
 from uiprobe.device import Device
-from uiprobe.errors import INTERNAL_ERROR, USAGE_ERROR, UiprobeError
+from uiprobe.errors import UiprobeError
 from uiprobe.inputwindows import _app_named, _app_window, _takes_named
 from uiprobe.windowdiag import APP_CRAWL_TESTED, APP_UID_UNREADABLE, TapWindowDiagnosis
 
@@ -90,7 +98,7 @@ def _cmd_diagnose(args: argparse.Namespace) -> int:
             return _fail(USAGE_ERROR, _DIAGNOSE_USAGE_MESSAGE, as_json=args.json)
         found = _diagnose_on(device, package, show_device_text=args.show_device_text)
     except UiprobeError as exc:
-        return _diagnose_failure((exc.code, exc.exit_code), as_json=args.json)
+        return _diagnose_failure((exc.code, _exit_code(exc)), as_json=args.json)
     except Exception as exc:  # noqa: BLE001 - its message could hold device text
         details: dict[str, object] = {"type": type(exc).__name__}
         return _diagnose_failure(INTERNAL_ERROR, as_json=args.json, details=details)

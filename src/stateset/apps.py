@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 from adbwire.adb import quote_args
-from adbwire.errors import AdbError, DeviceNotFoundError, UiprobeError
+from adbwire.errors import AdbError, DeviceNotFoundError
 from adbwire.failure import _EXIT_SUFFIX, _escaped, _escaped_line, _input_failure
 from adbwire.packagename import check_package
 from adbwire.select import PIN_NOT_PROVEN, _Dispatch, _dispatch
@@ -24,7 +24,7 @@ from uiprobe.device.screen import (  # noqa: F401
     _png_error,
     _stock_screenshot,
 )
-from uiprobe.errors import LaunchFailedError
+from uiprobe.errors import LaunchFailedError, UiprobeError
 
 DEFAULT_LAUNCH_TIMEOUT: Final = 10.0
 

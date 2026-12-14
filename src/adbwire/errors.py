@@ -1,8 +1,9 @@
-"""The error types of the adb transport, shared with uiprobe.
+"""The error types of the adb transport.
 
-Every problem with a device or adb is a `UiprobeError` whose `code` is the
-same string the command line prints with ``--json``. uiprobe re-exports these
-classes from `adbwire.errors`, so both names are the same objects.
+Every problem with a device or adb is an `AdbwireError` whose `code` is a
+fixed string. The code is the whole contract: which exit status and which
+JSON a command line prints for it is up to that command line. The tools built
+on adbwire re-export these classes, so their names are the same objects.
 """
 
 from __future__ import annotations
@@ -15,27 +16,25 @@ if TYPE_CHECKING:
 __all__ = [
     "AdbError",
     "AdbServerUnavailableError",
+    "AdbwireError",
     "DeviceNotFoundError",
     "DeviceOfflineError",
     "DeviceUnauthorizedError",
     "InputFailedError",
     "MultipleDevicesError",
-    "UiprobeError",
 ]
 
-ERROR_SCHEMA = "uiprobe.error/1"
 
-
-class UiprobeError(Exception):
-    """Base class of every error uiprobe raises on purpose.
+class AdbwireError(Exception):
+    """Base class of every error raised on purpose by adbwire and the tools on it.
 
     Attributes:
+        code: The fixed string that names the kind of error.
         message: Human-readable description.
         details: Machine-readable context; empty when there is none.
     """
 
     code: ClassVar[str] = "internal_error"
-    exit_code: ClassVar[int] = 1
 
     def __init__(
         self, message: str, *, details: Mapping[str, object] | None = None
@@ -44,57 +43,44 @@ class UiprobeError(Exception):
         self.message = message
         self.details: dict[str, object] = dict(details) if details else {}
 
-    def to_dict(self) -> dict[str, object]:
-        """Return the ``uiprobe.error/1`` JSON object for this error."""
-        error: dict[str, object] = {"code": self.code, "message": self.message}
-        if self.details:
-            error["details"] = self.details
-        return {"schema": ERROR_SCHEMA, "error": error}
 
-
-class AdbServerUnavailableError(UiprobeError):
+class AdbServerUnavailableError(AdbwireError):
     """The adb server cannot be reached."""
 
     code = "adb_server_unavailable"
-    exit_code = 3
 
 
-class DeviceNotFoundError(UiprobeError):
+class DeviceNotFoundError(AdbwireError):
     """No device matches the request."""
 
     code = "device_not_found"
-    exit_code = 4
 
 
-class MultipleDevicesError(UiprobeError):
+class MultipleDevicesError(AdbwireError):
     """More than one usable device is connected and none was chosen."""
 
     code = "multiple_devices"
-    exit_code = 4
 
 
-class DeviceOfflineError(UiprobeError):
+class DeviceOfflineError(AdbwireError):
     """The device is connected but not usable (offline or similar)."""
 
     code = "device_offline"
-    exit_code = 5
 
 
-class DeviceUnauthorizedError(UiprobeError):
+class DeviceUnauthorizedError(AdbwireError):
     """The device has not authorized this computer for debugging."""
 
     code = "device_unauthorized"
-    exit_code = 5
 
 
-class AdbError(UiprobeError):
+class AdbError(AdbwireError):
     """The adb server answered FAIL, or the protocol broke."""
 
     code = "adb_error"
-    exit_code = 10
 
 
-class InputFailedError(UiprobeError):
+class InputFailedError(AdbwireError):
     """The device did not report success for an input command.
 
     Success needs the marker line ``uiprobe-exit:0`` with its line feed (a
@@ -108,4 +94,3 @@ class InputFailedError(UiprobeError):
     """
 
     code = "input_failed"
-    exit_code = 14

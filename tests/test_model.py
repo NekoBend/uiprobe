@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from adbwire._json import dumps
+from uiprobe._clishared import _error_object
 from uiprobe.errors import (
     DumpError,
     ElementNotFoundError,
@@ -1088,7 +1089,14 @@ def test_multiple_candidates_use_the_visible_center_and_exclude_hidden():
 def test_find_one_error_candidates_are_json_serializable(shop):
     with pytest.raises(ElementNotFoundError) as info:
         shop.find_one(text="zzz")
-    assert json.loads(dumps(info.value.to_dict()))["error"]["details"]["total"] == 3
+    assert (
+        json.loads(
+            dumps(
+                _error_object(info.value.code, info.value.message, info.value.details)
+            )
+        )["error"]["details"]["total"]
+        == 3
+    )
 
 
 def test_near_misses_requires_a_criterion(shop):

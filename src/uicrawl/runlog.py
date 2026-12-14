@@ -92,7 +92,6 @@ class RunFolderError(UiprobeError):
     """
 
     code = "run_folder_error"
-    exit_code = 1
 
 
 def _now() -> datetime:

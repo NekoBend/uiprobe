@@ -21,6 +21,7 @@ from tests.fake_device import (
     assert_no_resend_after_drop,
 )
 from uidrive import Device, cli
+from uiprobe._clishared import EXIT_CODES
 from uiprobe.errors import (
     ElementNotFoundError,
     ElementNotVisibleError,
@@ -352,4 +353,8 @@ def test_cli_tap_help_says_the_foreground_app_is_not_checked(capsys):
 
 
 def test_element_not_visible_shares_the_exit_code_of_not_found():
-    assert ElementNotVisibleError.exit_code == ElementNotFoundError.exit_code == 12
+    assert (
+        EXIT_CODES[ElementNotVisibleError.code]
+        == EXIT_CODES[ElementNotFoundError.code]
+        == 12
+    )

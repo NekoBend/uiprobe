@@ -21,6 +21,7 @@ from tests.helpers import unused_address
 from uicrawl import Device
 from uiprobe import _clishared as clishared
 from uiprobe import cli
+from uiprobe._clishared import EXIT_CODES
 from uiprobe.errors import DumpError, UiprobeError
 
 if TYPE_CHECKING:
@@ -643,7 +644,7 @@ def test_broken_pipe_on_stderr_while_reporting_a_message_exits_1(
 
 @pytest.mark.usefixtures("redirected")
 def test_broken_pipe_while_reporting_keeps_one_exit_code_for_every_error(monkeypatch):
-    assert DumpError.exit_code != 1
+    assert EXIT_CODES[DumpError.code] != 1
     _fail_with(monkeypatch, DumpError("boom"))
     monkeypatch.setattr(sys, "stdout", _ClosedPipe())
     assert family.run(["dump", "--json"]) == 1

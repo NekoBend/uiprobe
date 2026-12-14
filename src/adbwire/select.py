@@ -20,11 +20,11 @@ from adbwire.adb import (
 from adbwire.errors import (
     AdbError,
     AdbServerUnavailableError,
+    AdbwireError,
     DeviceNotFoundError,
     DeviceOfflineError,
     DeviceUnauthorizedError,
     MultipleDevicesError,
-    UiprobeError,
 )
 
 if TYPE_CHECKING:
@@ -252,7 +252,7 @@ def _getprop(client: AdbClient, serial: str, name: str) -> str | None:
     """Return a device property, or None when it cannot be read."""
     try:
         raw = client.shell(serial, quote_args("getprop", name))
-    except UiprobeError:
+    except AdbwireError:
         return None
     return raw.decode("utf-8", errors="replace").strip()
 

@@ -25,6 +25,7 @@ from uicrawl.crawl_driver import CrawlResult, crawl
 from uicrawl.errors import NotEmulatorError
 from uicrawl.guards import DEFAULT_DENY_EXCEPTIONS, Policy
 from uicrawl.runlog import RunFolderError
+from uiprobe._clishared import EXIT_CODES
 from uiprobe.errors import AdbError
 
 if TYPE_CHECKING:
@@ -164,7 +165,7 @@ def test_a_real_device_is_refused_with_no_input_and_no_folder(
     with pytest.raises(NotEmulatorError) as caught:
         run(device, clock, out)
     assert caught.value.code == "not_emulator"
-    assert caught.value.exit_code == 17
+    assert EXIT_CODES[caught.value.code] == 17
     assert caught.value.details == {"serial": SERIAL, "reason": "not_emulator"}
     assert not out.exists()
     assert android.inputs == []

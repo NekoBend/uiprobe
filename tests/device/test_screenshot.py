@@ -25,6 +25,7 @@ from tests.device.test_displays import make as make_display_text
 from tests.fake_device import BLACK_PNG, PNG, El, FakeAndroid, Screen
 from tests.helpers import unused_address
 from uiprobe import Device, cli, pngfile
+from uiprobe._clishared import EXIT_CODES
 from uiprobe.errors import ScreenshotFailedError
 from uiprobe.pngfile import PngFileError, check_png, save_png
 
@@ -348,7 +349,7 @@ def test_an_unresolved_display_raises_and_sends_nothing_more(
     with pytest.raises(ScreenshotFailedError) as raised:
         device.screenshot()
     error = raised.value
-    assert (error.code, error.exit_code) == ("screenshot_failed", 16)
+    assert (error.code, EXIT_CODES[error.code]) == ("screenshot_failed", 16)
     assert error.details == {
         "reason": "multiple_displays_unresolved",
         "bytes": len(WARNING),
@@ -416,7 +417,7 @@ def test_a_bad_image_is_screenshot_failed(device, android, name):
     with pytest.raises(ScreenshotFailedError) as raised:
         device.screenshot()
     error = raised.value
-    assert (error.code, error.exit_code) == ("screenshot_failed", 16)
+    assert (error.code, EXIT_CODES[error.code]) == ("screenshot_failed", 16)
     assert "may forbid screenshots" in error.message
     assert "private browser tab" in error.message
     assert "uiprobe dump" in error.message

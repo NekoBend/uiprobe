@@ -21,6 +21,7 @@ from tests.fake_adb_server import Fail
 from tests.fake_device import INPUT_MARKER_SUFFIX, El, FakeAndroid, Screen
 from uidrive import Device, cli
 from uidrive.text import TYPE_PIECE_SIZE, TextNotTypedError
+from uiprobe._clishared import _error_object
 from uiprobe.errors import AdbError, UiprobeError
 
 if TYPE_CHECKING:
@@ -351,7 +352,11 @@ TYPED_TEXT = "hunter2-Secret"
 def _no_text_anywhere(error: UiprobeError, text: str = TYPED_TEXT) -> None:
     assert error.__cause__ is None
     assert error.__context__ is None
-    dumped = json.dumps(error.to_dict()) + str(error) + repr(error.args)
+    dumped = (
+        json.dumps(_error_object(error.code, error.message, error.details))
+        + str(error)
+        + repr(error.args)
+    )
     assert text not in dumped
 
 

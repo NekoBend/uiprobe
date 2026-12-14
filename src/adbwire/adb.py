@@ -25,10 +25,10 @@ from typing import TYPE_CHECKING, Final
 from adbwire.errors import (
     AdbError,
     AdbServerUnavailableError,
+    AdbwireError,
     DeviceNotFoundError,
     DeviceOfflineError,
     DeviceUnauthorizedError,
-    UiprobeError,
 )
 
 if TYPE_CHECKING:
@@ -661,7 +661,7 @@ def _fail(request: str, message: str) -> AdbError:
     )
 
 
-def _transport_error(serial: str, message: str) -> UiprobeError:
+def _transport_error(serial: str, message: str) -> AdbwireError:
     lowered = message.lower()
     details = {"serial": serial, "message": message}
     if "not found" in lowered or "no device" in lowered:

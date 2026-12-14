@@ -43,6 +43,7 @@ from uicrawl.settings import (
     _shown,
 )
 from uiprobe._clishared import (
+    INTERRUPTED,
     _emit,
     _fail,
     _flush,
@@ -50,7 +51,7 @@ from uiprobe._clishared import (
     _single_serial,
     _UsageError,
 )
-from uiprobe.errors import INTERRUPTED, DeviceNotFoundError, UiprobeError
+from uiprobe.errors import DeviceNotFoundError, UiprobeError
 
 if TYPE_CHECKING:
     from collections.abc import Callable

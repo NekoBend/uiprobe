@@ -1,17 +1,27 @@
-"""Tests for uiprobe.errors."""
+"""Tests for uiprobe.errors and the error base class of adbwire.
+
+The classes carry only their code (with the message and the details); the
+exit code of each code and the JSON error object are the command line's
+(`uiprobe._clishared`), checked here through the same table.
+"""
 
 import json
 from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from adbwire.errors import InputFailedError
+import uiprobe
+from adbwire.errors import AdbwireError, InputFailedError
 from uicrawl.errors import NotEmulatorError
 from uiprobe import errors
-from uiprobe.errors import (
+from uiprobe._clishared import (
+    EXIT_CODES,
     INTERNAL_ERROR,
     INTERRUPTED,
     USAGE_ERROR,
+    _error_object,
+)
+from uiprobe.errors import (
     AdbError,
     AdbServerUnavailableError,
     DeviceNotFoundError,
@@ -52,9 +62,16 @@ TABLE = [
 @pytest.mark.parametrize(("cls", "code", "exit_code"), TABLE)
 def test_code_and_exit_code(cls, code, exit_code):
     assert cls.code == code
-    assert cls.exit_code == exit_code
+    assert EXIT_CODES[cls.code] == exit_code
+    assert not hasattr(cls, "exit_code")
+    assert not hasattr(cls, "to_dict")
     assert issubclass(cls, UiprobeError)
     assert issubclass(cls, Exception)
+
+
+def test_uiprobe_error_is_the_base_class_of_adbwire():
+    assert UiprobeError is AdbwireError
+    assert errors.UiprobeError is uiprobe.UiprobeError is AdbwireError
 
 
 def test_codes_are_unique_per_class():
@@ -89,18 +106,23 @@ def test_details_are_copied():
     assert err.details == {"a": 1}
 
 
-def test_to_dict_omits_empty_details():
-    assert DeviceNotFoundError("none").to_dict() == {
+def as_object(error: UiprobeError) -> dict[str, object]:
+    """The error object the command line prints for `error`."""
+    return _error_object(error.code, error.message, error.details)
+
+
+def test_the_error_object_omits_empty_details():
+    assert as_object(DeviceNotFoundError("none")) == {
         "schema": "uiprobe.error/1",
         "error": {"code": "device_not_found", "message": "none"},
     }
 
 
-def test_to_dict_includes_details_and_is_json_serializable():
+def test_the_error_object_includes_details_and_is_json_serializable():
     err = MultipleDevicesError(
         "2 devices", details={"serials": ["emulator-5554", "emulator-5556"]}
     )
-    data = err.to_dict()
+    data = as_object(err)
     assert data == {
         "schema": "uiprobe.error/1",
         "error": {
@@ -113,7 +135,7 @@ def test_to_dict_includes_details_and_is_json_serializable():
 
 
 def test_empty_mapping_details_are_omitted():
-    error = AdbError("x", details={}).to_dict()["error"]
+    error = as_object(AdbError("x", details={}))["error"]
     assert isinstance(error, dict)
     assert "details" not in error
 

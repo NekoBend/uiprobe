@@ -20,4 +20,3 @@ class NotEmulatorError(UiprobeError):
     """
 
     code = "not_emulator"
-    exit_code = 17

@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING, Final
 from adbwire.errors import (
     AdbError,
     AdbServerUnavailableError,
+    AdbwireError,
     DeviceNotFoundError,
     DeviceUnauthorizedError,
-    UiprobeError,
 )
 from adbwire.select import (
     _OPTIONAL_ERRORS,
@@ -505,7 +505,7 @@ class _PinMixin(_DeviceState):
             )
         except BaseException as error:
             code = (
-                error.code if isinstance(error, UiprobeError) else type(error).__name__
+                error.code if isinstance(error, AdbwireError) else type(error).__name__
             )
             self._fail(self._changed(f"could not be proven again ({code})"))
             raise
@@ -638,7 +638,7 @@ class _PinMixin(_DeviceState):
             self._transport_id = transport
             self._proven = self._epoch
             succeeded = True
-        except UiprobeError as error:
+        except AdbwireError as error:
             self._broken = (str(error), dict(error.details))
             self._epoch += 1
             raise

@@ -162,7 +162,7 @@ What the checks cover, and what they cannot: right before an action is sent, the
 
 ## Old names
 
-Before release, the tools were split into packages of their own, with no compatibility layer: each name below now raises `ImportError` or `AttributeError` at its old place. Use the new name instead. `uiprobe.Device` reads only; a device that also sends is `uidrive.Device` (input), `stateset.Device` (app start and stop, vibration) or `uicrawl.Device` (both, for `uicrawl.crawl_run`).
+Before release, the tools were split into packages of their own, with no compatibility layer: each name below now raises `ImportError` or `AttributeError` at its old place. Use the new name instead; a name whose new name is none has no successor: `uiprobe.cli.output` was private, and the exit code of an error and its JSON object are made by each command line from the error's `code` (see [Output](output.md)), so the errors no longer carry `exit_code` or `to_dict()`. `uiprobe.UiprobeError` is the same class as `adbwire.errors.AdbwireError`, so `except uiprobe.UiprobeError` catches what it caught before. `uiprobe.Device` reads only; a device that also sends is `uidrive.Device` (input), `stateset.Device` (app start and stop, vibration) or `uicrawl.Device` (both, for `uicrawl.crawl_run`).
 
 | Old name | New name |
 | --- | --- |
@@ -235,10 +235,18 @@ Before release, the tools were split into packages of their own, with no compati
 | `uiprobe.device.select` | `adbwire.select` |
 | `uiprobe.device.state` | `adbwire.state` |
 | `uiprobe.device.failure` | `adbwire.failure` |
-| `uiprobe.cli.output` | none (it was private) |
+| `uiprobe.cli.output` | none |
 | `uiprobe.cli.uidrive_main` | `uidrive.cli.main` |
 | `uiprobe.cli.stateset_main` | `stateset.cli.main` |
 | `uiprobe.cli.uicrawl_main` | `uicrawl.cli.main` |
+| `uiprobe.UiprobeError.exit_code` | none |
+| `uiprobe.UiprobeError.to_dict` | none |
+| `uiprobe.errors.ERROR_SCHEMA` | none |
+| `uiprobe.errors.USAGE_ERROR` | none |
+| `uiprobe.errors.INTERRUPTED` | none |
+| `uiprobe.errors.INTERNAL_ERROR` | none |
+| `adbwire.errors.UiprobeError` | `adbwire.errors.AdbwireError` |
+| `adbwire.errors.ERROR_SCHEMA` | none |
 | `uiprobe.device.AdbClient` | `adbwire.adb.AdbClient` |
 | `uiprobe.device.AdbError` | `uiprobe.AdbError` |
 | `uiprobe.device.AdbServerUnavailableError` | `uiprobe.AdbServerUnavailableError` |
