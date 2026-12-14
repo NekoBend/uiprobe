@@ -5,8 +5,12 @@ from __future__ import annotations
 import contextlib
 import os
 import time
+
+# Imported at run time, not only for type checking, so that
+# typing.get_type_hints() resolves the annotations of the public API.
+from collections.abc import Callable, Iterator  # noqa: TC003
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+from pathlib import Path  # noqa: TC003
 
 from adbwire.pin import PIN_WAIT_STOPPED, _monotonic
 from uicrawl.also_target import (
@@ -39,12 +43,7 @@ from uicrawl.guards import PERMISSION_PACKAGES, Policy
 from uicrawl.runlog import RunFolderError, RunWriter
 from uiprobe.device.focus import forget_displays
 from uiprobe.errors import DeviceNotFoundError, UiprobeError
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
-    from pathlib import Path
-
-    from uiprobe.packageuid import PackageUid
+from uiprobe.packageuid import PackageUid  # noqa: TC001
 
 
 @dataclass(frozen=True, slots=True)

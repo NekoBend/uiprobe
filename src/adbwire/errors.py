@@ -8,10 +8,10 @@ on adbwire re-export these classes, so their names are the same objects.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
+# Imported at run time, not only for type checking, so that
+# typing.get_type_hints() resolves the annotations of the public API.
+from collections.abc import Mapping  # noqa: TC003
+from typing import ClassVar
 
 __all__ = [
     "AdbError",

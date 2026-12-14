@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 from adbwire.packagename import MAX_PACKAGE_LENGTH, PACKAGE_PATTERN, check_package
-from uicrawl.guards import Policy, judge
 
-if TYPE_CHECKING:
-    from uicrawl.guards import Judgement
-    from uiprobe.device import Device
-    from uiprobe.model import Screen
+# Imported at run time, not only for type checking, so that
+# typing.get_type_hints() resolves the annotations of the public API.
+from uicrawl.guards import (
+    Judgement,
+    Policy,
+    judge,
+)
+from uiprobe.device import Device  # noqa: TC001
+from uiprobe.model import Screen  # noqa: TC001
 
 __all__ = [
     "MAX_PACKAGE_LENGTH",

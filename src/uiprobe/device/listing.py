@@ -8,15 +8,14 @@ variable (`UIPROBE_ADB`).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final
+# Imported at run time, not only for type checking, so that
+# typing.get_type_hints() resolves the annotations of the two functions.
+import os  # noqa: TC003
+from typing import Final
 
 from adbwire import select
-
-if TYPE_CHECKING:
-    import os
-
-    from adbwire.adb import DeviceInfo
-    from adbwire.select import DeviceDetails
+from adbwire.adb import DeviceInfo  # noqa: TC001
+from adbwire.select import DeviceDetails  # noqa: TC001
 
 # uiprobe's own variable that names the adb executable.
 UIPROBE_ADB: Final = "UIPROBE_ADB"

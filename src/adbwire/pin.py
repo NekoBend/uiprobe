@@ -7,8 +7,11 @@ import time
 # Imported at run time, not only for type checking, so that
 # typing.get_type_hints() resolves the annotations of Device's methods.
 from collections.abc import Callable  # noqa: TC003
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
+# Imported at run time, not only for type checking, so that
+# typing.get_type_hints() resolves the annotations of the public API.
+from adbwire.adb import DeviceInfo  # noqa: TC001
 from adbwire.errors import (
     AdbError,
     AdbServerUnavailableError,
@@ -27,9 +30,6 @@ from adbwire.select import (
     _parse_identity,
 )
 from adbwire.state import _DeviceState
-
-if TYPE_CHECKING:
-    from adbwire.adb import DeviceInfo
 
 # The start of the script: it reads the level as ``getprop`` printed it, and
 # only when ``getprop`` exited with 0 and its output ends in a line feed.

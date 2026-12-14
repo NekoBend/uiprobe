@@ -1168,12 +1168,15 @@ def test_the_crawl_device_is_both_and_keeps_every_attribute() -> None:
     # mixins in the same order: every attribute (private ones included)
     # resolves to the very same object, so the new MRO changes no behaviour.
     before = type("Before", (_ReadDevice, *SEND_MIXINS), {})
+    # The class object's own bookkeeping, not behaviour: Python caches the
+    # annotations of a class on it once something has read them.
     machinery = {
         "__doc__",
         "__module__",
         "__qualname__",
         "__firstlineno__",
         "__static_attributes__",
+        "__annotations_cache__",
     }
     names = (set(dir(before)) | set(dir(Device))) - machinery
     assert len(names) > 130
@@ -1207,9 +1210,7 @@ def test_device_type_hints_still_resolve() -> None:
     # The latest screen is typed only for the type checker, so the class has
     # no run-time annotation that could fail to resolve.
     assert typing.get_type_hints(Device) == {}
-    # `info` names a type imported only for the type checker; its hints did
-    # not resolve before the layers either.
-    for name in sorted((READ_DEVICE_METHODS | SEND_METHODS) - {"info"}):
+    for name in sorted(READ_DEVICE_METHODS | SEND_METHODS):
         value = vars_of(Device, name)
         function = value.fget if isinstance(value, property) else value
         typing.get_type_hints(function)

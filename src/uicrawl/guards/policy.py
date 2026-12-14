@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import re
 import unicodedata
+
+# Imported at run time, not only for type checking, so that
+# typing.get_type_hints() resolves the annotations of the public API.
+from collections.abc import Iterable  # noqa: TC003
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from uicrawl.guards.constants import (
     _EDGE_SIDES,
@@ -39,12 +43,11 @@ from uicrawl.guards.words import (
     _forms_match,
     normalize,
 )
-from uiprobe.model import MIN_VISIBLE_PX, Bounds
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-
-    from uiprobe.model import Element
+from uiprobe.model import (
+    MIN_VISIBLE_PX,
+    Bounds,
+    Element,
+)
 
 # -- policy ----------------------------------------------------------------------
 

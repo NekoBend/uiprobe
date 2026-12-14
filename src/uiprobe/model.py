@@ -13,8 +13,13 @@ import json
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
+
+# Imported at run time, not only for type checking, so that
+# typing.get_type_hints() resolves the annotations of the public API.
+from collections.abc import Iterator  # noqa: TC003
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, cast
+from datetime import datetime  # noqa: TC003
+from typing import Final, cast
 
 from adbwire._json import dumps
 from uiprobe.errors import (
@@ -23,10 +28,6 @@ from uiprobe.errors import (
     ElementNotVisibleError,
     MultipleElementsError,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-    from datetime import datetime
 
 __all__ = [
     "MIN_VISIBLE_PX",

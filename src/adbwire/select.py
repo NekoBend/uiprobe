@@ -5,8 +5,12 @@ from __future__ import annotations
 
 import os
 import re
+
+# Imported at run time, not only for type checking, so that
+# typing.get_type_hints() resolves the annotations of the public API.
+from collections.abc import Mapping, Sequence  # noqa: TC003
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, NamedTuple
+from typing import Final, NamedTuple
 
 from adbwire.adb import (
     AdbClient,
@@ -26,10 +30,6 @@ from adbwire.errors import (
     DeviceUnauthorizedError,
     MultipleDevicesError,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
-
 
 READY_STATE: Final = "device"
 

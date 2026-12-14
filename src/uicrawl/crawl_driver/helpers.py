@@ -4,13 +4,26 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
-from uicrawl.crawl import Back, Launch, Observation, Relaunch, Scroll, Tap, _Prints
+# Imported at run time, not only for type checking, so that
+# typing.get_type_hints() resolves the annotations of the public API.
+from uicrawl.crawl import (
+    Action,
+    Back,
+    Launch,
+    Observation,
+    Relaunch,
+    RowPartResult,
+    Scroll,
+    SkippedElement,
+    Tap,
+    _Prints,
+)
 from uicrawl.crawl.actions import ANOTHER_SWITCH_CHANGED, SWITCH_CHANGE_CANNOT_BE_TOLD
 from uicrawl.crawl_driver.constants import _FIRST_APP_UID as _FIRST_APP_UID
 from uicrawl.crawl_driver.constants import _MAX_SECONDS, INTERRUPTED
 from uicrawl.guards import Policy, judge
+from uiprobe.device.focus import FocusedWindow  # noqa: TC001
 from uiprobe.errors import DeviceNotFoundError, LaunchFailedError, UiprobeError
 
 # The tests of the app's own windows moved to the read layer, where ``uiprobe
@@ -20,12 +33,11 @@ from uiprobe.inputwindows import _TAKES_NAMED as _TAKES_NAMED
 from uiprobe.inputwindows import _app_named as _app_named
 from uiprobe.inputwindows import _app_window as _app_window
 from uiprobe.inputwindows import _takes_named as _takes_named
-from uiprobe.model import Bounds, Element
-
-if TYPE_CHECKING:
-    from uicrawl.crawl import Action, RowPartResult, SkippedElement
-    from uiprobe.device.focus import FocusedWindow
-    from uiprobe.model import Screen
+from uiprobe.model import (
+    Bounds,
+    Element,
+    Screen,
+)
 
 
 class _Ended(Exception):  # noqa: N818 - a signal inside the driver, not an error
