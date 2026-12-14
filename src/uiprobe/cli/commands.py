@@ -35,7 +35,7 @@ from uiprobe.device import (
     devices,
     fixed_failure,
 )
-from uiprobe.device.apps import _stock_screenshot  # uiprobe's own
+from uiprobe.device.screen import _stock_screenshot  # uiprobe's own
 from uiprobe.errors import UiprobeError
 from uiprobe.model import MAX_CANDIDATES, _describe
 from uiprobe.pngfile import PngFileError, check_new_path, check_png, save_png
