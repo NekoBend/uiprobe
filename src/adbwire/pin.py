@@ -175,6 +175,12 @@ class _PinMixin(_DeviceState):
     base that does not call ``super()``, say) or stores can remove an entry; a
     class that declares ``()`` removes nothing of its bases. A request sent
     with `_call` directly is classified by its caller, who states `changing`.
+
+    A declaration must be a plain class attribute holding a tuple, written in
+    the class body. Other forms (a property of a metaclass, a descriptor such
+    as ``staticmethod``) are not supported: what they answer is not
+    guaranteed to be taken as the declaration, though none of them can remove
+    an entry of `_FIXED_FLOOR`.
     """
 
     _CHANGING_PREFIXES = ()
@@ -741,11 +747,16 @@ class _PinMixin(_DeviceState):
         command that starts like an input, an app start or stop, or the
         vibrate script (`_FIXED_FLOOR`), or with a prefix that a class of the
         device declares (see `_PinMixin`), counts as changing even when it is
-        marked `read_only`. Both are checked here, at every request.
+        marked `read_only`. Both are checked here, at every request, marked or
+        not, so a malformed declaration stops every request.
         """
+        # A plain str from here on, classified and sent alike: a str subclass
+        # cannot answer `startswith` its own way.
+        command = str.__str__(command)
         # `_FIXED_FLOOR` and the declared prefixes, worked out now from the
         # class (`_class_floor`): nothing stored on the class or the instance.
-        changing = not read_only or command.startswith(_class_floor(type(self)))
+        floor = _class_floor(type(self))
+        changing = not read_only or command.startswith(floor)
         strict = strict or changing
         raw = self._call(
             lambda pin, guard=None: self._client.shell(

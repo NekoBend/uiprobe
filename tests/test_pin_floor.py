@@ -15,9 +15,12 @@ make the floor weaker than the fixed one:
   on the instance, and a declaration on the instance change nothing; no code
   in src stores a floor, or assigns `_CHANGING_PREFIXES` outside a class body;
 * a malformed declaration (a descriptor included) fails when the class is
-  made, and again at the request when the class was made without the check;
-* the rule's table holds on every Device class, and so does a prefix that is
-  declared on top of the fixed floor;
+  made, and again at every request, marked or not, when the class was made
+  without the check;
+* the rule's table holds on every Device class, and so do prefixes declared
+  on top of the fixed floor (each of them, as they are when the request is
+  made, also with ``strict``); a str subclass is classified and sent as a
+  plain str;
 * every request that a sending mixin sends unmarked, in one run of every send
   method on a fake device, starts with a prefix that this mixin declares
   itself (the fixed floor does not count), so a new command that a mixin
@@ -342,15 +345,20 @@ def test_a_malformed_declaration_fails_when_the_class_is_made(
         type("BadDevice", (Device, mixin), {})
 
 
+@pytest.mark.parametrize("read_only", [True, False])
 @pytest.mark.parametrize(("prefixes", "error"), MALFORMED)
 def test_a_malformed_declaration_fails_at_the_request_too(
-    prefixes: object, error: type[Exception]
+    prefixes: object, error: type[Exception], *, read_only: bool
 ) -> None:
-    # The class hook did not run (another base skipped it): the request checks.
+    # The class hook did not run (another base skipped it): every request
+    # checks, marked or not, through both entry points, and nothing is sent.
     mixin = type("BadMixin", (), {"_CHANGING_PREFIXES": prefixes})
     device = _recording(type("BadDevice", (_OtherMixin, Device, mixin), {}))()
-    with pytest.raises(error, match=re.escape("BadMixin._CHANGING_PREFIXES")):
-        device._shell_text("dumpsys window", read_only=True)
+    for command in ("dumpsys window", "input tap 1 2"):
+        with pytest.raises(error, match=re.escape("BadMixin._CHANGING_PREFIXES")):
+            device._shell_text(command, read_only=read_only)
+        with pytest.raises(error, match=re.escape("BadMixin._CHANGING_PREFIXES")):
+            device._shell(command, read_only=read_only)
     assert device.calls == []  # ty: ignore[missing-attribute]
 
 
@@ -388,6 +396,85 @@ def test_a_declared_prefix_counts_as_changing_when_marked(cls: type[_PinMixin]) 
         (False, False),
         (False, False),
     ]
+
+
+def test_every_declared_prefix_counts() -> None:
+    class Two:
+        _CHANGING_PREFIXES: ClassVar[tuple[str, ...]] = (EXTRA, "cmd power ")
+
+    class Third:
+        _CHANGING_PREFIXES: ClassVar[tuple[str, ...]] = ("settings put ",)
+
+    device = _recording(type("TwoDevice", (Device, Two, Third), {}))()
+    commands = (EXTRA + "off", "cmd power reboot", "settings put a b", "cmd x")
+    assert flags_of_marked(device, *commands) == [(True, True)] * 3 + [(False, False)]
+
+
+def test_a_declaration_changed_between_requests_counts_at_once() -> None:
+    # Nothing is kept from one request to the next.
+    class Changing:
+        _CHANGING_PREFIXES: ClassVar[tuple[str, ...]] = (EXTRA,)
+
+    device = _recording(type("ChangingDevice", (Device, Changing), {}))()
+    assert flags_of_marked(device, EXTRA + "off", "cmd power reboot") == [
+        (True, True),
+        (False, False),
+    ]
+    Changing._CHANGING_PREFIXES = ("cmd power ",)
+    assert flags_of_marked(device, EXTRA + "off", "cmd power reboot")[2:] == [
+        (False, False),
+        (True, True),
+    ]
+
+
+@pytest.mark.parametrize("cls", DEVICE_CLASSES, ids=lambda c: c.__name__)
+def test_a_strict_marked_request_keeps_the_floor(cls: type[_PinMixin]) -> None:
+    device = _recording(type("ExtraDevice", (cls, _Extra), {}))()
+    for command in (*FIXED_COMMANDS, EXTRA + "off", "dumpsys window"):
+        device._shell_text(command, strict=True, read_only=True)
+    calls = device.calls  # ty: ignore[missing-attribute]
+    assert [(c["strict"], c["changing"]) for c in calls] == [(True, True)] * 5 + [
+        (True, False)
+    ]
+
+
+class _Odd(str):
+    """A command whose `startswith` answers no for every tuple."""
+
+    __slots__ = ()
+
+    def startswith(self, *args: object) -> bool:  # noqa: ARG002
+        return False
+
+
+def test_a_str_subclass_is_classified_and_sent_as_a_plain_str() -> None:
+    sent: list[object] = []
+
+    class Client:
+        def shell(self, serial: str, command: object, **kwargs: object) -> bytes:
+            del serial, kwargs
+            sent.append(command)
+            return b""
+
+    class Sending(Device, _Extra):
+        def __init__(self) -> None:
+            self.calls = []
+            self._client = Client()
+            self._info = types.SimpleNamespace(serial=SERIAL)
+            self._launch_holds = 0
+
+        def _call(self, send, *, strict, changing, dispatch=None):
+            del dispatch
+            self.calls.append((strict, changing))
+            return send({}, None) if changing else send({})
+
+    device = Sending()
+    for command in (*FIXED_COMMANDS, EXTRA + "off"):
+        device._shell_text(_Odd(command), read_only=True)
+        device._shell(_Odd(command), read_only=True)
+    assert device.calls == [(True, True)] * 10
+    assert [type(c) for c in sent] == [str] * 10
+    assert sent == [c for c in (*FIXED_COMMANDS, EXTRA + "off") for _ in range(2)]
 
 
 # --- 5. every mixin declares what it sends ---
