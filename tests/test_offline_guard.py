@@ -1,6 +1,6 @@
 """Static checks: the code talks only to local adb and only creates new files.
 
-The code is src/uiprobe and src/adbwire, held to the same rules.
+The code is src/uiprobe, src/adbwire and src/adbguest, held to the same rules.
 
 Network and process rules: no network library anywhere, `socket` and
 `subprocess` only in adbwire/adb.py, and `subprocess` also in desktop.py (the desktop
@@ -115,18 +115,28 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE_DIR = ROOT / "src" / "uiprobe"
 # The adb transport package: held to the same rules as uiprobe.
 ADBWIRE_DIR = ROOT / "src" / "adbwire"
-SOURCES = sorted([*SOURCE_DIR.rglob("*.py"), *ADBWIRE_DIR.rglob("*.py")])
+# The helpers placed on a device: held to the same rules too.
+ADBGUEST_DIR = ROOT / "src" / "adbguest"
+SOURCES = sorted(
+    [
+        *SOURCE_DIR.rglob("*.py"),
+        *ADBWIRE_DIR.rglob("*.py"),
+        *ADBGUEST_DIR.rglob("*.py"),
+    ]
+)
 
 
 def source_id(path):
-    """Return a test id that tells the two packages apart."""
+    """Return a test id that tells the packages apart."""
     return path.relative_to(ROOT / "src").as_posix()
 
 
 def allowlist_key(path):
-    """Return the key of `path` in ALLOWED_CALLS (no file of adbwire has one)."""
+    """Return the key of `path` in ALLOWED_CALLS (adbwire and adbguest have none)."""
     if path.is_relative_to(ADBWIRE_DIR):
         return "adbwire/" + path.relative_to(ADBWIRE_DIR).as_posix()
+    if path.is_relative_to(ADBGUEST_DIR):
+        return "adbguest/" + path.relative_to(ADBGUEST_DIR).as_posix()
     return path.relative_to(SOURCE_DIR).as_posix()
 
 
@@ -483,7 +493,9 @@ def _qualified(node: ast.AST, aliases: dict[str, str]) -> str | None:
 
 
 def _is_own_module(name: str) -> bool:
-    return name in ("uiprobe", "adbwire") or name.startswith(("uiprobe.", "adbwire."))
+    return name in ("uiprobe", "adbwire", "adbguest") or name.startswith(
+        ("uiprobe.", "adbwire.", "adbguest.")
+    )
 
 
 def _is_submodule(name: str) -> bool:
@@ -625,6 +637,7 @@ def test_sources_were_found():
     assert SOURCE_DIR.joinpath("adb.py") in SOURCES
     assert ADBWIRE_DIR.joinpath("errors.py") in SOURCES
     assert ADBWIRE_DIR.joinpath("adb.py") in SOURCES
+    assert ADBGUEST_DIR.joinpath("clipjar.py") in SOURCES
 
 
 @pytest.mark.parametrize("path", SOURCES, ids=source_id)

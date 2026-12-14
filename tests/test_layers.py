@@ -1,17 +1,22 @@
 """The layers of uiprobe and the direction of their imports.
 
-Every module under src/uiprobe and src/adbwire has a layer in `LAYERS`: base
+Every module under src/uiprobe, src/adbwire and src/adbguest has a layer in
+`LAYERS`: base
 (the adb transport and the pin, which is the whole `adbwire` package; the
 modules of uiprobe in this layer only re-export from it, apart from
 `errors`), read (reads the device and the screen), send (changes the device)
-or above (the crawl, the CLI and the rest). A module may import only modules
+or above (the crawl, the CLI and the rest). `adbguest` (the helpers that uiprobe
+places on a device) is in the send layer: above `adbwire`, and the send layer
+of uiprobe may import it. A module may import only modules
 of its own layer or of a layer before it in that order. Every import counts:
 at run time, inside a function, and for type checking only; relative imports
 are resolved first. A module missing from the table fails, so a new module has
 to pick a layer. Names in `LAYERS` are below uiprobe ("device.pin"), or start
-with ``adbwire`` ("adbwire.pin").
+with ``adbwire`` ("adbwire.pin") or ``adbguest`` ("adbguest.clipjar").
 
 `adbwire` must import nothing from uiprobe at all, whatever the layers say.
+`adbguest` must import nothing from uiprobe either, and nothing but `adbwire`
+and the standard library.
 
 `_ReadDevice` is built from the pin and the read mixins only, and `Device` is
 `_ReadDevice` plus the send mixins.
@@ -27,6 +32,7 @@ import typing
 from importlib.util import resolve_name
 from pathlib import Path
 
+import adbguest
 import adbwire
 import uiprobe
 from adbwire.pin import _PinMixin
@@ -45,6 +51,7 @@ if typing.TYPE_CHECKING:
 
 SOURCE_DIR = Path(uiprobe.__file__).parent
 ADBWIRE_DIR = Path(adbwire.__file__).parent
+ADBGUEST_DIR = Path(adbguest.__file__).parent
 SRC_DIR = SOURCE_DIR.parent
 
 ORDER = ("base", "read", "send", "above")
@@ -86,8 +93,13 @@ READ = (
     "pngfile",
     "windowdiag",
 )
+ADBGUEST = (
+    "adbguest",  # the package itself
+    "adbguest.clipjar",
+)
 SEND = (
-    "clipjar",
+    *ADBGUEST,
+    "clipjar",  # re-exports adbguest.clipjar
     "device.apps",
     "device.clipboard",
     "device.gestures",
@@ -212,7 +224,8 @@ def module_name(path: Path) -> str:
     """Return the name of `path` in `LAYERS`.
 
     Below uiprobe ("device.pin", "" for the package), or starting with
-    ``adbwire`` ("adbwire.pin", "adbwire" for the package).
+    ``adbwire`` ("adbwire.pin", "adbwire" for the package) or ``adbguest``
+    ("adbguest.clipjar").
     """
     parts = list(path.relative_to(SRC_DIR).with_suffix("").parts)
     if parts[-1] == "__init__":
@@ -222,9 +235,14 @@ def module_name(path: Path) -> str:
     return ".".join(parts)
 
 
+def is_package_module(name: str) -> bool:
+    """Return True when `name` is, or is under, adbwire or adbguest."""
+    return name.split(".")[0] in {"adbwire", "adbguest"}
+
+
 def full_name(name: str) -> str:
     """Return the importable name of the module `name` in `LAYERS`."""
-    if name == "adbwire" or name.startswith("adbwire."):
+    if is_package_module(name):
         return name
     return f"uiprobe.{name}" if name else "uiprobe"
 
@@ -259,7 +277,7 @@ def imported_modules(source: str, name: str, *, package: bool) -> set[str]:
     """Return every module of `LAYERS` that `source` (module `name`) imports.
 
     Names come back as in `LAYERS`: below uiprobe ("device.pin"), or starting
-    with ``adbwire``.
+    with ``adbwire`` or ``adbguest``.
     """
     found: set[str] = set()
     for target in imported_names(source, name, package=package):
@@ -267,7 +285,7 @@ def imported_modules(source: str, name: str, *, package: bool) -> set[str]:
             found.add("")
         elif target.startswith("uiprobe."):
             found.add(target.removeprefix("uiprobe."))
-        elif target == "adbwire" or target.startswith("adbwire."):
+        elif is_package_module(target):
             found.add(target)
     return found
 
@@ -302,7 +320,13 @@ def violations(source: str, name: str, *, package: bool) -> list[str]:
 
 
 def sources() -> list[Path]:
-    return sorted([*SOURCE_DIR.rglob("*.py"), *ADBWIRE_DIR.rglob("*.py")])
+    return sorted(
+        [
+            *SOURCE_DIR.rglob("*.py"),
+            *ADBWIRE_DIR.rglob("*.py"),
+            *ADBGUEST_DIR.rglob("*.py"),
+        ]
+    )
 
 
 def test_every_module_has_a_layer() -> None:
@@ -334,6 +358,37 @@ def test_adbwire_imports_nothing_from_uiprobe() -> None:
     assert bad == {}
 
 
+def test_adbguest_imports_nothing_from_uiprobe() -> None:
+    bad = {}
+    for path in sorted(ADBGUEST_DIR.rglob("*.py")):
+        name = module_name(path)
+        found = uiprobe_imports(
+            path.read_text(encoding="utf-8"), name, package=path.name == "__init__.py"
+        )
+        if found:
+            bad[name] = found
+    assert bad == {}
+
+
+def test_adbguest_imports_only_adbwire_and_the_standard_library() -> None:
+    bad = {}
+    for path in sorted(ADBGUEST_DIR.rglob("*.py")):
+        name = module_name(path)
+        found = sorted(
+            target
+            for target in imported_names(
+                path.read_text(encoding="utf-8"),
+                name,
+                package=path.name == "__init__.py",
+            )
+            if target.split(".")[0] not in {"adbwire", "adbguest"}
+            and target.split(".")[0] not in sys.stdlib_module_names
+        )
+        if found:
+            bad[name] = found
+    assert bad == {}
+
+
 def test_the_checker_finds_each_kind_of_uiprobe_import() -> None:
     for source in (
         "import uiprobe",
@@ -353,6 +408,14 @@ def test_the_checker_finds_each_kind_of_uiprobe_import() -> None:
         assert not uiprobe_imports(source, "adbwire.pin", package=False), source
     # The same rule holds for the package's own __init__.
     assert uiprobe_imports("from uiprobe import x", "adbwire", package=True)
+    # And for adbguest, whose modules may import adbwire.
+    assert uiprobe_imports(
+        "from uiprobe.errors import x", "adbguest.clipjar", package=False
+    )
+    assert uiprobe_imports("from uiprobe import x", "adbguest", package=True)
+    assert not uiprobe_imports(
+        "from adbwire.errors import UiprobeError", "adbguest.clipjar", package=False
+    )
 
 
 def test_adbwire_modules_import_without_uiprobe(
@@ -373,6 +436,22 @@ def test_adbwire_modules_import_without_uiprobe(
     assert not [m for m, v in sys.modules.items() if m.startswith("uiprobe") and v]
 
 
+def test_adbguest_modules_import_without_uiprobe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # As for adbwire: import every adbguest module afresh while uiprobe cannot
+    # be imported at all. adbwire stays loaded, since adbguest may use it.
+    for name in [n for n in sys.modules if n.split(".")[0] in {"uiprobe", "adbguest"}]:
+        if name.startswith("adbguest"):
+            monkeypatch.delitem(sys.modules, name)
+        else:
+            monkeypatch.setitem(sys.modules, name, None)
+    monkeypatch.setitem(sys.modules, "uiprobe", None)
+    for name in sorted(n for n in LAYERS if n.startswith("adbguest")):
+        importlib.import_module(name)
+    assert not [m for m, v in sys.modules.items() if m.startswith("uiprobe") and v]
+
+
 def test_the_checker_catches_each_kind_of_import() -> None:
     # A read module that reaches the send layer in each way an import can.
     cases = [
@@ -381,7 +460,7 @@ def test_the_checker_catches_each_kind_of_import() -> None:
         "from uiprobe.device import clipboard",
         "from .apps import _AppsMixin",
         "from . import keys",
-        "def f():\n    from uiprobe.clipjar import DEVICE_JAR",
+        "def f():\n    from adbguest.clipjar import DEVICE_JAR",
         "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n"
         "    from uiprobe.device.sendstate import _SendState",
     ]

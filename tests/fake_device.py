@@ -48,8 +48,8 @@ from fnmatch import fnmatchcase
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
+from adbguest.clipjar import DEVICE_JAR
 from tests.fake_adb_server import Reset
-from uiprobe.clipjar import DEVICE_JAR
 from uiprobe.device import IDENTITY_COMMAND
 
 if TYPE_CHECKING:
@@ -681,7 +681,7 @@ class FakeAndroid:
             wheel: The device lists the wheel scroll in the usage of `input`
                 and admits the crawl's wheel input (`WHEEL_ALLOWED`); a wheel
                 turn at a point inside a screen's list moves the list.
-            clipboard: The device takes the clipboard helper (`uiprobe.clipjar`):
+            clipboard: The device takes the clipboard helper (`adbguest.clipjar`):
                 a file pushed through ``sync:``, the helper run with
                 ``exec:``, ``rm -f`` of its jar, and a paste key that puts the
                 clipboard into the focused EditText of the screen showing. See

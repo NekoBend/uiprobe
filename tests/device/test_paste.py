@@ -17,9 +17,9 @@ from pathlib import Path
 
 import pytest
 
+from adbguest.clipjar import DEVICE_JAR, pinned_jar
 from tests.fake_device import El, FakeAndroid, Screen
 from uiprobe import cli
-from uiprobe.clipjar import DEVICE_JAR, pinned_jar
 from uiprobe.device import Device
 from uiprobe.errors import UiprobeError
 
@@ -739,7 +739,7 @@ def test_a_cut_text_in_python_is_an_input_failed_error(device, android):
 def test_the_hash_check_refuses_other_bytes_before_anything_is_sent(
     fake_adb, capsys, monkeypatch
 ):
-    from uiprobe import clipjar
+    from adbguest import clipjar
 
     monkeypatch.setattr(clipjar, "build_jar", lambda: b"not the helper")
     code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
@@ -2141,7 +2141,7 @@ def test_a_validation_error_inside_an_except_block_has_no_context(
 
 
 def test_a_helper_that_is_not_pinned_has_no_context_either(device, monkeypatch):
-    from uiprobe import clipjar
+    from adbguest import clipjar
 
     monkeypatch.setattr(clipjar, "build_jar", lambda: b"other")
     try:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""Parse a DEX file (or a jar holding only classes.dex) back and check it.
 
-Stdlib only. Written apart from src/uiprobe/clipjar.py (no shared code) so that an
+Stdlib only. Written apart from src/adbguest/clipjar.py (no shared code) so that an
 encoding slip in one shows up as a mismatch in the other. It checks:
 
 - header: magic "dex\n035\0", Adler-32 checksum, SHA-1 signature,
