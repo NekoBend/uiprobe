@@ -4,6 +4,10 @@ Every problem with a device or adb is an `AdbwireError` whose `code` is a
 fixed string. The code is the whole contract: which exit status and which
 JSON a command line prints for it is up to that command line. The tools built
 on adbwire re-export these classes, so their names are the same objects.
+
+A wrong argument or environment variable is not an `AdbwireError`: it raises
+`TypeError` or `ValueError` before anything is contacted. `AdbVariableError`
+is the `ValueError` of a variable.
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ from typing import ClassVar
 __all__ = [
     "AdbError",
     "AdbServerUnavailableError",
+    "AdbVariableError",
     "AdbwireError",
     "DeviceNotFoundError",
     "DeviceOfflineError",
@@ -23,6 +28,23 @@ __all__ = [
     "InputFailedError",
     "MultipleDevicesError",
 ]
+
+
+class AdbVariableError(ValueError):
+    """An environment variable that names the adb server or adb has a bad value.
+
+    Attributes:
+        variable: The name of the variable, such as ``ADB_SERVER_SOCKET``.
+    """
+
+    def __init__(self, message: str, variable: str) -> None:
+        super().__init__(message)
+        self.variable = variable
+
+    def __reduce__(self) -> tuple[type[AdbVariableError], tuple[str, str]]:
+        # `args` holds the message alone, which is not enough to copy or
+        # unpickle the error.
+        return type(self), (str(self), self.variable)
 
 
 class AdbwireError(Exception):

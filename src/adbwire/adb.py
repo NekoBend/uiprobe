@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Final
 from adbwire.errors import (
     AdbError,
     AdbServerUnavailableError,
+    AdbVariableError,
     AdbwireError,
     DeviceNotFoundError,
     DeviceOfflineError,
@@ -32,7 +33,7 @@ from adbwire.errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Generator, Mapping
 
 __all__ = [
     "ADB_VARIABLE",
@@ -114,6 +115,16 @@ _ADDRESS_VARIABLE_MESSAGE: Final = (
     " write the server's IP address there, or set ADB_SERVER_SOCKET=tcp:IP:PORT;"
     " got {value!r}"
 )
+
+
+@contextlib.contextmanager
+def _read_from(variable: str) -> Generator[None]:
+    """Turn a `ValueError` about the value of `variable` into one that carries
+    the variable's name; the message stays."""
+    try:
+        yield
+    except ValueError as error:
+        raise AdbVariableError(str(error), variable) from None
 
 
 def adb_variables(tool_variable: str | None = None) -> tuple[str, ...]:
@@ -264,7 +275,8 @@ def resolve_server_address(
 
     Raises:
         TypeError: The argument is not a string.
-        ValueError: A value is malformed; the message names its source.
+        ValueError: A value is malformed; the message names its source. For a
+            variable it is an `AdbVariableError`, which carries the name.
     """
     env = os.environ if environ is None else environ
     if adb_server is not None:
@@ -273,12 +285,15 @@ def resolve_server_address(
             raise TypeError(msg)
         return _parse_tcp_address(adb_server, "adb server argument")
     if socket_value := env.get("ADB_SERVER_SOCKET"):
-        return _parse_tcp_address(socket_value, "ADB_SERVER_SOCKET")
+        with _read_from("ADB_SERVER_SOCKET"):
+            return _parse_tcp_address(socket_value, "ADB_SERVER_SOCKET")
     port: int | None = None
     if port_value := env.get("ANDROID_ADB_SERVER_PORT"):
-        port = _parse_port(port_value, "ANDROID_ADB_SERVER_PORT")
+        with _read_from("ANDROID_ADB_SERVER_PORT"):
+            port = _parse_port(port_value, "ANDROID_ADB_SERVER_PORT")
     if host_value := env.get(_ADB_ADDRESS_VARIABLE):
-        host = _address_variable_host(host_value)
+        with _read_from(_ADB_ADDRESS_VARIABLE):
+            host = _address_variable_host(host_value)
         return ServerAddress(host, DEFAULT_PORT if port is None else port)
     if port is not None:
         return ServerAddress("127.0.0.1", port)
@@ -356,14 +371,16 @@ def find_adb(
         ValueError: The argument or a variable that names adb is not an
             existing file; the message names it. A wrong tool variable is an
             error even when ``ADBWIRE_ADB`` is right. An empty argument is an
-            error; an empty variable is unset.
+            error; an empty variable is unset. For a variable it is an
+            `AdbVariableError`, which carries the name.
     """
     env = os.environ if environ is None else environ
     if adb is not None:
         return _existing_file(adb, "adb argument")
     for variable in adb_variables(tool_variable):
         if configured := env.get(variable):
-            return _existing_file(configured, variable)
+            with _read_from(variable):
+                return _existing_file(configured, variable)
     name = "adb.exe" if sys.platform == "win32" else "adb"
     if on_path := _search_path(env.get("PATH", ""), name):
         return on_path

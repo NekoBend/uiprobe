@@ -60,7 +60,9 @@ def test_every_class_is_in_the_table_and_exported() -> None:
         if isinstance(obj, type) and issubclass(obj, AdbwireError)
     }
     assert classes == {row[0] for row in TABLE}
-    assert sorted(adbwire.errors.__all__) == sorted(cls.__name__ for cls in classes)
+    # `AdbVariableError` is a `ValueError`: a wrong setting, with no code.
+    names = {"AdbVariableError", *(cls.__name__ for cls in classes)}
+    assert sorted(adbwire.errors.__all__) == sorted(names)
 
 
 def test_codes_are_unique_per_class() -> None:
