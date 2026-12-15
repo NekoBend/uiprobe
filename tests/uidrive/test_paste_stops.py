@@ -8,13 +8,16 @@ is a strict `FakeAndroid`, which refuses any command the route does not need.
 
 from __future__ import annotations
 
+import contextlib
 import re
+import threading
+from dataclasses import replace
+from typing import TYPE_CHECKING
 
 import pytest
 
 from adbguest.clipjar import DEVICE_JAR
-from adbwire import pin
-from adbwire.adb import AdbClient
+from adbwire import adb, pin
 from adbwire.errors import InputFailedError
 from adbwire.select import IDENTITY_COMMAND
 from stateset import clipboard as stateset_clipboard
@@ -26,6 +29,9 @@ from uiprobe.errors import (
     ElementNotFoundError,
     UiprobeError,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
 
 SERIAL = "emulator-5554"
 TRANSPORT = 7
@@ -39,9 +45,15 @@ READ = "shell:dumpsys window"
 JAR_NOTE = f"the helper jar may remain on the device at {DEVICE_JAR}"
 
 
-def query(text: str = "", *, rid: str = f"{SHOP}:id/query") -> El:
+def query(text: str = "", *, hint: str = "") -> El:
     return El(
-        (10, 100, 300, 160), text=text, rid=rid, cls=EDIT, focusable=True, focused=True
+        (10, 100, 300, 160),
+        text=text,
+        hint=hint,
+        rid=f"{SHOP}:id/query",
+        cls=EDIT,
+        focusable=True,
+        focused=True,
     )
 
 
@@ -107,6 +119,11 @@ def assert_no_key(fake_adb, android) -> None:
     assert android.inputs == []
     assert android.clipboard_log == ["set", "cleared"]
     assert android.screens["main"].elements[0].text == ""
+
+
+def change_form(android, **changes) -> None:
+    """Replace attributes of the form's screen; the rest of it stays."""
+    android._screens["main"] = replace(android.screens["main"], **changes)
 
 
 def renumber(fake_adb, number: int) -> None:
@@ -178,6 +195,111 @@ def test_another_window_of_the_app_during_the_first_dump_sends_nothing(
     assert_nothing_sent(fake_adb, android)
 
 
+def another_window(android) -> None:
+    """A dialog of the same app has the focus; the activity stays."""
+    android.focus_window = ("Dialog", SHOP)
+
+
+def another_activity(android) -> None:
+    """Another activity of the same app, in a window of the same title and hash."""
+    android.focus_window = (FORM_WINDOW, SHOP)
+    change_form(android, component=f"{SHOP}/.Second")
+
+
+@pytest.mark.parametrize("change", [another_window, another_activity])
+def test_the_same_field_behind_another_window_or_activity_gets_no_key(
+    device, android, fake_adb, change
+):
+    # The change is complete before the second check starts, so each read of
+    # that check agrees with the others. Only the first check differs.
+    android.helper_hook = lambda: change(android)
+    error = paste_error(device)
+    assert type(error) is ElementNotFoundError
+    assert error.message == (
+        "the focused field is not the one that was checked; the paste key was not sent"
+    )
+    assert error.details == {
+        "command": "type",
+        "via": "clipboard",
+        "reason": "focus_changed",
+        "package": SHOP,
+        "package_from": "given",
+        "clip_cleared": True,
+        "step": "paste",
+    }
+    assert_no_key(fake_adb, android)
+
+
+@pytest.mark.parametrize("change", [another_window, another_activity])
+def test_the_text_in_the_same_field_behind_another_window_is_not_verified(
+    device, android, change
+):
+    android.after_paste = lambda: change(android)
+    error = paste_error(device)
+    assert type(error) is InputFailedError
+    assert error.details == {
+        "command": "type",
+        "via": "clipboard",
+        "step": "verify",
+        "reason": "not_verified",
+        "why": "field_changed",
+        "sent_length": len(TEXT),
+        "length_before": 0,
+        "clip_cleared": True,
+    }
+    # the field itself is the same one, with the expected text
+    assert android.screens["main"].elements == (query(TEXT),)
+
+
+def test_a_window_of_another_android_user_sends_nothing(device, android, fake_adb):
+    # The same app, opened in the profile of user 10: its window has the same
+    # title and owner package, and an owner uid of that user.
+    android.focus_user = 10
+    android.focus_owner_uid = 10 * 100_000 + android.uid_of(SHOP)
+    window = device.focused_window()
+    assert window is not None
+    assert (window.owner, window.title, window.user) == (SHOP, FORM_WINDOW, 10)
+    error = paste_error(device)
+    assert type(error) is ElementNotFoundError
+    assert error.message == f"{SHOP} is not the app in front; nothing was sent"
+    assert error.details["reason"] == "other_app_in_front"
+    assert_nothing_sent(fake_adb, android)
+
+
+def test_a_field_that_stops_saying_it_is_no_password_field_gets_no_key(
+    device, android, fake_adb
+):
+    def leave_out() -> None:
+        android.omit_attributes = {"password"}
+
+    android.helper_hook = leave_out
+    error = paste_error(device)
+    assert type(error) is ElementNotFoundError
+    assert error.message == (
+        "the dump does not say that the focused field is not a password field;"
+        " the paste key was not sent"
+    )
+    assert error.details["reason"] == "password_field"
+    assert error.details["step"] == "paste"
+    assert_no_key(fake_adb, android)
+
+
+@pytest.mark.parametrize("flag", ["checkable", "focusable"])
+def test_a_control_that_changes_only_one_flag_is_a_changed_screen(
+    device, android, fake_adb, flag
+):
+    control = El((10, 200, 300, 260), text="Remember")
+    change_form(android, elements=(query(), control))
+    android.helper_hook = lambda: change_form(
+        android, elements=(query(), replace(control, **{flag: True}))
+    )
+    error = paste_error(device)
+    assert type(error) is ElementNotFoundError
+    assert error.details["reason"] == "screen_changed"
+    assert error.details["step"] == "paste"
+    assert_no_key(fake_adb, android)
+
+
 def flash_other_app(android, attempt: int) -> None:
     """Another app covers the form only while dump `attempt` is taken."""
     android.switch_before_dump(attempt, "other")
@@ -209,9 +331,9 @@ def test_a_focused_field_of_another_app_before_the_key_sends_no_key(
     assert_no_key(fake_adb, android)
 
 
-def test_the_keyboard_opening_is_not_a_changed_screen(device, android):
-    # The keyboard is a window of its own in the dump. Only the window that
-    # holds the field is compared before the key.
+def test_the_keyboard_appearing_in_the_dump_is_not_a_changed_screen(device, android):
+    # The keyboard is open all the time, but only the later dumps contain it,
+    # as a window of its own. Only the window that holds the field is compared.
     def keyboard() -> None:
         android.keyboard_in_dump = True
 
@@ -331,27 +453,88 @@ def test_a_number_given_to_another_device_gets_no_key_and_no_clean_up(
     assert after_the_last_read(fake_adb) == ["host:devices-l"]
 
 
-# --- the time limit passed while a connection was being made ---
+# --- something happens while the connection of a request is being made ---
+
+
+def push_is_next(services: Sequence[str]) -> bool:
+    """The first check is over and the device was proven once more."""
+    return services[-2:] == [READ, f"shell:{IDENTITY_COMMAND}"]
+
+
+def helper_is_next(services: Sequence[str]) -> bool:
+    return services[-1:] == ["sync:"]
+
+
+def key_is_next(services: Sequence[str]) -> bool:
+    """The second check is over: after its dump come the two reads of the
+    window, and the read of the activity."""
+    dumps = [r for r in services if r.startswith("shell:uiautomator dump ")]
+    return len(dumps) == 2 and services[-2:] == [READ, READ]
+
+
+def cleanup_is_next(services: Sequence[str]) -> bool:
+    """The key was sent."""
+    return services[-1:] == ["shell:input keyevent KEYCODE_PASTE; echo uiprobe-exit:$?"]
+
+
+def once_answered(
+    fake_adb,
+    monkeypatch,
+    request: str,
+    is_next: Callable[[Sequence[str]], bool],
+    act: Callable[[], None],
+) -> None:
+    """Run `act` once, when the server has answered `request` on the connection
+    of the device request that `is_next` finds is due.
+
+    `is_next` gets every request made to the device so far.
+    """
+    real = adb._send_request
+    waiting = [act]
+
+    def send(sock, sent: str) -> str | None:
+        answer = real(sock, sent)
+        services = [r for r in fake_adb.requests if not r.startswith("host:")]
+        if waiting and sent == request and is_next(services):
+            waiting.pop()()
+        return answer
+
+    monkeypatch.setattr(adb, "_send_request", send)
+
+
+SELECTED = f"host:transport-id:{TRANSPORT}"
+
+
+@pytest.fixture
+def now(device, monkeypatch) -> list[float]:
+    """The time `device` sees; it moves only when a test moves it."""
+    time = [1000.0]
+    device._clock = lambda: time[0]
+    monkeypatch.setattr(stateset_clipboard, "_monotonic", lambda: time[0])
+    monkeypatch.setattr(pin, "_monotonic", lambda: time[0])
+    return time
+
+
+def takes(now: list[float], seconds: float) -> Callable[[], None]:
+    """A step that takes `seconds`."""
+
+    def wait() -> None:
+        now[0] += seconds
+
+    return wait
 
 
 @pytest.mark.parametrize(
-    ("service", "step", "files"), [("sync:", "push", 0), ("exec:", "set_clip", 1)]
+    ("is_next", "step", "files"),
+    [(push_is_next, "push", 0), (helper_is_next, "set_clip", 1)],
+    ids=["push", "helper"],
 )
-def test_a_connection_made_after_the_time_limit_sends_nothing_on_it(
-    device, android, fake_adb, monkeypatch, service, step, files
+def test_a_device_selected_after_the_time_limit_gets_no_file_and_no_helper(
+    device, android, fake_adb, monkeypatch, now, is_next, step, files
 ):
-    now = [1000.0]
-    device._clock = lambda: now[0]
-    monkeypatch.setattr(stateset_clipboard, "_monotonic", lambda: now[0])
-    monkeypatch.setattr(pin, "_monotonic", lambda: now[0])
-    real = AdbClient._open_service
-
-    def slow(self, serial, request, transport_id, before_send):
-        if request.startswith(service):
-            now[0] += 61.0  # selecting the device took longer than the limit
-        return real(self, serial, request, transport_id, before_send)
-
-    monkeypatch.setattr(AdbClient, "_open_service", slow)
+    # The limit is 60 seconds. It passes after the last check of the time,
+    # while the server selects the device for this request.
+    once_answered(fake_adb, monkeypatch, SELECTED, is_next, takes(now, 61.0))
     error = paste_error(device)
     assert type(error) is InputFailedError
     assert error.message == (
@@ -364,11 +547,160 @@ def test_a_connection_made_after_the_time_limit_sends_nothing_on_it(
         "reason": "deadline",
     }
     assert len(fake_adb.pushes) == fake_adb.requests.count("sync:") == files
+    # The text goes only to the input of the helper, which was never started.
+    assert not [r for r in fake_adb.requests if r.startswith("exec:CLASSPATH=")]
     assert android.helper_starts == 0
-    assert android.clipboard is None
+    assert (android.clipboard, android.clipboard_log) == (None, [])
     assert android.inputs == []
-    assert TEXT.encode() not in b"".join(fake_adb.wire)
     assert is_cleanup(fake_adb.requests[-1])
+
+
+def assert_key_too_late(error: UiprobeError) -> None:
+    assert type(error) is InputFailedError
+    assert error.message.endswith("; the paste key was not sent")
+    assert error.details == {
+        "command": "type",
+        "via": "clipboard",
+        "step": "paste",
+        "reason": "deadline",
+        "clip_cleared": True,
+    }
+
+
+def test_the_time_for_the_key_counts_from_before_the_helper_got_the_text(
+    device, android, fake_adb, now
+):
+    # The helper clears the clipboard some seconds after it got the text, and
+    # the key has 10 seconds. A slow "ok" must not start them anew.
+    android.text_hook = takes(now, 9.5)
+    error = paste_error(device)
+    assert_key_too_late(error)
+    assert error.message == (
+        "too little time is left before the helper clears the clipboard; the"
+        " paste key was not sent"
+    )
+    assert_no_key(fake_adb, android)
+
+
+def test_the_time_for_the_key_can_run_out_while_the_device_is_selected(
+    device, android, fake_adb, monkeypatch, now
+):
+    # 8 seconds for the helper and 2 for the selection are the whole 10. The
+    # dump is 2 seconds old then, which alone would be fresh enough.
+    android.text_hook = takes(now, 8.0)
+    once_answered(fake_adb, monkeypatch, SELECTED, key_is_next, takes(now, 2.0))
+    assert_key_too_late(paste_error(device))
+    assert_no_key(fake_adb, android)
+
+
+def test_the_whole_time_limit_can_run_out_while_the_device_is_selected(
+    device, android, fake_adb, monkeypatch, now
+):
+    # The first dump takes 57.5 of the 60 seconds and the selection for the
+    # key the other 2.5. Only those 2.5 seconds passed since the helper got the
+    # text and since the second dump, so neither of those two limits is reached.
+    android.dump_hooks[1] = takes(now, 57.5)
+    once_answered(fake_adb, monkeypatch, SELECTED, key_is_next, takes(now, 2.5))
+    assert_key_too_late(paste_error(device))
+    assert_no_key(fake_adb, android)
+
+
+def reads_elsewhere(device, android, *, again: bool) -> Callable[[], None]:
+    """Another thread reads through the same `device`, and the read fails.
+
+    With `again` it reads once more, which proves the device to be the same
+    one. The step ends when the thread has ended.
+    """
+
+    def read() -> None:
+        broken = [Reset()]
+        android.override(
+            re.compile(r"^dumpsys window$"),
+            lambda command: broken.pop() if broken else android._shell(command),
+        )
+        with contextlib.suppress(UiprobeError):
+            device.foreground()
+        assert broken == []
+        if again:
+            assert device.foreground() == SHOP
+
+    def run() -> None:
+        thread = threading.Thread(target=read)
+        thread.start()
+        thread.join()
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ("request_answered", "again"),
+    [("host:devices-l", True), (SELECTED, False)],
+    ids=["before the device is selected", "after the device is selected"],
+)
+def test_a_connection_lost_in_another_thread_stops_the_key(
+    device, android, fake_adb, monkeypatch, request_answered, again
+):
+    # The last check on the key's own connection: the state of the connection
+    # must be the one of when the helper got the text. A device proven again
+    # in between is not enough, and neither is the check of a moment ago.
+    act = reads_elsewhere(device, android, again=again)
+    once_answered(fake_adb, monkeypatch, request_answered, key_is_next, act)
+    assert_connection_changed(paste_error(device))
+    assert_no_key(fake_adb, android)
+    assert is_cleanup(fake_adb.requests[-1])
+
+
+def test_the_clean_up_is_not_sent_when_the_connection_changes_under_it(
+    device, android, fake_adb, monkeypatch
+):
+    android.helper_keeps_jar = True
+    act = reads_elsewhere(device, android, again=False)
+    once_answered(fake_adb, monkeypatch, SELECTED, cleanup_is_next, act)
+    result = device.paste_text(TEXT, package=SHOP)
+    assert result == (False, SHOP)  # pasted, and the file may still be there
+    assert not [r for r in fake_adb.requests if is_cleanup(r)]
+    assert DEVICE_JAR in android._files
+
+
+# --- the device's answer to the key, and the field after it ---
+
+
+def test_a_key_that_prints_an_error_and_exits_with_0_is_no_success(
+    device, android, fake_adb
+):
+    android.answer_input(status=0, output="Error: words of the device\n")
+    error = paste_error(device)
+    assert type(error) is InputFailedError
+    assert error.message == "the device did not report that the paste key was sent"
+    assert error.details == {
+        "command": "type",
+        "via": "clipboard",
+        "step": "paste",
+        "reason": "unexpected_output",
+        "clip_cleared": True,
+    }
+    assert [i.args for i in android.inputs] == [("KEYCODE_PASTE",)]  # not repeated
+    assert is_cleanup(fake_adb.requests[-1])
+
+
+def test_a_placeholder_replaced_in_a_field_selected_after_the_key_is_not_verified(
+    device, android
+):
+    # The same paste into a field that is not selected afterwards is a success:
+    # the text took the place of the placeholder. A selected field may have
+    # held the word as real text, so the earlier text is not known.
+    change_form(android, elements=(query("Search", hint="Search"),))
+
+    def select() -> None:
+        (field,) = android.screens["main"].elements
+        change_form(android, elements=(replace(field, selected=True),))
+
+    android.after_paste = select
+    error = paste_error(device)
+    assert type(error) is InputFailedError
+    assert error.details == not_verified("hint_ambiguous", "Search", TEXT, TEXT)
+    (field,) = android.screens["main"].elements
+    assert (field.text, field.selected) == (TEXT, True)
 
 
 # --- texts that are too long to search for every explanation ---
@@ -406,13 +738,17 @@ def not_verified(why: str, before: str, sent: str, after: str) -> dict[str, obje
     }
 
 
-def test_the_longest_text_searched_for_a_replaced_selection_is_certain(fake_adb):
-    text = "a" * 446  # 447 x 447 places to try, just under the limit of 200,000
+def test_the_most_places_searched_for_a_replaced_selection_are_certain(fake_adb):
+    # How many places are tried depends on how much of the start and of the end
+    # of the two texts is equal. Here that is the whole text both times, so it
+    # is (446 + 1) x (446 + 1) = 199,809 places, just under the limit of 200,000.
+    text = "a" * 446
     assert verdict(fake_adb, text, "#", text) == differs(text, "#", text)
 
 
 def test_a_text_with_too_many_places_for_a_selection_is_not_verified(fake_adb):
-    text = "a" * 447  # 448 x 448 places: a replaced selection is not ruled out
+    # 448 x 448 = 200,704 places: a replaced selection is not ruled out.
+    text = "a" * 447
     assert verdict(fake_adb, text, "#", text) == not_verified(
         "selection_replaced", text, "#", text
     )

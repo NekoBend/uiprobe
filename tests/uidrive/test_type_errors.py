@@ -13,10 +13,15 @@ import sys
 
 import pytest
 
-from tests.adbwire.fake_adb_server import Fail
+from tests.adbwire.fake_adb_server import Fail, Reset
 from tests.fake_device import El, FakeAndroid, Screen
 from uidrive import Device, cli
-from uidrive.text import TYPE_PIECE_SIZE, _check_clipboard_text, _check_text
+from uidrive.text import (
+    TYPE_PIECE_SIZE,
+    TextNotTypedError,
+    _check_clipboard_text,
+    _check_text,
+)
 from uiprobe.errors import (
     AdbError,
     AdbServerUnavailableError,
@@ -28,6 +33,7 @@ from uiprobe.errors import (
 
 SERIAL = "emulator-5554"
 TRANSPORT = 7
+SHOP = "com.example.shop"
 TEXT = "open sesame"
 
 
@@ -42,8 +48,9 @@ def android(fake_adb) -> FakeAndroid:
     return FakeAndroid(
         fake_adb,
         SERIAL,
-        (Screen("main", "com.example.shop/.Main", (field,)),),
+        (Screen("main", f"{SHOP}/.Main", (field,)),),
         start="main",
+        clipboard=True,
         transport_id=TRANSPORT,
     )
 
@@ -93,30 +100,43 @@ def request_refused(fake_adb) -> None:
     fake_adb.on_shell(SERIAL, re.compile("^input text "), Fail(TEXT), first=True)
 
 
+def connection_reset(fake_adb) -> None:
+    fake_adb.on_shell(SERIAL, re.compile("^input text "), Reset(), first=True)
+
+
 @pytest.mark.parametrize(
-    ("break_it", "kind", "words"),
+    ("break_it", "kind", "words", "written"),
     [
-        (gone, DeviceNotFoundError, "the device is gone"),
-        (offline, DeviceOfflineError, "the device is offline"),
+        (gone, DeviceNotFoundError, "the device is gone", 0),
+        (offline, DeviceOfflineError, "the device is offline", 0),
         (
             unauthorized,
             DeviceUnauthorizedError,
             "the device has not authorized this computer",
+            0,
         ),
         (
             server_stopped,
             AdbServerUnavailableError,
             "the adb server cannot be reached",
+            0,
         ),
-        (request_refused, AdbError, "the adb request failed"),
+        (request_refused, AdbError, "the adb request failed", 1),
+        (connection_reset, AdbError, "the adb request failed", 1),
     ],
-    ids=["gone", "offline", "unauthorized", "server stopped", "refused"],
+    ids=["gone", "offline", "unauthorized", "server stopped", "refused", "reset"],
 )
 def test_an_adb_error_stops_typing_in_fixed_words(
-    device, android, fake_adb, break_it, kind, words
+    device, android, fake_adb, connections, break_it, kind, words, written
 ):
     break_it(fake_adb)
+    connections.clear()
     error = typing_error(device, TEXT)
+    # One try, whether or not it got as far as the request: a second one could
+    # type the text twice.
+    assert len(connections) == 1
+    typed = [r for r in fake_adb.requests if r.startswith("shell:input text ")]
+    assert typed == [f"shell:input text '{TEXT}'; echo uiprobe-exit:$?"] * written
     assert type(error) is kind
     assert error.message == str(error)
     assert error.message == (
@@ -184,14 +204,59 @@ def test_a_piece_held_back_for_a_new_proof_is_reported_as_not_sent(
 # --- the checks of the text itself ---
 
 
-@pytest.mark.parametrize("check", [_check_text, _check_clipboard_text])
-def test_a_text_that_can_answer_for_itself_is_refused_by_the_checks(check):
-    # `type_text` and `paste_text` make the text a plain str first, so only a
-    # direct call gets here. A subclass could show the check another text than
-    # the one that is sent.
-    class Sly(str):
-        __slots__ = ()
+class Sly(str):
+    """Text that shows other words in every method than the ones it holds."""
 
+    __slots__ = ()
+
+    def __str__(self) -> str:
+        return "shown"
+
+    def __iter__(self):
+        return iter("shown")
+
+    def __len__(self) -> int:
+        return len("shown")
+
+    def __getitem__(self, key):
+        return "shown"[key]
+
+    def __add__(self, other):
+        return "shown" + other
+
+    def encode(self, *_args, **_kwargs) -> bytes:
+        return b"shown"
+
+    def split(self, *_args, **_kwargs):
+        return ["shown"]
+
+
+def test_typing_sends_what_a_str_subclass_holds(device, android):
+    device.type_text(Sly(TEXT))
+    assert [i.args for i in android.inputs] == [("text", TEXT)]
+
+
+def test_pasting_sends_what_a_str_subclass_holds(device, android):
+    # The result is also judged by that text: it is a success.
+    assert device.paste_text(Sly(TEXT), package=SHOP) == (True, SHOP)
+    assert android.screens["main"].elements[0].text == TEXT
+
+
+def test_a_str_subclass_cannot_hide_a_character_that_is_refused(device, fake_adb):
+    before = list(fake_adb.requests)
+    with pytest.raises(TextNotTypedError) as typed:
+        device.type_text(Sly("ab\n"))
+    with pytest.raises(TextNotTypedError) as pasted:
+        device.paste_text(Sly("ab\n"), package=SHOP)
+    newline = {"character": "U+000A", "escaped": "'\\n'", "position": 2}
+    assert typed.value.details == pasted.value.details == newline
+    assert fake_adb.requests == before
+
+
+@pytest.mark.parametrize("check", [_check_text, _check_clipboard_text])
+def test_a_str_subclass_is_refused_by_the_checks_themselves(check):
+    # `type_text` and `paste_text` make the text a plain str first, so only a
+    # direct call gets here.
     with pytest.raises(TypeError) as caught:
         check(Sly("abc"))
     assert str(caught.value) == "text must be a plain str, not Sly"
