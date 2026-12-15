@@ -603,7 +603,8 @@ class _ClipboardMixin(_SendState, _ClipboardSetMixin):
         """The window with focus, a fresh dump, the window again, the activity.
 
         Raises `ElementNotFoundError` unless the window with focus is
-        `package`'s both times, it did not change in between, and exactly one
+        `package`'s both times, it did not change in between, the dump that
+        names the activity still shows it with the focus, and exactly one
         focused non-password EditText of `package` is in the dump.
         """
         self._time(state)
@@ -619,12 +620,12 @@ class _ClipboardMixin(_SendState, _ClipboardSetMixin):
         found = self._focused(elements, package, late=late)
         if isinstance(found, ElementNotFoundError):
             raise found
-        activity = self._trusted_component()
+        activity, focus = self._component_and_focus()
         if activity is None:
             raise _refusal("activity_unknown", package, late=late)
         if activity[0] != package:
             raise _refusal("other_app_in_front", package, late=late)
-        if first != second:
+        if first != second or not _still_focused(second, focus):
             raise _refusal("focus_changed", package, late=late)
         twins = _twins(elements, found)
         if twins:
@@ -1154,6 +1155,20 @@ def _twins(elements: Sequence[Element], field: Element) -> int:
 def _owns(window: FocusedWindow | None, package: str) -> bool:
     """Whether the window with input focus belongs to `package` (Android user 0)."""
     return window is not None and window.owner == package and window.user == 0
+
+
+def _still_focused(
+    window: FocusedWindow | None, focus: tuple[str, str, str] | None
+) -> bool:
+    """Whether `focus`, the ``(hash, title, user)`` of a later dump, is `window`.
+
+    A dump that does not tell the window with focus counts as a change.
+    """
+    return (
+        window is not None
+        and focus is not None
+        and focus == (window.window, window.title, str(window.user))
+    )
 
 
 _REFUSALS: Final = {

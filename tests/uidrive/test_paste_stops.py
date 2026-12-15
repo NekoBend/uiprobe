@@ -429,6 +429,59 @@ def test_a_device_renumbered_right_before_the_key_gets_no_key(
     assert is_cleanup(cleanup)
 
 
+@pytest.mark.parametrize(
+    "focus",
+    [("Overlay", OTHER), ("Dialog", SHOP)],
+    ids=["another app", "another window of the app"],
+)
+def test_a_window_that_takes_the_focus_at_the_last_read_gets_no_key(
+    device, android, fake_adb, focus
+):
+    # The activity in that read is still the right one; the window is not.
+    def take_focus() -> None:
+        android.focus_window = focus
+
+    at_the_last_read(android, take_focus)
+    error = paste_error(device)
+    assert type(error) is ElementNotFoundError
+    assert error.message == (
+        "the focused field is not the one that was checked; the paste key was not sent"
+    )
+    assert error.details["reason"] == "focus_changed"
+    assert error.details["step"] == "paste"
+    assert_no_key(fake_adb, android)
+
+
+@pytest.mark.parametrize(
+    "focus",
+    [
+        pytest.param(lambda _line: b"mCurrentFocus=null", id="no window"),
+        pytest.param(
+            lambda line: line.replace(b" u0 ", b" u10 "), id="of another Android user"
+        ),
+    ],
+)
+def test_a_last_read_that_tells_another_focus_sends_no_key(
+    device, android, fake_adb, focus
+):
+    reads = []
+
+    def answer(command: str) -> bytes | Reset:
+        reads.append(command)
+        text = android._shell(command)
+        if len(reads) == 3:
+            return re.sub(rb"mCurrentFocus=.*", lambda found: focus(found[0]), text)
+        return text
+
+    android.dump_hooks[2] = lambda: android.override(
+        re.compile(r"^dumpsys window$"), answer
+    )
+    error = paste_error(device)
+    assert type(error) is ElementNotFoundError
+    assert error.details["reason"] == "focus_changed"
+    assert_no_key(fake_adb, android)
+
+
 def test_a_number_given_to_another_device_gets_no_key_and_no_clean_up(
     device, android, fake_adb
 ):
