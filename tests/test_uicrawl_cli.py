@@ -88,11 +88,12 @@ def run_program(
 ) -> tuple[Result, Files]:
     """Run `argv` as ``uicrawl`` on a fresh fake device.
 
-    The working folder is `where`, with the default settings file in it unless
-    `settings` is False (or the text `settings_text`), and the files of `seed`
-    (a saved run folder). `init` and `tree` take no device option, so they are
-    run without ``--adb-server`` unless `adb` says so. Returns the result and
-    the files the command wrote.
+    The working folder is ``tmp_path / "uicrawl"``, with the default
+    settings file in it unless `settings` is False (or the text
+    `settings_text`), and the files of `seed` (a saved run folder). `init`
+    and `tree` take no device option, so they are run without
+    ``--adb-server`` unless `adb` says so. Returns the result and the files
+    the command wrote.
     """
     where = tmp_path / "uicrawl"
     where.mkdir(parents=True)
