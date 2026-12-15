@@ -7,13 +7,6 @@ import re
 
 import pytest
 
-from tests.device.tap.helpers import (
-    LONG_COMMAND,
-    SHOP,
-    TAP_COMMAND,
-    invoke,
-    sent_inputs,
-)
 from tests.fake_device import (
     El,
     FakeAndroid,
@@ -25,6 +18,14 @@ from uiprobe._clishared import EXIT_CODES
 from uiprobe.errors import (
     ElementNotFoundError,
     ElementNotVisibleError,
+)
+
+from .helpers import (
+    LONG_COMMAND,
+    SHOP,
+    TAP_COMMAND,
+    invoke,
+    sent_inputs,
 )
 
 

@@ -9,15 +9,6 @@ import re
 import pytest
 
 from tests.adbwire.fake_adb_server import Fail, FakeAdbServer
-from tests.device.gestures.helpers import (
-    SERIAL,
-    SHOP,
-    SUFFIX,
-    element,
-    invoke,
-    no_request,
-    sent_inputs,
-)
 from tests.fake_device import (
     El,
     FakeAndroid,
@@ -29,6 +20,16 @@ from uiprobe.errors import (
     UiprobeError,
 )
 from uiprobe.model import Bounds, Element
+
+from .helpers import (
+    SERIAL,
+    SHOP,
+    SUFFIX,
+    element,
+    invoke,
+    no_request,
+    sent_inputs,
+)
 
 # --- Device.scroll: geometry (display 320x640) ---
 

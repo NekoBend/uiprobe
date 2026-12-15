@@ -259,7 +259,7 @@ def test_vscroll_on_the_mouse_line_is_support_whatever_other_lines_say(
 
 # -- the exact reading of the axis options -----------------------------------------
 
-DATA = Path(__file__).parent / "data"
+DATA = Path(__file__).parent.parent / "data"
 # The `input` usage of the API 36 and API 37 emulators, as they print it.
 REAL_36 = (DATA / "input_usage_api36.txt").read_text(encoding="utf-8")
 REAL_37 = (DATA / "input_usage_api37.txt").read_text(encoding="utf-8")
