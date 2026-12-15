@@ -66,9 +66,9 @@ def _version_lines(capsys):
 
 
 def test_every_program_prints_its_name_and_the_version_today(capsys):
-    assert _version_lines(capsys) == {
-        name: f"{name} 0.1.0a1.dev0\n" for name in PROGRAMS
-    }
+    with (ROOT / "pyproject.toml").open("rb") as handle:
+        version = tomllib.load(handle)["project"]["version"]
+    assert _version_lines(capsys) == {name: f"{name} {version}\n" for name in PROGRAMS}
 
 
 @pytest.mark.parametrize("name", list(PROGRAMS))
