@@ -23,9 +23,8 @@ import pytest
 from adbwire.adb import ExecStream
 from tests.fake_adb_server import FakeAdbServer
 from tests.fake_device import El, FakeAndroid, Screen
-from uidrive import cli
+from uidrive import __version__, cli
 from uidrive.cli import commands as cli_commands
-from uiprobe import __version__
 from uiprobe._clishared import INTERRUPTED
 from uiprobe.device import reads
 

@@ -32,7 +32,7 @@ Note: writing uiprobe's JSON (`Screen.to_json` and the `adbwire._json.dumps` the
 
 `Device.dump(*, details=True)` captures the screen. With `details=False` it skips the reads of `dumpsys window` and `getprop`, so `Screen.activity` and `Screen.api_level` are `None` (the JSON form then leaves out `app.activity` and `device.api_level`) and `Screen.screen_id`, which includes the activity, can differ from the id of a full dump of the same screen; a `details` that is not a bool raises `TypeError` before anything is sent; the display size (`wm size`) and everything that `find_one`, `tap_point` and `tap` check are still read, so those checks give the same results. `uidrive tap` and `uidrive swipe` with a selector use `details=False`; `uiprobe dump` and `uiprobe find` keep the default.
 
-`uiprobe.__version__` is the version string, such as `0.1.0a1.dev0`, that `uiprobe --version` prints.
+`uiprobe.__version__` is the version string, such as `0.1.0a1.dev0`, that `uiprobe --version` prints. Each package of the distribution (`adbwire`, `adbguest`, `uiprobe`, `stateset`, `uidrive`, `uicrawl`) has its own `__version__`, and each program prints the one of its own package.
 
 A `Device` object can be reused for several actions: the device is chosen once, when the object is created, so later actions do not repeat the device lookup (`host:devices-l`).
 

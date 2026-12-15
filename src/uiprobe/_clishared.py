@@ -37,7 +37,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, NoReturn, Protocol, TextIO, override
 
 from adbwire._json import dumps
-from uiprobe import __version__
 from uiprobe.errors import UiprobeError
 
 if TYPE_CHECKING:
@@ -242,10 +241,25 @@ class _Parser(argparse.ArgumentParser):
 class _VersionAction(argparse.Action):
     """Print ``PROGRAM VERSION`` through `_emit` and exit with status 0.
 
+    The version is the ``version`` the action is given (the ``__version__`` of
+    the program's own package).
+
     argparse's own version action wraps the line to the terminal width and
     ignores a failed write; this one prints one line and lets a closed output
     end the run with status 1, like any other output.
     """
+
+    def __init__(
+        self, option_strings: Sequence[str], dest: str, *, version: str
+    ) -> None:
+        super().__init__(
+            option_strings,
+            dest,
+            nargs=0,
+            default=argparse.SUPPRESS,
+            help="print the version and exit",
+        )
+        self.version = version
 
     @override
     def __call__(
@@ -255,7 +269,7 @@ class _VersionAction(argparse.Action):
         values: object,
         option_string: str | None = None,
     ) -> None:
-        _emit(f"{parser.prog} {__version__}")
+        _emit(f"{parser.prog} {self.version}")
         parser.exit()
 
 
@@ -297,8 +311,10 @@ def _add_common_options(parser: argparse.ArgumentParser, *, in_command: bool) ->
     )
 
 
-def _new_parser(prog: str, *, epilog: str | None = None) -> _Parser:
+def _new_parser(prog: str, version: str, *, epilog: str | None = None) -> _Parser:
     """Return the top-level parser of `prog`, with the options before a command.
+
+    `version` is what ``--version`` prints after the program name.
 
     `epilog` is a line printed under the commands in the help, as it is
     written: it is never wrapped to the terminal width. (The top-level parser
@@ -313,9 +329,7 @@ def _new_parser(prog: str, *, epilog: str | None = None) -> _Parser:
     parser.add_argument(
         "--version",
         action=_VersionAction,
-        nargs=0,
-        default=argparse.SUPPRESS,
-        help="print the version and exit",
+        version=version,
     )
     _add_common_options(parser, in_command=False)
     return parser

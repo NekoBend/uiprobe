@@ -5,6 +5,9 @@ types text through the device clipboard. `Device` is `uiprobe.Device` plus
 the input.
 """
 
+# Also written in pyproject.toml; tests/test_version.py checks that they match.
+__version__ = "0.1.0a1.dev0"
+
 from adbwire.errors import InputFailedError
 from uidrive.clipboard import (
     PASTE_WINDOW,

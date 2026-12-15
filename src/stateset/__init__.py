@@ -5,6 +5,9 @@ these), and the clipboard helper that the paste route of `uidrive` uses to
 put text on the clipboard and clear it.
 """
 
+# Also written in pyproject.toml; tests/test_version.py checks that they match.
+__version__ = "0.1.0a1.dev0"
+
 from adbwire.errors import InputFailedError
 from stateset.apps import START_MIN_WAIT
 from stateset.device import Device

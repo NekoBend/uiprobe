@@ -16,12 +16,11 @@ import pytest
 
 from adbwire import pin as device_pin
 from adbwire import state as device_state
-from stateset import cli
+from stateset import __version__, cli
 from stateset.cli import commands as cli_commands
 from tests.device.launch.helpers import MISSING, SCREENS, SERIAL, SHOP, Clock
 from tests.fake_adb_server import FakeAdbServer
 from tests.fake_device import FakeAndroid
-from uiprobe import __version__
 
 Result = tuple[int, str, str, list[tuple[str, str, str]]]
 
