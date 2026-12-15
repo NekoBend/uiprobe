@@ -17,7 +17,7 @@ import pytest
 from adbguest import clipjar
 from adbwire import pin
 from adbwire.adb import AdbClient, ExecStream
-from adbwire.errors import AdbError, DeviceNotFoundError, InputFailedError
+from adbwire.errors import AdbError, AdbwireError, DeviceNotFoundError, InputFailedError
 from stateset import clipboard
 from stateset.clipboard import _ClipboardSetMixin, _ClipState
 from tests.adbwire.fake_adb_server import Fail
@@ -78,8 +78,9 @@ class Helper:
     Bytes in the script are printed. A `WAIT` needs a real byte: when none comes
     (silence, or the input ended) `starved` is set and the script stops there,
     so what follows is not printed. After the script the helper reads its input
-    to the end. `input` is everything it received, `played` the steps it did,
-    `error` any exception; `join` fails the test when there is one.
+    to the end. `input` is the whole input only when the script ran to its end;
+    after `END` or `RESET` it is what was read until then. `played` is the steps
+    it did, `error` any exception; `join` fails the test when there is one.
     """
 
     def __init__(self, *script: bytes | str) -> None:
@@ -171,17 +172,20 @@ class SendFails:
     def __init__(self, real: socket.socket, error: OSError) -> None:
         self._real = real
         self._error = error
+        self.given: list[bytes] = []
 
     def sendall(self, data: bytes) -> None:
-        del data
+        self.given.append(data)
         raise self._error
 
     def __getattr__(self, name: str) -> object:
         return getattr(self._real, name)
 
 
-def fail_sends(stream: ExecStream, error: OSError) -> None:
-    stream._sock = cast("socket.socket", SendFails(stream._sock, error))
+def fail_sends(stream: ExecStream, error: OSError) -> SendFails:
+    stand_in = SendFails(stream._sock, error)
+    stream._sock = cast("socket.socket", stand_in)
+    return stand_in
 
 
 @pytest.fixture(autouse=True)
@@ -252,6 +256,12 @@ def started(device: ClipDevice) -> tuple[ExecStream, _ClipState]:
 
 def flags(state: _ClipState) -> tuple[str, bool, bool, bool]:
     return state.step, state.started, state.sent, state.cleared
+
+
+def left_behind(state: _ClipState) -> tuple[dict[str, object], list[str]]:
+    details: dict[str, object] = {}
+    notes = ClipDevice._left_behind(state, details)
+    return details, notes
 
 
 def closed(stream: ExecStream) -> bool:
@@ -427,6 +437,7 @@ def test_a_refused_push_leaves_the_push_begun_and_no_helper(device, fake_adb):
     assert flags(state) == ("push", True, False, False)
     assert state.stream is None
     assert f"exec:{HELPER}" not in fake_adb.requests
+    assert left_behind(state) == ({"jar_may_remain": True}, [JAR_NOTE])
 
 
 def test_a_refused_start_of_the_helper_leaves_the_text_unsent(device, fake_adb):
@@ -436,6 +447,7 @@ def test_a_refused_start_of_the_helper_leaves_the_text_unsent(device, fake_adb):
         device._start_helper(device._helper_jar(), state)
     assert flags(state) == ("set_clip", True, False, False)
     assert state.stream is None
+    assert left_behind(state) == ({"jar_may_remain": True}, [JAR_NOTE])
 
 
 # --- the device is proven again ---
@@ -540,6 +552,16 @@ def test_a_transport_renumbered_by_the_push_is_refused_before_the_helper_starts(
     assert_nothing_went_to_the_new_transport(fake_adb.requests)
     assert state.stream is None
     assert state.sent is False
+    assert state.started is True
+    assert JAR in android._files
+    assert left_behind(state) == (JAR_LEFT, [JAR_NOTE])
+    # The clean-up is the one request that follows a newly proven transport.
+    assert device._remove_helper() is True
+    assert fake_adb.requests[-2] == "host:transport-id:8"
+    assert fake_adb.requests[-1].startswith("shell:")
+    assert JAR not in android._files
+    state.jar_removed = True
+    assert left_behind(state) == ({}, [])
 
 
 # --- what the helper says ---
@@ -597,13 +619,23 @@ def test_an_error_while_clearing_leaves_the_text_not_cleared(device, android):
 
 def test_lines_that_only_resemble_an_answer_are_ignored(fake_adb):
     noise = [
-        b"", b"OK", b"ok ", b" ok", b"ok ok", b"not ok", b"cleared",
+        b"", b"OK", b"ok ", b" ok", b"ok ok", b"not ok", b"ok?", b"cleared",
         b"error:", b"error: two words", b"an error: java.lang.Exception", b"\xff\xfe",
     ]  # fmt: skip
     device, _ = scripted(fake_adb, b"\n".join([*noise, b"ok"]) + b"\nnext\n")
     stream, state = started(device)
     device._set_clip(stream, TEXT, state)
     assert stream.read_line(5.0) == b"next"  # the real answer was the one taken
+
+
+def test_lines_that_only_begin_like_the_clear_answer_are_ignored(fake_adb):
+    device, _ = scripted(
+        fake_adb, b"ok\n", WAIT, b"cleared?\ncleared extra\ncleared\nnext\n"
+    )
+    stream, state = started(device)
+    device._set_clip(stream, TEXT, state)
+    device._clear_clip(stream, state)
+    assert stream.read_line(5.0) == b"next"
 
 
 def test_an_answer_with_a_carriage_return_is_taken(fake_adb):
@@ -648,7 +680,7 @@ def test_a_silent_helper_is_a_timeout(fake_adb):
 def test_a_stream_that_ends_or_resets_is_no_answer_and_moves_the_pin_epoch(
     fake_adb, ending
 ):
-    device, _ = scripted(fake_adb, ending)
+    device, helper = scripted(fake_adb, ending)
     stream, state = started(device)
     before = device.pin_epoch
     with pytest.raises(InputFailedError) as caught:
@@ -656,6 +688,8 @@ def test_a_stream_that_ends_or_resets_is_no_answer_and_moves_the_pin_epoch(
     assert caught.value.details == failure("set_clip", "no_answer")
     assert caught.value.message == "the clipboard helper ended without answering"
     assert device.pin_epoch > before
+    helper.join()
+    assert helper.played == [ending]
 
 
 RESET_ERRORS = [ConnectionResetError, ConnectionAbortedError, BrokenPipeError]
@@ -692,7 +726,6 @@ def test_another_adb_error_while_sending_propagates_and_moves_the_pin_epoch(fake
     before = device.pin_epoch
     with pytest.raises(AdbError, match="sending to the adb server failed") as caught:
         device._set_clip(stream, TEXT, state)
-    assert not isinstance(caught.value, InputFailedError)
     assert "reason" not in caught.value.details
     assert device.pin_epoch > before
 
@@ -971,30 +1004,48 @@ def test_the_release_without_a_stream_does_nothing(device, fake_adb):
     assert fake_adb.requests == []
 
 
+def recorded_raises(monkeypatch: pytest.MonkeyPatch) -> list[AdbwireError]:
+    """The exceptions `_helper_said` raised, as the host side saw them."""
+    raised: list[AdbwireError] = []
+    real = ClipDevice._helper_said
+
+    def helper_said(self: ClipDevice, *args, **kwargs) -> None:
+        try:
+            real(self, *args, **kwargs)
+        except AdbwireError as error:
+            raised.append(error)
+            raise
+
+    monkeypatch.setattr(ClipDevice, "_helper_said", helper_said)
+    return raised
+
+
 @pytest.mark.parametrize(
-    "answer",
+    ("answer", "reason"),
     [
-        (WAIT, b"error: java.lang.SecurityException\n"),
-        (WAIT, b"noise\n" * 21),
-        (WAIT, b"ok\n", END),
-        (WAIT, END),
-        (WAIT, RESET),
-        (WAIT,),
+        ((WAIT, b"error: java.lang.SecurityException\n"), "helper_error"),
+        ((WAIT, b"noise\n" * 21), "unexpected_output"),
+        ((WAIT, b"ok\n", END), "no_answer"),
+        ((WAIT, END), "no_answer"),
+        ((WAIT, RESET), "no_answer"),
+        ((WAIT,), "helper_timeout"),
     ],
     ids=["error", "noise", "another word", "end", "reset", "silence"],
 )
 def test_a_release_without_the_helpers_word_raises_nothing_and_claims_nothing(
-    fake_adb, monkeypatch, answer
+    fake_adb, monkeypatch, answer, reason
 ):
     if answer == (WAIT,):  # the only case that waits out the whole time
         monkeypatch.setattr(clipboard, "CLEANUP_CLEAR_TIMEOUT", 0.1)
     device, helper = scripted(fake_adb, b"ok\n", *answer)
     stream, state = started(device)
     device._set_clip(stream, TEXT, state)
+    raised = recorded_raises(monkeypatch)
     device._release(state)
     helper.join()
     assert helper.played == [b"ok\n", *answer]
     assert helper.input == TEXT.encode() + b"\nx"
+    assert [error.details["reason"] for error in raised] == [reason]
     assert state.cleared is False
     assert state.stream is None
     assert closed(stream)
@@ -1003,17 +1054,83 @@ def test_a_release_without_the_helpers_word_raises_nothing_and_claims_nothing(
 @pytest.mark.parametrize(
     "error", [*RESET_ERRORS, OSError], ids=lambda error: error.__name__
 )
-def test_a_release_that_cannot_send_raises_nothing_and_claims_nothing(fake_adb, error):
+def test_a_release_that_cannot_send_raises_nothing_and_claims_nothing(
+    fake_adb, monkeypatch, error
+):
     device, _ = scripted(fake_adb, b"ok\n")
     stream, state = started(device)
     device._set_clip(stream, TEXT, state)
-    fail_sends(stream, error("gone"))
+    stand_in = fail_sends(stream, error("gone"))
+    waits = recorded_waits(monkeypatch)
     before = device.pin_epoch
     device._release(state)
+    assert stand_in.given == [b"x"]
+    assert waits == []  # nothing is read after the failed send
     assert state.cleared is False
     assert state.stream is None
     assert device.pin_epoch > before
     assert closed(stream)
+
+
+@pytest.mark.parametrize("step", ["set_clip", "paste", "clear", "verify"])
+def test_the_release_clears_whatever_step_the_route_is_in(device, android, step):
+    stream, state = started(device)
+    device._set_clip(stream, TEXT, state)
+    state.step = step
+    device._release(state)
+    assert android.clipboard_log == ["set", "cleared"]
+    assert state.cleared is True
+    assert closed(stream)
+
+
+@pytest.mark.parametrize(
+    ("script", "reason", "more", "cleared"),
+    [
+        ((WAIT, b"cleared\n"), "helper_timeout", {}, True),
+        ((WAIT,), "helper_timeout", {}, False),
+        (
+            (b"error: java.lang.SecurityException\n", END),
+            "helper_error",
+            {"helper_error": "java.lang.SecurityException"},
+            False,
+        ),
+        ((END,), "no_answer", {}, False),
+    ],
+    ids=["silent then cleared", "silent", "error", "ends"],
+)
+def test_a_set_that_fails_before_ok_still_has_the_text_cleared_if_it_can_be(
+    fake_adb, monkeypatch, script, reason, more, cleared
+):
+    # Short only where the wait runs out: an answer that comes has the full time.
+    if reason == "helper_timeout":
+        monkeypatch.setattr(clipboard, "HELPER_START_TIMEOUT", 0.1)
+    if not cleared:
+        monkeypatch.setattr(clipboard, "CLEANUP_CLEAR_TIMEOUT", 0.1)
+    device, helper = scripted(fake_adb, *script)
+    sent: list[bytes] = []
+    send = ExecStream.send
+
+    def spy(self: ExecStream, data: bytes) -> None:
+        sent.append(data)
+        send(self, data)
+
+    monkeypatch.setattr(ExecStream, "send", spy)
+    stream, state = started(device)
+    with pytest.raises(InputFailedError) as caught:
+        device._set_clip(stream, TEXT, state)
+    assert caught.value.details == failure("set_clip", reason, **more)
+    assert state.sent is True
+    device._release(state)
+    helper.join()
+    assert sent == [TEXT.encode() + b"\n", b"x"]
+    assert state.cleared is cleared
+    assert state.stream is None
+    assert closed(stream)
+    if cleared:
+        assert left_behind(state) == (CLEARED | JAR_LEFT, [JAR_NOTE])
+        assert helper.played == [WAIT, b"cleared\n"]
+    else:
+        assert left_behind(state) == (HOLDS_TEXT | JAR_LEFT, [CLIP_NOTE, JAR_NOTE])
 
 
 def test_a_stream_that_fails_to_close_raises_nothing(device, android, monkeypatch):
@@ -1056,8 +1173,14 @@ def test_a_second_release_sends_and_claims_nothing(fake_adb, monkeypatch):
     device, helper = scripted(fake_adb, b"ok\n", WAIT)
     sends: list[bytes] = []
     closes: list[ExecStream] = []
+    direct: list[bytes] = []
     send_stream = ClipDevice._send_stream
     close = ExecStream.close
+    send = ExecStream.send
+
+    def spy_direct(self: ExecStream, data: bytes) -> None:
+        direct.append(data)
+        send(self, data)
 
     def spy_send(self: ClipDevice, stream: ExecStream, data: bytes, step: str) -> None:
         sends.append(data)
@@ -1069,33 +1192,42 @@ def test_a_second_release_sends_and_claims_nothing(fake_adb, monkeypatch):
 
     monkeypatch.setattr(ClipDevice, "_send_stream", spy_send)
     monkeypatch.setattr(ExecStream, "close", spy_close)
+    monkeypatch.setattr(ExecStream, "send", spy_direct)
     stream, state = started(device)
     device._set_clip(stream, TEXT, state)
     device._release(state)
-    after = (list(sends), list(closes), device.pin_epoch)
+    after = (list(sends), list(closes), list(direct), device.pin_epoch)
     assert after[0] == [TEXT.encode() + b"\n", b"x"]
     assert after[1] == [stream]
+    assert after[2] == after[0]
     device._release(state)
-    assert (sends, closes, device.pin_epoch) == after
+    assert (sends, closes, direct, device.pin_epoch) == after
     helper.join()
     assert helper.input == TEXT.encode() + b"\nx"  # one clear byte
     assert state.cleared is False
 
 
 @pytest.mark.parametrize(
-    ("again", "cleared", "clip"),
+    ("tail", "reason", "more", "cleared"),
     [
-        ((END,), False, HOLDS_TEXT),
-        ((WAIT, b"cleared\n"), True, CLEARED),
+        (
+            (b"error: java.lang.SecurityException\n", END),
+            "helper_error",
+            {"helper_error": "java.lang.SecurityException"},
+            False,
+        ),
+        ((WAIT, b"cleared\n"), "helper_timeout", {}, True),
     ],
-    ids=["ends", "clears"],
+    ids=["ends", "answer lost"],
 )
 def test_a_release_clears_again_after_a_clear_that_failed(
-    fake_adb, monkeypatch, again, cleared, clip
+    fake_adb, monkeypatch, tail, reason, more, cleared
 ):
-    device, helper = scripted(
-        fake_adb, b"ok\n", WAIT, b"error: java.lang.SecurityException\n", *again
-    )
+    if reason == "helper_timeout":
+        monkeypatch.setattr(clipboard, "HELPER_CLEAR_TIMEOUT", 0.1)
+    # In the lost case the helper reads the first clear byte and prints nothing
+    # until the next one.
+    device, helper = scripted(fake_adb, b"ok\n", WAIT, *tail)
     sent: list[bytes] = []
     send = ExecStream.send
 
@@ -1106,26 +1238,21 @@ def test_a_release_clears_again_after_a_clear_that_failed(
     monkeypatch.setattr(ExecStream, "send", spy)
     stream, state = started(device)
     device._set_clip(stream, TEXT, state)
-    with pytest.raises(InputFailedError):
+    with pytest.raises(InputFailedError) as caught:
         device._clear_clip(stream, state)
+    assert caught.value.details == failure("clear", reason, **more)
     assert state.cleared is False
     device._release(state)
+    helper.join()
     assert sent == [TEXT.encode() + b"\n", b"x", b"x"]
     assert closed(stream)
     assert state.stream is None
     assert state.cleared is cleared
-    details: dict[str, object] = {}
-    ClipDevice._left_behind(state, details)
-    assert details == clip | JAR_LEFT
+    expected = (CLEARED, [JAR_NOTE]) if cleared else (HOLDS_TEXT, [CLIP_NOTE, JAR_NOTE])
+    assert left_behind(state) == (expected[0] | JAR_LEFT, expected[1])
+    assert helper.played == [b"ok\n", WAIT, *tail]
     if cleared:
-        helper.join()
         assert helper.input == TEXT.encode() + b"\nxx"
-        assert helper.played == [
-            b"ok\n",
-            WAIT,
-            b"error: java.lang.SecurityException\n",
-            *again,
-        ]
 
 
 # --- what may remain on the device ---

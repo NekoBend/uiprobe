@@ -156,6 +156,7 @@ def test_a_reply_that_is_not_a_success_is_stop_failed(
         (b"uiprobe-exit:0\r", {"output": "uiprobe-exit:0"}),
         (b"\nuiprobe-exit:0", {"output": "uiprobe-exit:0"}),
         (b"", {}),
+        (b"   \nuiprobe-exit:0\n", {}),
         (b"uiprobe-exit:256\n", {"output": "uiprobe-exit:256"}),
         (b"uiprobe-exit:00\n", {"output": "uiprobe-exit:00"}),
         (b"uiprobe-exit:-1\n", {"output": "uiprobe-exit:-1"}),
