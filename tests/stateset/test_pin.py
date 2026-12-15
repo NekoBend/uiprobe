@@ -2,20 +2,23 @@
 
 The device is pinned (``pin=True``) to the transport number the fake adb
 server lists. Nothing that changes the device may be written when the pin has
-to be proven again, and a launch that already stopped the app says so.
+to be proven again, and a launch that was refused only because the pin has to
+be proven again (``pin_not_proven``) after it stopped the app says so.
 """
 
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from adbwire.errors import InputFailedError
+from adbwire.pin import SEND_STOPPED
 from adbwire.select import PIN_NOT_PROVEN
 from stateset import Device
 from tests.fake_device import El, FakeAndroid, Screen
-from uiprobe.errors import DeviceNotFoundError
+from uiprobe.errors import DeviceNotFoundError, LaunchFailedError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -26,6 +29,13 @@ SERIAL = "emulator-5554"
 TRANSPORT = 7
 RENUMBERED = 8
 SHOP = "com.example.shop"
+
+_RESTART = (
+    "shell:cmd package resolve-activity ",
+    "shell:am force-stop ",
+    "shell:cmd package resolve-activity ",
+    "shell:am start -W ",
+)
 
 SCREENS = (
     Screen("main", f"{SHOP}/.Main", (El((0, 0, 320, 100), text="Shop"),)),
@@ -56,10 +66,16 @@ def android(fake_adb: FakeAdbServer) -> FakeAndroid:
 
 
 @pytest.fixture
-def device(android: FakeAndroid, fake_adb: FakeAdbServer) -> Device:
+def clock(monkeypatch: pytest.MonkeyPatch) -> _Clock:
+    fake = _Clock()
+    monkeypatch.setattr("adbwire.pin._monotonic", fake.monotonic)
+    return fake
+
+
+@pytest.fixture
+def device(android: FakeAndroid, fake_adb: FakeAdbServer, clock: _Clock) -> Device:
     assert android.serial == SERIAL
     pinned = Device(adb_server=fake_adb.address, pin=True)
-    clock = _Clock()
     pinned._clock = clock.monotonic  # the test seam of Device
     pinned._sleep = clock.sleep
     assert pinned.transport_id == TRANSPORT
@@ -86,6 +102,23 @@ def _through(fake_adb: FakeAdbServer, number: int, since: int = 0) -> list[str]:
         for i, request in enumerate(requests[:-1])
         if request == selector
     ]
+
+
+def _services_after_selection(
+    fake_adb: FakeAdbServer, number: int, since: int
+) -> list[str]:
+    """The `shell:` requests made since `since`, each of which must come
+    directly after the selector of transport `number`; no other selector
+    (by serial, say) may have been used."""
+    requests = fake_adb.requests[since:]
+    selectors = [r for r in requests if r.startswith("host:transport")]
+    assert set(selectors) == {f"host:transport-id:{number}"}
+    services = []
+    for i, request in enumerate(requests):
+        if request.startswith("shell:"):
+            assert requests[i - 1] == f"host:transport-id:{number}"
+            services.append(request)
+    return services
 
 
 def _after_read(
@@ -280,7 +313,190 @@ def test_the_calls_go_through_once_a_read_proved_the_new_transport(
 ):
     _list_as(fake_adb, RENUMBERED)
     device.foreground()  # proves the device on the new number
+    since = len(fake_adb.requests)
     device.stop_app(SHOP)
     device.vibrate(100)
     assert android.stopped == [SHOP]
     assert [i.kind for i in android.inputs] == ["vibrate"]
+    services = _services_after_selection(fake_adb, RENUMBERED, since)
+    assert len(services) == 2
+    assert services[0].startswith("shell:am force-stop ")
+    assert services[1].startswith("shell:nl=$(echo; echo .);")
+    assert _through(fake_adb, TRANSPORT, since) == []
+
+
+# --- the transport of successful calls ---
+
+
+def test_stop_app_goes_out_on_the_pinned_transport_only(device, android, fake_adb):
+    since = len(fake_adb.requests)
+    device.stop_app(SHOP)
+    assert android.stopped == [SHOP]
+    assert _services_after_selection(fake_adb, TRANSPORT, since) == [
+        f"shell:am force-stop --user current {SHOP}; echo uiprobe-exit:$?"
+    ]
+
+
+def test_a_restart_goes_out_on_the_pinned_transport_only(device, android, fake_adb):
+    since = len(fake_adb.requests)
+    device.launch(SHOP, restart=True)
+    services = _services_after_selection(fake_adb, TRANSPORT, since)
+    sent = [s[: len(p)] for s, p in zip(services, _RESTART, strict=False)]
+    assert len(services) >= len(_RESTART)
+    assert sent == list(_RESTART)
+    assert android.stopped == [SHOP]
+    assert device.foreground() == SHOP
+
+
+def test_vibrate_goes_out_on_the_pinned_transport_only(device, android, fake_adb):
+    since = len(fake_adb.requests)
+    device.vibrate(100)
+    assert [i.kind for i in android.inputs] == ["vibrate"]
+    services = _services_after_selection(fake_adb, TRANSPORT, since)
+    assert len(services) == 1
+    assert services[0].startswith("shell:nl=$(echo; echo .);")
+
+
+# --- a changing command without a confirmed success ---
+
+
+def _stop_status_one(android: FakeAndroid, device: Device) -> None:
+    android.answer_input(status=1)
+    with pytest.raises(LaunchFailedError) as info:
+        device.stop_app(SHOP)
+    assert info.value.details["reason"] == "stop_failed"
+    android.answer_input()
+
+
+def _start_without_the_success_lines(android: FakeAndroid, device: Device) -> None:
+    android.override(re.compile(r"^am start "), b"uiprobe-exit:0\n")
+    with pytest.raises(LaunchFailedError) as info:
+        device.launch(SHOP)
+    assert info.value.details["reason"] == "unexpected_output"
+
+
+def _vibrate_cut_before_its_marker(android: FakeAndroid, device: Device) -> None:
+    android.override(re.compile(r"^nl=\$\(echo; echo \.\);"), b"uiprobe-api:36\n")
+    with pytest.raises(InputFailedError) as info:
+        device.vibrate(100)
+    assert info.value.details["reason"] == "no_exit_status"
+
+
+def _vibrate_with_a_nonzero_status(android: FakeAndroid, device: Device) -> None:
+    android.answer_input(status=1)
+    with pytest.raises(InputFailedError) as info:
+        device.vibrate(100)
+    assert info.value.details["reason"] == "exit_status"
+    android.answer_input()
+
+
+@pytest.mark.parametrize(
+    "fail",
+    [
+        _stop_status_one,
+        _start_without_the_success_lines,
+        _vibrate_cut_before_its_marker,
+        _vibrate_with_a_nonzero_status,
+    ],
+)
+def test_a_changing_command_without_a_success_makes_the_proof_stale(
+    device, android, fake_adb, fail
+):
+    before = device.pin_epoch
+    fail(android, device)
+    assert device.pin_epoch != before
+    # The server then lists the transport under another number: the next
+    # changing command is refused and nothing is written to either number.
+    _list_as(fake_adb, RENUMBERED)
+    since = len(fake_adb.requests)
+    stopped = list(android.stopped)
+    with pytest.raises(DeviceNotFoundError) as info:
+        device.stop_app(SHOP)
+    assert info.value.details["reason"] == PIN_NOT_PROVEN
+    assert android.stopped == stopped
+    assert _through(fake_adb, TRANSPORT, since) == []
+    assert _through(fake_adb, RENUMBERED, since) == []
+    # A read proves the device on the new number; then the stop works again.
+    device.foreground()
+    since = len(fake_adb.requests)
+    device.stop_app(SHOP)
+    assert android.stopped == [*stopped, SHOP]
+    assert [s[:20] for s in _through(fake_adb, RENUMBERED, since)] == [
+        "shell:am force-stop "
+    ]
+
+
+def test_a_clean_stop_leaves_the_epoch_alone(device, android):
+    before = device.pin_epoch
+    device.stop_app(SHOP)
+    assert android.stopped == [SHOP]
+    assert device.pin_epoch == before
+
+
+# --- the dispatch arguments of a launch ---
+
+_COMPONENT = f"{SHOP}/.Main"
+
+
+def _launch_by(device: Device, form: str, **dispatch: object) -> None:
+    """One of the three entry points that take `_send_by` and `_epoch`."""
+    loose: Any = device
+    if form == "component":
+        loose._launch_component(SHOP, _COMPONENT, **dispatch)
+    else:
+        loose.launch(SHOP, restart=form == "restart", **dispatch)
+
+
+_FORMS = ["plain", "restart", "component"]
+
+
+@pytest.mark.parametrize("form", _FORMS)
+def test_a_stale_epoch_refuses_the_first_changing_command(
+    device, android, fake_adb, form
+):
+    with pytest.raises(DeviceNotFoundError) as info:
+        _launch_by(device, form, _epoch=device.pin_epoch - 1)
+    assert info.value.details["reason"] == PIN_NOT_PROVEN
+    assert "force_stopped" not in info.value.details
+    assert _changing(fake_adb) == []
+    assert android.stopped == []
+
+
+@pytest.mark.parametrize("form", _FORMS)
+def test_a_send_time_that_has_passed_sends_no_am_command(
+    device, android, fake_adb, clock, form
+):
+    with pytest.raises(DeviceNotFoundError) as info:
+        _launch_by(device, form, _send_by=clock.now - 1.0)
+    assert info.value.details["reason"] == SEND_STOPPED
+    assert info.value.details["why"] == "time_limit"
+    assert _changing(fake_adb) == []
+    assert android.stopped == []
+
+
+def test_time_that_passes_after_the_stop_sends_no_start(
+    device, android, fake_adb, clock
+):
+    def stop_then_wait(command: str) -> bytes:
+        answer = android._shell(command)
+        clock.now += 10.0
+        return answer
+
+    android.override(re.compile(r"^am force-stop "), stop_then_wait)
+    with pytest.raises(DeviceNotFoundError) as info:
+        device.launch(SHOP, restart=True, _send_by=clock.now + 5.0)
+    assert info.value.details["reason"] == SEND_STOPPED
+    assert android.stopped == [SHOP]
+    assert [c.split()[1] for c in _changing(fake_adb)] == ["force-stop"]
+
+
+@pytest.mark.parametrize("form", _FORMS)
+def test_valid_dispatch_values_let_the_launch_succeed(
+    device, android, fake_adb, clock, form
+):
+    _launch_by(device, form, _send_by=clock.now + 60.0, _epoch=device.pin_epoch)
+    assert android.stopped == ([SHOP] if form == "restart" else [])
+    assert [c.split()[1] for c in _changing(fake_adb)] == (
+        ["force-stop", "start"] if form == "restart" else ["start"]
+    )
+    assert device.foreground() == SHOP

@@ -9,9 +9,8 @@ in test_clipboard_cleanup.py.
 
 from __future__ import annotations
 
-import socket
 import threading
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
@@ -26,6 +25,7 @@ from tests.fake_device import El, FakeAndroid, Screen
 from uiprobe.device import Device
 
 if TYPE_CHECKING:
+    import socket
     from collections.abc import Callable, Iterator
 
     from adbwire.select import _Dispatch
@@ -42,6 +42,11 @@ IDENTITY = (
 )
 NEW_BOOT = "11111111-2222-3333-4444-555555555555"
 ROUTE = 60.0  # seconds a test gives the whole route
+CLIP_NOTE = "the text may remain on the device clipboard: copy something else"
+JAR_NOTE = "the helper jar may remain on the device at /data/local/tmp/uiprobe-clip.jar"
+CLEARED = {"clip_cleared": True}
+HOLDS_TEXT = {"clip_may_hold_text": True}
+JAR_LEFT = {"jar_may_remain": True}
 
 
 class ClipDevice(Device, _ClipboardSetMixin):
@@ -68,57 +73,132 @@ RESET = "reset the connection"
 
 class Helper:
     """The device side of the helper's stream: it plays `script` once it has read
-    the text, and keeps what its input held.
+    the text, and records what happened.
 
-    Bytes in the script are printed. After the last step it reads its input to
-    the end, so `rest` is everything sent after the text (and after a `WAIT`).
+    Bytes in the script are printed. A `WAIT` needs a real byte: when none comes
+    (silence, or the input ended) `starved` is set and the script stops there,
+    so what follows is not printed. After the script the helper reads its input
+    to the end. `input` is everything it received, `played` the steps it did,
+    `error` any exception; `join` fails the test when there is one.
     """
 
     def __init__(self, *script: bytes | str) -> None:
         self.script = script
         self.text: bytes | None = None
-        self.rest: bytes | None = None
+        self.input = b""
+        self.played: list[bytes | str] = []
+        self.starved = False
+        self.error: BaseException | None = None
         self._ended = threading.Event()
 
     def __call__(self, stream: Stream) -> None:
         try:
-            self.text = stream.read_line()
-            if self.text is None:
-                return
-            for step in self.script:
-                if isinstance(step, bytes):
-                    stream.send(step)
-                elif step == WAIT:
-                    stream.wait_byte(5.0)
-                elif step == RESET:
-                    stream.abort()
-                    return
-                else:
-                    return
-            self.rest = stream.read_line()
+            self._run(stream)
+        except BaseException as error:  # noqa: BLE001 - kept for join()
+            self.error = error
         finally:
             self._ended.set()
+
+    def _run(self, stream: Stream) -> None:
+        self.text = stream.read_line()
+        if self.text is None:
+            return
+        self.input = self.text + (b"" if stream.eof else b"\n")
+        for step in self.script:
+            if isinstance(step, bytes):
+                stream.send(step)
+            elif step == WAIT:
+                byte = self._byte(stream)
+                if not byte:
+                    self.starved = True
+                    return
+                self.input += byte
+            elif step == RESET:
+                self.played.append(step)
+                stream.abort()
+                return
+            else:
+                self.played.append(step)
+                return
+            self.played.append(step)
+        self._drain(stream)
+
+    @staticmethod
+    def _byte(stream: Stream) -> bytes:
+        """One more input byte, or b"" on silence or at the end of the input.
+
+        `Stream.wait_byte` consumes the byte without returning it, and answers
+        True at the end of the input; the value is needed here.
+        """
+        if stream._pending:
+            byte, stream._pending = stream._pending[:1], stream._pending[1:]
+            return byte
+        if stream.eof:
+            return b""
+        stream._sock.settimeout(5.0)
+        try:
+            byte = stream._sock.recv(1)
+        except TimeoutError:
+            return b""
+        if not byte:
+            stream.eof = True
+        return byte
+
+    def _drain(self, stream: Stream) -> None:
+        self.input += stream._pending
+        stream._pending = b""
+        stream._sock.settimeout(5.0)
+        while not stream.eof:
+            try:
+                chunk = stream._sock.recv(4096)
+            except (ConnectionResetError, ConnectionAbortedError):
+                # A host that closes a socket with unread output resets it.
+                break
+            if not chunk:
+                stream.eof = True
+            self.input += chunk
 
     def join(self) -> None:
         """Wait until the helper is done: its input has ended, or its script has."""
         assert self._ended.wait(5.0), "the helper's input was not closed"
+        assert self.error is None, repr(self.error)
+
+
+class SendFails:
+    """Stands in for an `ExecStream`'s socket: `sendall` raises `error`, all else
+    (including `close`) is the real socket's."""
+
+    def __init__(self, real: socket.socket, error: OSError) -> None:
+        self._real = real
+        self._error = error
+
+    def sendall(self, data: bytes) -> None:
+        del data
+        raise self._error
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._real, name)
+
+
+def fail_sends(stream: ExecStream, error: OSError) -> None:
+    stream._sock = cast("socket.socket", SendFails(stream._sock, error))
 
 
 @pytest.fixture(autouse=True)
 def _streams_are_closed(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Close every stream a test leaves open, also when the test fails."""
-    opened: list[ExecStream] = []
+    opened: list[socket.socket] = []
     real = AdbClient.open_exec
 
     def open_exec(self: AdbClient, *args, **kwargs) -> ExecStream:
         stream = real(self, *args, **kwargs)
-        opened.append(stream)
+        opened.append(stream._sock)
         return stream
 
     monkeypatch.setattr(AdbClient, "open_exec", open_exec)
     yield
-    for stream in opened:
-        stream._sock.close()
+    for sock in opened:
+        sock.close()
 
 
 @pytest.fixture
@@ -252,14 +332,31 @@ def test_the_pushed_file_is_the_pinned_jar(device, android, fake_adb):
     assert [push.mtime for push in fake_adb.pushes] == [0]
 
 
+def test_the_helper_gets_the_text_and_one_clear_byte_and_answers_that_byte(fake_adb):
+    device, helper = scripted(fake_adb, b"ok\n", WAIT, b"cleared\n")
+    stream, state = started(device)
+    device._set_clip(stream, TEXT, state)
+    device._clear_clip(stream, state)
+    device._release(state)  # closes the input: the helper's input ends
+    helper.join()
+    assert helper.input == TEXT.encode() + b"\n" + b"x"
+    assert helper.played == [b"ok\n", WAIT, b"cleared\n"]
+    assert helper.starved is False
+    assert state.cleared is True
+
+
 def test_the_text_is_only_on_the_helpers_input(fake_adb):
     device, helper = scripted(fake_adb, b"ok\n", WAIT, b"cleared\n")
     stream, state = started(device)
     device._set_clip(stream, TEXT, state)
     device._clear_clip(stream, state)
-    assert helper.text == TEXT.encode()
+    device._release(state)
+    helper.join()
+    assert helper.input == TEXT.encode() + b"\nx"
     assert TEXT.encode() not in b"".join(fake_adb.wire)
-    assert TEXT.encode() not in fake_adb.pushes[0].data
+    assert len(fake_adb.pushes) == 1
+    for push in fake_adb.pushes:
+        assert TEXT.encode() not in push.data
 
 
 def test_the_state_says_how_far_the_route_has_got(device, android, fake_adb):
@@ -400,6 +497,51 @@ def test_a_proof_that_adb_refuses_stops_the_route_too(device, android, fake_adb)
     assert state.started is False
 
 
+# --- the device's transport is renumbered ---
+
+
+def renumber(fake_adb: FakeAdbServer) -> None:
+    fake_adb.devices[0]["transport_id"] = 8
+
+
+def assert_nothing_went_to_the_new_transport(requests: list[str]) -> None:
+    """After a selector for transport 8 no request of a service follows."""
+    for selector, after in zip(requests, [*requests[1:], ""], strict=True):
+        if selector == "host:transport-id:8":
+            assert after.startswith("host:") or after == ""
+
+
+def test_a_transport_renumbered_after_the_proof_is_refused_before_the_push(
+    device, android, fake_adb
+):
+    # The proof itself runs on transport 7; the next request sees the change.
+    at_proof(android, 1, lambda: renumber(fake_adb))
+    state = new_state(device)
+    with pytest.raises(DeviceNotFoundError) as caught:
+        device._start_helper(device._helper_jar(), state)
+    assert caught.value.details["reason"] == "pin_not_proven"
+    assert "sync:" not in fake_adb.requests
+    assert not any(request.startswith("exec:") for request in fake_adb.requests)
+    assert_nothing_went_to_the_new_transport(fake_adb.requests)
+    assert android.pushed == []
+    assert state.sent is False
+
+
+def test_a_transport_renumbered_by_the_push_is_refused_before_the_helper_starts(
+    device, android, fake_adb
+):
+    at_push(fake_adb, android, lambda: renumber(fake_adb))
+    state = new_state(device)
+    with pytest.raises(DeviceNotFoundError) as caught:
+        device._start_helper(device._helper_jar(), state)
+    assert caught.value.details["reason"] == "pin_not_proven"
+    assert not any(request.startswith("exec:") for request in fake_adb.requests)
+    assert fake_adb.requests.count("sync:") == 1
+    assert_nothing_went_to_the_new_transport(fake_adb.requests)
+    assert state.stream is None
+    assert state.sent is False
+
+
 # --- what the helper says ---
 
 
@@ -458,10 +600,10 @@ def test_lines_that_only_resemble_an_answer_are_ignored(fake_adb):
         b"", b"OK", b"ok ", b" ok", b"ok ok", b"not ok", b"cleared",
         b"error:", b"error: two words", b"an error: java.lang.Exception", b"\xff\xfe",
     ]  # fmt: skip
-    device, _ = scripted(fake_adb, b"\n".join([*noise, b"ok\n"]))
+    device, _ = scripted(fake_adb, b"\n".join([*noise, b"ok"]) + b"\nnext\n")
     stream, state = started(device)
     device._set_clip(stream, TEXT, state)
-    assert stream._pending == b""  # the last line, the real answer, was reached
+    assert stream.read_line(5.0) == b"next"  # the real answer was the one taken
 
 
 def test_an_answer_with_a_carriage_return_is_taken(fake_adb):
@@ -473,10 +615,10 @@ def test_an_answer_with_a_carriage_return_is_taken(fake_adb):
 
 
 def test_twenty_lines_of_noise_are_ignored(fake_adb):
-    device, _ = scripted(fake_adb, b"SECRET noise\n" * 20 + b"ok\n")
+    device, _ = scripted(fake_adb, b"SECRET noise\n" * 20 + b"ok\nnext\n")
     stream, state = started(device)
     device._set_clip(stream, TEXT, state)
-    assert stream._pending == b""
+    assert stream.read_line(5.0) == b"next"
 
 
 def test_one_line_of_noise_more_is_unexpected_output_and_is_not_shown(fake_adb):
@@ -516,10 +658,17 @@ def test_a_stream_that_ends_or_resets_is_no_answer_and_moves_the_pin_epoch(
     assert device.pin_epoch > before
 
 
-def test_a_send_on_a_stream_that_is_gone_is_no_answer_and_moves_the_pin_epoch(fake_adb):
+RESET_ERRORS = [ConnectionResetError, ConnectionAbortedError, BrokenPipeError]
+RESETS = pytest.mark.parametrize("error", RESET_ERRORS, ids=lambda e: e.__name__)
+
+
+@RESETS
+def test_a_send_on_a_stream_that_is_gone_is_no_answer_and_moves_the_pin_epoch(
+    fake_adb, error
+):
     device, _ = scripted(fake_adb, b"ok\n")
     stream, state = started(device)
-    stream._sock.shutdown(socket.SHUT_WR)  # the next write is a broken pipe
+    fail_sends(stream, error("gone"))
     before = device.pin_epoch
     with pytest.raises(InputFailedError) as caught:
         device._set_clip(stream, TEXT, state)
@@ -539,10 +688,12 @@ def test_another_adb_error_while_waiting_propagates_and_moves_the_pin_epoch(fake
 def test_another_adb_error_while_sending_propagates_and_moves_the_pin_epoch(fake_adb):
     device, _ = scripted(fake_adb, b"ok\n")
     stream, state = started(device)
-    stream.close()  # writing to a closed descriptor is not a reset
+    fail_sends(stream, OSError("other"))  # no reset: not a helper that ended
     before = device.pin_epoch
-    with pytest.raises(AdbError, match="sending to the adb server failed"):
+    with pytest.raises(AdbError, match="sending to the adb server failed") as caught:
         device._set_clip(stream, TEXT, state)
+    assert not isinstance(caught.value, InputFailedError)
+    assert "reason" not in caught.value.details
     assert device.pin_epoch > before
 
 
@@ -796,7 +947,7 @@ def test_the_release_sends_no_second_clear_byte(fake_adb):
     device._clear_clip(stream, state)
     device._release(state)
     helper.join()
-    assert helper.rest is None
+    assert helper.input == TEXT.encode() + b"\nx"
     assert state.cleared is True
     assert closed(stream)
 
@@ -808,6 +959,7 @@ def test_the_release_sends_nothing_when_no_text_was_sent(fake_adb):
     device._release(state)
     helper.join()
     assert helper.text is None
+    assert helper.input == b""
     assert state.cleared is False
     assert closed(stream)
 
@@ -826,37 +978,50 @@ def test_the_release_without_a_stream_does_nothing(device, fake_adb):
         (WAIT, b"noise\n" * 21),
         (WAIT, b"ok\n", END),
         (WAIT, END),
-        (RESET,),
-        (),
+        (WAIT, RESET),
+        (WAIT,),
     ],
     ids=["error", "noise", "another word", "end", "reset", "silence"],
 )
 def test_a_release_without_the_helpers_word_raises_nothing_and_claims_nothing(
     fake_adb, monkeypatch, answer
 ):
-    monkeypatch.setattr(clipboard, "CLEANUP_CLEAR_TIMEOUT", 0.1)
-    device, _ = scripted(fake_adb, b"ok\n", *answer)
+    if answer == (WAIT,):  # the only case that waits out the whole time
+        monkeypatch.setattr(clipboard, "CLEANUP_CLEAR_TIMEOUT", 0.1)
+    device, helper = scripted(fake_adb, b"ok\n", *answer)
     stream, state = started(device)
     device._set_clip(stream, TEXT, state)
     device._release(state)
+    helper.join()
+    assert helper.played == [b"ok\n", *answer]
+    assert helper.input == TEXT.encode() + b"\nx"
     assert state.cleared is False
+    assert state.stream is None
     assert closed(stream)
 
 
-def test_a_release_that_cannot_send_raises_nothing_and_claims_nothing(fake_adb):
+@pytest.mark.parametrize(
+    "error", [*RESET_ERRORS, OSError], ids=lambda error: error.__name__
+)
+def test_a_release_that_cannot_send_raises_nothing_and_claims_nothing(fake_adb, error):
     device, _ = scripted(fake_adb, b"ok\n")
     stream, state = started(device)
     device._set_clip(stream, TEXT, state)
-    stream._sock.shutdown(socket.SHUT_WR)
+    fail_sends(stream, error("gone"))
+    before = device.pin_epoch
     device._release(state)
     assert state.cleared is False
+    assert state.stream is None
+    assert device.pin_epoch > before
     assert closed(stream)
 
 
 def test_a_stream_that_fails_to_close_raises_nothing(device, android, monkeypatch):
     real = ExecStream.close
+    calls: list[ExecStream] = []
 
     def close(self: ExecStream) -> None:
+        calls.append(self)
         real(self)
         msg = "close failed"
         raise OSError(msg)
@@ -865,6 +1030,8 @@ def test_a_stream_that_fails_to_close_raises_nothing(device, android, monkeypatc
     stream, state = started(device)
     device._set_clip(stream, TEXT, state)
     device._release(state)
+    assert calls == [stream]
+    assert state.stream is None
     assert state.cleared is True
     assert android.clipboard == ""
 
@@ -886,24 +1053,82 @@ def test_an_interrupt_during_the_release_still_closes_the_stream(fake_adb, monke
 
 def test_a_second_release_sends_and_claims_nothing(fake_adb, monkeypatch):
     monkeypatch.setattr(clipboard, "CLEANUP_CLEAR_TIMEOUT", 0.1)
-    device, helper = scripted(fake_adb, b"ok\n")
+    device, helper = scripted(fake_adb, b"ok\n", WAIT)
+    sends: list[bytes] = []
+    closes: list[ExecStream] = []
+    send_stream = ClipDevice._send_stream
+    close = ExecStream.close
+
+    def spy_send(self: ClipDevice, stream: ExecStream, data: bytes, step: str) -> None:
+        sends.append(data)
+        send_stream(self, stream, data, step)
+
+    def spy_close(self: ExecStream) -> None:
+        closes.append(self)
+        close(self)
+
+    monkeypatch.setattr(ClipDevice, "_send_stream", spy_send)
+    monkeypatch.setattr(ExecStream, "close", spy_close)
     stream, state = started(device)
     device._set_clip(stream, TEXT, state)
     device._release(state)
+    after = (list(sends), list(closes), device.pin_epoch)
+    assert after[0] == [TEXT.encode() + b"\n", b"x"]
+    assert after[1] == [stream]
     device._release(state)
+    assert (sends, closes, device.pin_epoch) == after
     helper.join()
-    assert helper.rest is not None
-    assert len(helper.rest) == 1  # one clear byte, from the first release
+    assert helper.input == TEXT.encode() + b"\nx"  # one clear byte
     assert state.cleared is False
 
 
-# --- what may remain on the device ---
+@pytest.mark.parametrize(
+    ("again", "cleared", "clip"),
+    [
+        ((END,), False, HOLDS_TEXT),
+        ((WAIT, b"cleared\n"), True, CLEARED),
+    ],
+    ids=["ends", "clears"],
+)
+def test_a_release_clears_again_after_a_clear_that_failed(
+    fake_adb, monkeypatch, again, cleared, clip
+):
+    device, helper = scripted(
+        fake_adb, b"ok\n", WAIT, b"error: java.lang.SecurityException\n", *again
+    )
+    sent: list[bytes] = []
+    send = ExecStream.send
 
-CLIP_NOTE = "the text may remain on the device clipboard: copy something else"
-JAR_NOTE = "the helper jar may remain on the device at /data/local/tmp/uiprobe-clip.jar"
-CLEARED = {"clip_cleared": True}
-HOLDS_TEXT = {"clip_may_hold_text": True}
-JAR_LEFT = {"jar_may_remain": True}
+    def spy(self: ExecStream, data: bytes) -> None:
+        sent.append(data)
+        send(self, data)
+
+    monkeypatch.setattr(ExecStream, "send", spy)
+    stream, state = started(device)
+    device._set_clip(stream, TEXT, state)
+    with pytest.raises(InputFailedError):
+        device._clear_clip(stream, state)
+    assert state.cleared is False
+    device._release(state)
+    assert sent == [TEXT.encode() + b"\n", b"x", b"x"]
+    assert closed(stream)
+    assert state.stream is None
+    assert state.cleared is cleared
+    details: dict[str, object] = {}
+    ClipDevice._left_behind(state, details)
+    assert details == clip | JAR_LEFT
+    if cleared:
+        helper.join()
+        assert helper.input == TEXT.encode() + b"\nxx"
+        assert helper.played == [
+            b"ok\n",
+            WAIT,
+            b"error: java.lang.SecurityException\n",
+            *again,
+        ]
+
+
+# --- what may remain on the device ---
 
 
 @pytest.mark.parametrize(

@@ -19,10 +19,12 @@ if TYPE_CHECKING:
 
 SERIAL = "emulator-5554"
 SHOP = "com.example.shop"
+NOTES = "org.example.notes"
 STOP = f"am force-stop --user current {SHOP}; echo uiprobe-exit:$?"
 
 SCREENS = (
     Screen("main", f"{SHOP}/.Main", (El((0, 0, 320, 100), text="Shop"),)),
+    Screen("notes", f"{NOTES}/.Main", (El((0, 0, 320, 100), text="Notes"),)),
     Screen("home", "com.example.launcher/.Home", (El((0, 0, 320, 640)),)),
 )
 
@@ -68,10 +70,19 @@ def _changing(fake_adb: FakeAdbServer) -> list[str]:
 
 
 @pytest.mark.usefixtures("android")
-def test_stop_app_sends_one_request_with_the_typed_out_command(device, fake_adb):
+@pytest.mark.parametrize(
+    ("package", "command"),
+    [
+        (SHOP, "am force-stop --user current com.example.shop; echo uiprobe-exit:$?"),
+        (NOTES, "am force-stop --user current org.example.notes; echo uiprobe-exit:$?"),
+    ],
+)
+def test_stop_app_sends_one_request_with_the_typed_out_command(
+    device, fake_adb, package, command
+):
     before = len(fake_adb.commands)
-    device.stop_app(SHOP)
-    assert _commands(fake_adb)[before:] == [STOP]
+    device.stop_app(package)
+    assert _commands(fake_adb)[before:] == [command]
 
 
 def test_stop_app_stops_the_app_on_the_device(device, android):
@@ -145,9 +156,13 @@ def test_a_reply_that_is_not_a_success_is_stop_failed(
         (b"uiprobe-exit:0\r", {"output": "uiprobe-exit:0"}),
         (b"\nuiprobe-exit:0", {"output": "uiprobe-exit:0"}),
         (b"", {}),
+        (b"uiprobe-exit:256\n", {"output": "uiprobe-exit:256"}),
+        (b"uiprobe-exit:00\n", {"output": "uiprobe-exit:00"}),
+        (b"uiprobe-exit:-1\n", {"output": "uiprobe-exit:-1"}),
+        (b"uiprobe-exit:0\nuiprobe-exit:0\n", {"output": "uiprobe-exit:0"}),
     ],
 )
-def test_a_cut_or_missing_marker_line_is_stop_failed(
+def test_a_reply_without_one_valid_marker_line_is_stop_failed(
     device, android, fake_adb, answer, extra
 ):
     android.override(re.compile(r"^am force-stop "), answer)
@@ -205,3 +220,25 @@ def test_the_approved_epoch_and_a_future_send_time_go_out(device, android, fake_
     device.stop_app(SHOP, _send_by=_monotonic() + 60.0, _epoch=device.pin_epoch)
     assert _changing(fake_adb) == [STOP]
     assert android.stopped == [SHOP]
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("_send_by", 5),
+        ("_send_by", "5.0"),
+        ("_send_by", True),
+        ("_epoch", 1.0),
+        ("_epoch", "1"),
+        ("_epoch", True),
+    ],
+)
+def test_a_private_argument_of_the_wrong_type_is_refused_before_any_contact(
+    device, fake_adb, name, value
+):
+    loose: Any = device.stop_app
+    requests = list(fake_adb.requests)
+    with pytest.raises(TypeError, match=name):
+        loose(SHOP, **{name: value})
+    assert fake_adb.requests == requests
+    assert fake_adb.commands == []

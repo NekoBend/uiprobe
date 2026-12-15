@@ -267,7 +267,9 @@ def test_the_three_markers_on_lines_of_their_own_confirm_the_removal(
         "mismatch",
     ],
 )
-def test_any_other_answer_does_not_confirm_the_removal(device, android, answer):
+def test_an_answer_with_a_marker_missing_cut_or_different_is_not_confirmed(
+    device, android, answer
+):
     android.override(CLEANUP, answer)
     assert device._remove_helper() is False
 
