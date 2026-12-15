@@ -38,8 +38,9 @@ SOURCE = (
     "uiprobe._clishared._single_serial",
     "uiprobe._clishared._warn",
 )
-# Used only by their tests: the exit-code table and the error object they
-# compare with, the parsing of a command line, and the module itself.
+# Used only by their tests: the exit-code table, the error object and the
+# report of a failure they compare with, the parsing of a command line, and
+# the module itself.
 TESTS = (
     "uiprobe._clishared",
     "uiprobe._clishared.EXIT_CODES",
@@ -47,6 +48,7 @@ TESTS = (
     "uiprobe._clishared.USAGE_ERROR",
     "uiprobe._clishared._error_object",
     "uiprobe._clishared._parse_args",
+    "uiprobe._clishared._report_failure",
 )
 PROMISED = frozenset({*SOURCE, *TESTS})
 
