@@ -274,6 +274,26 @@ def test_an_answer_with_a_marker_missing_cut_or_different_is_not_confirmed(
     assert device._remove_helper() is False
 
 
+@pytest.mark.parametrize("last", [False, True], ids=["first", "last"])
+@pytest.mark.parametrize(
+    "marker",
+    [
+        b"uiprobe-rm:1",
+        b"uiprobe-jar:present",
+        b"uiprobe-oat:present",
+        b"uiprobe-identity:mismatch",
+        b"uiprobe-jar:",
+    ],
+)
+def test_a_marker_that_says_otherwise_is_not_outweighed_by_the_other_three(
+    device, android, marker, last
+):
+    gone = [b"uiprobe-rm:0", b"uiprobe-jar:gone", b"uiprobe-oat:gone"]
+    lines = [*gone, marker] if last else [marker, *gone]
+    android.override(CLEANUP, b"\r\n".join(lines) + b"\r\n")
+    assert device._remove_helper() is False
+
+
 @pytest.mark.parametrize("answer", [Fail("closed"), Reset()], ids=["refused", "reset"])
 def test_an_adb_error_does_not_confirm_the_removal(device, android, fake_adb, answer):
     android.override(CLEANUP, answer)
