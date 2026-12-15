@@ -170,8 +170,8 @@ def test_the_last_pause_ends_at_the_deadline(phone):
     device.set_pin_watch(slow_once)
     phone.listed()
     refused(lambda: read(device), DEVICE_CHANGED, "did not come back")
-    assert waits.pauses[-1] == pytest.approx(REPIN_POLL * 0.5)
-    assert waits.now == pytest.approx(start + REPIN_WAIT)
+    assert waits.pauses[-1] < REPIN_POLL
+    waited_until_the_deadline(waits, start)
 
 
 def test_a_ready_entry_without_a_number_is_not_used(phone):

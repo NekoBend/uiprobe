@@ -190,6 +190,21 @@ def test_an_entry_that_rules_the_device_out_ends_the_wait(phone, entries, why):
     nothing_more_goes_out(phone, device, why)
 
 
+def test_the_current_number_given_to_another_device_ends_the_wait(phone):
+    # After a move it is the new number that counts, not the first one.
+    device, waits = pinned(phone)
+    phone.listed((NEW, "device"))
+    read(device)
+    back = phone.to_list((NEW, "device", OTHER_SERIAL), (NEW + 1, "device"))
+    waits.changes.append(back)
+    phone.listed((NEW, "offline"))
+    phone.mark()
+    refused(lambda: read(device), DEVICE_CHANGED, "given to another device")
+    assert phone.asked == [LISTING, LISTING, LISTING]
+    assert device.transport_id == NEW
+    nothing_more_goes_out(phone, device, "given to another device")
+
+
 # --- without a boot id ---
 
 
@@ -200,6 +215,7 @@ def test_without_a_boot_id_an_input_goes_to_the_pinned_number(phone):
     assert phone.asked == [LISTING, selected(TRANSPORT), INPUT_REQUEST]
 
 
+@pytest.mark.parametrize("emulator", [True, False], ids=["emulator", "hardware"])
 @pytest.mark.parametrize("request_of", [read, send])
 @pytest.mark.parametrize(
     "entries",
@@ -207,9 +223,10 @@ def test_without_a_boot_id_an_input_goes_to_the_pinned_number(phone):
     ids=["renumbered", "offline", "gone"],
 )
 def test_without_a_boot_id_a_renumbered_transport_ends_the_pin(
-    phone, entries, request_of
+    phone, entries, request_of, emulator
 ):
     phone.hide_boot_id()
+    phone.identity = phone.identity._replace(emulator=emulator)
     device, waits = pinned(phone)
     assert not device.can_repin
     phone.listed(*entries)

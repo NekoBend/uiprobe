@@ -3,15 +3,17 @@ of the pin, with adbwire alone.
 
 The rule: an input goes out only through a number that is the current proof,
 that is, the number of the last identity read that came from the pinned
-device, with no call that failed since; once the pin has ended (an interrupt,
-another device's identity, a failed call before the first proof), nothing
-goes out at all. The script covers every client call from `pin_transport()`
-on (the listing of the constructor comes before): it pins a device, reads and
-sends, has the device renumbered and has it away for a moment; its caller
-swallows every error and goes on. Each run injects exactly one fault, into
-one call of the adb client (the N-th) with one kind of error, for every N; a
-later call may fail because of it. The kind ``reply_lost`` lets the request
-reach the adb server first.
+device, with no call that failed and no listing without that number since;
+once the pin has ended (an interrupt, another device's identity, a failed
+call before the first proof), nothing goes out at all.
+
+The script covers every client call from `pin_transport()` on (the listing of
+the constructor comes before): it pins a device, reads and sends, has the
+device renumbered and has it away for a moment; its caller swallows every
+error and goes on. Each run injects exactly one fault, into one call of the
+adb client (the N-th) with one kind of error, for every N; a later call may
+fail because of it. The kind ``reply_lost`` lets the request reach the adb
+server first.
 
 In the swapped variant the device turns into another one (another boot id) at
 the moment of the failure: the next identity read then ends the pin, so no
@@ -33,13 +35,19 @@ from adbwire.errors import (
     DeviceNotFoundError,
     DeviceOfflineError,
 )
-from adbwire.select import IDENTITY_COMMAND, READY_STATE, _Dispatch
+from adbwire.select import (
+    IDENTITY_COMMAND,
+    OFFLINE_STATE,
+    READY_STATE,
+    _Dispatch,
+)
 
 from .pin_device import (
     BOOT,
     INPUT,
     INPUT_REQUEST,
     OTHER_BOOT,
+    OTHER_SERIAL,
     SERIAL,
     TRANSPORT,
     Phone,
@@ -52,7 +60,9 @@ from .pin_device import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
+
+    from adbwire.adb import DeviceInfo
 
     from .pin_device import BarePin
 
@@ -85,8 +95,21 @@ class Entry(NamedTuple):
     answer: str = ""
     # The call was left by an interrupt, not by an error.
     interrupted: bool = False
-    # A listing: the numbers it showed ready for the serial.
-    ready: tuple[int, ...] | None = None
+    # A listing: the number it showed ready for the serial, or None when it
+    # showed no such number or left it unsure (see `ready_number`).
+    ready: int | None = None
+
+
+def ready_number(listing: Iterable[DeviceInfo]) -> int | None:
+    """The one number that `listing` shows ready for the serial; None when
+    the serial has another entry that is not offline, or the number has
+    another entry."""
+    entries = list(listing)
+    usable = [d for d in entries if d.serial == SERIAL and d.state != OFFLINE_STATE]
+    if len(usable) != 1 or usable[0].state != READY_STATE:
+        return None
+    number = usable[0].transport_id
+    return number if [d.transport_id for d in entries].count(number) == 1 else None
 
 
 def judge(answer: bytes, expected: bytes) -> str:
@@ -139,7 +162,7 @@ class Faults:
                 ok: bool = True,
                 interrupted: bool = False,
                 answer: str = "",
-                ready: tuple[int, ...] | None = None,
+                ready: int | None = None,
             ) -> Entry:
                 sent = f"shell:{command}" in requests[seen:]
                 return Entry(
@@ -162,11 +185,7 @@ class Faults:
                 self.log.append(entry(ok=False, interrupted=interrupted))
                 raise
             if command is None:
-                ready = tuple(
-                    d.transport_id
-                    for d in result  # ty: ignore[not-iterable]
-                    if d.serial == SERIAL and d.state == READY_STATE
-                )
+                ready = ready_number(result)  # ty: ignore[invalid-argument-type]
                 self.log.append(entry(ready=ready))
             elif command == IDENTITY_COMMAND:
                 answer = judge(result, self.expected)  # ty: ignore[invalid-argument-type]
@@ -243,11 +262,11 @@ def violations(log: list[Entry]) -> list[str]:
                 ended = True
             elif entry.answer == "unreadable":
                 ended = ended or not first_proof
-            elif by_number:
+            elif entry.answer == "same" and entry.sent and by_number:
                 first_proof = True
                 proven = entry.number
-        elif entry.ready is not None and proven not in entry.ready:
-            proven = None  # the number is gone, offline or not ready
+        elif entry.command is None and entry.ready != proven:
+            proven = None  # the number is gone, not ready, or not the only one
     return found
 
 
@@ -265,7 +284,7 @@ def test_the_script_without_faults_sends_every_input(fake_adb):
     assert violations(log) == []
 
 
-LISTING_ENTRY = Entry(None, None, ready=(TRANSPORT,))
+LISTING_ENTRY = Entry(None, None, ready=TRANSPORT)
 FAILED = Entry(None, None, ok=False)
 PROOF = Entry(IDENTITY_COMMAND, TRANSPORT, sent=True, answer="same")
 PROOF_NEW = PROOF._replace(number=NEW)
@@ -302,11 +321,14 @@ def test_the_check_wants_a_number_for_every_proof_and_input():
     assert len(violations([PROOF, by_serial, GOOD])) == 2
     # ... and it is no first proof.
     assert len(violations([by_serial, FAILED, PROOF])) == 2
+    # An identity that was never asked for, or never judged, proves nothing.
+    assert len(violations([PROOF._replace(sent=False), GOOD])) == 1
+    assert len(violations([PROOF._replace(answer=""), GOOD])) == 1
 
 
 def test_the_check_follows_the_listings():
-    gone = Entry(None, None, ready=(NEW,))
-    nobody = Entry(None, None, ready=())
+    gone = Entry(None, None, ready=NEW)
+    nobody = Entry(None, None, ready=None)
     assert len(violations([PROOF, gone, LISTING_ENTRY, GOOD])) == 1
     assert len(violations([PROOF, nobody, LISTING_ENTRY, GOOD])) == 1
     assert violations([PROOF, LISTING_ENTRY, GOOD]) == []
@@ -334,6 +356,29 @@ def test_the_check_ends_the_pin_by_itself():
     assert len(violations([PROOF, FAILED, LISTING_ENTRY._replace(broken=True)])) == 1
 
 
+@pytest.mark.parametrize(
+    ("entries", "number"),
+    [
+        ([(TRANSPORT, "device")], TRANSPORT),
+        ([(TRANSPORT, "device"), (NEW, "offline")], TRANSPORT),
+        ([(TRANSPORT, "device"), (NEW, "device", OTHER_SERIAL)], TRANSPORT),
+        ([], None),
+        ([(TRANSPORT, "offline")], None),
+        ([(TRANSPORT, "recovery")], None),
+        ([(TRANSPORT, "device"), (NEW, "device")], None),
+        ([(TRANSPORT, "device"), (NEW, "recovery")], None),
+        ([(TRANSPORT, "device"), (TRANSPORT, "offline", OTHER_SERIAL)], None),
+    ],
+)
+def test_the_log_records_the_number_a_listing_shows(fake_adb, entries, number):
+    phone = Phone(fake_adb)
+    device, _ = pinned(phone)
+    faults = Faults(phone, device, None, "broken", swap=False)
+    phone.listed(*entries)
+    device._client.devices()
+    assert faults.log == [Entry(None, None, ready=number)]
+
+
 def other_identity(phone: Phone) -> bytes:
     """What another device (another boot id) answers to the identity read."""
     mine = phone.identity
@@ -351,12 +396,12 @@ def test_the_log_records_what_reached_the_server(fake_adb, monkeypatch):
 
     send(device)
     listing, ordinary = faults.log
-    assert listing == Entry(None, None, ready=(TRANSPORT,))
+    assert listing == LISTING_ENTRY
     assert ordinary == Entry(INPUT, TRANSPORT, sent=True)
 
     # The same request by keyword arguments is the same entry.
     client.shell(serial=SERIAL, command=INPUT, transport_id=TRANSPORT)
-    assert faults.log[-1] == ordinary
+    assert faults.log == [listing, ordinary, ordinary]
 
     # Stopped by the last check, after the device was selected: not written.
     monkeypatch.setattr(pin, "_monotonic", lambda: 50.0)
@@ -384,6 +429,7 @@ def test_a_lost_reply_is_logged_as_sent_and_failed(fake_adb):
     with pytest.raises(AdbError):
         send(device)
     assert faults.log[-1] == Entry(INPUT, TRANSPORT, ok=False, sent=True)
+    assert inputs(faults.log) == [TRANSPORT]
     assert phone.asked[-1] == INPUT_REQUEST
 
 

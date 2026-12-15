@@ -285,10 +285,11 @@ def test_a_server_that_is_gone_before_the_first_proof_is_not_started(phone, star
     assert started == []
 
 
+@pytest.mark.parametrize("during", ["devices", "shell"])
 @pytest.mark.parametrize("request_of", [read, send])
-def test_a_request_during_the_first_proof_is_refused(phone, request_of):
-    # Made from inside the pin's own identity read, as another user of the
-    # same device could.
+def test_a_request_during_the_first_proof_is_refused(phone, during, request_of):
+    # Made from inside the pin's own listing or identity read, as another user
+    # of the same device could.
     device = unpinned(phone)
 
     def ask() -> None:
@@ -296,7 +297,7 @@ def test_a_request_during_the_first_proof_is_refused(phone, request_of):
         refused(lambda: request_of(device), DEVICE_CHANGED, "during a proof")
         assert phone.asked == before
 
-    before_call(device, "shell", ask)
+    before_call(device, during, ask)
     # What pin_transport() itself answers is not checked here: only that
     # nothing but the proof went out, and that the pin does not recover.
     with contextlib.suppress(AdbwireError):

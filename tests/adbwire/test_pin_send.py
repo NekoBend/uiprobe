@@ -158,8 +158,9 @@ def test_an_input_after_the_last_reconnect_fails_the_pin(phone):
         [(TRANSPORT, "device", OTHER_SERIAL), (NEW, "device")],
         [(TRANSPORT, "offline", OTHER_SERIAL), (NEW, "device")],
         [(TRANSPORT, "device"), (TRANSPORT, "offline", OTHER_SERIAL)],
+        [(TRANSPORT, "device", OTHER_SERIAL), (TRANSPORT, "device")],
     ],
-    ids=["ready", "offline", "listed_twice"],
+    ids=["ready", "offline", "listed_twice", "listed_twice_other_first"],
 )
 def test_an_input_on_a_number_of_another_serial_fails_the_pin(phone, entries):
     device, _ = pinned(phone)
@@ -192,6 +193,13 @@ def test_a_second_entry_of_the_serial_stops_an_input_on_a_proven_number(
     phone.mark()
     refused(lambda: send(device), DEVICE_CHANGED, why)
     assert phone.asked == []
+
+
+def test_a_second_ready_entry_without_a_number_stops_an_input(phone):
+    device, _ = pinned(phone)
+    phone.server.devices.append({"serial": SERIAL, "state": "device"})
+    refused(lambda: send(device), DEVICE_CHANGED, "listed more than once")
+    assert phone.asked == [LISTING]
 
 
 def test_an_offline_second_entry_does_not_stop_an_input(phone):
