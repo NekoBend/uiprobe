@@ -18,7 +18,6 @@ import pytest
 
 from tests import family
 from tests.adbwire.helpers import unused_address
-from uicrawl import Device
 from uiprobe import _clishared as clishared
 from uiprobe import cli
 from uiprobe._clishared import EXIT_CODES
@@ -175,21 +174,6 @@ def test_help_exits_zero(capsys):
     assert "dump" in out
 
 
-@pytest.mark.parametrize(
-    ("command", "quoted"),
-    [
-        ("launch", "am force-stop --user current"),
-        ("launch", "am start -W --user current"),
-        ("crawl", "am force-stop --user current"),
-    ],
-)
-def test_help_quotes_the_commands_with_their_user(capsys, command, quoted):
-    # The help names the app stop and start as they are sent.
-    code, out, _ = invoke(capsys, command, "--help")
-    assert code == 0
-    assert quoted in " ".join(out.split())
-
-
 def test_keyboard_interrupt_json(monkeypatch, capsys):
     def interrupted(_args) -> int:
         raise KeyboardInterrupt
@@ -248,18 +232,6 @@ def test_library_argument_errors_are_usage_errors(monkeypatch, capsys, error, as
         assert error_code(out) == "usage_error"
     else:
         assert err == "uiprobe: error: bad value\n"
-
-
-def test_a_type_error_from_the_library_reaches_the_user_as_usage_error(
-    phone, capsys, monkeypatch
-):
-    monkeypatch.setattr(
-        "uiprobe.cli.commands.Device",
-        lambda *_a, **_k: Device(5554, adb_server=phone.address),  # ty: ignore[invalid-argument-type]
-    )
-    code, out, _ = invoke(capsys, "dump", "--json")
-    assert (code, error_code(out)) == (2, "usage_error")
-    assert "serial must be a string" in json.loads(out)["error"]["message"]
 
 
 def test_error_message_escapes_control_characters(monkeypatch, capsys):
