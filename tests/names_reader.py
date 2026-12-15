@@ -18,9 +18,10 @@ imported from it or read as its attribute, and an element of a tuple, list
 or set of modules (indexed, iterated by a loop or a comprehension, or given
 to a ``parametrize`` of one name that decorates a function or a class, whose
 parameter (in the function, or in the methods of the class) and ``ids``
-lambda then get the elements). Names are bound per lexical scope as Python
-binds them; a name bound more than once stands for every module it is bound
-to.
+lambda then get the elements; a parameter that a test it decorates does not
+take is an escape, as a fixture may receive it). Names are bound per
+lexical scope as Python binds them; a name bound more than once stands for
+every module it is bound to.
 
 It fails closed. Every such expression must be one of:
 
@@ -50,7 +51,12 @@ path that cannot be walked is an escape. The path may be a literal, or an
 f-string, a ``+``, a conditional, or a name, whose strings are worked out
 from literals (a name bound to a literal, or to the elements of a literal
 tuple, list or set iterated by a loop, a comprehension or a parametrize);
-each string is walked. A path whose strings are not worked out is an escape
+each string is walked. A collection whose contents may have changed is not
+worked out: a name that a method changes (``append``, ``update``, ...), an
+augmented assignment, an item set or deleted, a call that is not known to
+leave it as it is, or another name or container that keeps it makes the
+elements of that name unknown (changes are not followed). A path whose
+strings are not worked out is an escape
 when it may lead into the target: when the text it surely starts with may
 start a path into it, or names a module that leads to it through modules
 held as attributes.
@@ -94,6 +100,48 @@ _ATTRIBUTE_METHODS = frozenset({"setattr", "delattr"})
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 # The most strings a path is worked out to; more stand for "not known".
 _MANY = 1000
+# Methods that change the collection they are called on.
+_CHANGING_METHODS = frozenset(
+    {
+        "add",
+        "append",
+        "clear",
+        "difference_update",
+        "discard",
+        "extend",
+        "insert",
+        "intersection_update",
+        "pop",
+        "popitem",
+        "remove",
+        "reverse",
+        "setdefault",
+        "sort",
+        "symmetric_difference_update",
+        "update",
+    }
+)
+# Calls that are handed a collection and leave it as it is.
+_HARMLESS_FUNCTIONS = frozenset(
+    {
+        "all",
+        "any",
+        "enumerate",
+        "frozenset",
+        "iter",
+        "len",
+        "list",
+        "max",
+        "min",
+        "reversed",
+        "set",
+        "sorted",
+        "sum",
+        "tuple",
+        "zip",
+    }
+)
+_HARMLESS_METHODS = frozenset({"join", "parametrize"})
 # The expressions that may evaluate to a module or a container of modules.
 _VALUES = (
     ast.Name,
@@ -223,10 +271,90 @@ class _Binder(ast.NodeVisitor):
         self.star_imports: list[tuple[_Scope, ast.AST, str]] = []
         # Loop and comprehension targets already bound to the elements.
         self._element_targets: set[int] = set()
+        # The values of parametrizes whose parameter is not an argument of a
+        # test function they decorate (a fixture may receive it): by node.
+        self.unbound_parametrize: dict[int, tuple[ast.expr, _Scope]] = {}
         self.visit(tree)
         for scope, name, value in self._nonlocal:
             owner = self.enclosing(scope, name)
             owner.bindings.setdefault(name, []).append(value)
+        # The names whose contents may have changed (or been handed on):
+        # (the scope that owns the name, the name).
+        self.changed: set[tuple[_Scope, str]] = set()
+        self._find_changes(tree)
+
+    def owner_of(self, scope: _Scope, name: str) -> _Scope | None:
+        """The scope whose binding of `name` is the one `scope` reads, or
+        None when it is bound nowhere in the file."""
+        if name in scope.global_names:
+            return self.module_scope
+        if name in scope.nonlocal_names:
+            return self.enclosing(scope, name)
+        if name in scope.bindings:
+            return scope
+        parent = scope.parent
+        while parent is not None:
+            if not parent.is_class and name in parent.bindings:
+                return parent
+            parent = parent.parent
+        return None
+
+    def _change(self, node: ast.AST | None) -> None:
+        """Note that the contents of the name `node` may change."""
+        if isinstance(node, ast.Starred):
+            node = node.value
+        if isinstance(node, ast.Name):
+            scope = self.scope_of.get(node)
+            owner = self.owner_of(scope, node.id) if scope is not None else None
+            if owner is not None:
+                self.changed.add((owner, node.id))
+
+    def _find_changes(self, tree: ast.Module) -> None:
+        """Find every name that is changed (a method that changes it, an
+        augmented assignment, an item set or deleted), handed to a call that
+        is not known to leave it as it is, or kept by another name or a
+        container. The changes are not followed: such a name is not known."""
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                self._find_call_changes(node)
+            elif isinstance(node, ast.AugAssign):
+                self._change(node.target)
+                self._change(node.value)
+            elif isinstance(node, ast.Subscript):
+                if isinstance(node.ctx, ast.Store | ast.Del):
+                    self._change(node.value)
+            elif isinstance(
+                node,
+                ast.Assign
+                | ast.AnnAssign
+                | ast.NamedExpr
+                | ast.Return
+                | ast.Yield
+                | ast.YieldFrom,
+            ):
+                self._change(node.value)
+            elif isinstance(node, ast.Tuple | ast.List | ast.Set):
+                for element in node.elts:
+                    self._change(element)
+            elif isinstance(node, ast.Dict):
+                for element in node.values:
+                    self._change(element)
+
+    def _find_call_changes(self, node: ast.Call) -> None:
+        function = node.func
+        if isinstance(function, ast.Attribute):
+            if function.attr in _CHANGING_METHODS:
+                self._change(function.value)
+            harmless = function.attr in _HARMLESS_METHODS
+        else:
+            harmless = (
+                isinstance(function, ast.Name) and function.id in _HARMLESS_FUNCTIONS
+            )
+        if not harmless:
+            for argument in node.args:
+                self._change(argument)
+            for keyword in node.keywords:
+                self._change(keyword.value)
 
     def enclosing(self, scope: _Scope, name: str) -> _Scope:
         """The function scope that a ``nonlocal`` name of `scope` lives in."""
@@ -291,9 +419,21 @@ class _Binder(ast.NodeVisitor):
             while owner is not None and owner.is_class:
                 owners.append(owner.parametrized)
                 owner = owner.parent
-            for found in owners:
+            given = {a.arg for a in _all_arguments(arguments)}
+            for index, found in enumerate(owners):
                 for name, value in found.items():
                     parametrized.setdefault(name, []).append(value)
+                    # A parameter that a test does not take may reach it
+                    # through a fixture, which is not followed.
+                    if name not in given and (
+                        index == 0 or node.name.startswith("test")
+                    ):
+                        assert value is not None
+                        assert len(value) == 3
+                        _, values, where = value
+                        assert isinstance(values, ast.expr)
+                        assert isinstance(where, _Scope)
+                        self.unbound_parametrize[id(values)] = (values, where)
         outer: list[ast.AST] = [*arguments.defaults]
         outer += [d for d in arguments.kw_defaults if d is not None]
         if not isinstance(node, ast.Lambda):
@@ -818,10 +958,20 @@ class _Reader:
             return None
         self._busy.add(key)
         try:
+            if elements and self._changed(file, file.binder.module_scope, name):
+                return None
             values = file.binder.module_scope.bindings.get(name, [None])
             return self._value_strings(file, values, elements=elements)
         finally:
             self._busy.discard(key)
+
+    @staticmethod
+    def _changed(file: File, scope: _Scope, name: str) -> bool:
+        """Whether the contents of `name`, as `scope` reads it, may have
+        changed: a mutated or passed collection is not known."""
+        assert file.binder is not None
+        owner = file.binder.owner_of(scope, name)
+        return owner is not None and (owner, name) in file.binder.changed
 
     def element_strings(
         self, file: File, node: ast.AST, scope: _Scope
@@ -840,7 +990,12 @@ class _Reader:
                 found |= more
             return found
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
-            values = self._lookup(file.binder, scope, node.id)
+            # A collection that may have changed is not known (None).
+            values = (
+                [None]
+                if self._changed(file, scope, node.id)
+                else self._lookup(file.binder, scope, node.id)
+            )
             return self._value_strings(file, values, elements=True)
         if (
             isinstance(node, ast.Call)
@@ -924,6 +1079,7 @@ class _Reader:
         for scope, node, module in binder.star_imports:
             if self._leaks(module):
                 self._escape(file, scope, node)
+        self._read_unbound_parametrizes(file)
         for node in ast.walk(file.tree):
             scope = binder.scope_of.get(node)
             if scope is None:
@@ -942,6 +1098,14 @@ class _Reader:
                     self._live(items) and not self._iterated(file, node, scope)
                 ):
                     self._escape(file, scope, node)
+
+    def _read_unbound_parametrizes(self, file: File) -> None:
+        """A parameter that a test does not take, and that holds a module (or
+        a container of them), may reach the test through a fixture: escape."""
+        assert file.binder is not None
+        for values, scope in file.binder.unbound_parametrize.values():
+            if self._live(self.evaluate(file, values, scope)):
+                self._escape(file, scope, values)
 
     def _followed(self, file: File, node: ast.AST, scope: _Scope) -> bool:
         """Whether a module that `node` evaluates to is used in a way read here."""

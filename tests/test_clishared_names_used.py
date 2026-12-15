@@ -533,3 +533,172 @@ def test(package):
 """)
     assert names(uses) == set()
     assert escapes(uses) == {("<module>", 3): 1, ("<module>", 5): 1}
+
+
+def test_a_collection_that_is_changed_is_not_known() -> None:
+    # The path is built from a list that grows after it is written down.
+    uses = read("""\
+import stateset.cli
+
+def test_patches(monkeypatch):
+    names = ["_emit"]
+    names.append("_flush_streams")
+    for name in names:
+        monkeypatch.setattr(f"uiprobe._clishared.{name}", None)
+""")
+    assert names(uses) == set()
+    assert escapes(uses) == {("test_patches", 7): 1}
+
+
+def test_a_collection_changed_in_any_way_is_not_known() -> None:
+    changes = (
+        'names.extend(["_flush_streams"])',
+        'names.insert(0, "_flush_streams")',
+        'names += ["_flush_streams"]',
+        'names[0] = "_flush_streams"',
+        "del names[0]",
+        "grow(names)",
+        "other = names",
+        "grow(*names)",
+        "grow(items=names)",
+    )
+    for change in changes:
+        uses = read(f"""\
+def test_patches(monkeypatch):
+    names = ["_emit"]
+    {change}
+    for name in names:
+        monkeypatch.setattr(f"uiprobe._clishared.{{name}}", None)
+""")
+        assert names(uses) == set(), change
+        assert escapes(uses) == {("test_patches", 5): 1}, change
+    # A set and a dict (its keys) are not known either, once changed.
+    for literal, change in (
+        ("{'_emit'}", "names.add('_x')"),
+        ("{'_emit': 1}", "names.update(x=1)"),
+    ):
+        uses = read(f"""\
+def test_patches(monkeypatch):
+    names = {literal}
+    {change}
+    for name in names:
+        monkeypatch.setattr(f"uiprobe._clishared.{{name}}", None)
+""")
+        assert escapes(uses) == {("test_patches", 5): 1}, change
+
+
+def test_a_collection_that_is_only_read_stays_known() -> None:
+    uses = read("""\
+def test_patches(monkeypatch):
+    names = ["_emit"]
+    for name in sorted(names):
+        monkeypatch.setattr(f"uiprobe._clishared.{name}", None)
+    assert len(names) == "".join(names).count("_")
+""")
+    assert names(uses) == {"uiprobe._clishared._emit"}
+    assert escapes(uses) == {}
+
+
+def test_a_collection_changed_in_an_inner_function_is_not_known() -> None:
+    uses = read("""\
+names = ["_emit"]
+
+def add():
+    names.append("_flush_streams")
+
+def test_patches(monkeypatch):
+    for name in names:
+        monkeypatch.setattr(f"uiprobe._clishared.{name}", None)
+""")
+    assert escapes(uses) == {("test_patches", 8): 1}
+
+
+def test_an_import_by_a_string_from_a_changed_collection_is_not_known() -> None:
+    assert "*" in imported("""\
+import importlib
+programs = ["uiprobe"]
+programs.append("stateset")
+for name in programs:
+    importlib.import_module(f"{name}.cli")
+""")
+    # Unchanged, the strings are known.
+    assert imported("""\
+import importlib
+for name in ["uiprobe", "stateset"]:
+    importlib.import_module(f"{name}.cli")
+""") >= {"uiprobe.cli", "stateset.cli"}
+
+
+def test_a_class_parametrize_taken_through_a_fixture_escapes() -> None:
+    uses = read("""\
+import pytest
+import stateset.cli
+import uiprobe
+
+@pytest.fixture
+def flush(package):
+    return package._clishared._flush_streams
+
+@pytest.mark.parametrize("package", (uiprobe,))
+class TestCli:
+    def test_reporting(self, flush):
+        assert callable(flush)
+""")
+    assert names(uses) == set()
+    assert escapes(uses) == {("<module>", 9): 1}
+
+
+def test_a_function_parametrize_taken_through_a_fixture_escapes() -> None:
+    uses = read("""\
+import pytest
+import uiprobe
+
+@pytest.mark.parametrize("package", (uiprobe,))
+def test_reporting(flush):
+    assert callable(flush)
+""")
+    assert escapes(uses) == {("<module>", 4): 1}
+
+
+def test_a_parametrize_taken_by_every_test_does_not_escape() -> None:
+    uses = read("""\
+import pytest
+import uiprobe
+
+@pytest.mark.parametrize("package", (uiprobe,))
+class TestCli:
+    def helper(self):
+        pass
+
+    def test_one(self, package):
+        package._clishared._emit
+
+    def test_two(self, package, flush):
+        package._clishared._report_failure
+""")
+    assert names(uses) == {
+        "uiprobe._clishared",
+        "uiprobe._clishared._emit",
+        "uiprobe._clishared._report_failure",
+    }
+    assert escapes(uses) == {}
+
+
+def test_a_parametrize_of_values_that_are_no_module_does_not_escape() -> None:
+    uses = read("""\
+import pytest
+
+@pytest.mark.parametrize("flag", (True, False))
+class TestCli:
+    def test_one(self, other):
+        pass
+""")
+    assert escapes(uses) == {}
+
+
+def test_the_exit_code_and_type_hint_tests_are_in_the_scope() -> None:
+    # They load each program's command line by a string
+    # (``importlib.import_module(f"{program}.cli")``), which reaches the three.
+    found = scope()
+    assert "tests/test_exit_codes.py" in found
+    assert "tests/test_type_hints.py" in found
