@@ -137,40 +137,52 @@ def users_files() -> list[Path]:
     return files + all_tests()
 
 
-def scope() -> set[str]:
-    """The tests of stateset, uidrive and uicrawl (paths as in reports)."""
-    paths = {names_reader.module_of(path): path for path in all_tests()}
-    imports = {module: _imports(path) for (module, _), path in paths.items()}
-    left_out = {
-        module
-        for (module, _), path in paths.items()
-        if path.relative_to(ROOT).as_posix() in OUT_OF_SCOPE
-    }
-    # The modules whose imports reach the three packages, through the
-    # tests' own modules but not through those left out.
+def in_scope(imports: dict[tuple[str, str], set[str]], left_out: set[str]) -> set[str]:
+    """The test modules of stateset, uidrive and uicrawl, from what each
+    test module imports (keyed by its module and package): those whose
+    imports reach one of the three, directly or through other test modules
+    (not through those `left_out`), or that sit under a conftest.py whose
+    imports do. Paths play no part, so tests may move between folders."""
     reaching = {
         module
-        for module, names in imports.items()
+        for (module, _), names in imports.items()
         if any(name.split(".")[0] in USERS for name in names)
     } - left_out
     while True:
         more = {
             module
-            for module, names in imports.items()
+            for (module, _), names in imports.items()
             if module not in left_out and names & reaching
         }
         if more <= reaching:
             break
         reaching |= more
     found = set()
-    for (module, package), path in paths.items():
+    for module, package in imports:
         parts = package.split(".")
         conftests = {
             ".".join([*parts[:end], "conftest"]) for end in range(1, len(parts) + 1)
         }
         if module not in left_out and ({module} | conftests) & reaching:
-            found.add(path.relative_to(ROOT).as_posix())
+            found.add(module)
     return found
+
+
+def scope() -> set[str]:
+    """The tests of stateset, uidrive and uicrawl (paths as in reports)."""
+    paths = {names_reader.module_of(path): path for path in all_tests()}
+    imports = {key: _imports(path) for key, path in paths.items()}
+    left_out = {
+        module
+        for (module, _), path in paths.items()
+        if path.relative_to(ROOT).as_posix() in OUT_OF_SCOPE
+    }
+    modules = in_scope(imports, left_out)
+    return {
+        path.relative_to(ROOT).as_posix()
+        for (module, _), path in paths.items()
+        if module in modules
+    }
 
 
 @functools.cache
@@ -208,19 +220,44 @@ def test_the_tests_left_out_are_exactly_those_named() -> None:
 
 
 def test_the_scope_follows_imports_helpers_and_conftests() -> None:
+    imports = {
+        ("tests.test_drive", "tests"): {"uidrive", "uidrive.cli"},
+        ("tests.gestures.helpers", "tests.gestures"): {"uidrive.Device"},
+        ("tests.gestures.test_swipe", "tests.gestures"): {"tests.gestures.helpers"},
+        ("tests.launch.conftest", "tests.launch"): {"stateset.Device"},
+        ("tests.launch.test_stop", "tests.launch"): {"uiprobe._clishared"},
+        ("tests.test_find", "tests"): {"uiprobe", "uiprobe._clishared"},
+        ("tests.test_cli", "tests"): {"uicrawl.Device", "uiprobe._clishared"},
+        ("tests.test_brief", "tests"): {"tests.test_cli", "tests.test_cli.invoke"},
+        ("tests.conftest", "tests"): {"adbwire"},
+    }
+    assert in_scope(imports, {"tests.test_cli"}) == {
+        # Imports uidrive itself.
+        "tests.test_drive",
+        # Reach uidrive through a helper.
+        "tests.gestures.helpers",
+        "tests.gestures.test_swipe",
+        # Gets a stateset Device from the conftest.py of its folder.
+        "tests.launch.conftest",
+        "tests.launch.test_stop",
+    }
+    # Out: a test of uiprobe alone (test_find), the test named (test_cli), and
+    # a test that reaches uicrawl only through it (test_brief). Without the
+    # name, those two are in.
+    assert "tests.test_cli" in in_scope(imports, set())
+    assert "tests.test_brief" in in_scope(imports, set())
+
+
+def test_the_scope_holds_every_test_that_imports_the_three() -> None:
     found = scope()
-    # Imports uidrive itself.
-    assert "tests/test_uidrive_cli.py" in found
-    # Reaches uidrive through its helpers only.
-    assert "tests/device/gestures/test_failures.py" in found
-    # Gets a stateset Device from the conftest.py of its folder.
-    assert "tests/device/launch/test_stop_deadline.py" in found
-    # Imports only uiprobe.
-    assert "tests/test_cli_find.py" not in found
-    # Named as uiprobe's own; and test_dump_brief reaches uicrawl only
-    # through it.
-    assert "tests/test_cli.py" not in found
-    assert "tests/test_dump_brief.py" not in found
+    direct = {
+        path.relative_to(ROOT).as_posix()
+        for path in all_tests()
+        if any(name.split(".")[0] in USERS for name in _imports(path))
+    }
+    assert len(found) > 100
+    assert direct - set(OUT_OF_SCOPE) <= found
+    assert not found & set(OUT_OF_SCOPE)
     assert not {path for path in found if path.startswith("tests/adbwire/")}
 
 
