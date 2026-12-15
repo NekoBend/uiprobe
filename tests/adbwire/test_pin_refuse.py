@@ -137,7 +137,9 @@ def test_two_ready_entries_are_not_followed(phone, entries):
     "entries",
     [
         [(TRANSPORT, "unauthorized")],
+        [(TRANSPORT, "recovery")],
         [(TRANSPORT, "device"), (NEW, "unauthorized")],
+        [(TRANSPORT, "device"), (NEW, "recovery")],
         [(TRANSPORT, "device", OTHER_SERIAL)],
         [(TRANSPORT, "device", OTHER_SERIAL), (NEW, "device")],
         [(TRANSPORT, "offline", OTHER_SERIAL), (NEW, "device")],
@@ -145,7 +147,9 @@ def test_two_ready_entries_are_not_followed(phone, entries):
     ],
     ids=[
         "unauthorized",
+        "recovery",
         "unauthorized_beside_the_pinned_one",
+        "recovery_beside_the_pinned_one",
         "another_serial",
         "another_serial_and_a_new_number",
         "another_serial_offline",
@@ -166,13 +170,14 @@ def test_only_a_gone_or_offline_number_is_waited_for(phone, entries):
     ("entries", "why"),
     [
         ([(TRANSPORT, "unauthorized")], "not usable any more"),
+        ([(TRANSPORT, "recovery")], "not usable any more"),
         (
             [(TRANSPORT, "device", OTHER_SERIAL), (NEW, "device")],
             "given to another device",
         ),
         ([(NEW, "device"), (NEW + 1, "device")], "listed more than once"),
     ],
-    ids=["unauthorized", "another_serial", "two_ready"],
+    ids=["unauthorized", "recovery", "another_serial", "two_ready"],
 )
 def test_an_entry_that_rules_the_device_out_ends_the_wait(phone, entries, why):
     # Offline first, so the wait has begun when the entry shows up.
@@ -217,7 +222,8 @@ def test_without_a_boot_id_a_renumbered_transport_ends_the_pin(
 
 @pytest.mark.parametrize("method", ["devices", "shell"])
 @pytest.mark.parametrize("request_of", [read, send])
-def test_without_a_boot_id_a_failure_ends_the_pin(phone, method, request_of):
+@pytest.mark.parametrize("failing", [read, send])
+def test_without_a_boot_id_a_failure_ends_the_pin(phone, method, request_of, failing):
     # Another emulator of the same image would answer the identity read the
     # same way, so nothing could prove the device again. The next request ends
     # the pin without asking for the listing, so it ends also when the adb
@@ -226,7 +232,7 @@ def test_without_a_boot_id_a_failure_ends_the_pin(phone, method, request_of):
     device, _ = pinned(phone)
     before_call(device, method, raising(AdbServerUnavailableError("gone")))
     with pytest.raises(AdbServerUnavailableError):
-        read(device)
+        failing(device)
     phone.mark()
     refused(lambda: request_of(device), DEVICE_CHANGED, "without a boot id")
     assert phone.asked == []

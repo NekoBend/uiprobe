@@ -24,6 +24,7 @@ from .pin_device import (
     SERIAL,
     TRANSPORT,
     Phone,
+    Waits,
     before_call,
     pinned,
     raising,
@@ -50,6 +51,15 @@ def answering(answers: Sequence[bool]) -> Callable[[], bool]:
     return lambda: left.pop(0)
 
 
+def waited_until_the_deadline(waits: Waits, start: float) -> None:
+    """The pauses of a wait that ended at the deadline: each one a full poll,
+    the last one possibly shorter, and the clock exactly `REPIN_WAIT` on."""
+    *full, last = waits.pauses
+    assert set(full) <= {REPIN_POLL}
+    assert 0 < last <= REPIN_POLL
+    assert waits.now == pytest.approx(start + REPIN_WAIT)
+
+
 # --- the deadline ---
 
 
@@ -58,10 +68,10 @@ def answering(answers: Sequence[bool]) -> Callable[[], bool]:
 )
 def test_a_device_that_does_not_come_back_ends_after_the_wait(phone, away):
     device, waits = pinned(phone)
+    start = waits.now
     phone.listed(*away)
     refused(lambda: read(device), DEVICE_CHANGED, "did not come back")
-    assert sum(waits.pauses) == pytest.approx(REPIN_WAIT)
-    assert set(waits.pauses) == {REPIN_POLL}
+    waited_until_the_deadline(waits, start)
     assert set(phone.asked) == {LISTING}
     assert device.transport_id == TRANSPORT
     phone.listed((TRANSPORT, "device"))  # too late
@@ -166,9 +176,10 @@ def test_the_last_pause_ends_at_the_deadline(phone):
 
 def test_a_ready_entry_without_a_number_is_not_used(phone):
     device, waits = pinned(phone)
+    start = waits.now
     phone.server.devices[:] = [{"serial": SERIAL, "state": "device"}]
     refused(lambda: read(device), DEVICE_CHANGED, "did not come back")
-    assert sum(waits.pauses) == pytest.approx(REPIN_WAIT)
+    waited_until_the_deadline(waits, start)
     assert set(phone.asked) == {LISTING}
 
 

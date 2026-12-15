@@ -91,6 +91,60 @@ def test_the_same_number_back_is_no_move(phone, away):
     assert send(device) == "ok\n"
 
 
+def test_a_number_used_before_is_proven_like_any_other(phone):
+    # 7 -> 8, then the device is listed on 7 again: the identity is read
+    # through 7 before anything else goes there.
+    device, _ = pinned(phone)
+    phone.listed((NEW, "device"))
+    read(device)
+    phone.listed((TRANSPORT, "device"))
+    phone.mark()
+    assert read(device) == "ok\n"
+    assert device.transport_id == TRANSPORT
+    assert device.repins == ((TRANSPORT, NEW), (NEW, TRANSPORT))
+    assert phone.asked == [
+        *(LISTING, LISTING),
+        *(selected(TRANSPORT), IDENTITY_REQUEST),
+        *(selected(TRANSPORT), READ_REQUEST),
+    ]
+
+
+def test_a_number_used_before_with_another_device_is_refused_for_good(phone):
+    device, _ = pinned(phone)
+    phone.listed((NEW, "device"))
+    read(device)
+    phone.identity = phone.identity._replace(boot_id=OTHER_BOOT)
+    phone.listed((TRANSPORT, "device"))
+    phone.mark()
+    refused(lambda: read(device), DEVICE_CHANGED, "came back as another device")
+    assert phone.asked == [LISTING, LISTING, selected(TRANSPORT), IDENTITY_REQUEST]
+    phone.mark()
+    for call in (lambda: read(device), lambda: send(device), device.pin_transport):
+        refused(call, DEVICE_CHANGED, "came back as another device")
+    assert phone.asked == []
+
+
+def test_the_same_number_back_after_a_move_as_another_device_is_refused(phone):
+    # 7 -> 8, away for a moment, and then another device on 8.
+    def another_device_is_there() -> None:
+        phone.identity = phone.identity._replace(boot_id=OTHER_BOOT)
+        phone.listed((NEW, "device"))
+
+    device, waits = pinned(phone)
+    phone.listed((NEW, "device"))
+    read(device)
+    assert device.repins == ((TRANSPORT, NEW),)
+    waits.changes.append(another_device_is_there)
+    phone.listed((NEW, "offline"))
+    phone.mark()
+    refused(lambda: read(device), DEVICE_CHANGED, "came back as another device")
+    assert READ_REQUEST not in phone.asked
+    phone.mark()
+    for call in (lambda: read(device), lambda: send(device), device.pin_transport):
+        refused(call, DEVICE_CHANGED, "came back as another device")
+    assert phone.asked == []
+
+
 def test_the_same_number_back_as_another_device_is_refused_for_good(phone):
     def another_device_is_there() -> None:
         phone.identity = phone.identity._replace(boot_id=OTHER_BOOT)

@@ -173,7 +173,11 @@ def test_an_input_on_a_number_of_another_serial_fails_the_pin(phone, entries):
 
 @pytest.mark.parametrize(
     ("state", "why"),
-    [("device", "listed more than once"), ("unauthorized", "not usable any more")],
+    [
+        ("device", "listed more than once"),
+        ("unauthorized", "not usable any more"),
+        ("recovery", "not usable any more"),
+    ],
 )
 def test_a_second_entry_of_the_serial_stops_an_input_on_a_proven_number(
     phone, state, why
@@ -217,15 +221,22 @@ def test_the_approved_epoch_is_compared_on_the_connection(phone):
     assert send(device, _Dispatch(None, device.pin_epoch)) == "ok\n"
 
 
-def test_an_epoch_that_moves_during_the_request_stops_it(phone):
-    # Nothing was approved: the epoch at the start of the request counts.
+@pytest.mark.parametrize(
+    "dispatch",
+    [None, _Dispatch(60.0, None)],
+    ids=["no_dispatch", "time_limit_only"],
+)
+def test_an_epoch_that_moves_during_the_request_stops_it(phone, monkeypatch, dispatch):
+    # No epoch was approved: the epoch at the start of the request counts, also
+    # when the dispatch has a time limit that is not reached yet.
     device, _ = pinned(phone)
+    monkeypatch.setattr(pin, "_monotonic", lambda: 50.0)
 
     def event() -> None:
         device._epoch += 1
 
     before_call(device, "shell", event)  # after the listing was checked
-    refused(lambda: send(device), PIN_NOT_PROVEN, "nothing was sent")
+    refused(lambda: send(device, dispatch), PIN_NOT_PROVEN, "nothing was sent")
     assert phone.asked == [LISTING, selected(TRANSPORT)]
 
 
@@ -321,7 +332,7 @@ def test_an_input_in_time_is_sent(phone, monkeypatch):
     assert send(device, _Dispatch(50.5, device.pin_epoch)) == "ok\n"
 
 
-def test_a_changing_call_that_is_not_strict_follows_unless_an_epoch_was_approved(
+def test_a_call_that_may_follow_is_not_sent_on_an_approval_older_than_the_move(
     phone,
 ):
     # The caller of `_call` states both flags. This mix may follow the device,
