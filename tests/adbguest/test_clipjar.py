@@ -10,7 +10,8 @@ import zlib
 import pytest
 
 from adbguest import clipjar
-from tests.dex_check import DexError, check_jar, load_jar
+
+from .dex_check import DexError, check_jar, load_jar
 
 # The pinned hash again, written out here on purpose: changing the helper has
 # to change this line and `clipjar.JAR_SHA256` together, in one change.
