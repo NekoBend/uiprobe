@@ -23,7 +23,13 @@ The class, written as the Java it stands for (never compiled):
         try {
           new File("/data/local/tmp/uiprobe-clip.jar").delete();
           ByteArrayOutputStream buf = new ByteArrayOutputStream();
-          for (int b; (b = System.in.read()) >= 0 && b != '\n';) buf.write(b);
+          for (int b; (b = System.in.read()) != '\n';) {
+            // The input ended before the line did: the caller gave up or the
+            // connection broke. Leave the clipboard as it is. (The bytecode
+            // jumps to the exit at the end of main, outside this try.)
+            if (b < 0) System.exit(1);
+            buf.write(b);
+          }
           String text = buf.toString("UTF-8");
           Object binder = Class.forName("android.os.ServiceManager")
               .getMethod("getService", String.class).invoke(null, "clipboard");
@@ -82,7 +88,7 @@ from typing import Final
 DEVICE_JAR: Final = "/data/local/tmp/uiprobe-clip.jar"
 """Where the jar goes on the device; the helper deletes this exact path itself."""
 
-JAR_SHA256: Final = "3da7d77e720e15348efb71b529a09938a98a8c9da2a6d2099e166c4edf1ce7a6"
+JAR_SHA256: Final = "1b0ebd2892e8ec5cd49226c1ed30ffa776cb9bcc605f8d7a207c3c7f1432be0f"
 """SHA-256 of the 2,990-byte jar that `build_jar` must return (the one tried on
 emulators). uiprobe never sends other bytes."""
 
@@ -233,7 +239,7 @@ MAIN_CODE: list[Insn | str] = [
     "read",
     ("invoke-virtual", READ, 1),
     ("move-result", 3),
-    ("if-ltz", 3, "got_text"),
+    ("if-ltz", 3, "quit"),
     ("if-eq", 3, 2, "got_text"),
     ("invoke-virtual", BAOS_WRITE, 0, 3),
     ("goto", "read"),
@@ -314,6 +320,7 @@ MAIN_CODE: list[Insn | str] = [
     ("move-result-object", 0),
     ("sget-object", 1, SYSTEM_OUT),
     ("invoke-virtual", PRINTLN, 1, 0),
+    "quit",
     ("const/4", 0, 1),
     ("invoke-static", EXIT, 0),
     ("return-void",),

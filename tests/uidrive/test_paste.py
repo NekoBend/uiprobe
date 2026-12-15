@@ -2666,14 +2666,14 @@ def test_a_swap_before_the_upload_sends_no_jar_no_text_and_no_key(fake_adb, caps
 
 def test_a_swap_before_the_helper_gets_its_text_sends_no_text(fake_adb, capsys):
     android = swapped_device(fake_adb)
+    android.clipboard = "kept"
     android.helper_hook = lambda: setattr(android, "boot_id", NEW_BOOT)
     code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
     assert code == 14
     assert error_of(out)["details"]["reason"] == "device_changed"
     assert error_of(out)["details"]["step"] == "set_clip"
     assert JAPANESE.encode() not in b"".join(fake_adb.wire)
-    assert android.clipboard in (None, "")  # the text never reached the helper
-    assert "set" not in android.clipboard_log or android.clipboard == ""
+    assert android.clipboard == "kept"  # the text never reached the helper
     assert not [i for i in android.inputs if i.kind == "key"]
     assert NEW_BOOT not in out
 

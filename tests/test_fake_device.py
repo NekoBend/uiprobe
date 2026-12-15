@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import re
+import socket
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from adbguest.clipjar import DEVICE_JAR
 from tests.fake_device import (
     BLACK_PNG,
     LAUNCHER_CATEGORY,
@@ -1135,6 +1137,43 @@ def test_a_malformed_non_input_command_answers_nothing(fake_adb, android):
     assert Device(adb_server=fake_adb.address)._shell("getprop 'oops") == ""
     assert android.inputs == []
     assert fake_adb.handler_errors == []
+
+
+HELPER = f"CLASSPATH={DEVICE_JAR} app_process / uiprobe.ClipHelper"
+
+
+@device_options(clipboard=True)
+@pytest.mark.parametrize("sent", [b"", b"cut o", b"\xe3\x81"])
+def test_an_input_that_ends_before_its_line_leaves_the_clipboard(
+    fake_adb, android, sent
+):
+    android.clipboard = "kept"
+    client = Device(adb_server=fake_adb.address)._client
+    client.push(SERIAL, DEVICE_JAR, b"jar")
+    with client.open_exec(SERIAL, HELPER) as stream:
+        stream.send(sent)
+        stream._sock.shutdown(socket.SHUT_WR)
+        assert stream.read_line() is None  # it ended without a word
+    assert android.clipboard == "kept"
+    assert android.clipboard_log == []
+    assert DEVICE_JAR not in android._files  # it deleted itself all the same
+
+
+@device_options(clipboard=True)
+@pytest.mark.parametrize("text", ["new text", ""])
+def test_a_complete_line_is_set_and_then_cleared(fake_adb, android, text):
+    android.clipboard = "kept"
+    client = Device(adb_server=fake_adb.address)._client
+    client.push(SERIAL, DEVICE_JAR, b"jar")
+    with client.open_exec(SERIAL, HELPER) as stream:
+        stream.send(text.encode() + b"\n")
+        assert stream.read_line() == b"ok"
+        assert android.clipboard == text
+        stream.send(b"x")
+        assert stream.read_line() == b"cleared"
+    assert android.clipboard == ""
+    assert android.clipboard_log == ["set", "cleared"]
+    assert DEVICE_JAR not in android._files
 
 
 def test_the_fake_adb_server_listens_with_a_large_backlog() -> None:
