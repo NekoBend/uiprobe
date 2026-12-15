@@ -20,9 +20,9 @@ from typing import TYPE_CHECKING, NamedTuple
 import pytest
 
 from tests.adbwire.fake_adb_server import FakeAdbServer
-from tests.crawl_driver.helpers import SCREENS as CRAWL_SCREENS
-from tests.crawl_driver.helpers import TRANSPORT, Clock, lines, run
 from tests.fake_device import El, FakeAndroid, Screen
+from tests.uicrawl.crawl_driver.helpers import SCREENS as CRAWL_SCREENS
+from tests.uicrawl.crawl_driver.helpers import TRANSPORT, Clock, lines, run
 from uicrawl import Device
 from uiprobe.device.focus import (
     _ABSENT,

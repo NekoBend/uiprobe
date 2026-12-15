@@ -10,7 +10,7 @@ import pytest
 from adbwire.pin import MAX_RECONNECTS, REPIN_POLL
 from adbwire.select import IDENTITY_COMMAND, PIN_NOT_PROVEN
 from tests.adbwire.fake_adb_server import Reset
-from tests.crawl_driver.helpers import (
+from tests.uicrawl.crawl_driver.helpers import (
     SHOP,
     TRANSPORT,
     Clock,

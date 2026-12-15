@@ -6,13 +6,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.crawl_driver.helpers import (
+from tests.fake_device import FakeAndroid
+from tests.uicrawl.crawl_driver.helpers import (
     SCREENS,
     SERIAL,
     TRANSPORT,
     Clock,
 )
-from tests.fake_device import FakeAndroid
 
 if TYPE_CHECKING:
     from tests.adbwire.fake_adb_server import FakeAdbServer
