@@ -387,6 +387,11 @@ def _check_windows_name(path: Path, source: str) -> None:
         raise ValueError(msg)
 
 
+def _is_executable(path: Path) -> bool:
+    """Whether `path` is a file that this user has permission to execute."""
+    return path.is_file() and os.access(path, os.X_OK)
+
+
 def _search_path(path_value: str, name: str) -> Path | None:
     """Find the executable `name` in the absolute directories of `path_value`.
 
@@ -398,7 +403,7 @@ def _search_path(path_value: str, name: str) -> Path | None:
         if not entry or not directory.is_absolute():
             continue
         candidate = directory / name
-        if candidate.is_file() and os.access(candidate, os.X_OK):
+        if _is_executable(candidate):
             return candidate
     return None
 
@@ -415,7 +420,8 @@ def find_adb(
     caller names one (uiprobe's tools name ``UIPROBE_ADB``), ``ADBWIRE_ADB``,
     ``adb`` on PATH (absolute entries only), then ``platform-tools/adb`` under
     ``ANDROID_HOME`` and ``ANDROID_SDK_ROOT`` (absolute values only; a relative
-    one is not used). The result is an absolute path.
+    one is not used). On PATH and under these two, a file without
+    permission to execute it is skipped. The result is an absolute path.
 
     An argument or a variable holds the path of the file, or a name without a
     directory (``adb``), which is searched on PATH by the same rule and never
@@ -449,7 +455,7 @@ def find_adb(
     for variable in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
         root = Path(env.get(variable, ""))
         candidate = root / "platform-tools" / name
-        if root.is_absolute() and candidate.is_file():
+        if root.is_absolute() and _is_executable(candidate):
             return candidate
     return None
 

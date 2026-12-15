@@ -723,6 +723,17 @@ def test_find_adb_does_not_use_a_relative_sdk_directory(
         assert find_adb(None, env) == root
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no executable bit")
+def test_find_adb_skips_an_sdk_file_that_cannot_be_executed(tmp_path: Path) -> None:
+    plain = make_file(tmp_path / "home" / "platform-tools" / "adb")
+    plain.chmod(0o644)
+    good = make_file(tmp_path / "root" / "platform-tools" / "adb")
+    home = {"ANDROID_HOME": str(tmp_path / "home")}
+    assert find_adb(None, home) is None
+    assert find_adb(None, {"ANDROID_SDK_ROOT": str(tmp_path / "home")}) is None
+    assert find_adb(None, home | {"ANDROID_SDK_ROOT": str(tmp_path / "root")}) == good
+
+
 def test_argument_type_errors_come_before_any_connection(
     connections: list[tuple[object, ...]],
 ) -> None:

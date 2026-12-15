@@ -253,7 +253,7 @@ These options are shared by every tool (`uiprobe`, `uidrive`, `stateset`, `uicra
 | `ANDROID_ADB_SERVER_PORT` | The port of the adb server: on the host of `ANDROID_ADB_SERVER_ADDRESS` when that is set, else on `127.0.0.1`. |
 | `UIPROBE_ADB` | The adb executable: a path, or a name that is searched on `PATH`. |
 | `ADBWIRE_ADB` | The adb executable, in the same form, shared with the other tools built on the same adb layer; `UIPROBE_ADB` is read first. |
-| `ANDROID_HOME`, `ANDROID_SDK_ROOT` | SDK directories (absolute paths; a relative one is not used); `platform-tools/adb` (`platform-tools/adb.exe` on Windows) below them is used when adb is not found otherwise. |
+| `ANDROID_HOME`, `ANDROID_SDK_ROOT` | SDK directories (absolute paths; a relative one is not used); `platform-tools/adb` (`platform-tools/adb.exe` on Windows) below them is used when adb is not found otherwise; a file without permission to execute it is skipped. |
 
 In `--adb`, `UIPROBE_ADB` and `ADBWIRE_ADB`, a name without a directory (`adb`) is searched on `PATH`, where relative and empty entries are skipped; the current directory is not searched, and a file there is written `./adb` (`./adb.exe` on Windows). A name that is not found on `PATH` and a file that cannot be executed are usage errors (exit 2). On Windows only an `.exe` file is accepted (the name `adb` means `adb.exe`): a `.bat` or `.cmd` file is a usage error, also when its path is given, because Windows runs it through `cmd.exe`, which can pick up a command from the current directory.
 
