@@ -70,10 +70,16 @@ def test_a_dot_after_a_file_is_looked_up_as_given(tmp_path):
     assert _is_missing(f"{tmp_path}/./") is False
 
 
-@pytest.mark.parametrize("error", [FileNotFoundError, NotADirectoryError])
+@pytest.mark.parametrize(
+    "error",
+    [
+        FileNotFoundError(errno.ENOENT, "nothing"),
+        NotADirectoryError(errno.ENOTDIR, "below a file"),
+    ],
+)
 def test_a_lookup_that_finds_nothing_is_missing(monkeypatch, error):
     def lstat(_path: str) -> os.stat_result:
-        raise error(errno.ENOENT, "nothing")
+        raise error
 
     monkeypatch.setattr(configpath.os, "lstat", lstat)
     assert _is_missing("x.toml") is True

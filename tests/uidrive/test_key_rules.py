@@ -25,7 +25,7 @@ from uidrive.settingsfile import SettingsError
 
 FILE = "uiprobe.toml"
 
-# The keys no settings file can allow, in the order the result lists them.
+# The keys no settings file can allow, in the order the result adds them.
 FIXED = (
     "KEYCODE_AVR_POWER",
     "KEYCODE_CALL",
@@ -289,6 +289,14 @@ def test_a_key_deleted_from_the_list_is_the_only_one_that_goes() -> None:
         *FIXED,
     )
     assert rules.refused_key_prefixes == PREFIXES
+
+
+def test_a_prefix_deleted_from_the_list_is_the_only_one_that_goes() -> None:
+    rules = rules_of(edited(DEFAULT_FILE, ('    "KEYCODE_STEM_",\n', "")))
+    assert rules.refused_keys == (*LISTED, *FIXED)
+    assert rules.refused_key_prefixes == tuple(
+        prefix for prefix in PREFIXES if prefix != "KEYCODE_STEM_"
+    )
 
 
 def test_remove_takes_away_exactly_the_keys_it_names() -> None:
@@ -658,6 +666,18 @@ def test_the_two_versions_are_checked(pair: tuple[str, str], detail: str) -> Non
             "[keys] refuse: must hold only strings, found 26",
         ),
         (
+            ("refuse_prefixes = []\n", 'refuse_prefixes = ["KEYCODE_F", 26]\n'),
+            "[keys] refuse_prefixes: must hold only strings, found 26",
+        ),
+        (
+            ("refuse = []\n", 'refuse = []\nremove = ["KEYCODE_F1", 26]\n'),
+            "[keys] remove: must hold only strings, found 26",
+        ),
+        (
+            ("refuse = []\n", f'refuse = ["{"A" * 1000}"]\n'),
+            f"[keys] refuse: '{'A' * 59}...",
+        ),
+        (
             ("refuse = []\n", 'refuse = ["power"]\n'),
             "[keys] refuse: 'power' does not match KEYCODE_[A-Z0-9_]{1,40}",
         ),
@@ -691,6 +711,15 @@ def test_the_two_versions_are_checked(pair: tuple[str, str], detail: str) -> Non
 )
 def test_the_keys_table_is_checked(pair: tuple[str, str], detail: str) -> None:
     assert error_of(edited(EMPTY_FILE, pair)) == f"{FILE}: {detail}"
+
+
+def test_a_newer_format_is_reported_before_an_unknown_key() -> None:
+    text = edited(
+        EMPTY_FILE,
+        ("format_version = 1", "format_version = 2"),
+        ("[keys]\n", "[keys]\nsurprise = 1\n"),
+    )
+    assert error_of(text) == f"{FILE}: format_version: must be 1, not 2"
 
 
 # -- files that cannot be read ------------------------------------------------------

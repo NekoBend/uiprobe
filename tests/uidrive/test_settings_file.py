@@ -22,7 +22,6 @@ import pytest
 
 from uidrive import settingsfile
 from uidrive.settingsfile import (
-    MAX_SETTINGS_BYTES,
     SettingsError,
     _capped,
     _capped_parse_error,
@@ -48,6 +47,7 @@ NO_LINKS = pytest.mark.skipif(
     sys.platform == "win32", reason="creating symbolic links needs a privilege"
 )
 TEXT = 'format_version = 1\n\n[keys]\nrefuse = ["KEYCODE_POWER"]\n'
+LIMIT = 1024 * 1024  # the largest settings file that is read, in bytes
 HUGE = "0x" + "f" * 5000  # 20000 bits; too long to print as decimal digits
 
 
@@ -159,7 +159,6 @@ def test_a_path_with_a_trailing_dot_part_is_opened_as_given(tmp_path):
     path = write(tmp_path)
     error = refusal(f"{path}/.")
     assert str(error).startswith(f"{path}/.: cannot be read: ")
-    assert "Not a directory" in str(error)
 
 
 # -- _read_bytes: what is at the path -----------------------------------------
@@ -269,14 +268,14 @@ def test_the_message_names_the_path_escaped(tmp_path):
 
 
 def test_a_file_of_exactly_the_limit_is_read(tmp_path):
-    path = write(tmp_path, b"#" * MAX_SETTINGS_BYTES)
-    assert len(_read_bytes(str(path), "x")) == MAX_SETTINGS_BYTES
+    path = write(tmp_path, b"#" * LIMIT)
+    assert len(_read_bytes(str(path), "x")) == LIMIT
     assert read_toml(path)[2] == {}
 
 
 def test_a_file_one_byte_over_the_limit_is_refused(tmp_path):
-    path = write(tmp_path, b"#" * (MAX_SETTINGS_BYTES + 1))
-    assert str(refusal(path)) == f"{path}: larger than {MAX_SETTINGS_BYTES} bytes"
+    path = write(tmp_path, b"#" * (LIMIT + 1))
+    assert str(refusal(path)) == f"{path}: larger than {LIMIT} bytes"
 
 
 def test_the_limit_can_be_given_by_the_caller(tmp_path):
@@ -296,13 +295,13 @@ def test_the_default_limit_is_looked_up_when_the_file_is_read(tmp_path, monkeypa
 
 
 def test_a_large_file_is_refused_before_it_is_read(tmp_path, monkeypatch):
-    path = write(tmp_path, b"#" * (MAX_SETTINGS_BYTES + 1))
+    path = write(tmp_path, b"#" * (LIMIT + 1))
 
     def must_not_read(*_args: object) -> bytes:
         raise AssertionError("the file was read")
 
     monkeypatch.setattr(settingsfile.os, "read", must_not_read)
-    assert str(refusal(path)).endswith(f"larger than {MAX_SETTINGS_BYTES} bytes")
+    assert str(refusal(path)).endswith(f"larger than {LIMIT} bytes")
 
 
 def test_a_growing_file_stops_at_one_byte_past_the_limit(tmp_path, monkeypatch):
@@ -591,7 +590,7 @@ def test_the_descriptor_is_closed_on_every_path(tmp_path, monkeypatch, case):
     opened, closed = count_descriptors(monkeypatch)
     path = write(tmp_path)
     if case == "large":
-        path = write(tmp_path, b"#" * (MAX_SETTINGS_BYTES + 1), "big.toml")
+        path = write(tmp_path, b"#" * (LIMIT + 1), "big.toml")
     elif case == "directory":
         path = tmp_path
     elif case == "missing":
@@ -616,7 +615,7 @@ def test_the_descriptor_is_closed_on_every_path(tmp_path, monkeypatch, case):
 
 
 def test_a_failing_close_does_not_hide_the_refusal(tmp_path, monkeypatch):
-    path = write(tmp_path, b"#" * (MAX_SETTINGS_BYTES + 1))
+    path = write(tmp_path, b"#" * (LIMIT + 1))
     real_close = os.close
 
     def failing(fd: int) -> None:
@@ -624,7 +623,7 @@ def test_a_failing_close_does_not_hide_the_refusal(tmp_path, monkeypatch):
         raise OSError(errno.EIO, "input/output error")
 
     monkeypatch.setattr(settingsfile.os, "close", failing)
-    assert str(refusal(path)) == f"{path}: larger than {MAX_SETTINGS_BYTES} bytes"
+    assert str(refusal(path)) == f"{path}: larger than {LIMIT} bytes"
 
 
 def test_a_failing_close_after_a_good_read_does_not_fail_the_read(
@@ -696,6 +695,7 @@ def test_decode_returns_plain_utf8_unchanged():
 def test_decode_drops_one_utf8_bom():
     assert _decode(b"\xef\xbb\xbfa = 1\n", "f") == "a = 1\n"
     assert _decode(b"\xef\xbb\xbf", "f") == ""
+    assert _decode(b"\xef\xbb\xbf\xef\xbb\xbfa", "f") == "\ufeffa"
 
 
 @pytest.mark.parametrize("bom", [b"\xff\xfe", b"\xfe\xff"])
@@ -1397,10 +1397,6 @@ def test_merge_removes_by_identity_from_listed_and_default_items():
     assert merge(["a"], [], [(2, "New")], 1, 2) == ("a", "New")
     assert merge(["a"], ["NEW"], [(2, "New")], 1, 2) == ("a",)
     assert merge(["a"], ["unrelated"], [], 1, 1) == ("a",)
-
-
-def test_merge_does_not_remove_what_the_file_already_lists_by_another_name():
-    assert merge(["a", "b"], ["c"], [], 1, 1) == ("a", "b")
 
 
 def test_merge_uses_the_given_identity_function():

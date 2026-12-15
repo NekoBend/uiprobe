@@ -112,7 +112,7 @@ def test_the_source_has_a_neutral_default() -> None:
 
 
 @pytest.mark.parametrize("name", ["keys", "prefixes", "source", "extra"])
-def test_a_refused_list_cannot_be_changed(name: str) -> None:
+def test_the_attributes_cannot_be_set(name: str) -> None:
     refused = RefusedKeys(frozenset({"KEYCODE_F1"}), ())
     with pytest.raises(AttributeError):
         setattr(refused, name, frozenset())
@@ -382,7 +382,9 @@ def test_a_fixed_key_is_refused_whatever_the_list_holds(
 # -- the built-in lists -------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["KEYCODE_VOLUME_UP", "KEYCODE_MEDIA_PLAY"])
+@pytest.mark.parametrize(
+    "name", ["KEYCODE_VOLUME_UP", "KEYCODE_MEDIA_PLAY", "KEYCODE_STEM_1"]
+)
 def test_without_a_list_the_built_in_ones_are_used(device, fake_adb, name: str) -> None:
     assert refusal(device, fake_adb, name, None) == whole_device(name)
     before = list(fake_adb.requests)
