@@ -86,6 +86,7 @@ TESTS = (
     "adbwire.adb.SYNC_CHUNK",
     "adbwire.adb.ServerAddress",
     "adbwire.adb.WAIT_SLICE",
+    "adbwire.adb._connect_sliced",
     "adbwire.adb._send_request",
     "adbwire.adb.find_adb",
     "adbwire.adb.parse_devices_l",
