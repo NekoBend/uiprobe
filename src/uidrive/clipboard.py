@@ -570,8 +570,10 @@ class _ClipboardMixin(_SendState, _ClipboardSetMixin):
             fresh = self._paste_steps(text, package, jar, before, state)
         finally:
             if state.started:
-                self._release(state)
-                state.jar_removed = self._remove_helper()
+                try:
+                    self._release(state)
+                finally:  # also when Ctrl+C ends the wait for the helper
+                    state.jar_removed = self._remove_helper()
         state.step = "verify"
         self._time(state)
         self._verify(text, package, fresh, state)

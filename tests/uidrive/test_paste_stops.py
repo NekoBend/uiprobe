@@ -24,6 +24,7 @@ from stateset import clipboard as stateset_clipboard
 from tests.adbwire.fake_adb_server import Reset
 from tests.fake_device import El, FakeAndroid, Screen
 from uidrive import Device
+from uidrive.clipboard import PasteInterrupted
 from uiprobe.errors import (
     DeviceNotFoundError,
     ElementNotFoundError,
@@ -671,6 +672,41 @@ def test_the_clean_up_is_not_sent_when_the_connection_changes_under_it(
     assert result == (False, SHOP)  # pasted, and the file may still be there
     assert not [r for r in fake_adb.requests if is_cleanup(r)]
     assert DEVICE_JAR in android._files
+
+
+# --- Ctrl+C while the clean-up waits for the helper ---
+
+
+def interrupt_reads(monkeypatch, *which: int) -> None:
+    """Press Ctrl+C during these reads of the helper's output (1 is the first)."""
+    real = adb.ExecStream.read_line
+    reads = []
+
+    def read_line(self, timeout=None):
+        reads.append(timeout)
+        if len(reads) in which:
+            raise KeyboardInterrupt
+        return real(self, timeout)
+
+    monkeypatch.setattr(adb.ExecStream, "read_line", read_line)
+
+
+@pytest.mark.parametrize("interrupted", [(2,), (1, 2)], ids=["once", "twice"])
+def test_ctrl_c_in_the_clean_up_still_removes_the_helpers_file(
+    device, android, fake_adb, monkeypatch, interrupted
+):
+    # Once: the paste was refused before the key, and Ctrl+C comes while the
+    # helper is asked to clear. Twice: the first one stopped the paste itself.
+    android.helper_keeps_jar = True
+    android.dump_hooks[2] = lambda: other_activity(android)
+    interrupt_reads(monkeypatch, *interrupted)
+    with pytest.raises(PasteInterrupted) as caught:
+        device.paste_text(TEXT, package=SHOP)
+    assert "jar_may_remain" not in caught.value.details
+    assert caught.value.details["clip_may_hold_text"] is True  # no "cleared" seen
+    assert [r for r in fake_adb.requests if is_cleanup(r)] == fake_adb.requests[-1:]
+    assert DEVICE_JAR not in android._files
+    assert android.inputs == []
 
 
 # --- the device's answer to the key, and the field after it ---
