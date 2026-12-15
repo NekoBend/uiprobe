@@ -1,4 +1,14 @@
-"""`_PinMixin`: the pinned connection, its re-pinning, and the calls through it."""
+"""`_PinMixin`: the pinned connection, its re-pinning, and the calls through it.
+
+What a pin does not see: before each request the adb server's list is checked
+for the pinned number with the pinned serial, but the identity is read again
+only after something happened (a failed request, a number that is gone or
+offline). So when another device took over both the serial and the number, and
+no request failed and no check saw the number missing in between, the next
+request, an input included, goes to that device. A caller that cannot accept
+this reads the identity again right before it sends and compares it with
+`_PinMixin.pinned_identity`.
+"""
 
 from __future__ import annotations
 
@@ -206,9 +216,11 @@ class _PinMixin(_DeviceState):
 
         While a transport is pinned, every request first checks with the adb
         server (``host:devices-l``) that the pinned transport id still lists
-        this serial, so no request goes to a device that a restarted server
-        gave the same number. The instant between that check and the request
-        itself remains. See `_check_listed` for what else holds.
+        this serial, so no request goes to a device with another serial that a
+        restarted server gave the same number. A device that has both the
+        serial and the number is not told apart here (see the module's
+        docstring), and the instant between that check and the request itself
+        remains. See `_check_listed` for what else holds.
         """
         if self._broken is not None:
             raise self._broken_error()
@@ -600,7 +612,10 @@ class _PinMixin(_DeviceState):
         The transport id is the one ``adb devices -l`` reported when the
         `Device` was made. Afterwards each request selects that transport
         (``host:transport-id:N``), not the serial, so a device that later takes
-        the same serial never receives anything: the requests fail instead.
+        the same serial under another number receives nothing but the read of
+        its identity, which tells it apart. (One that takes the same number as
+        well can be missed; see the module's docstring.)
+
         Then the identity is read through that transport and kept
         (`pinned_identity`); `check_pin` compares against it. Calling it again
         keeps the first transport and identity.
