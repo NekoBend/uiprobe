@@ -59,7 +59,9 @@ def test_the_guard_fixtures_are_autouse_for_every_test(request) -> None:
 
 def test_every_collected_test_runs_the_guards_of_the_source(request) -> None:
     # Each collected test (of this run) gets each guard fixture, and the one
-    # that applies to it is the function defined in tests/adbwire/conftest.py.
+    # that applies to it is the very function defined in
+    # tests/adbwire/conftest.py.
+    functions = {name: getattr(source, name)._get_wrapped_function() for name in GUARDS}
     items = request.session.items
     assert request.node in items
     wrong = {}
@@ -67,11 +69,8 @@ def test_every_collected_test_runs_the_guards_of_the_source(request) -> None:
         definitions = item._fixtureinfo.name2fixturedefs
         for name in GUARDS:
             closest = definitions[name][-1].func if name in definitions else None
-            where = (
-                None if closest is None else (closest.__module__, closest.__qualname__)
-            )
-            if name not in item.fixturenames or where != (source.__name__, name):
-                wrong[item.nodeid, name] = where
+            if name not in item.fixturenames or closest is not functions[name]:
+                wrong[item.nodeid, name] = closest
     assert wrong == {}
 
 
