@@ -10,10 +10,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests import family
-from tests.crawl_driver.helpers import SCREENS, SHOP, TRANSPORT
-from tests.crawl_driver.helpers import SERIAL as CRAWL_SERIAL
 from tests.device.core.helpers import SERIAL, requests_of, script_dump
 from tests.fake_device import FakeAndroid
+from tests.uicrawl.crawl_driver.helpers import SCREENS, SHOP, TRANSPORT
+from tests.uicrawl.crawl_driver.helpers import SERIAL as CRAWL_SERIAL
 from uicrawl import Device
 from uicrawl.cli import crawl_press
 from uicrawl.settings import SETTINGS_FILE, render_default_settings
