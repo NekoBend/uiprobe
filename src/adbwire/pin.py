@@ -618,6 +618,9 @@ class _PinMixin(_DeviceState):
             AdbError: The identity could not be read, or has no build
                 fingerprint, so the device could not be told apart later;
                 nothing is pinned.
+            DeviceNotFoundError: Another request was made through this device
+                while the proof ran. It was refused and it failed the pin
+                (``device_changed``), so every later request is refused too.
         """
         if self._broken is not None:
             raise self._broken_error()
@@ -634,14 +637,18 @@ class _PinMixin(_DeviceState):
             self._client.stop_starting_server()
             self._repinning = True
             transport, found = self._first_proof()
-            self._pinned_identity = found
-            self._transport_id = transport
-            self._proven = self._epoch
+            if self._broken is None:
+                self._pinned_identity = found
+                self._transport_id = transport
+                self._proven = self._epoch
             succeeded = True
         except AdbwireError as error:
-            self._broken = (str(error), dict(error.details))
-            self._epoch += 1
-            raise
+            if self._broken is None:
+                self._broken = (str(error), dict(error.details))
+                self._epoch += 1
+                raise
+            # A request made meanwhile failed the pin first: that failure is
+            # the one that is kept (raised below).
         finally:
             self._repinning = False
             if not succeeded and self._broken is None:
@@ -650,7 +657,12 @@ class _PinMixin(_DeviceState):
                     {"serial": self.serial, "reason": "device_changed"},
                 )
                 self._epoch += 1
-        return self._transport_id
+        if self._broken is not None:
+            # A request made meanwhile (from another thread, say) failed the
+            # pin, whether or not the proof went through: say so now, not at
+            # the next request.
+            raise self._broken_error()
+        return transport
 
     @property
     def pinned_identity(self) -> DeviceIdentity | None:
