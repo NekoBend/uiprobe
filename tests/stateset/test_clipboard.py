@@ -189,8 +189,16 @@ def fail_sends(stream: ExecStream, error: OSError) -> SendFails:
 
 
 @pytest.fixture(autouse=True)
-def _streams_are_closed(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Close every stream a test leaves open, also when the test fails."""
+def _streams_are_closed(
+    fake_adb: FakeAdbServer, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
+    """Close every stream a test leaves open, also when the test fails.
+
+    It uses `fake_adb` so that this happens before that server stops: the server
+    waits for the helper, which waits for the end of its input. On Windows
+    nothing else ends that wait for about two minutes.
+    """
+    assert fake_adb.address
     opened: list[socket.socket] = []
     real = AdbClient.open_exec
 
