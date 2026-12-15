@@ -25,7 +25,7 @@ READ_ONLY = {
     ("uiprobe/device/foreground.py", "identity"): 1,
     ("uiprobe/device/foreground.py", "window_at"): 1,
     ("uiprobe/device/foreground.py", "diagnose_tap_window"): 1,
-    ("uiprobe/device/foreground.py", "_trusted_component"): 3,
+    ("uiprobe/device/foreground.py", "_component_and_focus"): 3,
     ("uidrive/input.py", "scroll_display"): 1,
     ("uidrive/input.py", "_wheel_supported"): 1,
     ("uiprobe/device/reads.py", "api_level"): 1,

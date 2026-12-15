@@ -1086,7 +1086,7 @@ def late_refusal(capsys, fake_adb, android, reason: str, *, text: str = "") -> d
     assert error["details"]["reason"] == reason
     assert error["details"]["step"] == "paste"
     assert error["details"]["clip_cleared"] is True  # only what was confirmed
-    assert error["message"].endswith("the paste key was not sent; ") or True
+    assert isinstance(error["message"], str)
     assert "the paste key was not sent" in error["message"]
     assert not [i for i in android.inputs if i.kind == "key"]  # never pressed
     assert shown(android) == text
@@ -2442,7 +2442,7 @@ def test_an_activity_that_cannot_be_told_refuses(
     android, fake_adb, capsys, monkeypatch
 ):
     monkeypatch.setattr(Device, "foreground", lambda _self: SHOP)
-    monkeypatch.setattr(Device, "_trusted_component", lambda _self: None)
+    monkeypatch.setattr(Device, "_component_and_focus", lambda _self: (None, None))
     error = refusal(capsys, fake_adb)
     assert error["details"]["reason"] == "activity_unknown"
     sent_nothing(fake_adb, android)
