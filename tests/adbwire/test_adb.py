@@ -45,7 +45,7 @@ from .fake_adb_server import Fail, FakeAdbServer, Stall, Trickle
 from .helpers import allow_port, recording_adb, unused_port
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
 
 def client_for(server: FakeAdbServer) -> AdbClient:
@@ -732,6 +732,35 @@ def test_find_adb_skips_an_sdk_file_that_cannot_be_executed(tmp_path: Path) -> N
     assert find_adb(None, home) is None
     assert find_adb(None, {"ANDROID_SDK_ROOT": str(tmp_path / "home")}) is None
     assert find_adb(None, home | {"ANDROID_SDK_ROOT": str(tmp_path / "root")}) == good
+
+
+@pytest.fixture
+def unreadable_adb(tmp_path: Path) -> Iterator[Path]:
+    """An adb in a directory that this user may not look into."""
+    adb = make_file(tmp_path / "closed" / "platform-tools" / ADB_NAME)
+    adb.parent.chmod(0)
+    try:
+        if os.access(adb, os.F_OK):
+            pytest.skip("this user can look into every directory")
+        yield adb
+    finally:
+        adb.parent.chmod(0o755)
+
+
+def test_find_adb_takes_an_unreadable_directory_as_one_without_adb(
+    tmp_path: Path, unreadable_adb: Path
+) -> None:
+    if sys.version_info < (3, 14):
+        # Why `find_adb` does not ask `Path.is_file`.
+        with pytest.raises(PermissionError):
+            unreadable_adb.is_file()
+    good = make_file(tmp_path / "bin" / ADB_NAME)
+    closed = str(unreadable_adb.parent)
+    expected = f"not an existing file: {unreadable_adb}"
+    assert refusals(str(unreadable_adb), {"PATH": str(good.parent)}) == [expected] * 3
+    assert find_adb(None, {"PATH": closed}) is None
+    assert find_adb(None, {"PATH": os.pathsep.join([closed, str(good.parent)])}) == good
+    assert find_adb(None, {"ANDROID_HOME": str(unreadable_adb.parents[1])}) is None
 
 
 def test_argument_type_errors_come_before_any_connection(

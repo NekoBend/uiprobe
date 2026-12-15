@@ -349,7 +349,7 @@ def _named_adb(value: str | os.PathLike[str], source: str, path_value: str) -> P
     path = Path(text)
     if text and not os.path.dirname(text):  # noqa: PTH120 - Path("./adb") is "adb"
         return _adb_on_path(text, source, path_value)
-    if not path.is_file():
+    if not _is_file(path):
         msg = f"{source}: not an existing file: {path}"
         raise ValueError(msg)
     _check_windows_name(path, source)
@@ -387,9 +387,17 @@ def _check_windows_name(path: Path, source: str) -> None:
         raise ValueError(msg)
 
 
+def _is_file(path: Path) -> bool:
+    """Whether `path` is a file; False when its directory cannot be read.
+
+    `Path.is_file` raises `PermissionError` for that before Python 3.14.
+    """
+    return os.path.isfile(path)  # noqa: PTH113
+
+
 def _is_executable(path: Path) -> bool:
     """Whether `path` is a file that this user has permission to execute."""
-    return path.is_file() and os.access(path, os.X_OK)
+    return _is_file(path) and os.access(path, os.X_OK)
 
 
 def _search_path(path_value: str, name: str) -> Path | None:
