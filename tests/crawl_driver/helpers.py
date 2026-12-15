@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
     import pytest
 
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
     from uicrawl.crawl_driver import Progress
 
 

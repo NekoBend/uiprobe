@@ -118,7 +118,7 @@ _captures: list[tuple[dict[str, Value], list[str]]] = []
 
 
 class Listener(Protocol):
-    """What a fake adb server tells about itself (`tests.fake_adb_server`)."""
+    """What a fake adb server tells about itself (`fake_adb_server`)."""
 
     def accept_state(self) -> Mapping[str, Value]: ...
 

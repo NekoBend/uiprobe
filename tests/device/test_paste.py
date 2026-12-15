@@ -2379,7 +2379,7 @@ def test_a_mismatch_in_the_cleanup_command_is_part_of_an_error(
 
 
 def test_a_failed_cleanup_command_is_reported_as_unconfirmed(android, fake_adb, capsys):
-    from tests.fake_adb_server import Fail
+    from tests.adbwire.fake_adb_server import Fail
 
     android.override(re.compile(r"^if \[ .*uiprobe-rm"), Fail("SECRET-FAILURE"))
     code, out, err = run_cli(capsys, fake_adb, "--json", *paste_argv())

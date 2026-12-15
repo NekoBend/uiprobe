@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
+from tests.adbwire.fake_adb_server import Fail
 from tests.device.core.helpers import (
     script_dump,
 )
-from tests.fake_adb_server import Fail
 from uiprobe import Device
 
 

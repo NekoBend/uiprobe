@@ -2,11 +2,11 @@
 
 The classes carry only their code (with the message and the details); the
 exit code of each code and the JSON error object are the command line's
-(`uiprobe._clishared`), checked here through the same table.
+(`uiprobe._clishared`), checked here through the same table. The base class
+itself is checked in tests/adbwire/test_errors.py.
 """
 
 import json
-from typing import TYPE_CHECKING, cast
 
 import pytest
 
@@ -36,9 +36,6 @@ from uiprobe.errors import (
     ScreenshotFailedError,
     UiprobeError,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 TABLE = [
     (UiprobeError, "internal_error", 1),
@@ -99,13 +96,6 @@ def test_message_and_str():
     assert err.details == {}
 
 
-def test_details_are_copied():
-    source = {"a": 1}
-    err = AdbError("boom", details=source)
-    source["b"] = 2
-    assert err.details == {"a": 1}
-
-
 def as_object(error: UiprobeError) -> dict[str, object]:
     """The error object the command line prints for `error`."""
     return _error_object(error.code, error.message, error.details)
@@ -144,14 +134,6 @@ def test_can_be_caught_as_base():
     with pytest.raises(UiprobeError) as info:
         raise ElementNotFoundError("missing")
     assert info.value.code == "element_not_found"
-
-
-def test_message_is_required_and_details_keyword_only():
-    cls = cast("Callable[..., UiprobeError]", UiprobeError)
-    with pytest.raises(TypeError):
-        cls()
-    with pytest.raises(TypeError):
-        cls("m", {"a": 1})
 
 
 def test_cli_level_constants():

@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Self
 
 import pytest
 
-from tests.fake_adb_server import FakeAdbServer
+from tests.adbwire.fake_adb_server import FakeAdbServer
 from tests.fake_device import El, FakeAndroid, Screen
 from uiprobe import __version__, cli
 from uiprobe.cli import commands as cli_commands

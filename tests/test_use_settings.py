@@ -49,7 +49,7 @@ from uidrive.keys import (
 from uiprobe.model import MIN_VISIBLE_PX
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 SUFFIX = "; echo uiprobe-exit:$?"
 

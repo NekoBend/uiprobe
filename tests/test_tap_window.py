@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 BROWSE = (160, 220)  # the point the first tap of the fixture presses
 OVERLAY = "com.example.chathead"

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.conftest import (
+from .conftest import (
     NetworkAccessBlockedError,
     ProcessLaunchBlockedError,
     _check_process,
@@ -20,7 +20,7 @@ from tests.conftest import (
     _is_loopback_host,
     split_windows_command_line,
 )
-from tests.helpers import allow_port, recording_adb, unused_port
+from .helpers import allow_port, recording_adb, unused_port
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

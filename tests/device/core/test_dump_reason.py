@@ -21,7 +21,7 @@ from uiprobe.device.reads import DUMP_REASON_LIMIT, dump_failure_reason
 from uiprobe.errors import DumpError
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 IDLE = b"ERROR: could not get idle state.\n"
 NULL_ROOT = b"null root node returned by UiTestAutomationBridge.\n"
@@ -152,7 +152,7 @@ def test_nothing_new_is_sent_to_the_device(phone):
 
 
 def test_a_timeout_has_no_reason(phone, monkeypatch):
-    from tests.fake_adb_server import Stall
+    from tests.adbwire.fake_adb_server import Stall
 
     monkeypatch.setattr("uiprobe.device.reads.DUMP_TIMEOUT", 0.2)
     script_dump(phone)

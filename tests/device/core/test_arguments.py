@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 import uiprobe
-from tests.helpers import unused_address
+from tests.adbwire.helpers import unused_address
 from uiprobe import Device
 from uiprobe.device import device_details, devices
 

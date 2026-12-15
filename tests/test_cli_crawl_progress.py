@@ -26,7 +26,7 @@ from uicrawl.settings import SETTINGS_FILE, render_default_settings
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 LINE = re.compile(
     r"^progress: (\d+h \d\dm \d\ds|\d+m \d\ds|\d+s) of 30m,"

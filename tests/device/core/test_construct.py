@@ -1,4 +1,8 @@
-"""Tests for constructing a `Device`, `devices()` and the device's small reads."""
+"""Tests for constructing a `Device`, `devices()` and the device's small reads.
+
+The rules of building the client and choosing the device are adbwire's; they
+are checked with adbwire alone in tests/adbwire/test_construct.py.
+"""
 
 from __future__ import annotations
 
@@ -6,11 +10,11 @@ import pytest
 
 from adbwire import adb
 from adbwire.adb import ServerAddress
+from tests.adbwire.fake_adb_server import Fail, FakeAdbServer
+from tests.adbwire.helpers import unused_address
 from tests.device.core.helpers import (
     SERIAL,
 )
-from tests.fake_adb_server import Fail, FakeAdbServer
-from tests.helpers import unused_address
 from uiprobe import Device
 from uiprobe.device import devices
 from uiprobe.errors import (

@@ -20,7 +20,7 @@ from uicrawl.guards import Policy
 from uicrawl.settings import SETTINGS_FILE, render_default_settings
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 KEY_OFF = "press_row_part_of_switch_rows = false\n"
 KEY_ON = "press_row_part_of_switch_rows = true\n"

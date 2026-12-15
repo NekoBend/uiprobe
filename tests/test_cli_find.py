@@ -18,7 +18,7 @@ from uiprobe import _clishared as clishared
 from uiprobe import cli
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 SERIAL = "emulator-5554"
 SHOP = "com.example.shop"

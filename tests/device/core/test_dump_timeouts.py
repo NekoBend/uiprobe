@@ -9,12 +9,12 @@ import pytest
 
 import uiprobe
 from adbwire import adb
+from tests.adbwire.fake_adb_server import Fail, FakeAdbServer, Stall, Trickle
 from tests.device.core.helpers import (
     SERIAL,
     requests_of,
     script_dump,
 )
-from tests.fake_adb_server import Fail, FakeAdbServer, Stall, Trickle
 from uiprobe import Device
 from uiprobe._clishared import EXIT_CODES
 from uiprobe.errors import (

@@ -8,6 +8,7 @@ import re
 
 import pytest
 
+from tests.adbwire.fake_adb_server import Fail, FakeAdbServer
 from tests.device.gestures.helpers import (
     SERIAL,
     SHOP,
@@ -17,7 +18,6 @@ from tests.device.gestures.helpers import (
     no_request,
     sent_inputs,
 )
-from tests.fake_adb_server import Fail, FakeAdbServer
 from tests.fake_device import (
     El,
     FakeAndroid,

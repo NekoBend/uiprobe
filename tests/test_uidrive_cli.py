@@ -21,7 +21,7 @@ from typing import Self
 import pytest
 
 from adbwire.adb import ExecStream
-from tests.fake_adb_server import FakeAdbServer
+from tests.adbwire.fake_adb_server import FakeAdbServer
 from tests.fake_device import El, FakeAndroid, Screen
 from uidrive import __version__, cli
 from uidrive.cli import commands as cli_commands

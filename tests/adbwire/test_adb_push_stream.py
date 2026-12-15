@@ -13,7 +13,7 @@ from adbwire.errors import AdbError, DeviceNotFoundError
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from tests.fake_adb_server import FakeAdbServer, Stream
+    from .fake_adb_server import FakeAdbServer, Stream
 
 SERIAL = "emulator-5554"
 PATH = "/data/local/tmp/uiprobe-clip.jar"

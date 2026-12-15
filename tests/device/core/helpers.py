@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer, Response
+    from tests.adbwire.fake_adb_server import FakeAdbServer, Response
 
 DATA = Path(__file__).parents[2] / "data"
 

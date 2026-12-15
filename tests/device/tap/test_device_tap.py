@@ -8,6 +8,7 @@ from dataclasses import replace
 import pytest
 
 from adbwire.errors import InputFailedError
+from tests.adbwire.fake_adb_server import Reset
 from tests.device.tap.helpers import (
     LONG_COMMAND,
     SERIAL,
@@ -16,7 +17,6 @@ from tests.device.tap.helpers import (
     element,
     sent_inputs,
 )
-from tests.fake_adb_server import Reset
 from tests.fake_device import (
     El,
     FakeAndroid,

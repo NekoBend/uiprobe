@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
     import pytest
 
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 
 OTHER_BOOT = "0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e"

@@ -22,8 +22,8 @@ from typing import TYPE_CHECKING, Self
 
 import pytest
 
+from tests.adbwire.fake_adb_server import FakeAdbServer
 from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT
-from tests.fake_adb_server import FakeAdbServer
 from tests.fake_device import FakeAndroid
 from uicrawl import __version__, cli, runlog
 from uicrawl.cli import crawl_dry, crawl_press

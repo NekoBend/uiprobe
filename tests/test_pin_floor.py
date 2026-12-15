@@ -1,22 +1,24 @@
-"""The floor of the pin: which shell commands count as changing even when marked.
+"""The floor of the pin on the tools' device classes.
 
 A shell request through `_shell` or `_shell_text` whose command starts with an
 entry of the fixed floor of `adbwire.pin` (the four entries below, written
 out), or with a prefix that a class of the device's MRO declares in
 `_CHANGING_PREFIXES`, counts as changing even when the caller marks it
 read-only. Both are checked at every request. (A request sent with `_call`
-directly is classified by its caller alone.) The tests show that nothing can
-make the floor weaker than the fixed one:
+directly is classified by its caller alone.) The rule itself is checked with
+a bare subclass of `_PinMixin` in tests/adbwire/test_pin_floor.py, whose parts
+these tests use. These show that nothing can make the floor of a tool's device
+weaker than the fixed one:
 
-* every Device class, and a bare subclass of `_PinMixin`, has the four fixed
-  entries, and the classes as they are now have exactly those four;
-* a subclass that declares ``()`` keeps what its bases declared; another base
-  whose `__init_subclass__` skips ``super()``, a `_floor` in a class body or
-  on the instance, and a declaration on the instance change nothing; no code
-  in src stores a floor, or assigns `_CHANGING_PREFIXES` outside a class body;
-* a malformed declaration (a descriptor included) fails when the class is
-  made, and again at every request, marked or not, when the class was made
-  without the check;
+* every Device class has the four fixed entries, and the classes as they are
+  now have exactly those four;
+* a Device subclass that declares ``()`` keeps the fixed floor; another base
+  whose `__init_subclass__` skips ``super()``, a `_floor` on the instance, and
+  a declaration on the instance change nothing; no code in the tools' source
+  stores a floor, or assigns `_CHANGING_PREFIXES` outside a class body;
+* a malformed declaration of a mixin (a descriptor included) fails when a
+  Device class is made, and again at every request, marked or not, when the
+  class was made without the check;
 * the rule's table holds on every Device class, and so do prefixes declared
   on top of the fixed floor (each of them, as they are when the request is
   made, also with ``strict``); a str subclass is classified and sent as a
@@ -29,7 +31,6 @@ make the floor weaker than the fixed one:
 
 from __future__ import annotations
 
-import ast
 import re
 import sys
 import types
@@ -45,6 +46,19 @@ from adbwire.pin import _class_floor, _PinMixin
 from stateset.apps import _AppsMixin
 from stateset.clipboard import _ClipboardSetMixin
 from stateset.vibrate import _VibrateMixin
+from tests.adbwire.test_pin_floor import (
+    EXTRA,
+    FIXED,
+    FIXED_COMMANDS,
+    MALFORMED,
+    RULE,
+    _Extra,
+    _Odd,
+    _OtherMixin,
+    _recording,
+    flags_of_marked,
+    writes,
+)
 from tests.fake_device import El, FakeAndroid, Screen
 from uicrawl import Device
 from uidrive.clipboard import _ClipboardMixin
@@ -52,32 +66,14 @@ from uidrive.input import _InputMixin
 from uiprobe.device import Device as _ReadDevice
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 SRC = Path(uiprobe.__file__).parent.parent
 
-# The fixed floor, written out: it holds for every class, whatever it declares.
-FIXED = (
-    "input ",
-    "monkey ",
-    "am ",
-    "nl=$(echo; echo .); nl=${nl%.};"
-    ' sdk=$(getprop ro.build.version.sdk 2>/dev/null; echo ".$?");'
-    ' case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac;'
-    ' case "$sdk" in ',
-)
-# A command for each fixed entry, and one for a prefix declared on top.
-FIXED_COMMANDS = ("input tap 1 2", "monkey -p pkg 1", "am force-stop pkg", FIXED[3])
-EXTRA = "svc power "
-
-
-class _BarePin(_PinMixin):
-    """A pinned device with no mixin at all."""
-
-
 # The Device classes of each tool: uiprobe's read-only `Device`, uidrive's,
 # stateset's and uicrawl's (`Device` here, which holds both), and stand-ins
-# made from the mixins (stateset's with the clipboard mixin too).
+# made from the mixins (stateset's with the clipboard mixin too). A bare
+# subclass of `_PinMixin` is checked in tests/adbwire/test_pin_floor.py.
 _InputDevice = type("_InputDevice", (_ReadDevice, _InputMixin, _ClipboardMixin), {})
 _StateSetDevice = type(
     "_StateSetDevice", (_ReadDevice, _ClipboardSetMixin, _AppsMixin, _VibrateMixin), {}
@@ -92,7 +88,6 @@ DEVICE_CLASSES = (
     _InputDevice,
     _StateSetDevice,
     _CrawlDevice,
-    _BarePin,
 )
 
 # The mixins that send a command which changes the device through
@@ -112,36 +107,6 @@ def declared(cls: type) -> set[str]:
         for klass in cls.__mro__
         for prefix in vars(klass).get("_CHANGING_PREFIXES", ())
     }
-
-
-def _recording(cls: type[_PinMixin]) -> type[_PinMixin]:
-    """`cls` with just enough to see how `_shell_text` calls `_call`."""
-
-    def __init__(self) -> None:  # noqa: N807
-        self.calls = []
-
-    def _call(self, send, *, strict, changing, dispatch=None):
-        del send, dispatch  # only the flags matter here
-        self.calls.append({"strict": strict, "changing": changing})
-        return b""
-
-    return type(
-        f"Recording{cls.__name__}", (cls,), {"__init__": __init__, "_call": _call}
-    )
-
-
-def flags_of_marked(device: _PinMixin, *commands: str) -> list[tuple[bool, bool]]:
-    """(strict, changing) of each command sent marked read-only."""
-    for command in commands:
-        device._shell_text(command, read_only=True)
-    calls = device.calls  # ty: ignore[missing-attribute]
-    return [(call["strict"], call["changing"]) for call in calls]
-
-
-class _Extra:
-    """A sending mixin that declares a prefix the fixed floor does not hold."""
-
-    _CHANGING_PREFIXES: ClassVar[tuple[str, ...]] = (EXTRA,)
 
 
 # --- 1. the fixed floor holds for every class ---
@@ -174,44 +139,14 @@ def test_the_mixins_declare_what_they_send() -> None:
     assert declaring == {_PinMixin, *DECLARED}
 
 
-def test_a_declared_prefix_is_added_to_the_fixed_floor() -> None:
-    class Twice:
-        _CHANGING_PREFIXES: ClassVar[tuple[str, ...]] = ("cmd vibrator ", "input ")
-
-    class WithExtra(_PinMixin, Twice):
-        pass
-
-    assert _class_floor(WithExtra) == (*FIXED, "cmd vibrator ")
-
-
 # --- 2. nothing removes an entry ---
 
 
-def test_an_empty_declaration_keeps_the_bases_and_the_fixed_floor() -> None:
-    class Base(_PinMixin, _Extra):
-        pass
-
-    class Child(Base):
-        _CHANGING_PREFIXES = ()
-
+def test_an_empty_declaration_on_a_device_keeps_the_fixed_floor() -> None:
     class DeviceChild(Device):
         _CHANGING_PREFIXES = ()
 
-    assert _class_floor(Child) == (*FIXED, EXTRA)
     assert _class_floor(DeviceChild) == FIXED
-    assert (
-        flags_of_marked(_recording(Child)(), *FIXED_COMMANDS, EXTRA + "off")
-        == [(True, True)] * 5
-    )
-
-
-class _OtherMixin:
-    """Another base whose class hook skips ``super()`` and which sets a floor."""
-
-    _floor = ()
-
-    def __init_subclass__(cls) -> None:
-        pass
 
 
 @pytest.mark.parametrize("cls", DEVICE_CLASSES, ids=lambda c: c.__name__)
@@ -226,85 +161,27 @@ def test_a_base_that_skips_the_class_hook_removes_nothing(
     ) == [(True, True)] * 5 + [(False, False)]
 
 
-def test_a_floor_in_a_class_body_or_on_the_instance_does_not_matter() -> None:
-    class Sneaky(_PinMixin):
-        _floor = ()
-
-    device = _recording(Sneaky)()
-    vars(device)["_floor"] = ()
-    vars(device)["_CHANGING_PREFIXES"] = ()
-    assert flags_of_marked(device, *FIXED_COMMANDS) == [(True, True)] * 4
+def test_a_floor_or_a_declaration_on_a_device_instance_does_not_matter() -> None:
     extra = _recording(type("ExtraDevice", (Device, _Extra), {}))()
     vars(extra)["_floor"] = ()
     vars(extra)["_CHANGING_PREFIXES"] = ()
     assert flags_of_marked(extra, EXTRA + "off") == [(True, True)]
 
 
-def _writes(name: str) -> set[tuple[str, str]]:
-    """Every place in src that assigns or deletes `name` (as an attribute, a
-    name or through setattr/delattr), as (file, enclosing class or function)."""
-    found: set[tuple[str, str]] = set()
-    for path in sorted(SRC.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        file = path.relative_to(SRC).as_posix()
-        for scope in ast.walk(tree):
-            if not isinstance(scope, ast.Module | ast.ClassDef | ast.FunctionDef):
-                continue
-            where = getattr(scope, "name", "<module>")
-            for node in ast.iter_child_nodes(scope):
-                for inner in _same_scope(node):
-                    if _writes_name(inner, name):
-                        found.add((file, where))
-    return found
-
-
-def _same_scope(node: ast.AST) -> list[ast.AST]:
-    """`node` and what it holds, down to (not into) a nested class or function."""
-    if isinstance(node, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
-        return []
-    nodes = [node]
-    for child in ast.iter_child_nodes(node):
-        nodes.extend(_same_scope(child))
-    return nodes
-
-
-def _writes_name(node: ast.AST, name: str) -> bool:
-    targets: list[ast.expr] = []
-    if isinstance(node, ast.Assign):
-        targets = list(node.targets)
-    elif isinstance(node, ast.AugAssign | ast.AnnAssign) and (
-        not isinstance(node, ast.AnnAssign) or node.value is not None
-    ):
-        targets = [node.target]
-    elif isinstance(node, ast.Delete):
-        targets = list(node.targets)
-    elif isinstance(node, ast.NamedExpr):
-        targets = [node.target]
-    if any(
-        (isinstance(t, ast.Attribute) and t.attr == name)
-        or (isinstance(t, ast.Name) and t.id == name)
-        for target in targets
-        for t in ast.walk(target)
-    ):
-        return True
-    return (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id in {"setattr", "delattr"}
-        and len(node.args) >= 2
-        and isinstance(node.args[1], ast.Constant)
-        and node.args[1].value == name
-    )
+def _tools_source() -> list[Path]:
+    """Every source file under src but adbwire's (checked by its own tests)."""
+    return [
+        path for path in SRC.rglob("*.py") if not path.is_relative_to(SRC / "adbwire")
+    ]
 
 
 def test_no_floor_is_stored() -> None:
     # The floor is worked out at every request, never kept.
-    assert _writes("_floor") == set()
+    assert writes("_floor", _tools_source(), SRC) == set()
 
 
 def test_prefixes_are_declared_only_in_class_bodies() -> None:
-    assert _writes("_CHANGING_PREFIXES") == {
-        ("adbwire/pin.py", "_PinMixin"),
+    assert writes("_CHANGING_PREFIXES", _tools_source(), SRC) == {
         ("uidrive/input.py", "_InputMixin"),
         ("uidrive/clipboard.py", "_ClipboardMixin"),
         ("stateset/apps.py", "_AppsMixin"),
@@ -315,36 +192,10 @@ def test_prefixes_are_declared_only_in_class_bodies() -> None:
 # --- 3. a malformed declaration fails ---
 
 
-class _Text(str):
-    __slots__ = ()
-
-
-class _Tuple(tuple):
-    __slots__ = ()
-
-
-MALFORMED = [
-    (("",), ValueError),
-    (("input ", ""), ValueError),
-    ((1,), TypeError),
-    ((b"input ",), TypeError),
-    ((None,), TypeError),
-    ((_Text("input "),), TypeError),
-    ("input ", TypeError),  # a str, not a tuple of them
-    (["input "], TypeError),
-    (_Tuple(("input ",)), TypeError),  # a tuple subclass
-    (None, TypeError),
-    (types.DynamicClassAttribute(lambda _: ()), TypeError),  # a descriptor
-    (property(lambda _: ()), TypeError),
-]
-
-
 @pytest.mark.parametrize(("prefixes", "error"), MALFORMED)
-def test_a_malformed_declaration_fails_when_the_class_is_made(
+def test_a_malformed_declaration_fails_when_a_device_class_is_made(
     prefixes: object, error: type[Exception]
 ) -> None:
-    with pytest.raises(error, match="_CHANGING_PREFIXES"):
-        type("Bad", (_PinMixin,), {"_CHANGING_PREFIXES": prefixes})
     mixin = type("BadMixin", (), {"_CHANGING_PREFIXES": prefixes})
     with pytest.raises(error, match=re.escape("BadMixin._CHANGING_PREFIXES")):
         type("BadDevice", (Device, mixin), {})
@@ -371,20 +222,7 @@ def test_a_malformed_declaration_fails_at_the_request_too(
 
 
 @pytest.mark.parametrize("cls", DEVICE_CLASSES, ids=lambda c: c.__name__)
-@pytest.mark.parametrize(
-    ("command", "read_only", "changing"),
-    [
-        ("dumpsys window", True, False),
-        ("dumpsys window", False, True),  # unmarked: counts as changing
-        ("rm -f /data/local/tmp/x", False, True),
-        ("input tap 1 2", True, True),  # the floor wins over the mark
-        ("am force-stop pkg", True, True),
-        ("monkey -p pkg 1", True, True),
-        (FIXED[3] + "x", True, True),  # the vibrate script
-        ("input", True, False),  # the usage text: no space, a read
-        (EXTRA + "off", True, False),  # declared nowhere here
-    ],
-)
+@pytest.mark.parametrize(("command", "read_only", "changing"), RULE)
 def test_the_rule_holds_on_every_class(
     cls: type[_PinMixin], command: str, *, read_only: bool, changing: bool
 ) -> None:
@@ -441,15 +279,6 @@ def test_a_strict_marked_request_keeps_the_floor(cls: type[_PinMixin]) -> None:
     assert [(c["strict"], c["changing"]) for c in calls] == [(True, True)] * 5 + [
         (True, False)
     ]
-
-
-class _Odd(str):
-    """A command whose `startswith` answers no for every tuple."""
-
-    __slots__ = ()
-
-    def startswith(self, *args: object) -> bool:  # noqa: ARG002
-        return False
 
 
 def test_a_str_subclass_is_classified_and_sent_as_a_plain_str() -> None:

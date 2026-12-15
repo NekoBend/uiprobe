@@ -18,7 +18,7 @@ from uidrive.gestures import MAX_WHEEL_AMOUNT
 from uiprobe.errors import DeviceNotFoundError
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 SERIAL = "emulator-5554"
 SUFFIX = "; echo uiprobe-exit:$?"

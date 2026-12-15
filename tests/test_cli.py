@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests import family
-from tests.helpers import unused_address
+from tests.adbwire.helpers import unused_address
 from uicrawl import Device
 from uiprobe import _clishared as clishared
 from uiprobe import cli
@@ -27,7 +27,7 @@ from uiprobe.errors import DumpError, UiprobeError
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 DATA = Path(__file__).parent / "data"
 SERIAL = "emulator-5554"

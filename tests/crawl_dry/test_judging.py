@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from tests.fake_adb_server import Fail
+from tests.adbwire.fake_adb_server import Fail
 from tests.fake_device import El, FakeAndroid, Screen
 from uicrawl import Policy, Preview, preview
 from uicrawl.guards import judge
@@ -20,7 +20,7 @@ from uiprobe.errors import AdbError
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 from tests.crawl_dry.helpers import (
     ACTIVITIES,

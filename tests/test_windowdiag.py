@@ -63,7 +63,7 @@ from uiprobe.windowdiag import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
 
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
     from uiprobe.inputwindows import InputWindow
 
 DATA = Path(__file__).parent / "data" / "inputwindows"

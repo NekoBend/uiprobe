@@ -37,7 +37,7 @@ from uiprobe._clishared import _parse_args
 from uiprobe.errors import AdbError
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 STAMP = "20261125-101500"
 MOUNT_POINT = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT: a junction

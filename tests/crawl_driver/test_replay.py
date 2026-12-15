@@ -22,7 +22,7 @@ from uicrawl.guards import Policy
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 REPLAY_SCREENS = (
     Screen("home", "com.example.launcher/.Home", (El((0, 0, 320, 640)),)),

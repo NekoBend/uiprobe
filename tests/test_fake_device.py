@@ -27,7 +27,7 @@ from uicrawl import Device
 from uiprobe.errors import AdbError, DumpError
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 SERIAL = "emulator-5554"
 SHOP = "com.example.shop"
@@ -1138,6 +1138,6 @@ def test_a_malformed_non_input_command_answers_nothing(fake_adb, android):
 
 
 def test_the_fake_adb_server_listens_with_a_large_backlog() -> None:
-    from tests.fake_adb_server import _Server
+    from tests.adbwire.fake_adb_server import _Server
 
     assert _Server.request_queue_size >= 128

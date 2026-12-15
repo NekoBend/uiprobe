@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests import family
-from tests.fake_adb_server import Fail
+from tests.adbwire.fake_adb_server import Fail
 from tests.fake_device import El, FakeAndroid, Screen
 from uicrawl import Device, Policy, preview
 from uicrawl.guards import REASONS, judge

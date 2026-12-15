@@ -50,12 +50,12 @@ from typing import TYPE_CHECKING
 
 from adbguest.clipjar import DEVICE_JAR
 from adbwire.select import IDENTITY_COMMAND
-from tests.fake_adb_server import Reset
+from tests.adbwire.fake_adb_server import Reset
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping, Sequence
 
-    from tests.fake_adb_server import FakeAdbServer, Matcher, Response, Stream
+    from tests.adbwire.fake_adb_server import FakeAdbServer, Matcher, Response, Stream
 
 KEYBOARD_PACKAGE = "com.google.android.inputmethod.latin"
 PERMISSION_PACKAGE = "com.google.android.permissioncontroller"

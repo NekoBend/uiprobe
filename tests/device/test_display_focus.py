@@ -23,7 +23,7 @@ from uiprobe.device.focus import FocusedWindow, displays_seen
 from uiprobe.errors import LaunchFailedError
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 SERIAL = "emulator-5554"
 APP = "com.example.app"

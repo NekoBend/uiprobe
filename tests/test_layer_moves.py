@@ -1,7 +1,8 @@
 """Pins where the moved pieces live.
 
-For the package rule, the home command, `_CHANGING_COMMANDS` and the send
-methods it checks the values, the defining module by parsing the source, and
+For the package rule, the home command and the send methods it checks the
+values (the fixed floor of the pin, once `_CHANGING_COMMANDS`, is checked in
+tests/adbwire/test_pin_floor.py), the defining module by parsing the source, and
 that `adbwire/state.py` imports none of `apps`, `clipboard`, `gestures` and
 `keys` and the 20 send methods are declared by `_SendState`. For the screen
 layer it checks that `device/screen.py` defines the eight `_ScreenMixin`
@@ -19,7 +20,6 @@ from pathlib import Path
 
 import adbwire
 import adbwire.packagename
-import adbwire.pin
 import stateset.apps
 import stateset.launch
 import uicrawl
@@ -109,24 +109,13 @@ LAUNCH_RE_EXPORTS = (
 
 
 def test_package_rule_is_one_object_under_both_names() -> None:
-    crawl_preview, packagename = uicrawl.crawl_preview, adbwire.packagename
+    crawl_preview = uicrawl.crawl_preview
+    packagename = adbwire.packagename
     assert crawl_preview.check_package is packagename.check_package
     assert crawl_preview.PACKAGE_PATTERN is packagename.PACKAGE_PATTERN
     assert crawl_preview.MAX_PACKAGE_LENGTH is packagename.MAX_PACKAGE_LENGTH
     for name in ("check_package", "PACKAGE_PATTERN", "MAX_PACKAGE_LENGTH"):
         assert name in crawl_preview.__all__
-
-
-def test_changing_commands_keep_their_four_entries() -> None:
-    assert adbwire.pin._FIXED_FLOOR == (
-        "input ",
-        "monkey ",
-        "am ",
-        "nl=$(echo; echo .); nl=${nl%.};"
-        ' sdk=$(getprop ro.build.version.sdk 2>/dev/null; echo ".$?");'
-        ' case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac;'
-        ' case "$sdk" in ',
-    )
 
 
 def test_home_command_is_the_one_in_screen() -> None:

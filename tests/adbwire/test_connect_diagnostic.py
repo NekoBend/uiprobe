@@ -1,4 +1,4 @@
-"""The connect diagnostic (tests/connect_diagnostic.py): what a timed-out
+"""The connect diagnostic (connect_diagnostic.py): what a timed-out
 connect to a fake adb server reports, and that it reports nothing else."""
 
 from __future__ import annotations
@@ -20,9 +20,10 @@ from typing import Any
 import pytest
 
 from adbwire import adb
-from tests import conftest, connect_diagnostic, fake_adb_server
-from tests.fake_adb_server import FakeAdbServer
-from tests.helpers import allow_port
+
+from . import conftest, connect_diagnostic, fake_adb_server
+from .fake_adb_server import FakeAdbServer
+from .helpers import allow_port
 
 # A report line: the fields, then thread names and frames as file base names.
 _FIELD = re.compile(r"(\w+)=(\S+)")
@@ -31,7 +32,7 @@ _THREAD = re.compile(r"\s+thread [^/\\:]+:")
 
 
 def _section(*, failed: bool = True) -> str | None:
-    """The "uiprobe error details" section the report hook adds."""
+    """The "adbwire error details" section the report hook adds."""
     report = SimpleNamespace(failed=failed, sections=[])
     hook = conftest.pytest_runtest_makereport(
         call=SimpleNamespace(excinfo=None),  # ty: ignore[invalid-argument-type]
@@ -42,7 +43,7 @@ def _section(*, failed: bool = True) -> str | None:
     if not report.sections:
         return None
     title, text = report.sections[0]
-    assert title == "uiprobe error details"
+    assert title == "adbwire error details"
     return text
 
 

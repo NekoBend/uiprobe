@@ -14,7 +14,7 @@ from tests.fake_device import (
 if TYPE_CHECKING:
     import pytest
 
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
     from uiprobe.model import Element
     from uiprobe.model import Screen as ScreenModel
 

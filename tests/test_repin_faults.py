@@ -24,8 +24,8 @@ import pytest
 
 from adbwire.adb import AdbClient
 from adbwire.select import IDENTITY_COMMAND
+from tests.adbwire.fake_adb_server import FakeAdbServer
 from tests.crawl_driver.helpers import SCREENS, SERIAL, TRANSPORT, Clock, run
-from tests.fake_adb_server import FakeAdbServer
 from tests.fake_device import FakeAndroid
 from uicrawl import Device
 from uicrawl.crawl import Limits
