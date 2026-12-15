@@ -195,8 +195,8 @@ def _streams_are_closed(
     """Close every stream a test leaves open, also when the test fails.
 
     It uses `fake_adb` so that this happens before that server stops: the server
-    waits for the helper, which waits for the end of its input. On Windows
-    nothing else ends that wait for about two minutes.
+    waits for the helper, which waits for the end of its input. On Windows CI
+    that wait was seen to last about two minutes.
     """
     assert fake_adb.address
     opened: list[socket.socket] = []
