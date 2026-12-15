@@ -17,6 +17,8 @@ too.
 
 from __future__ import annotations
 
+import ast
+import re
 from typing import TYPE_CHECKING
 
 from tests import names_reader
@@ -113,3 +115,96 @@ def test_the_paths_of_the_old_names_table_are_promised() -> None:
     paths = old_names_paths()
     assert len(paths) > 50
     assert sorted(paths - PROMISED) == []
+
+
+ADBWIRE_TESTS = ROOT / "tests" / "adbwire"
+# Any mention of adbguest as a word: an import, a string, a dotted path.
+_MENTION = re.compile(r"\badbguest\b")
+
+
+# The test modules of adbwire that import by a string that is not worked out
+# at all, with the reason. A string cannot be shown not to be adbguest, so the
+# plain-text check below stands for it.
+UNKNOWN_IMPORTS = {
+    # It imports each name of adbwire's own promised list, to check it exists.
+    "tests.adbwire.test_promised_names": "the names of adbwire's own list",
+}
+
+
+def adbwire_tests() -> list[Path]:
+    return sorted(ADBWIRE_TESTS.rglob("*.py"))
+
+
+def imports_adbguest(imports: set[str]) -> list[str]:
+    """What of `imports` (as `names_reader.imports_of` gives it) is adbguest, or
+    may be: a string not worked out whose known start may begin it."""
+    found = []
+    for name in sorted(imports):
+        known = name.split(names_reader.UNKNOWN)[0]
+        if names_reader.UNKNOWN in name:
+            if "adbguest".startswith(known) or known.startswith("adbguest"):
+                found.append(name)
+        elif name.split(".")[0] == "adbguest":
+            found.append(name)
+    return found
+
+
+def adbguest_imports_of(source: str) -> list[str]:
+    file = names_reader.File("<test>", "probe", "", ast.parse(source))
+    return imports_adbguest(names_reader.imports_of([file])["probe", ""])
+
+
+def test_the_check_sees_each_way_to_import_adbguest() -> None:
+    for source in (
+        "import adbguest",
+        "from adbguest import clipjar",
+        "def test():\n    from adbguest import clipjar\n",
+        "import importlib\nimportlib.import_module('adbguest.clipjar')",
+        "__import__('adbguest')",
+        "import importlib\nimportlib.import_module(name)",
+        "import importlib\nimportlib.import_module(f'adb{name}')",
+    ):
+        assert adbguest_imports_of(source), source
+    for source in (
+        "import adbwire",
+        "import importlib\nimportlib.import_module('adbwire.cli')",
+        "import importlib\nimportlib.import_module(f'adbwire.{name}')",
+    ):
+        assert adbguest_imports_of(source) == [], source
+    assert _MENTION.search("monkeypatch.setattr('adbguest.clipjar.x', None)")
+    assert not _MENTION.search("adbwire")
+    uses = read(
+        "def test(monkeypatch):\n    monkeypatch.setattr('adbguest.clipjar.x', 1)\n"
+    )
+    assert uses.names
+
+
+def test_no_test_of_adbwire_uses_adbguest() -> None:
+    # The tests of adbwire are left out of the check above, as adbwire sits
+    # below adbguest. That holds only while none of them uses it.
+    files = adbwire_tests()
+    assert len(files) > 20
+    # Every import: at module level, in a function, and by a string.
+    imports = names_reader.module_imports(files)
+    found = {
+        module: imports_adbguest(names)
+        for (module, _), names in imports.items()
+        if imports_adbguest(names)
+    }
+    assert {m: n for m, n in found.items() if n != [names_reader.UNKNOWN]} == {}
+    assert sorted(found) == sorted(UNKNOWN_IMPORTS)
+    # Monkeypatch's dotted strings and attribute reads of an adbguest module.
+    uses = names_used(files)
+    assert uses.names == {}
+    # The one place left is a path of a module that exists on Windows only
+    # (``_winapi``), which cannot be walked elsewhere: no adbguest path.
+    assert {(file, scope) for file, scope, _ in uses.escapes} <= {
+        ("tests/adbwire/test_network_guard.py", "no_real_launch")
+    }
+    # A second check, independent of the reader: the text itself.
+    mentions = {
+        path.relative_to(ROOT).as_posix()
+        for path in files
+        if _MENTION.search(path.read_text(encoding="utf-8"))
+    }
+    assert mentions == set()
