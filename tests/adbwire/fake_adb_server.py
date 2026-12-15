@@ -1,6 +1,6 @@
 """A scripted adb server for tests.
 
-It speaks the part of the adb server protocol that uiprobe uses, on a loopback
+It speaks the part of the adb server protocol that adbwire uses, on a loopback
 port, and records every request it receives. Behaviour is scripted from
 Python: the device list, the output of shell and exec commands, requests that
 fail, and connections that break in the middle of a response. It also serves
@@ -21,7 +21,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self, cast
 
-from tests.helpers import allow_port
+from .helpers import allow_port
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -42,7 +42,7 @@ FAIL = b"FAIL"
 # The real clock, bound before any test can patch `time`.
 _perf_counter = time.perf_counter
 # The running servers by port, for the connect diagnostic
-# (`tests.connect_diagnostic`).
+# (`connect_diagnostic`).
 _running: dict[int, FakeAdbServer] = {}
 
 

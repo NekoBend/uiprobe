@@ -7,6 +7,7 @@ import re
 import pytest
 
 from stateset import Device
+from tests.adbwire.fake_adb_server import Reset
 from tests.device.launch.helpers import (
     LAUNCHER,
     MARK,
@@ -21,7 +22,6 @@ from tests.device.launch.helpers import (
     sent,
     start_of,
 )
-from tests.fake_adb_server import Reset
 from tests.fake_device import FakeAndroid
 from uiprobe._clishared import EXIT_CODES
 from uiprobe.errors import AdbError, LaunchFailedError

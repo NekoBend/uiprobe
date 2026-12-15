@@ -26,13 +26,13 @@ from stateset import (
     cli,
 )
 from stateset.vibrate import _vibrate_script
-from tests.fake_adb_server import Fail
+from tests.adbwire.fake_adb_server import Fail
 from tests.fake_device import El, FakeAndroid, Screen, assert_no_resend_after_drop
 from uiprobe._clishared import EXIT_CODES
 
 if TYPE_CHECKING:
-    from tests.conftest import LocalShell
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.conftest import LocalShell
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 SERIAL = "emulator-5554"
 SCREENS = (Screen("main", "com.example.shop/.Main", (El((0, 0, 100, 100), text="A"),)),)

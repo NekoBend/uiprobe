@@ -22,7 +22,7 @@ import uiprobe.errors
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 PACKAGES = ("uiprobe", "adbwire", "adbguest", "stateset", "uidrive", "uicrawl")
 

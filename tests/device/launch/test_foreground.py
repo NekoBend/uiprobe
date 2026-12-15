@@ -7,13 +7,13 @@ import re
 import pytest
 
 from stateset import apps as device_apps
+from tests.adbwire.fake_adb_server import Stall
 from tests.device.launch.helpers import (
     RESOLVE,
     SHOP,
     START,
     sent,
 )
-from tests.fake_adb_server import Stall
 from uiprobe._clishared import EXIT_CODES
 from uiprobe.errors import LaunchFailedError
 

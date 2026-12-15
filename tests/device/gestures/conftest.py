@@ -18,7 +18,7 @@ from tests.fake_device import (
 from uidrive import Device
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
     from uiprobe.model import Screen as ScreenModel
 
 

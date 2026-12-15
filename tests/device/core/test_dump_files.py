@@ -8,12 +8,12 @@ from datetime import datetime
 import pytest
 
 import uiprobe
+from tests.adbwire.fake_adb_server import Fail
 from tests.device.core.helpers import (
     SERIAL,
     requests_of,
     script_dump,
 )
-from tests.fake_adb_server import Fail
 from uiprobe import Device
 from uiprobe.errors import (
     DumpError,

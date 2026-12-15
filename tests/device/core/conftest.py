@@ -11,7 +11,7 @@ from tests.device.core.helpers import (
 )
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 # --- Device and devices() ---
 

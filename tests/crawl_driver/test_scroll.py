@@ -38,7 +38,7 @@ from uiprobe.errors import DeviceNotFoundError
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 OVERLAY = "com.example.chat"
 # The line on the fake list (window 0,100,320,600): see `scroll_screens`.

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from tests.fake_device import El, Screen
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 SERIAL = "emulator-5554"
 

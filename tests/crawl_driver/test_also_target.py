@@ -42,7 +42,7 @@ from uicrawl.guards import PERMISSION_PACKAGES, Policy
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 HELPER = "com.example.helper"
 LISTED = Policy(also_target=(HELPER,))

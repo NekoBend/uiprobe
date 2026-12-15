@@ -39,8 +39,9 @@ from adbwire.errors import (
     DeviceOfflineError,
     DeviceUnauthorizedError,
 )
-from tests.fake_adb_server import Fail, FakeAdbServer, Stall, Trickle
-from tests.helpers import allow_port, recording_adb, unused_port
+
+from .fake_adb_server import Fail, FakeAdbServer, Stall, Trickle
+from .helpers import allow_port, recording_adb, unused_port
 
 
 def client_for(server: FakeAdbServer) -> AdbClient:

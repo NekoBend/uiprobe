@@ -1,4 +1,4 @@
-"""The failure report names a uiprobe error's details (tests/conftest.py)."""
+"""The failure report names an adbwire error's details (conftest.py)."""
 
 from __future__ import annotations
 
@@ -6,18 +6,23 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests import conftest
-from uiprobe.errors import AdbServerUnavailableError
+from adbwire.errors import AdbServerUnavailableError
+
+from . import conftest
 
 
-def _report(error: BaseException | None, *, failed: bool) -> SimpleNamespace:
+def _report(
+    error: BaseException | None, *, failed: bool, sections: list | None = None
+) -> SimpleNamespace:
     excinfo = None
     if error is not None:
         try:
             raise error
         except BaseException:  # noqa: BLE001 - captured for the hook
             excinfo = pytest.ExceptionInfo.from_current()
-    report = SimpleNamespace(failed=failed, sections=[])
+    report = SimpleNamespace(
+        failed=failed, sections=[] if sections is None else sections
+    )
     hook = conftest.pytest_runtest_makereport(
         call=SimpleNamespace(excinfo=excinfo),  # ty: ignore[invalid-argument-type]
     )
@@ -28,7 +33,7 @@ def _report(error: BaseException | None, *, failed: bool) -> SimpleNamespace:
     return report
 
 
-def test_a_failed_test_shows_the_details_of_a_uiprobe_error() -> None:
+def test_a_failed_test_shows_the_details_of_an_adbwire_error() -> None:
     error = AdbServerUnavailableError(
         "adb server is unavailable",
         details={"reason": "cannot connect: [Errno 111] refused"},
@@ -36,11 +41,11 @@ def test_a_failed_test_shows_the_details_of_a_uiprobe_error() -> None:
     report = _report(error, failed=True)
     assert len(report.sections) == 1
     title, text = report.sections[0]
-    assert title == "uiprobe error details"
+    assert title == "adbwire error details"
     assert "Errno 111" in text
 
 
-def test_a_uiprobe_error_behind_another_error_is_named_too() -> None:
+def test_an_adbwire_error_behind_another_error_is_named_too() -> None:
     try:
         try:
             raise AdbServerUnavailableError("down", details={"reason": "timed out"})
@@ -85,3 +90,16 @@ def test_a_passing_test_or_another_error_adds_nothing() -> None:
     assert _report(ValueError("x"), failed=True).sections == []
     error = AdbServerUnavailableError("down")  # no details
     assert _report(error, failed=True).sections == []
+
+
+def test_the_section_is_added_once_when_the_hook_runs_twice() -> None:
+    # A suite that re-exports the hook makes pytest call it through two
+    # conftest files for the tests next to this one.
+    error = AdbServerUnavailableError("down", details={"reason": "refused"})
+    first = _report(error, failed=True)
+    assert len(first.sections) == 1
+    second = _report(error, failed=True, sections=list(first.sections))
+    assert second.sections == first.sections
+    other = [("captured stdout", "x")]
+    third = _report(error, failed=True, sections=list(other))
+    assert third.sections == [*other, *first.sections]

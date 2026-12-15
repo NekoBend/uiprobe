@@ -1,4 +1,4 @@
-"""Tests for the file-change guard in conftest.py (uiprobe only creates files).
+"""Tests for the file-change guard in conftest.py (the code only creates files).
 
 The rules are described in the docstring of conftest.py. Each rule has a test
 here that fails when the rule is taken out.
@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-import tests.conftest
-from tests.conftest import FileModificationBlockedError
+from . import conftest
+from .conftest import FileModificationBlockedError
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -128,7 +128,8 @@ def test_changes_inside_tmp_path_are_allowed(tmp_path, blocked_attempts):
     assert list(tmp_path.iterdir()) == []
 
 
-PROJECT = Path(__file__).resolve().parent.parent
+# The repository the guard judges against; the test below pins what it is.
+PROJECT = conftest._PROJECT_ROOT
 needs_proc = pytest.mark.skipif(
     not Path("/proc/self/fd").is_dir(), reason="needs /proc/self/fd"
 )
@@ -176,11 +177,29 @@ def closed_descriptor() -> int:
 # (f) housekeeping directories only inside the repository
 
 
+def test_the_repository_is_the_folder_of_pyproject_and_the_source():
+    assert (PROJECT / "pyproject.toml").is_file()
+    assert (PROJECT / "src" / "adbwire" / "adb.py").is_file()
+    assert Path(__file__).resolve().is_relative_to(PROJECT)
+    assert Path(__file__).resolve().parent != PROJECT
+
+
+def test_the_repository_is_the_nearest_folder_with_a_pyproject(tmp_path):
+    outer = tmp_path / "outer"
+    inner = outer / "inner"
+    (inner / "tests" / "sub").mkdir(parents=True)
+    (outer / "pyproject.toml").write_text("")
+    start = inner / "tests" / "sub" / "conftest.py"
+    assert conftest._project_root(start) == outer
+    (inner / "pyproject.toml").write_text("")
+    assert conftest._project_root(start) == inner
+
+
 def test_pycache_is_allowed_inside_the_repository():
     # The files do not exist: reaching the OS error means the guard let it by.
     for place in (
         PROJECT / "tests" / "__pycache__" / "no-such-file",
-        PROJECT / "src" / "uiprobe" / "__pycache__" / "no-such-file",
+        PROJECT / "src" / "adbwire" / "__pycache__" / "no-such-file",
         PROJECT / ".pytest_cache" / "no-such-file",
         PROJECT / ".pytest_cache" / "v" / "cache" / "no-such-file",
     ):
@@ -199,7 +218,7 @@ def test_pycache_and_pytest_cache_are_blocked_outside_the_repository(outside):
 def test_only_exact_housekeeping_names_inside_the_repository_are_allowed():
     for place in (
         PROJECT / "README.md",
-        PROJECT / "src" / "uiprobe" / "adb.py",
+        PROJECT / "src" / "adbwire" / "no-such-module.py",
         PROJECT / "not__pycache__" / "file",
         PROJECT / "__pycache__x" / "file",
         PROJECT / ".pytest_cache2" / "file",
@@ -265,7 +284,7 @@ def test_the_name_pattern_is_what_tempfile_makes(blocked_attempts):
         os.close(fd)
         try:
             assert Path(name).resolve().parent == temporary_directory()
-            assert tests.conftest._TEMP_FILE_NAME.fullmatch(Path(name).name)
+            assert conftest._TEMP_FILE_NAME.fullmatch(Path(name).name)
         finally:
             os.remove(name)  # noqa: PTH107
     assert not blocked_attempts
@@ -359,7 +378,7 @@ def test_a_dir_fd_that_cannot_be_resolved_is_refused(
     # Were the name judged against the current directory it would be allowed.
     monkeypatch.chdir(tmp_path)
     # The platform cannot say where a descriptor points (no /proc/self/fd).
-    monkeypatch.setattr(tests.conftest, "_path_of_descriptor", lambda _fd: None)
+    monkeypatch.setattr(conftest, "_path_of_descriptor", lambda _fd: None)
     with pytest.raises(FileModificationBlockedError):
         os.remove("file", dir_fd=inside)
     with pytest.raises(FileModificationBlockedError):
@@ -438,7 +457,7 @@ def test_truncating_a_descriptor_that_cannot_be_resolved_is_refused(
     path.write_text("abc", encoding="utf-8")
     fd = os.open(path, os.O_RDWR)
     try:
-        monkeypatch.setattr(tests.conftest, "_path_of_descriptor", lambda _fd: None)
+        monkeypatch.setattr(conftest, "_path_of_descriptor", lambda _fd: None)
         with pytest.raises(FileModificationBlockedError):
             os.truncate(fd, 0)
     finally:
@@ -531,12 +550,12 @@ def test_importing_a_module_outside_the_repository_writes_no_bytecode(
         sys.modules.pop("fresh_guard_module", None)
         # The guard (rightly) refuses to delete outside tmp_path: disarm it
         # for the clean-up of this test's own folder.
-        root = tests.conftest._STATE.tmp_root
-        tests.conftest._STATE.tmp_root = None
+        root = conftest._STATE.tmp_root
+        conftest._STATE.tmp_root = None
         try:
             shutil.rmtree(folder)
         finally:
-            tests.conftest._STATE.tmp_root = root
+            conftest._STATE.tmp_root = root
 
 
 # the resolver of descriptors: /proc/self/fd on Linux, fcntl.F_GETPATH on macOS
@@ -545,7 +564,7 @@ def test_importing_a_module_outside_the_repository_writes_no_bytecode(
 def _can_resolve_descriptors() -> bool:
     if Path("/proc/self/fd").is_dir():
         return True
-    fcntl = tests.conftest._load_fcntl()
+    fcntl = conftest._load_fcntl()
     return fcntl is not None and hasattr(fcntl, "F_GETPATH")
 
 
@@ -557,11 +576,11 @@ def test_a_descriptor_resolves_to_its_path(tmp_path, directory_descriptors):
     path.write_text("x", encoding="utf-8")
     fd = os.open(path, os.O_RDONLY)
     directory_descriptors.append(fd)
-    assert tests.conftest._path_of_descriptor(fd) == path.resolve()
+    assert conftest._path_of_descriptor(fd) == path.resolve()
     if sys.platform != "win32":
         folder = open_directory(tmp_path, directory_descriptors)
-        assert tests.conftest._path_of_descriptor(folder) == tmp_path.resolve()
-    assert tests.conftest._path_of_descriptor(closed_descriptor()) is None
+        assert conftest._path_of_descriptor(folder) == tmp_path.resolve()
+    assert conftest._path_of_descriptor(closed_descriptor()) is None
 
 
 class _FakeFcntl:
@@ -583,16 +602,16 @@ class _FakeFcntl:
 
 def test_getpath_answers_are_taken_as_paths(tmp_path):
     fake = _FakeFcntl(os.fsencode(tmp_path))
-    assert tests.conftest._path_by_getpath(7, fake) == tmp_path
+    assert conftest._path_by_getpath(7, fake) == tmp_path
     assert fake.requests == [(7, _FakeFcntl.F_GETPATH)]
 
 
 def test_getpath_failures_give_no_path():
-    assert tests.conftest._path_by_getpath(7, _FakeFcntl(OSError("bad fd"))) is None
-    assert tests.conftest._path_by_getpath(7, _FakeFcntl(b"relative/path")) is None
-    assert tests.conftest._path_by_getpath(7, _FakeFcntl(b"")) is None
-    assert tests.conftest._path_by_getpath(7, object()) is None  # no F_GETPATH
-    assert tests.conftest._path_by_getpath(7, None) is None  # no fcntl (Windows)
+    assert conftest._path_by_getpath(7, _FakeFcntl(OSError("bad fd"))) is None
+    assert conftest._path_by_getpath(7, _FakeFcntl(b"relative/path")) is None
+    assert conftest._path_by_getpath(7, _FakeFcntl(b"")) is None
+    assert conftest._path_by_getpath(7, object()) is None  # no F_GETPATH
+    assert conftest._path_by_getpath(7, None) is None  # no fcntl (Windows)
 
 
 @pytest.mark.skipif(
@@ -600,18 +619,18 @@ def test_getpath_failures_give_no_path():
 )
 def test_a_descriptor_falls_back_to_getpath_without_proc(monkeypatch, tmp_path):
     fake = _FakeFcntl(os.fsencode(tmp_path))
-    monkeypatch.setattr(tests.conftest, "_load_fcntl", lambda: fake)
-    assert tests.conftest._path_of_descriptor(3) == tmp_path
+    monkeypatch.setattr(conftest, "_load_fcntl", lambda: fake)
+    assert conftest._path_of_descriptor(3) == tmp_path
 
 
 def test_the_fallback_to_getpath_is_used_when_proc_cannot_answer(monkeypatch, tmp_path):
     # Runs everywhere: a descriptor /proc cannot answer for (closed) goes to fcntl.
     fake = _FakeFcntl(os.fsencode(tmp_path))
-    monkeypatch.setattr(tests.conftest, "_load_fcntl", lambda: fake)
+    monkeypatch.setattr(conftest, "_load_fcntl", lambda: fake)
     fd = closed_descriptor()
     if Path(f"/proc/self/fd/{fd}").exists():
         pytest.skip("descriptor unexpectedly open")
-    assert tests.conftest._path_of_descriptor(fd) == tmp_path
+    assert conftest._path_of_descriptor(fd) == tmp_path
     assert fake.requests == [(fd, _FakeFcntl.F_GETPATH)]
 
 
@@ -620,14 +639,14 @@ def test_rmtree_inside_tmp_path_works_through_a_getpath_resolver(
     tmp_path, monkeypatch, blocked_attempts
 ):
     # macOS has no /proc: rmtree (dir_fd based there) must still be let through.
-    real = tests.conftest._path_of_descriptor
+    real = conftest._path_of_descriptor
 
     def by_getpath(fd: int) -> Path | None:
         path = real(fd)
         fake = _FakeFcntl(b"" if path is None else os.fsencode(path))
-        return tests.conftest._path_by_getpath(fd, fake)
+        return conftest._path_by_getpath(fd, fake)
 
-    monkeypatch.setattr(tests.conftest, "_path_of_descriptor", by_getpath)
+    monkeypatch.setattr(conftest, "_path_of_descriptor", by_getpath)
     folder = tmp_path / "folder"
     (folder / "deep").mkdir(parents=True)
     (folder / "deep" / "file").write_text("x", encoding="utf-8")
@@ -769,7 +788,7 @@ def test_a_descriptor_given_to_open_is_not_a_path(tmp_path, blocked_attempts):
 
 def test_a_write_open_is_judged_where_the_event_says():
     # Calls the check directly, with the arguments of the audit event.
-    check = tests.conftest._check_open_event
+    check = conftest._check_open_event
     root = Path(tempfile.gettempdir())
     victim = str(VICTIM)
     with pytest.raises(FileModificationBlockedError):

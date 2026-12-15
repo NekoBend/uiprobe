@@ -16,7 +16,7 @@ from uiprobe.errors import ElementNotFoundError
 from uiprobe.model import Bounds
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 SERIAL = "emulator-5554"
 SHOP = "com.example.shop"

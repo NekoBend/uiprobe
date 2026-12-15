@@ -22,7 +22,7 @@ from uidrive.gestures import DisplaySizeUnknownError
 from uiprobe.device.parse import _parse_display_size
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 
 def test_cli_swipe_from_to(capsys, fake_adb, android):

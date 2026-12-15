@@ -1,4 +1,4 @@
-"""Tests of the fake adb server itself (raw protocol, no uiprobe code)."""
+"""Tests of the fake adb server itself (raw protocol, no adbwire code)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from tests.fake_adb_server import (
+from .fake_adb_server import (
     Fail,
     FakeAdbServer,
     Reset,

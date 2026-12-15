@@ -19,7 +19,7 @@ from uicrawl.settings import (
 if TYPE_CHECKING:
     import pytest
 
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 
 SERIAL = "emulator-5554"

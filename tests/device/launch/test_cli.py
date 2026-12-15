@@ -9,6 +9,7 @@ import sys
 import pytest
 
 from stateset import Device, cli
+from tests.adbwire.fake_adb_server import FakeAdbServer
 from tests.device.launch.helpers import (
     MARK,
     MISSING,
@@ -22,7 +23,6 @@ from tests.device.launch.helpers import (
     no_monkey,
     sent,
 )
-from tests.fake_adb_server import FakeAdbServer
 from tests.fake_device import FakeAndroid
 from uiprobe.errors import AdbError
 
@@ -268,7 +268,7 @@ def test_a_launch_never_goes_on_through_a_server_started_again(
     # ends instead, and neither the stop nor the start reaches the second.
     from adbwire import adb as adb_module
     from adbwire.adb import AdbClient, ServerAddress
-    from tests.helpers import recording_adb, unused_port
+    from tests.adbwire.helpers import recording_adb, unused_port
     from uiprobe.errors import AdbServerUnavailableError
 
     assert clock.now == 1000.0
@@ -364,7 +364,7 @@ def test_a_launch_never_reaches_a_server_started_for_it(tmp_path, monkeypatch, c
     # the start reaches server 2.
     from adbwire import adb as adb_module
     from adbwire.adb import AdbClient, ServerAddress
-    from tests.helpers import recording_adb, unused_port
+    from tests.adbwire.helpers import recording_adb, unused_port
     from uiprobe.errors import AdbServerUnavailableError
 
     assert clock.now == 1000.0

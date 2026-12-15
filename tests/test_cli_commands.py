@@ -9,11 +9,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.fake_adb_server import Fail
+from tests.adbwire.fake_adb_server import Fail
 from uiprobe import cli
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 DATA = Path(__file__).parent / "data"
 SERIAL = "emulator-5554"

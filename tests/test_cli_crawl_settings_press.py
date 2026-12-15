@@ -31,7 +31,7 @@ from uicrawl.settings import (
 )
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 DATA = Path(__file__).parent / "data"
 # No pause after a press, so that a pressing run in a test ends quickly.

@@ -17,14 +17,14 @@ from typing import TYPE_CHECKING
 import pytest
 
 from adbwire import adb
-from tests.helpers import unused_port
+from tests.adbwire.helpers import unused_port
 from uiprobe import cli
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
 
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 SERIAL = "emulator-5554"
 
@@ -173,7 +173,7 @@ def test_every_program_connects_where_the_variable_says(
 
 def test_the_tests_clear_every_variable_that_names_adb() -> None:
     # An inherited ADBWIRE_ADB would change what the tests above see.
-    from tests.conftest import ENVIRONMENT_VARIABLES
+    from tests.adbwire.conftest import ENVIRONMENT_VARIABLES
 
     assert {"UIPROBE_ADB", "ADBWIRE_ADB"} <= set(ENVIRONMENT_VARIABLES)
     assert "ADBWIRE_ADB" not in os.environ

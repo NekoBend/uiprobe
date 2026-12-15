@@ -9,6 +9,7 @@ import pytest
 
 from adbwire.pin import MAX_RECONNECTS, REPIN_POLL
 from adbwire.select import IDENTITY_COMMAND, PIN_NOT_PROVEN
+from tests.adbwire.fake_adb_server import Reset
 from tests.crawl_driver.helpers import (
     SHOP,
     TRANSPORT,
@@ -16,7 +17,6 @@ from tests.crawl_driver.helpers import (
     lines,
     run,
 )
-from tests.fake_adb_server import Reset
 from uicrawl import Device, crawl_driver
 from uicrawl.crawl import Limits
 from uicrawl.crawl_driver import driver as driver_module
@@ -28,7 +28,7 @@ from uiprobe.errors import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.fake_adb_server import FakeAdbServer, Reply
+    from tests.adbwire.fake_adb_server import FakeAdbServer, Reply
     from tests.fake_device import FakeAndroid
 
 from tests.repin.helpers import (

@@ -7,11 +7,11 @@ import time
 
 import pytest
 
+from tests.adbwire.fake_adb_server import Fail
 from tests.device.core.helpers import (
     SERIAL,
     script_dump,
 )
-from tests.fake_adb_server import Fail
 from uiprobe import Device
 
 

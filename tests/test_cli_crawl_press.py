@@ -19,7 +19,7 @@ from uicrawl.crawl_driver import CrawlResult
 from uicrawl.settings import SETTINGS_FILE, _shown, render_default_settings
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 
 @pytest.fixture(autouse=True)

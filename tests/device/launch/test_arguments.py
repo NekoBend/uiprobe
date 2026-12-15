@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from tests.adbwire.fake_adb_server import Reset
 from tests.device.launch.helpers import (
     RESOLVE,
     SHOP,
@@ -15,7 +16,6 @@ from tests.device.launch.helpers import (
     sent,
     start_of,
 )
-from tests.fake_adb_server import Reset
 from uiprobe.errors import AdbError, LaunchFailedError
 
 # --- argument values ---

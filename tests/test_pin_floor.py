@@ -52,7 +52,7 @@ from uidrive.input import _InputMixin
 from uiprobe.device import Device as _ReadDevice
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 SRC = Path(uiprobe.__file__).parent.parent
 

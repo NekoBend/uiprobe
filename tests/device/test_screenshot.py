@@ -21,16 +21,16 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from tests.adbwire.helpers import unused_address
 from tests.device.test_displays import make as make_display_text
 from tests.fake_device import BLACK_PNG, PNG, El, FakeAndroid, Screen
-from tests.helpers import unused_address
 from uiprobe import Device, cli, pngfile
 from uiprobe._clishared import EXIT_CODES
 from uiprobe.errors import ScreenshotFailedError
 from uiprobe.pngfile import PngFileError, check_png, save_png
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 SERIAL = "emulator-5554"
 SHOP = "com.example.shop"

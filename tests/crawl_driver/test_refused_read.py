@@ -32,7 +32,7 @@ from uicrawl.runlog import RunWriter
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 # Labels only the gate's read shows: the screen keeps its layout, so its id.
 NEW_BROWSE = "Browse refusedmarkerone"

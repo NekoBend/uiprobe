@@ -6,9 +6,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import offline_check
-from tests.conftest import pytest_sessionstart
-from tests.offline_check import (
+from . import offline_check
+from .conftest import pytest_sessionstart
+from .offline_check import (
     VARIABLE,
     non_loopback_ipv4,
     non_loopback_ipv6,

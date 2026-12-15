@@ -17,7 +17,7 @@ from uicrawl.settings import SETTINGS_FILE, render_default_settings
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 FAST = ("--settle", "0", "--quiet")
 ON = "scroll_lists = true\n"

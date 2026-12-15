@@ -44,7 +44,7 @@ from uiprobe.model import MIN_VISIBLE_PX
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 CURRENT = settings.DEFAULTS_VERSION
 NEXT = CURRENT + 1  # a defaults version that does not exist yet

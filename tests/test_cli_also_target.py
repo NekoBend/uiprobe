@@ -18,7 +18,7 @@ from uicrawl.settings import SETTINGS_FILE, load_settings, render_default_settin
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 FAST = ("--settle", "0")
 

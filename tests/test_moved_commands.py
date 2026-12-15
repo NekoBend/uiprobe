@@ -20,7 +20,7 @@ import uiprobe
 from uiprobe import cli
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 MOVED = {
     "tap": "uidrive",

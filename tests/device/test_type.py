@@ -17,7 +17,7 @@ import pytest
 
 from adbwire.errors import InputFailedError
 from tests import family
-from tests.fake_adb_server import Fail
+from tests.adbwire.fake_adb_server import Fail
 from tests.fake_device import INPUT_MARKER_SUFFIX, El, FakeAndroid, Screen
 from uidrive import Device, cli
 from uidrive.text import TYPE_PIECE_SIZE, TextNotTypedError
@@ -25,7 +25,7 @@ from uiprobe._clishared import _error_object
 from uiprobe.errors import AdbError, UiprobeError
 
 if TYPE_CHECKING:
-    from tests.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 SERIAL = "emulator-5554"
 SCREENS = (Screen("main", "com.example.shop/.Main", (El((0, 0, 320, 640)),)),)

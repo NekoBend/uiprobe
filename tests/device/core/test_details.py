@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+from tests.adbwire.fake_adb_server import Fail
 from tests.device.core.helpers import (
     SERIAL,
 )
-from tests.fake_adb_server import Fail
 from uiprobe.device import device_details
 
 # --- device_details ---
