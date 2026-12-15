@@ -29,8 +29,9 @@ UIPROBE_TEST_REQUIRE_OFFLINE=1 unshare -rn uv run --offline pytest
 
 The network rules are in [network.md](network.md).
 
-Four of the packages keep their tests in a folder of their own under `tests/`:
+Five of the packages keep their tests in a folder of their own under `tests/`:
 
+- `tests/adbwire/` holds the tests of `adbwire` alone, which move with it to its own repository later. None of them imports `adbguest`.
 - `tests/adbguest/` holds the tests of `adbguest` alone, which move with it to its own repository later.
 - `tests/uidrive/` holds the tests of `uidrive` alone, which move with it to its own repository later.
 - `tests/stateset/` holds the tests of `stateset` alone, which move with it to its own repository later.
