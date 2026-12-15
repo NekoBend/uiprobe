@@ -9,8 +9,8 @@ import pytest
 
 from tests import family
 from tests.fake_device import El, FakeAndroid, Screen
-from tests.guards.helpers import el, reasons, run
 from tests.test_model import make_element, make_screen
+from tests.uicrawl.guards.helpers import el, reasons, run
 from uicrawl.guards import normalize
 from uiprobe.errors import ElementNotFoundError
 from uiprobe.model import Bounds
