@@ -633,14 +633,20 @@ class _PinMixin(_DeviceState):
             AdbError: The identity could not be read, or has no build
                 fingerprint, so the device could not be told apart later;
                 nothing is pinned.
-            DeviceNotFoundError: Another request was made through this device
-                while the proof ran. It was refused and it failed the pin
-                (``device_changed``), so every later request is refused too.
+            DeviceNotFoundError: Another request was made through this device,
+                or this method was called again, while the proof ran. It was
+                refused and it failed the pin (``device_changed``), so every
+                later request is refused too.
         """
         if self._broken is not None:
             raise self._broken_error()
         if self._transport_id is not None:
             return self._transport_id
+        if self._repinning:
+            # The first proof is under way. A second one that ended first
+            # would let requests out before it is done.
+            raise self._fail(self._changed("was asked for during a proof"))
+        self._repinning = True  # every other request is refused from here on
         # The candidate stays local until it is proven; any way out but
         # success is kept as a failed pin (an interrupt included), so no
         # request of this Device goes out afterwards, not even by serial.
@@ -648,9 +654,8 @@ class _PinMixin(_DeviceState):
         try:
             # From here on a server that cannot be reached is a failure, not a
             # reason to start a new one (it would number its transports
-            # anew), and no other request goes out while the first proof runs.
+            # anew).
             self._client.stop_starting_server()
-            self._repinning = True
             transport, found = self._first_proof()
             if self._broken is None:
                 self._pinned_identity = found
@@ -665,13 +670,13 @@ class _PinMixin(_DeviceState):
             # A request made meanwhile failed the pin first: that failure is
             # the one that is kept (raised below).
         finally:
-            self._repinning = False
             if not succeeded and self._broken is None:
-                self._broken = (
-                    f"pinning {self.serial} did not finish",
-                    {"serial": self.serial, "reason": "device_changed"},
-                )
-                self._epoch += 1
+                msg = f"pinning {self.serial} did not finish"
+                details = {"serial": self.serial, "reason": "device_changed"}
+                self._fail(DeviceNotFoundError(msg, details=details))
+            # Only now: until the failure is kept, a request would go out by
+            # serial.
+            self._repinning = False
         if self._broken is not None:
             # A request made meanwhile (from another thread, say) failed the
             # pin, whether or not the proof went through: say so now, not at

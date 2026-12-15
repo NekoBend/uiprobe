@@ -286,7 +286,7 @@ def test_a_server_that_is_gone_before_the_first_proof_is_not_started(phone, star
 
 @pytest.mark.parametrize("proof", ["succeeds", "fails"])
 @pytest.mark.parametrize("during", ["devices", "shell"])
-@pytest.mark.parametrize("request_of", [read, send])
+@pytest.mark.parametrize("request_of", [read, send, BarePin.pin_transport])
 def test_a_request_during_the_first_proof_is_refused(phone, during, request_of, proof):
     # Made from inside the pin's own listing or identity read, as another user
     # of the same device could.
@@ -324,6 +324,38 @@ def test_a_request_during_the_first_proof_is_refused(phone, during, request_of, 
     assert epochs == [0, 1]
     assert device.pin_epoch == 1
     assert (device.transport_id, device.pinned_identity) == (None, None)
+
+
+def test_a_request_while_an_interrupted_proof_ends_is_refused(phone):
+    class Asking(BarePin):
+        """Asks once when its serial is read while `armed`, as the code that
+        notes an unfinished proof does."""
+
+        armed = False
+
+        @property
+        def serial(self) -> str:
+            if self.armed:
+                self.armed = False
+                asked.append(refused(lambda: send(self), DEVICE_CHANGED))
+            return super().serial
+
+    asked = []
+    device = Asking(adb_server=phone.server.address)
+
+    def interrupt() -> None:
+        device.armed = True
+        raise KeyboardInterrupt
+
+    before_call(device, "shell", interrupt)
+    phone.mark()
+    with pytest.raises(KeyboardInterrupt):
+        device.pin_transport()
+    later = refused(lambda: send(device), DEVICE_CHANGED)
+    assert phone.asked == [LISTING]
+    # The first failure is the one that is kept, and it is counted once.
+    assert [str(error) for error in asked] == [str(later)]
+    assert device.pin_epoch == 1
 
 
 def test_a_device_made_with_pin_says_that_its_first_proof_failed(phone):
