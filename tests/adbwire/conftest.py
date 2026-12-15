@@ -160,6 +160,7 @@ def _project_root(conftest: Path) -> Path:
     folder between it and `conftest` may hold a ``pyproject.toml``. Anything
     else raises when this module is imported: the file guard never judges
     against a guessed folder, and nothing above the root is looked at.
+    Symlinked test or source folders are not a supported layout.
     """
     path = conftest.resolve()
     folder = path.parent
