@@ -191,8 +191,9 @@ def test_a_directory_is_refused(tmp_path):
     assert str(refusal(tmp_path)) == f"{tmp_path}: not a regular file"
 
 
-@POSIX_ONLY
 def test_a_fifo_is_refused_without_blocking(tmp_path):
+    if sys.platform == "win32":
+        pytest.skip("needs named pipes")
     fifo = tmp_path / "pipe.toml"
     os.mkfifo(fifo)
     outcome: list[SettingsError] = []
