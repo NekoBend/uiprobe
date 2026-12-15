@@ -24,6 +24,11 @@ _PLAIN_PATH_RE = re.compile(r"[A-Za-z0-9_./][A-Za-z0-9_./-]*")
 _PLAIN_WINDOWS_PATH_RE = re.compile(r"[A-Za-z0-9_./\\:][A-Za-z0-9_./\\:-]*")
 
 
+# A drive with nothing after it: ``C:`` is the current folder on that drive, not
+# its root ``C:\``.
+_BARE_DRIVE_RE = re.compile(r"[A-Za-z]:")
+
+
 _ON_WINDOWS = sys.platform == "win32"
 
 
@@ -49,7 +54,8 @@ def _check_config_path(path: str | None) -> None:
     A folder-like name such as ``rules.toml/`` or ``rules.toml/.`` would
     otherwise lose its ending when turned into a path and name the file
     ``rules.toml``. The message names the file itself, never an init command
-    for the folder form.
+    for the folder form. A root (``/``, or ``C:\\`` on Windows) has no file to
+    name.
     """
     if path is None:
         return
@@ -60,7 +66,7 @@ def _check_config_path(path: str | None) -> None:
         f"--config {_shown(path)}: a settings file path cannot end with a path"
         ' separator or "/." (that is the folder form of a path)'
     )
-    if file:
+    if file and not (_ON_WINDOWS and _BARE_DRIVE_RE.fullmatch(file)):
         hint = _hint_path(file)
         if hint == "PATH":
             hint = "PATH, the same path without that ending"
