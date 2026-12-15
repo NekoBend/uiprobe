@@ -1,5 +1,8 @@
 """``--no-start-server`` and the conditions of ``adb start-server``, end to end.
 
+These go through uiprobe's command line and `Device`; the same conditions are
+checked with adbwire alone in tests/adbwire/test_start_server.py.
+
 The default server address is replaced by an unused loopback port that keeps
 ``is_default=True``, so nothing here touches port 5037, and the adb executable
 is a script that records its arguments.
@@ -202,13 +205,3 @@ def test_an_empty_android_adb_server_address_counts_as_unset(
         "ADB_MDNS=0",
         "ADDRESS=||",
     ]
-
-
-def test_android_adb_server_address_with_a_port_is_refused(recorder, monkeypatch):
-    # The variable holds a host only; a value with a port was ignored as an
-    # address before, and is refused now, before anything is contacted.
-    _, log, _ = recorder
-    monkeypatch.setenv("ANDROID_ADB_SERVER_ADDRESS", "192.0.2.1:1")
-    with pytest.raises(ValueError, match="ANDROID_ADB_SERVER_ADDRESS must be"):
-        adb.resolve_server_address(None)
-    assert not log.exists()
