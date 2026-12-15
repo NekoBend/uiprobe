@@ -1501,17 +1501,29 @@ def test_the_removal_is_checked_on_its_connection_right_before_it_is_sent(
         fake_adb, SERIAL, form(query()), start="main", clipboard=True, transport_id=7
     )
     device = Device(adb_server=fake_adb.address)
-    seen = []
+    checked = []
     real = Device._dispatch_guard
 
     def guard(self, epoch, dispatch):
-        seen.append(epoch)
-        return real(self, epoch, dispatch)
+        check = real(self, epoch, dispatch)
+
+        def run() -> None:
+            checked.append(len(fake_adb.requests))
+            check()
+
+        return run
 
     monkeypatch.setattr(Device, "_dispatch_guard", guard)
     device.paste_text(JAPANESE, package=SHOP)
-    # the push, the helper, the key, and the clean-up command
-    assert len(seen) == 4
+    requests = fake_adb.requests
+    # Each check runs when the device is selected, right before the request.
+    assert [requests[at - 1] for at in checked] == ["host:transport-id:7"] * 4
+    assert [requests[at] for at in checked] == [
+        "sync:",
+        f"exec:{HELPER}",
+        "shell:input keyevent KEYCODE_PASTE; echo uiprobe-exit:$?",
+        f"shell:{CLEANUP}",
+    ]
 
 
 # interrupts
@@ -3255,11 +3267,14 @@ def test_an_adb_failure_elsewhere_is_still_an_adb_error(fake_adb, capsys, monkey
 
 
 def test_a_strict_device_without_the_clipboard_refuses_the_route(fake_adb, capsys):
-    android = FakeAndroid(fake_adb, SERIAL, form(query()), start="main")
-    code, _, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
-    assert code != 0
+    android = FakeAndroid(fake_adb, SERIAL, form(query()), start="main", transport_id=7)
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 10
+    assert error_of(out)["details"]["step"] == "push"
+    assert fake_adb.unexpected == [f"sync: (for {SERIAL})", f"shell:{CLEANUP}"]
     assert android.helper_starts == 0
-    fake_adb.unexpected.clear()  # the strict fake noted the refused request
+    assert android.inputs == []
+    fake_adb.unexpected.clear()  # these two refusals are the point of the test
 
 
 def test_every_error_of_the_route_is_a_uiprobe_error_without_the_text(
