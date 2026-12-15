@@ -1,0 +1,329 @@
+"""Every name of `uiprobe._clishared` that stateset, uidrive and uicrawl use
+is on its promised list.
+
+`uiprobe._clishared` holds the command-line parts that every program of the
+family shares. It stays in uiprobe; stateset, uidrive and uicrawl import it.
+The names they rely on are listed in tests/test_clishared_promised_names.py
+(`PROMISED`), which checks that each one exists. This test reads the source
+of the three packages and their tests with ast (tests/names_reader.py, with
+``uiprobe._clishared`` as its target), and checks that each name of the
+module they use is on that list, and each one their source uses is on its
+list of the source's names (`SOURCE`). Only the module counts: ``uiprobe``
+is followed to reach it, and a use of ``uiprobe.device`` or ``uiprobe.cli``
+is not a use of it.
+
+The tests of the three packages are those whose imports reach stateset,
+uidrive or uicrawl, directly or through the tests' own modules, and those
+under a conftest.py whose imports do (its fixtures hand them the devices of
+those packages). A test outside them that uses the module is named in
+`OUT_OF_SCOPE`, with the reason; a test named there is left out even when
+its imports reach those packages (tests/test_cli.py, uiprobe's own command
+line). The list is exactly the tests left out that use the module. The reader
+fails closed: a use of the module (or of the uiprobe package that leads to
+it) that it cannot follow is an escape, and the escapes of the files checked
+must be exactly those in `ESCAPES`.
+"""
+
+from __future__ import annotations
+
+import ast
+import functools
+from typing import TYPE_CHECKING
+
+from tests import names_reader
+from tests.names_reader import ROOT, SRC, Escapes, Uses, escapes, names
+from tests.test_clishared_promised_names import PROMISED, SOURCE
+from uiprobe import _clishared
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+CLISHARED = names_reader.target("uiprobe._clishared")
+# The packages that import uiprobe._clishared and will leave uiprobe.
+USERS = ("stateset", "uicrawl", "uidrive")
+TESTS = ROOT / "tests"
+
+# The tests that use uiprobe._clishared (or hold an escape of it) and are not
+# tests of stateset, uidrive or uicrawl, with the reason. They test uiprobe's
+# own command line or uiprobe's own parts, and stay with uiprobe.
+OUT_OF_SCOPE = {
+    # It imports uicrawl only to stand a uicrawl Device in for uiprobe's, and
+    # to resolve the annotations of uiprobe's command line, which name two
+    # uicrawl classes.
+    "tests/test_cli.py": "uiprobe's own command line",
+    # The others import only uiprobe.
+    "tests/test_cli_find.py": "uiprobe's find command and its output streams",
+    "tests/test_exit_codes.py": "the exit-code table that uiprobe keeps",
+    "tests/test_model.py": "the error object of uiprobe's model",
+    "tests/device/core/test_arguments.py": "the names uiprobe exports",
+    "tests/device/core/test_dump_timeouts.py": "uiprobe's dump",
+    "tests/device/test_screenshot.py": "uiprobe's screenshot",
+    # This check: the list it checks is uiprobe's promise.
+    "tests/test_clishared_names_used.py": "the check of uiprobe's promise",
+}
+
+
+def _running_names() -> tuple[str, ...]:
+    """What test_the_reporting_parts_take_the_name_and_keep_none reads from
+    the module: its names that hold "running" (there are none)."""
+    return tuple(
+        sorted(
+            f"uiprobe._clishared.{name}"
+            for name in vars(_clishared)
+            if "running" in name.lower()
+        )
+    )
+
+
+def _version_of_each_program() -> tuple[str, ...]:
+    """What test_version.PROGRAMS leads to: the ``__version__`` of the package
+    of each program (patched by
+    test_a_program_prints_the_version_of_its_own_package), where that package
+    is uiprobe._clishared or inside it (none is)."""
+    from tests.test_version import PROGRAMS
+
+    return tuple(
+        sorted(
+            f"{package.__name__}.__version__"
+            for package, _ in PROGRAMS.values()
+            if CLISHARED.covers(package.__name__)
+        )
+    )
+
+
+# Each place where uiprobe._clishared, or the uiprobe package that leads to
+# it, escapes the reader in the files checked: (file, scope, line), with how
+# many escapes it holds, the names of the module reached there, and how to
+# work those names out from the test's own data (compared with them).
+ESCAPES: Escapes = {
+    # The module is given to vars(), to find the names that hold "running".
+    (
+        "tests/test_program_names.py",
+        "test_the_reporting_parts_take_the_name_and_keep_none",
+        113,
+    ): (1, (), _running_names),
+    # The uiprobe package is kept in a tuple inside a dict of the programs.
+    ("tests/test_version.py", "<module>", 53): (1, (), _version_of_each_program),
+}
+
+
+def _imports(path: Path) -> set[str]:
+    """The modules and names that `path` imports, absolute."""
+    _, package = names_reader.module_of(path)
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            found |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            source = (
+                names_reader.resolve_relative(package, node.level, node.module)
+                if node.level
+                else node.module or ""
+            )
+            found.add(source)
+            found |= {f"{source}.{alias.name}" for alias in node.names}
+    return found
+
+
+def all_tests() -> list[Path]:
+    """Every test outside tests/adbwire."""
+    return [p for p in TESTS.rglob("*.py") if not p.is_relative_to(TESTS / "adbwire")]
+
+
+def users_files() -> list[Path]:
+    """The source of the three packages and every test outside tests/adbwire
+    (read together, so that names resolve across them)."""
+    files = [path for package in USERS for path in (SRC / package).rglob("*.py")]
+    return files + all_tests()
+
+
+def scope() -> set[str]:
+    """The tests of stateset, uidrive and uicrawl (paths as in reports)."""
+    paths = {names_reader.module_of(path): path for path in all_tests()}
+    imports = {module: _imports(path) for (module, _), path in paths.items()}
+    left_out = {
+        module
+        for (module, _), path in paths.items()
+        if path.relative_to(ROOT).as_posix() in OUT_OF_SCOPE
+    }
+    # The modules whose imports reach the three packages, through the
+    # tests' own modules but not through those left out.
+    reaching = {
+        module
+        for module, names in imports.items()
+        if any(name.split(".")[0] in USERS for name in names)
+    } - left_out
+    while True:
+        more = {
+            module
+            for module, names in imports.items()
+            if module not in left_out and names & reaching
+        }
+        if more <= reaching:
+            break
+        reaching |= more
+    found = set()
+    for (module, package), path in paths.items():
+        parts = package.split(".")
+        conftests = {
+            ".".join([*parts[:end], "conftest"]) for end in range(1, len(parts) + 1)
+        }
+        if module not in left_out and ({module} | conftests) & reaching:
+            found.add(path.relative_to(ROOT).as_posix())
+    return found
+
+
+@functools.cache
+def scanned_uses() -> tuple[Uses, set[str]]:
+    """The uses of all files read, and the files whose uses are checked: the
+    source of the three packages and their tests (read once; not changed by
+    the tests)."""
+    uses = names_reader.names_used(CLISHARED, users_files())
+    source = {
+        path.relative_to(ROOT).as_posix()
+        for package in USERS
+        for path in (SRC / package).rglob("*.py")
+    }
+    return uses, source | scope()
+
+
+def test_every_clishared_name_used_is_promised() -> None:
+    uses, checked = scanned_uses()
+    missing, in_source = names_reader.not_promised(uses.only(checked), PROMISED, SOURCE)
+    assert missing == {}
+    # A name the three packages' source uses is on the list of the source's
+    # names.
+    assert in_source == {}
+
+
+def test_the_escapes_are_exactly_the_listed_ones() -> None:
+    uses, checked = scanned_uses()
+    found = uses.only(checked).escapes
+    assert names_reader.wrong_escapes(found, ESCAPES, PROMISED) == {}
+
+
+def test_the_tests_left_out_are_exactly_those_named() -> None:
+    uses, checked = scanned_uses()
+    assert sorted(uses.files() - checked) == sorted(OUT_OF_SCOPE)
+
+
+def test_the_scope_follows_imports_helpers_and_conftests() -> None:
+    found = scope()
+    # Imports uidrive itself.
+    assert "tests/test_uidrive_cli.py" in found
+    # Reaches uidrive through its helpers only.
+    assert "tests/device/gestures/test_failures.py" in found
+    # Gets a stateset Device from the conftest.py of its folder.
+    assert "tests/device/launch/test_stop_deadline.py" in found
+    # Imports only uiprobe.
+    assert "tests/test_cli_find.py" not in found
+    # Named as uiprobe's own; and test_dump_brief reaches uicrawl only
+    # through it.
+    assert "tests/test_cli.py" not in found
+    assert "tests/test_dump_brief.py" not in found
+    assert not {path for path in found if path.startswith("tests/adbwire/")}
+
+
+def read(source: str, **others: str) -> Uses:
+    """Read the uiprobe._clishared uses of one piece of source (file
+    ``<test>``, module ``probe``), with other modules given by name."""
+    return names_reader.read(CLISHARED, source, **others)
+
+
+def test_the_target_is_the_module_and_uiprobe_leads_to_it() -> None:
+    assert CLISHARED.modules == {"uiprobe._clishared"}
+    assert CLISHARED.outer == {"uiprobe"}
+    assert names_reader.target("adbwire").outer == frozenset()
+
+
+def test_only_the_module_counts_not_the_rest_of_uiprobe() -> None:
+    uses = read("""\
+import uiprobe
+import uiprobe.device
+import uiprobe._clishared
+import uiprobe._clishared as shared
+from uiprobe import _clishared, device, errors as uiprobe_errors
+from uiprobe.device import Device
+from uiprobe._clishared import _emit as emit
+from uiprobe.cli import _run
+
+uiprobe.device.Device
+uiprobe.cli.commands._emit
+uiprobe.__version__
+device.listing
+uiprobe_errors.UiprobeError
+uiprobe._clishared._warn
+shared._fail
+_clishared.EXIT_CODES
+getattr(uiprobe, "_clishared")._printable
+getattr(uiprobe, "device").EXIT_CODES
+
+def test(monkeypatch):
+    monkeypatch.setattr(uiprobe._clishared, "_flush", None)
+    monkeypatch.setattr(uiprobe, "_clishared", None)
+    monkeypatch.setattr(uiprobe, "Device", None)
+    monkeypatch.setattr("uiprobe._clishared._main", None)
+    monkeypatch.setattr("uiprobe.cli._emit", None)
+    monkeypatch.setattr("uiprobe.device.Device", None)
+    assert not hasattr(uiprobe._clishared, "GONE")
+""")
+    assert names(uses) == {
+        "uiprobe._clishared",
+        "uiprobe._clishared.EXIT_CODES",
+        "uiprobe._clishared._emit",
+        "uiprobe._clishared._fail",
+        "uiprobe._clishared._flush",
+        "uiprobe._clishared._main",
+        "uiprobe._clishared._printable",
+        "uiprobe._clishared._warn",
+    }
+    assert escapes(uses) == {}
+
+
+def test_uiprobe_itself_escapes_where_it_cannot_be_followed() -> None:
+    uses = read("""\
+import uiprobe
+from uiprobe import *
+
+def test(monkeypatch, name):
+    getattr(uiprobe, name)
+    monkeypatch.setattr(uiprobe, name, None)
+    check(uiprobe)
+
+PROGRAMS = {"uiprobe": (uiprobe, None)}
+for package in (uiprobe,):
+    package.__version__
+
+class Holder:
+    import uiprobe
+""")
+    assert escapes(uses) == {
+        ("<module>", 2): 1,
+        ("test", 5): 1,
+        ("test", 6): 1,
+        ("test", 7): 1,
+        ("<module>", 9): 1,
+        ("Holder", 14): 1,
+    }
+    assert names(uses) == set()
+
+
+def test_a_module_held_by_another_scanned_module_is_followed() -> None:
+    uses = read(
+        """\
+from helpers import shared, uiprobe
+import helpers
+shared._emit
+helpers.shared._warn
+uiprobe._clishared._fail
+helpers.uiprobe.device
+""",
+        helpers="import uiprobe\nfrom uiprobe import _clishared as shared\n",
+    )
+    assert names(uses) == {
+        "uiprobe._clishared",
+        "uiprobe._clishared._emit",
+        "uiprobe._clishared._fail",
+        "uiprobe._clishared._warn",
+    }
+    assert escapes(uses) == {}

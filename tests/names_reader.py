@@ -169,7 +169,7 @@ def _all_arguments(arguments: ast.arguments) -> list[ast.arg]:
     return found
 
 
-def _resolve_relative(package: str, level: int, module: str | None) -> str:
+def resolve_relative(package: str, level: int, module: str | None) -> str:
     """The absolute module of ``from <dots><module> import``."""
     parts = package.split(".") if package else []
     base = parts[: len(parts) - (level - 1)] if level > 1 else parts
@@ -403,7 +403,7 @@ class _Binder(ast.NodeVisitor):
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         if node.level:
-            source = _resolve_relative(self.package, node.level, node.module)
+            source = resolve_relative(self.package, node.level, node.module)
         else:
             source = node.module or ""
         for alias in node.names:
@@ -529,6 +529,19 @@ class Uses:
 
     names: dict[str, set[str]] = field(default_factory=dict)  # name: the files
     escapes: Counter[tuple[str, str, int]] = field(default_factory=Counter)
+
+    def files(self) -> set[str]:
+        """The files that use a name of the target or hold an escape."""
+        found = {file for files in self.names.values() for file in files}
+        return found | {file for file, _, _ in self.escapes}
+
+    def only(self, files: set[str]) -> Uses:
+        """The uses and escapes of `files` alone."""
+        kept = {name: found & files for name, found in self.names.items()}
+        return Uses(
+            {name: found for name, found in kept.items() if found},
+            Counter({p: n for p, n in self.escapes.items() if p[0] in files}),
+        )
 
 
 class _Reader:
