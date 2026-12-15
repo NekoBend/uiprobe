@@ -2,16 +2,11 @@
 
 Each case runs one command line as ``uicrawl`` on a fresh fake adb server
 and device and in a fresh working folder, and returns stdout, stderr, the
-exit code, the commands, the whole request log (transport selection
-included), the bytes on the wire, the files pushed, the inputs the device
-took and every file that the command wrote in the working folder (the
-settings file, a run folder, a page). The checks here pin what matters of
-each result; the same cases, run as ``uiprobe`` on the source before the
-switch, give the same results but for the differences the switch made on
-purpose (the program name at the start of an error line, the name of the
-init command in the settings file, the person line). The random name of the
-dump file is replaced by a fixed one. The wall clock is
-frozen in both runs: the run folder records the time of each step, a run is
+exit code, the commands, the inputs the device took and every file that the
+command wrote in the working folder (the settings file, a run folder, a
+page). The checks here pin what matters of each result. The random name of
+the dump file is replaced by a fixed one. The wall clock is
+frozen: the run folder records the time of each step, a run is
 named by the time it starts and a dump records one (the places that read the
 wall clock for these commands are `uicrawl.runlog`, `uicrawl.cli.crawl_dry` and
 `uiprobe.device.reads`).
@@ -37,12 +32,10 @@ from uiprobe import __version__
 from uiprobe.device import reads
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
     from pathlib import Path
 
 
 Result = tuple[int, str, str, list[tuple[str, str]], list[str]]
-Trace = tuple[list[str], bytes, list[tuple[str, str, int, bytes, tuple[int, ...]]]]
 Files = dict[str, bytes]
 
 
@@ -73,8 +66,8 @@ def _frozen_clock_and_no_pause(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(runlog, "datetime", FrozenDatetime)
     monkeypatch.setattr(crawl_dry, "datetime", FrozenDatetime)
     monkeypatch.setattr(reads, "datetime", FrozenDatetime)
-    # The pause after each action is a real sleep that the comparison does
-    # not need.
+    # The pause after each action is a real sleep that the tests
+    # do not need.
     monkeypatch.setattr(
         crawl_press,
         "_press_settle",
@@ -82,25 +75,26 @@ def _frozen_clock_and_no_pause(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def run_as(
-    run: Callable[[Sequence[str]], int],
+def run_program(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
-    where: Path,
+    tmp_path: Path,
     argv: list[str],
     *,
     seed: Files | None = None,
     settings: bool = True,
     settings_text: str | None = None,
     adb: bool | None = None,
-) -> tuple[Result, Trace, Files]:
-    """Run `argv` with the parser of one program on a fresh fake device.
+) -> tuple[Result, Files]:
+    """Run `argv` as ``uicrawl`` on a fresh fake device.
 
     The working folder is `where`, with the default settings file in it unless
     `settings` is False (or the text `settings_text`), and the files of `seed`
     (a saved run folder). `init` and `tree` take no device option, so they are
-    run without ``--adb-server`` unless `adb` says so.
+    run without ``--adb-server`` unless `adb` says so. Returns the result and
+    the files the command wrote.
     """
+    where = tmp_path / "uicrawl"
     where.mkdir(parents=True)
     monkeypatch.chdir(where)
     if settings:
@@ -117,24 +111,16 @@ def run_as(
         )
         with_device = argv[0] not in {"init", "tree"} if adb is None else adb
         device_options = ["--adb-server", server.address] if with_device else []
-        code = run([*device_options, *argv])
+        code = cli.run([*device_options, *argv])
         commands = [(kind, anonymous(command)) for _, kind, command in server.commands]
-        trace: Trace = (
-            [anonymous(request) for request in server.requests],
-            re.sub(rb"uiprobe-[0-9a-f]{16}", b"uiprobe-<id>", b"".join(server.wire)),
-            [
-                (push.serial, push.path, push.mode, push.data, push.chunks)
-                for push in server.pushes
-            ],
-        )
         assert not server.protocol_errors, server.protocol_errors
         assert not server.handler_errors, server.handler_errors
         assert not server.unexpected, server.unexpected
         inputs = [repr(item) for item in android.inputs]
     captured = capsys.readouterr()
     after = snapshot(where)
-    # The working folder differs between the two runs, and a run prints the
-    # absolute path of its folder: name it the same, as the path is written
+    # The working folder differs from test to test, and a run prints the
+    # absolute path of its folder: name it `<cwd>`, as the path is written
     # (on Windows with backslashes, or escaped in JSON, or with slashes).
     spellings = {
         str(where),
@@ -157,33 +143,7 @@ def run_as(
     }
     out = named(captured.out)
     err = named(captured.err)
-    return (code, out, err, commands, inputs), trace, written
-
-
-def both(
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    argv: list[str],
-    *,
-    seed: Files | None = None,
-    settings: bool = True,
-    settings_text: str | None = None,
-    adb: bool | None = None,
-) -> tuple[Result, Files]:
-    """Return the result of `argv` as uicrawl, with the files it wrote."""
-    result, _, written = run_as(
-        cli.run,
-        capsys,
-        monkeypatch,
-        tmp_path / "uicrawl",
-        argv,
-        seed=seed,
-        settings=settings,
-        settings_text=settings_text,
-        adb=adb,
-    )
-    return result, written
+    return (code, out, err, commands, inputs), written
 
 
 def error_code(out: str) -> str:
@@ -198,7 +158,7 @@ def a_saved_run(
     tmp_path: Path,
 ) -> Files:
     """Return the files of one pressing run, under the folder name ``run``."""
-    result, written = both(
+    result, written = run_program(
         capsys,
         monkeypatch,
         tmp_path / "source",
@@ -213,7 +173,7 @@ def a_saved_run(
 
 
 def test_crawl_preview(capsys, monkeypatch, tmp_path):
-    (code, out, err, commands, inputs), written = both(
+    (code, out, err, commands, inputs), written = run_program(
         capsys, monkeypatch, tmp_path, ["crawl", SHOP]
     )
     assert (code, err) == (0, "")
@@ -224,7 +184,7 @@ def test_crawl_preview(capsys, monkeypatch, tmp_path):
 
 
 def test_crawl_preview_json(capsys, monkeypatch, tmp_path):
-    (code, out, err, *_), _ = both(
+    (code, out, err, *_), _ = run_program(
         capsys, monkeypatch, tmp_path, ["crawl", SHOP, "--json"]
     )
     assert (code, err) == (0, "")
@@ -232,7 +192,7 @@ def test_crawl_preview_json(capsys, monkeypatch, tmp_path):
 
 
 def test_crawl_dry_run_with_options(capsys, monkeypatch, tmp_path):
-    (code, out, err, *_), _ = both(
+    (code, out, err, *_), _ = run_program(
         capsys,
         monkeypatch,
         tmp_path,
@@ -243,7 +203,7 @@ def test_crawl_dry_run_with_options(capsys, monkeypatch, tmp_path):
 
 
 def test_crawl_without_a_settings_file_stops(capsys, monkeypatch, tmp_path):
-    (code, out, err, commands, _), _ = both(
+    (code, out, err, commands, _), _ = run_program(
         capsys, monkeypatch, tmp_path, ["crawl", SHOP], settings=False
     )
     assert (code, out) == (2, "")
@@ -252,7 +212,7 @@ def test_crawl_without_a_settings_file_stops(capsys, monkeypatch, tmp_path):
 
 
 def test_crawl_with_a_config_that_is_missing(capsys, monkeypatch, tmp_path):
-    (code, out, err, commands, _), _ = both(
+    (code, out, err, commands, _), _ = run_program(
         capsys, monkeypatch, tmp_path, ["crawl", SHOP, "--config", "nope.toml"]
     )
     assert (code, out) == (2, "")
@@ -264,7 +224,7 @@ def test_crawl_with_a_config_that_is_missing(capsys, monkeypatch, tmp_path):
 
 
 def test_crawl_press(capsys, monkeypatch, tmp_path):
-    (code, out, err, commands, inputs), written = both(
+    (code, out, err, commands, inputs), written = run_program(
         capsys,
         monkeypatch,
         tmp_path,
@@ -279,7 +239,7 @@ def test_crawl_press(capsys, monkeypatch, tmp_path):
 
 
 def test_crawl_press_json_with_limits(capsys, monkeypatch, tmp_path):
-    (code, out, err, *_), written = both(
+    (code, out, err, *_), written = run_program(
         capsys,
         monkeypatch,
         tmp_path,
@@ -309,7 +269,7 @@ def test_crawl_press_into_the_runs_folder_of_the_settings_file(
     text = render_default_settings()
     assert text.count('# runs_dir = "uiprobe-runs"') == 1
     text = text.replace('# runs_dir = "uiprobe-runs"', 'runs_dir = "runs"')
-    (code, out, err, *_), written = both(
+    (code, out, err, *_), written = run_program(
         capsys,
         monkeypatch,
         tmp_path,
@@ -329,7 +289,7 @@ def test_crawl_press_into_the_runs_folder_of_the_settings_file(
 
 def test_crawl_press_refuses_a_run_folder_that_exists(capsys, monkeypatch, tmp_path):
     seed = {"run/old.txt": b"x"}
-    (code, out, err, commands, _), _ = both(
+    (code, out, err, commands, _), _ = run_program(
         capsys,
         monkeypatch,
         tmp_path,
@@ -342,7 +302,7 @@ def test_crawl_press_refuses_a_run_folder_that_exists(capsys, monkeypatch, tmp_p
 
 
 def test_crawl_press_options_without_press_are_refused(capsys, monkeypatch, tmp_path):
-    (code, out, err, commands, _), _ = both(
+    (code, out, err, commands, _), _ = run_program(
         capsys, monkeypatch, tmp_path, ["crawl", SHOP, "--actions", "3"]
     )
     assert (code, out) == (2, "")
@@ -351,7 +311,7 @@ def test_crawl_press_options_without_press_are_refused(capsys, monkeypatch, tmp_
 
 
 def test_crawl_press_and_dry_run_together_are_refused(capsys, monkeypatch, tmp_path):
-    (code, out, err, commands, _), _ = both(
+    (code, out, err, commands, _), _ = run_program(
         capsys,
         monkeypatch,
         tmp_path,
@@ -366,7 +326,7 @@ def test_crawl_press_and_dry_run_together_are_refused(capsys, monkeypatch, tmp_p
 
 
 def test_init_creates_the_settings_file(capsys, monkeypatch, tmp_path):
-    (code, out, err, commands, _), written = both(
+    (code, out, err, commands, _), written = run_program(
         capsys, monkeypatch, tmp_path, ["init"], settings=False
     )
     assert (code, err) == (0, "")
@@ -376,7 +336,7 @@ def test_init_creates_the_settings_file(capsys, monkeypatch, tmp_path):
 
 
 def test_init_with_a_path_json(capsys, monkeypatch, tmp_path):
-    (code, out, err, *_), written = both(
+    (code, out, err, *_), written = run_program(
         capsys, monkeypatch, tmp_path, ["init", "rules.toml", "--json"], settings=False
     )
     assert (code, err) == (0, "")
@@ -385,7 +345,7 @@ def test_init_with_a_path_json(capsys, monkeypatch, tmp_path):
 
 
 def test_init_never_overwrites(capsys, monkeypatch, tmp_path):
-    (code, out, err, commands, _), written = both(
+    (code, out, err, commands, _), written = run_program(
         capsys, monkeypatch, tmp_path, ["init"]
     )
     assert (code, out) == (2, "")
@@ -395,13 +355,15 @@ def test_init_never_overwrites(capsys, monkeypatch, tmp_path):
 
 
 def test_init_json_error(capsys, monkeypatch, tmp_path):
-    (code, out, err, *_), _ = both(capsys, monkeypatch, tmp_path, ["init", "--json"])
+    (code, out, err, *_), _ = run_program(
+        capsys, monkeypatch, tmp_path, ["init", "--json"]
+    )
     assert (code, err) == (2, "")
     assert error_code(out) == "usage_error"
 
 
 def test_init_in_a_missing_folder(capsys, monkeypatch, tmp_path):
-    (code, out, err, commands, _), written = both(
+    (code, out, err, commands, _), written = run_program(
         capsys, monkeypatch, tmp_path, ["init", "nope/rules.toml"], settings=False
     )
     assert (code, out) == (2, "")
@@ -411,7 +373,7 @@ def test_init_in_a_missing_folder(capsys, monkeypatch, tmp_path):
 
 
 def test_init_refuses_a_device_option(capsys, monkeypatch, tmp_path):
-    (code, out, err, commands, _), written = both(
+    (code, out, err, commands, _), written = run_program(
         capsys,
         monkeypatch,
         tmp_path,
@@ -433,7 +395,7 @@ def test_init_refuses_a_device_option(capsys, monkeypatch, tmp_path):
 
 def test_tree_of_a_saved_run(capsys, monkeypatch, tmp_path):
     seed = a_saved_run(capsys, monkeypatch, tmp_path)
-    (code, out, err, commands, _), written = both(
+    (code, out, err, commands, _), written = run_program(
         capsys, monkeypatch, tmp_path / "t1", ["tree", "run"], seed=seed
     )
     assert (code, err) == (0, "")
@@ -444,7 +406,7 @@ def test_tree_of_a_saved_run(capsys, monkeypatch, tmp_path):
 
 def test_tree_with_ids_and_reasons(capsys, monkeypatch, tmp_path):
     seed = a_saved_run(capsys, monkeypatch, tmp_path)
-    (code, out, err, *_), _ = both(
+    (code, out, err, *_), _ = run_program(
         capsys,
         monkeypatch,
         tmp_path / "t2",
@@ -457,7 +419,7 @@ def test_tree_with_ids_and_reasons(capsys, monkeypatch, tmp_path):
 
 def test_tree_json(capsys, monkeypatch, tmp_path):
     seed = a_saved_run(capsys, monkeypatch, tmp_path)
-    (code, out, err, *_), _ = both(
+    (code, out, err, *_), _ = run_program(
         capsys, monkeypatch, tmp_path / "t3", ["tree", "run", "--json"], seed=seed
     )
     assert (code, err) == (0, "")
@@ -466,7 +428,7 @@ def test_tree_json(capsys, monkeypatch, tmp_path):
 
 def test_tree_html(capsys, monkeypatch, tmp_path):
     seed = a_saved_run(capsys, monkeypatch, tmp_path)
-    (code, _, err, commands, _), written = both(
+    (code, _, err, commands, _), written = run_program(
         capsys,
         monkeypatch,
         tmp_path / "t4",
@@ -479,7 +441,7 @@ def test_tree_html(capsys, monkeypatch, tmp_path):
 
 
 def test_tree_of_a_folder_that_is_missing(capsys, monkeypatch, tmp_path):
-    (code, out, err, commands, _), _ = both(
+    (code, out, err, commands, _), _ = run_program(
         capsys, monkeypatch, tmp_path, ["tree", "nowhere"]
     )
     assert (code, out) == (2, "")
@@ -489,7 +451,7 @@ def test_tree_of_a_folder_that_is_missing(capsys, monkeypatch, tmp_path):
 
 def test_tree_html_with_json_is_refused(capsys, monkeypatch, tmp_path):
     seed = a_saved_run(capsys, monkeypatch, tmp_path)
-    (code, out, err, *_), written = both(
+    (code, out, err, *_), written = run_program(
         capsys,
         monkeypatch,
         tmp_path / "t5",
@@ -516,7 +478,9 @@ def test_tree_html_with_json_is_refused(capsys, monkeypatch, tmp_path):
     ],
 )
 def test_a_usage_error_sends_nothing(capsys, monkeypatch, tmp_path, argv):
-    (code, out, err, commands, _), written = both(capsys, monkeypatch, tmp_path, argv)
+    (code, out, err, commands, _), written = run_program(
+        capsys, monkeypatch, tmp_path, argv
+    )
     assert (code, out) == (2, "")
     assert err.startswith("uicrawl: error: ")
     assert commands == []

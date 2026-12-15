@@ -2,15 +2,11 @@
 
 Each case runs one command line as ``uidrive`` on a fresh fake adb server and
 device and returns what the commands did: stdout, stderr, the exit code, the
-commands, the whole request log (transport selection included), the bytes on
-the wire (clipboard payloads included), the files pushed and the inputs the
-device took. The checks here pin what matters of each result; the same cases,
-run as ``uiprobe`` on the source before the switch, give the same results
-but for the program name at the start of an error line. The random name of
-the dump file is replaced by a fixed one. The wall clock is frozen: ``type``
-prints ``captured_at`` and a dump records one (the two places that read the
-wall clock for these commands are `uidrive.cli.commands` and
-`uiprobe.device.reads`).
+commands and the inputs the device took. The checks here pin what matters of
+each result. The random name of the dump file is replaced by a fixed one.
+The wall clock is frozen: ``type`` prints ``captured_at`` and a dump records
+one (the two places that read the wall clock for these commands are
+`uidrive.cli.commands` and `uiprobe.device.reads`).
 """
 
 from __future__ import annotations
@@ -20,7 +16,7 @@ import json
 import re
 import sys
 from datetime import UTC, datetime, tzinfo
-from typing import TYPE_CHECKING, Self
+from typing import Self
 
 import pytest
 
@@ -33,12 +29,7 @@ from uiprobe import __version__
 from uiprobe._clishared import INTERRUPTED
 from uiprobe.device import reads
 
-if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
-
-
 Result = tuple[int, str, str, list[tuple[str, str]], list[str]]
-Trace = tuple[list[str], bytes, list[tuple[str, str, int, bytes, tuple[int, ...]]]]
 REAL_READ_LINE = ExecStream.read_line
 
 SERIAL = "emulator-5554"
@@ -79,8 +70,7 @@ def anonymous(text: str) -> str:
     return re.sub(r"uiprobe-[0-9a-f]{16}", "uiprobe-<id>", text)
 
 
-def run_as(
-    run: Callable[[Sequence[str]], int],
+def run_program(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     argv: list[str],
@@ -88,8 +78,8 @@ def run_as(
     stdin: bytes | None = None,
     refuse_input: str | None = None,
     interrupt: bool = False,
-) -> tuple[Result, Trace]:
-    """Run `argv` with the parser of one program on a fresh fake device.
+) -> Result:
+    """Run `argv` as ``uidrive`` on a fresh fake device.
 
     With `interrupt` the first read of the clipboard helper's output raises
     ``KeyboardInterrupt``, as Ctrl+C would.
@@ -123,43 +113,14 @@ def run_as(
         )
         if refuse_input is not None:
             android.answer_input(output=refuse_input)
-        code = run(["--adb-server", server.address, *argv])
+        code = cli.run(["--adb-server", server.address, *argv])
         commands = [(kind, anonymous(command)) for _, kind, command in server.commands]
-        trace: Trace = (
-            [anonymous(request) for request in server.requests],
-            re.sub(rb"uiprobe-[0-9a-f]{16}", b"uiprobe-<id>", b"".join(server.wire)),
-            [
-                (push.serial, push.path, push.mode, push.data, push.chunks)
-                for push in server.pushes
-            ],
-        )
         assert not server.protocol_errors, server.protocol_errors
         assert not server.handler_errors, server.handler_errors
         assert not server.unexpected, server.unexpected
         inputs = [repr(item) for item in android.inputs]
     captured = capsys.readouterr()
-    return (code, captured.out, captured.err, commands, inputs), trace
-
-
-def both(
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    argv: list[str],
-    *,
-    stdin: bytes | None = None,
-    refuse_input: str | None = None,
-    interrupt: bool = False,
-) -> Result:
-    """Return the result of `argv` as uidrive."""
-    return run_as(
-        cli.run,
-        capsys,
-        monkeypatch,
-        argv,
-        stdin=stdin,
-        refuse_input=refuse_input,
-        interrupt=interrupt,
-    )[0]
+    return code, captured.out, captured.err, commands, inputs
 
 
 def error_code(out: str) -> str:
@@ -172,7 +133,7 @@ def error_code(out: str) -> str:
 
 
 def test_tap_a_point(capsys, monkeypatch):
-    code, out, err, commands, inputs = both(
+    code, out, err, commands, inputs = run_program(
         capsys, monkeypatch, ["tap", "--xy", "10", "20"]
     )
     assert (code, err) == (0, "")
@@ -182,7 +143,7 @@ def test_tap_a_point(capsys, monkeypatch):
 
 
 def test_tap_a_point_json(capsys, monkeypatch):
-    code, out, err, *_ = both(
+    code, out, err, *_ = run_program(
         capsys, monkeypatch, ["tap", "--xy", "10", "20", "--json"]
     )
     assert (code, err) == (0, "")
@@ -190,7 +151,7 @@ def test_tap_a_point_json(capsys, monkeypatch):
 
 
 def test_tap_an_element(capsys, monkeypatch):
-    code, out, err, commands, inputs = both(
+    code, out, err, commands, inputs = run_program(
         capsys, monkeypatch, ["tap", "--text", "Title", "--long"]
     )
     assert (code, err) == (0, "")
@@ -200,14 +161,14 @@ def test_tap_an_element(capsys, monkeypatch):
 
 
 def test_tap_usage_error(capsys, monkeypatch):
-    code, out, err, commands, _ = both(capsys, monkeypatch, ["tap"])
+    code, out, err, commands, _ = run_program(capsys, monkeypatch, ["tap"])
     assert (code, out) == (2, "")
     assert err.startswith("uidrive: error: ")
     assert commands == []
 
 
 def test_tap_usage_error_json(capsys, monkeypatch):
-    code, out, err, commands, _ = both(
+    code, out, err, commands, _ = run_program(
         capsys, monkeypatch, ["tap", "--xy", "1", "2", "--text", "Title", "--json"]
     )
     assert (code, err) == (2, "")
@@ -216,14 +177,16 @@ def test_tap_usage_error_json(capsys, monkeypatch):
 
 
 def test_tap_element_not_found(capsys, monkeypatch):
-    code, out, err, _, inputs = both(capsys, monkeypatch, ["tap", "--text", "Nothing"])
+    code, out, err, _, inputs = run_program(
+        capsys, monkeypatch, ["tap", "--text", "Nothing"]
+    )
     assert (code, out) == (12, "")
     assert err.startswith("uidrive: error: ")
     assert inputs == []
 
 
 def test_tap_element_not_found_json(capsys, monkeypatch):
-    code, out, err, *_ = both(
+    code, out, err, *_ = run_program(
         capsys, monkeypatch, ["tap", "--text", "Nothing", "--json"]
     )
     assert (code, err) == (12, "")
@@ -231,7 +194,7 @@ def test_tap_element_not_found_json(capsys, monkeypatch):
 
 
 def test_tap_device_error(capsys, monkeypatch):
-    code, out, err, commands, _ = both(
+    code, out, err, commands, _ = run_program(
         capsys, monkeypatch, ["tap", "--xy", "5", "5"], refuse_input="input: no\n"
     )
     assert (code, out) == (14, "")
@@ -240,7 +203,7 @@ def test_tap_device_error(capsys, monkeypatch):
 
 
 def test_tap_device_error_json(capsys, monkeypatch):
-    code, out, err, *_ = both(
+    code, out, err, *_ = run_program(
         capsys,
         monkeypatch,
         ["tap", "--xy", "5", "5", "--json"],
@@ -254,7 +217,7 @@ def test_tap_device_error_json(capsys, monkeypatch):
 
 
 def test_swipe_between_points(capsys, monkeypatch):
-    code, out, err, commands, _ = both(
+    code, out, err, commands, _ = run_program(
         capsys,
         monkeypatch,
         ["swipe", "--from", "10", "20", "--to", "30", "40", "--ms", "250"],
@@ -265,7 +228,7 @@ def test_swipe_between_points(capsys, monkeypatch):
 
 
 def test_swipe_between_points_json(capsys, monkeypatch):
-    code, out, err, *_ = both(
+    code, out, err, *_ = run_program(
         capsys,
         monkeypatch,
         ["--json", "swipe", "--from", "10", "20", "--to", "30", "40"],
@@ -275,20 +238,22 @@ def test_swipe_between_points_json(capsys, monkeypatch):
 
 
 def test_swipe_a_direction(capsys, monkeypatch):
-    code, out, err, *_ = both(capsys, monkeypatch, ["swipe", "--direction", "up"])
+    code, out, err, *_ = run_program(
+        capsys, monkeypatch, ["swipe", "--direction", "up"]
+    )
     assert (code, err) == (0, "")
     assert out.startswith("swiped ")
 
 
 def test_swipe_usage_error(capsys, monkeypatch):
-    code, out, err, commands, _ = both(capsys, monkeypatch, ["swipe"])
+    code, out, err, commands, _ = run_program(capsys, monkeypatch, ["swipe"])
     assert (code, out) == (2, "")
     assert err.startswith("uidrive: error: ")
     assert commands == []
 
 
 def test_swipe_usage_error_json(capsys, monkeypatch):
-    code, out, err, commands, _ = both(
+    code, out, err, commands, _ = run_program(
         capsys,
         monkeypatch,
         ["swipe", "--from", "1", "1", "--to", "1", "1", "--json"],
@@ -299,7 +264,7 @@ def test_swipe_usage_error_json(capsys, monkeypatch):
 
 
 def test_swipe_device_error(capsys, monkeypatch):
-    code, out, err, *_ = both(
+    code, out, err, *_ = run_program(
         capsys,
         monkeypatch,
         ["swipe", "--from", "1", "2", "--to", "30", "40"],
@@ -310,7 +275,7 @@ def test_swipe_device_error(capsys, monkeypatch):
 
 
 def test_swipe_device_error_json(capsys, monkeypatch):
-    code, out, err, *_ = both(
+    code, out, err, *_ = run_program(
         capsys,
         monkeypatch,
         ["swipe", "--from", "1", "2", "--to", "30", "40", "--json"],
@@ -324,28 +289,30 @@ def test_swipe_device_error_json(capsys, monkeypatch):
 
 
 def test_key_back(capsys, monkeypatch):
-    code, out, err, commands, _ = both(capsys, monkeypatch, ["key", "back"])
+    code, out, err, commands, _ = run_program(capsys, monkeypatch, ["key", "back"])
     assert (code, err) == (0, "")
     assert out
     assert commands
 
 
 def test_key_json(capsys, monkeypatch):
-    code, out, err, *_ = both(capsys, monkeypatch, ["key", "KEYCODE_F1", "--json"])
+    code, out, err, *_ = run_program(
+        capsys, monkeypatch, ["key", "KEYCODE_F1", "--json"]
+    )
     assert (code, err) == (0, "")
     assert json.loads(out)["action"] == "key"
 
 
 @pytest.mark.parametrize("name", ["KEYCODE_POWER", "no such key", "26"])
 def test_key_usage_error(capsys, monkeypatch, name):
-    code, out, err, commands, _ = both(capsys, monkeypatch, ["key", name])
+    code, out, err, commands, _ = run_program(capsys, monkeypatch, ["key", name])
     assert (code, out) == (2, "")
     assert err.startswith("uidrive: error: ")
     assert commands == []
 
 
 def test_key_usage_error_json(capsys, monkeypatch):
-    code, out, err, commands, _ = both(
+    code, out, err, commands, _ = run_program(
         capsys, monkeypatch, ["key", "KEYCODE_POWER", "--json"]
     )
     assert (code, err) == (2, "")
@@ -354,7 +321,7 @@ def test_key_usage_error_json(capsys, monkeypatch):
 
 
 def test_key_device_error(capsys, monkeypatch):
-    code, out, err, *_ = both(
+    code, out, err, *_ = run_program(
         capsys, monkeypatch, ["key", "back"], refuse_input="input: no\n"
     )
     assert (code, out) == (14, "")
@@ -362,7 +329,7 @@ def test_key_device_error(capsys, monkeypatch):
 
 
 def test_key_device_error_json(capsys, monkeypatch):
-    code, out, err, *_ = both(
+    code, out, err, *_ = run_program(
         capsys, monkeypatch, ["key", "back", "--json"], refuse_input="input: no\n"
     )
     assert (code, err) == (14, "")
@@ -373,28 +340,28 @@ def test_key_device_error_json(capsys, monkeypatch):
 
 
 def test_type_ascii_text(capsys, monkeypatch):
-    code, out, err, commands, _ = both(capsys, monkeypatch, ["type", "hello"])
+    code, out, err, commands, _ = run_program(capsys, monkeypatch, ["type", "hello"])
     assert (code, err) == (0, "")
     assert out == "typed 5 characters\n"
     assert commands
 
 
 def test_type_ascii_text_json(capsys, monkeypatch):
-    code, out, err, *_ = both(capsys, monkeypatch, ["--json", "type", "hello"])
+    code, out, err, *_ = run_program(capsys, monkeypatch, ["--json", "type", "hello"])
     assert (code, err) == (0, "")
     assert json.loads(out)["action"] == "type"
     assert "hello" not in out
 
 
 def test_type_a_text_after_double_dash(capsys, monkeypatch):
-    code, out, err, *_ = both(capsys, monkeypatch, ["type", "--", "-x"])
+    code, out, err, *_ = run_program(capsys, monkeypatch, ["type", "--", "-x"])
     assert (code, err) == (0, "")
     assert out == "typed 2 characters\n"
 
 
 def test_type_through_the_clipboard(capsys, monkeypatch):
     argv = ["type", "--via", "clipboard", "--package", SHOP, JAPANESE]
-    code, out, err, commands, _ = both(capsys, monkeypatch, argv)
+    code, out, err, commands, _ = run_program(capsys, monkeypatch, argv)
     assert (code, err) == (0, "")
     assert out == "typed 6 characters via clipboard (checked)\n"
     assert any(kind == "sync" or "ClipHelper" in command for kind, command in commands)
@@ -402,7 +369,7 @@ def test_type_through_the_clipboard(capsys, monkeypatch):
 
 def test_type_through_the_clipboard_json(capsys, monkeypatch):
     argv = ["--json", "type", "--via", "clipboard", "--package", SHOP, JAPANESE]
-    code, out, err, *_ = both(capsys, monkeypatch, argv)
+    code, out, err, *_ = run_program(capsys, monkeypatch, argv)
     assert (code, err) == (0, "")
     assert json.loads(out)["via"] == "clipboard"
     assert JAPANESE not in out
@@ -411,7 +378,7 @@ def test_type_through_the_clipboard_json(capsys, monkeypatch):
 @pytest.mark.parametrize("ending", [b"", b"\n"])
 def test_type_the_text_from_standard_input(capsys, monkeypatch, ending):
     argv = ["type", "--via", "clipboard", "--package", SHOP, "--text-stdin"]
-    code, out, err, commands, _ = both(
+    code, out, err, commands, _ = run_program(
         capsys, monkeypatch, argv, stdin=JAPANESE.encode() + ending
     )
     assert (code, err) == (0, "")
@@ -424,7 +391,7 @@ def test_type_the_text_from_standard_input(capsys, monkeypatch, ending):
 def test_type_standard_input_without_the_clipboard_is_a_usage_error(
     capsys, monkeypatch
 ):
-    code, out, err, commands, _ = both(
+    code, out, err, commands, _ = run_program(
         capsys, monkeypatch, ["--json", "type", "--text-stdin"], stdin=b"x"
     )
     assert (code, err) == (2, "")
@@ -443,14 +410,14 @@ def test_type_standard_input_without_the_clipboard_is_a_usage_error(
     ],
 )
 def test_type_usage_error(capsys, monkeypatch, argv):
-    code, out, err, commands, _ = both(capsys, monkeypatch, argv)
+    code, out, err, commands, _ = run_program(capsys, monkeypatch, argv)
     assert (code, out) == (2, "")
     assert err.startswith("uidrive: error: ")
     assert commands == []
 
 
 def test_type_usage_error_json(capsys, monkeypatch):
-    code, out, err, commands, _ = both(
+    code, out, err, commands, _ = run_program(
         capsys, monkeypatch, ["--json", "type", JAPANESE]
     )
     assert (code, err) == (2, "")
@@ -461,8 +428,10 @@ def test_type_usage_error_json(capsys, monkeypatch):
 
 def test_type_unreadable_arguments_are_not_shown(capsys, monkeypatch):
     # argparse would quote the words it cannot place; with type they can be
-    # part of the text, so both programs replace the message.
-    code, out, err, commands, _ = both(capsys, monkeypatch, ["type", "one", "two"])
+    # part of the text, so the message is replaced.
+    code, out, err, commands, _ = run_program(
+        capsys, monkeypatch, ["type", "one", "two"]
+    )
     assert (code, out) == (2, "")
     assert "they are not shown" in err
     assert "one" not in err.replace("one quoted", "")
@@ -471,7 +440,9 @@ def test_type_unreadable_arguments_are_not_shown(capsys, monkeypatch):
 
 @pytest.mark.parametrize("option", [["-s", SERIAL], ["--serial", "secret-serial"]])
 def test_type_refuses_a_device_option_after_the_command(capsys, monkeypatch, option):
-    code, out, err, commands, _ = both(capsys, monkeypatch, ["type", *option, "hello"])
+    code, out, err, commands, _ = run_program(
+        capsys, monkeypatch, ["type", *option, "hello"]
+    )
     assert (code, out) == (2, "")
     assert "go before the type command" in err
     assert "secret-serial" not in err
@@ -479,7 +450,7 @@ def test_type_refuses_a_device_option_after_the_command(capsys, monkeypatch, opt
 
 
 def test_type_device_error(capsys, monkeypatch):
-    code, out, err, commands, _ = both(
+    code, out, err, commands, _ = run_program(
         capsys, monkeypatch, ["type", "hello"], refuse_input="input: no\n"
     )
     assert (code, out) == (14, "")
@@ -489,7 +460,7 @@ def test_type_device_error(capsys, monkeypatch):
 
 
 def test_type_device_error_json(capsys, monkeypatch):
-    code, out, err, *_ = both(
+    code, out, err, *_ = run_program(
         capsys,
         monkeypatch,
         ["--json", "type", "hello"],
@@ -503,7 +474,7 @@ def test_type_device_error_json(capsys, monkeypatch):
 def test_type_through_the_clipboard_device_error(capsys, monkeypatch):
     # The app in front is not the one named, so nothing is pasted.
     argv = ["type", "--via", "clipboard", "--package", "com.example.other", "x"]
-    code, out, err, commands, inputs = both(capsys, monkeypatch, argv)
+    code, out, err, commands, inputs = run_program(capsys, monkeypatch, argv)
     assert code != 0
     assert (out, err.startswith("uidrive: error: ")) == ("", True)
     assert commands
@@ -512,7 +483,7 @@ def test_type_through_the_clipboard_device_error(capsys, monkeypatch):
 
 def test_type_through_the_clipboard_device_error_json(capsys, monkeypatch):
     argv = ["--json", "type", "--via", "clipboard", "--package", "com.example.other"]
-    code, out, err, *_ = both(capsys, monkeypatch, [*argv, "x"])
+    code, out, err, *_ = run_program(capsys, monkeypatch, [*argv, "x"])
     assert code != 0
     assert err == ""
     assert json.loads(out)["schema"] == "uiprobe.error/1"
@@ -526,7 +497,7 @@ def test_type_through_the_clipboard_interrupted(capsys, monkeypatch, as_json):
     argv = ["type", "--via", "clipboard", "--package", SHOP, JAPANESE]
     if as_json:
         argv.insert(0, "--json")
-    code, out, err, commands, _ = both(capsys, monkeypatch, argv, interrupt=True)
+    code, out, err, commands, _ = run_program(capsys, monkeypatch, argv, interrupt=True)
     assert code == INTERRUPTED[1]
     assert JAPANESE not in out + err
     # the helper was told to clear and the jar was removed before the exit

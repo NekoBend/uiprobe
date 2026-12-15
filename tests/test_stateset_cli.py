@@ -2,9 +2,7 @@
 
 Each case runs one command line as ``stateset`` on a fresh fake adb server
 and device and returns stdout, stderr, the exit code and the commands the
-server received. The checks here pin what matters of each result; the same
-cases, run as ``uiprobe`` on the source before the switch, give the same
-results but for the program name at the start of an error line.
+server received. The checks here pin what matters of each result.
 """
 
 from __future__ import annotations
@@ -12,7 +10,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime, tzinfo
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Self
+from typing import Self
 
 import pytest
 
@@ -24,10 +22,6 @@ from tests.device.launch.helpers import MISSING, SCREENS, SERIAL, SHOP, Clock
 from tests.fake_adb_server import FakeAdbServer
 from tests.fake_device import FakeAndroid
 from uiprobe import __version__
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
-
 
 Result = tuple[int, str, str, list[tuple[str, str, str]]]
 
@@ -54,15 +48,14 @@ class FrozenDatetime(datetime):
         return cls(2026, 12, 14, 9, 0, 0, tzinfo=UTC).astimezone(tz)
 
 
-def run_as(
-    run: Callable[[Sequence[str]], int],
+def run_program(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     argv: list[str],
     *,
     api: int = 33,
 ) -> Result:
-    """Run `argv` with the parser of one program on a fresh fake device."""
+    """Run `argv` as ``stateset`` on a fresh fake device."""
     clock = Clock()
     fake_time = SimpleNamespace(monotonic=clock.monotonic, sleep=clock.sleep)
     monkeypatch.setattr(device_pin, "time", fake_time)
@@ -78,7 +71,7 @@ def run_as(
             api=api,
             vibrator=True,
         )
-        code = run(["--adb-server", server.address, *argv])
+        code = cli.run(["--adb-server", server.address, *argv])
         commands = list(server.commands)
         assert not server.protocol_errors, server.protocol_errors
         assert not server.handler_errors, server.handler_errors
@@ -87,86 +80,81 @@ def run_as(
     return code, captured.out, captured.err, commands
 
 
-def both(
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    argv: list[str],
-    *,
-    api: int = 33,
-) -> Result:
-    """Return the result of `argv` as stateset."""
-    return run_as(cli.run, capsys, monkeypatch, argv, api=api)
-
-
 def test_launch_success(capsys, monkeypatch):
-    code, out, err, commands = both(capsys, monkeypatch, ["launch", SHOP])
+    code, out, err, commands = run_program(capsys, monkeypatch, ["launch", SHOP])
     assert (code, out, err) == (0, f"launched {SHOP}\n", "")
     assert commands
 
 
 def test_launch_usage_error(capsys, monkeypatch):
-    code, out, err, commands = both(capsys, monkeypatch, ["launch", "not a package"])
+    code, out, err, commands = run_program(
+        capsys, monkeypatch, ["launch", "not a package"]
+    )
     assert (code, out) == (2, "")
     assert err.startswith("stateset: error: ")
     assert commands == []
 
 
 def test_launch_usage_error_json(capsys, monkeypatch):
-    code, out, err, _ = both(capsys, monkeypatch, ["launch", "x", "--json"])
+    code, out, err, _ = run_program(capsys, monkeypatch, ["launch", "x", "--json"])
     assert (code, err) == (2, "")
     assert json.loads(out)["error"]["code"] == "usage_error"
 
 
 def test_launch_device_error(capsys, monkeypatch):
-    code, out, err, commands = both(capsys, monkeypatch, ["launch", MISSING])
+    code, out, err, commands = run_program(capsys, monkeypatch, ["launch", MISSING])
     assert (code, out) == (15, "")
     assert err.startswith("stateset: error: ")
     assert commands
 
 
 def test_launch_device_error_json(capsys, monkeypatch):
-    code, out, err, _ = both(capsys, monkeypatch, ["launch", MISSING, "--json"])
+    code, out, err, _ = run_program(capsys, monkeypatch, ["launch", MISSING, "--json"])
     assert (code, err) == (15, "")
     assert json.loads(out)["error"]["code"] == "launch_failed"
 
 
 def test_launch_options_before_and_after_the_command(capsys, monkeypatch):
     argv = ["--json", "-s", SERIAL, "launch", SHOP, "--restart", "--timeout", "5"]
-    code, out, err, _ = both(capsys, monkeypatch, argv)
+    code, out, err, _ = run_program(capsys, monkeypatch, argv)
     assert (code, err) == (0, "")
     assert json.loads(out)["restart"] is True
     assert same_instant(json.loads(out)["captured_at"], FROZEN)
 
 
 def test_vibrate_success(capsys, monkeypatch):
-    code, out, err, commands = both(capsys, monkeypatch, ["vibrate", "--ms", "200"])
+    code, out, err, commands = run_program(
+        capsys, monkeypatch, ["vibrate", "--ms", "200"]
+    )
     assert (code, err) == (0, "")
     assert out.startswith("sent a 200 ms vibration")
     assert len(commands) == 1
 
 
 def test_vibrate_success_json(capsys, monkeypatch):
-    code, out, err, _ = both(capsys, monkeypatch, ["vibrate", "--json"])
+    code, out, err, _ = run_program(capsys, monkeypatch, ["vibrate", "--json"])
     assert (code, err) == (0, "")
     assert json.loads(out)["action"] == "vibrate"
 
 
 def test_vibrate_usage_error(capsys, monkeypatch):
-    code, out, err, commands = both(capsys, monkeypatch, ["vibrate", "--ms", "0"])
+    code, out, err, commands = run_program(
+        capsys, monkeypatch, ["vibrate", "--ms", "0"]
+    )
     assert (code, out) == (2, "")
     assert err.startswith("stateset: error: --ms needs an integer from 1 to 5000")
     assert commands == []
 
 
 def test_vibrate_device_error(capsys, monkeypatch):
-    code, out, err, commands = both(capsys, monkeypatch, ["vibrate"], api=26)
+    code, out, err, commands = run_program(capsys, monkeypatch, ["vibrate"], api=26)
     assert (code, out) == (14, "")
     assert err.startswith("stateset: error: Android API 26 accepts at most 200 ms")
     assert len(commands) == 1
 
 
 def test_vibrate_device_error_json(capsys, monkeypatch):
-    code, out, err, _ = both(capsys, monkeypatch, ["vibrate", "--json"], api=26)
+    code, out, err, _ = run_program(capsys, monkeypatch, ["vibrate", "--json"], api=26)
     assert (code, err) == (14, "")
     assert json.loads(out)["error"]["details"]["reason"] == "duration_over_limit"
 
