@@ -250,16 +250,65 @@ def test_connecting_to_a_scoped_literal_passes_the_scope_index(
     assert connected == [("family", socket.AF_INET6), ("fe80::1", 9, 0, index)]
 
 
-def test_unknown_interface_is_rejected_without_connecting(
-    monkeypatch: pytest.MonkeyPatch, connections: list[tuple[object, ...]]
+@pytest.mark.parametrize(
+    ("argument", "env"),
+    [
+        ("tcp:[fe80::1%vpn0]:5037", {}),
+        (None, {"ADB_SERVER_SOCKET": "tcp:[fe80::1%vpn0]:5037"}),
+        (None, {"ANDROID_ADB_SERVER_ADDRESS": "[fe80::1%vpn0]"}),
+    ],
+)
+def test_an_interface_that_is_missing_is_a_server_that_cannot_be_reached(
+    monkeypatch: pytest.MonkeyPatch,
+    connections: list[tuple[object, ...]],
+    processes: list[list[str]],
+    tmp_path: Path,
+    argument: str | None,
+    env: dict[str, str],
 ) -> None:
+    # The address is well formed; the interface (of a VPN, say) is down.
+    interfaces: dict[str, int] = {}
+
+    def lookup(name: str) -> int:
+        if name in interfaces:
+            return interfaces[name]
+        raise OSError("no such device")
+
+    opened: list[object] = []
+
+    class Refusing:
+        def __init__(self, family: int) -> None:
+            opened.append(family)
+
+        def settimeout(self, value: float | None) -> None:
+            pass
+
+        def connect_ex(self, address: tuple[object, ...]) -> int:
+            opened.append(address)
+            return errno.ECONNREFUSED
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(adb, "_new_socket", Refusing)
     monkeypatch.setattr(socket, "getaddrinfo", _no_lookup)
-    monkeypatch.setattr(socket, "if_nametoindex", _fake_if_nametoindex)
-    with pytest.raises(ValueError, match=r"adb server argument.*unknown network"):
-        resolve_server_address("tcp:[fe80::1%nope0]:5037", {})
-    with pytest.raises(ValueError, match="ADB_SERVER_SOCKET"):
-        resolve_server_address(None, {"ADB_SERVER_SOCKET": "tcp:[fe80::1%nope0]:5037"})
+    monkeypatch.setattr(socket, "if_nametoindex", lookup)
+    address = resolve_server_address(argument, env)
+    assert address.host == "fe80::1%vpn0"
+    client = AdbClient(address, adb_path=tmp_path / "adb")
+    with pytest.raises(AdbServerUnavailableError) as info:
+        client.server_version()
+    assert "no network interface 'vpn0'" in str(info.value.details["reason"])
+    assert info.value.details["address"] == "tcp:[fe80::1%vpn0]:5037"
+    assert info.value.details["start_skipped"] == "address_not_default"
+    assert opened == []
     assert connections == []
+    assert processes == []
+    # It is looked up at every connection, so it may come back.
+    interfaces["vpn0"] = 9
+    with pytest.raises(AdbServerUnavailableError):
+        client.server_version()
+    assert opened == [socket.AF_INET6, ("fe80::1", 5037, 0, 9)]
 
 
 def test_start_server_child_environment_has_no_address_variables(
@@ -299,7 +348,7 @@ def test_start_server_child_environment_has_no_address_variables(
     "zone",
     ["a..b", ".a", "a.", "a\x00b", "x" * 64, "e\u0301th0", "\u0663", "a b", "a%b", ""],
 )
-def test_bad_zone_names_are_rejected_before_any_lookup(
+def test_bad_zone_names_are_rejected_without_any_lookup(
     zone: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def lookup(name: str) -> int:
@@ -315,19 +364,16 @@ def test_bad_zone_names_are_rejected_before_any_lookup(
 
 
 @pytest.mark.parametrize("zone", ["eth0", "wlan0.100", "br-lan_1", "a" * 63, "12"])
-def test_well_formed_zone_names_reach_the_lookup(
+def test_well_formed_zone_names_are_accepted_without_any_lookup(
     zone: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    looked_up: list[str] = []
-
     def lookup(name: str) -> int:
-        looked_up.append(name)
-        return 2
+        msg = f"if_nametoindex called with {name!r}"
+        raise AssertionError(msg)
 
     monkeypatch.setattr(socket, "if_nametoindex", lookup)
     address = resolve_server_address(f"tcp:[fe80::1%{zone}]:5037", {})
     assert address.host == f"fe80::1%{zone}"
-    assert set(looked_up) == (set() if zone.isdigit() else {zone})
 
 
 def test_resolve_ipv6() -> None:

@@ -70,6 +70,8 @@ def _no_name_lookups(monkeypatch: pytest.MonkeyPatch) -> None:
         ("[::1]", "5038", "::1", 5038),
         ("[fe80::1%12]", None, "fe80::1%12", 5037),
         ("[fe80::1%eth0]", None, "fe80::1%eth0", 5037),
+        # An interface this machine does not have: seen when connecting.
+        ("[fe80::1%wlan9]", None, "fe80::1%wlan9", 5037),
     ],
 )
 def test_the_variable_is_read_as_a_host(
@@ -108,7 +110,6 @@ def test_the_variable_is_read_as_a_host(
         " 192.0.2.1",
         "[fe80::1%a!b]",  # a zone that is not well formed
         "[fe80::1%" + "a" * 64 + "]",  # a zone of 64 characters
-        "[fe80::1%wlan9]",  # an interface this machine does not have
         "tcp:192.0.2.1:5037",
     ],
 )
@@ -125,11 +126,8 @@ def test_a_value_that_is_not_a_host_is_refused(value: str) -> None:
     assert "[::1]" in message
 
 
-def test_a_zone_of_63_characters_is_still_checked_as_a_name(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_zone_of_63_characters_is_accepted() -> None:
     zone = "a" * 63
-    monkeypatch.setattr(socket, "if_nametoindex", lambda name: 9 if name == zone else 0)
     address = resolve_server_address(None, {VARIABLE: f"[fe80::1%{zone}]"})
     assert address.host == f"fe80::1%{zone}"
 

@@ -162,12 +162,14 @@ def _literal_host(host: str, source: str, *, bracketed: bool = False) -> str:
     """Return `host` as an IP address literal, mapping ``localhost`` to 127.0.0.1.
 
     A bracketed IPv6 literal may carry a zone (``fe80::1%eth0`` or
-    ``fe80::1%3``); the zone is kept in the result. Host names are refused so
-    that connecting never makes a DNS query.
+    ``fe80::1%3``); the zone is kept in the result. Only its form is checked
+    here: whether the interface exists now is seen when connecting, since a
+    VPN that is down is not a wrong address. Host names are refused so that
+    connecting never makes a DNS query.
 
     Raises:
         ValueError: `host` is not an IP address literal or ``localhost``, or
-            its zone names an interface that does not exist.
+            its zone cannot be the name or number of an interface.
     """
     ip: ipaddress.IPv4Address | ipaddress.IPv6Address | None
     if host.lower() == "localhost" and not bracketed:
@@ -187,9 +189,12 @@ def _literal_host(host: str, source: str, *, bracketed: bool = False) -> str:
     if (
         isinstance(ip, ipaddress.IPv6Address)
         and ip.scope_id
-        and _scope_index(ip.scope_id) is None
+        and not _is_zone(ip.scope_id)
     ):
-        msg = f"{source}: host {host!r} names an unknown network interface"
+        msg = (
+            f"{source}: the zone of host {host!r} is not the name or number of a"
+            " network interface"
+        )
         raise ValueError(msg)
     return str(ip)
 
@@ -201,9 +206,14 @@ def _start_server_environment() -> dict[str, str]:
     return env
 
 
+def _is_zone(zone: str) -> bool:
+    """Whether `zone` has the form of an interface name or number."""
+    return len(zone) <= _ZONE_MAX_LENGTH and _ZONE_PATTERN.fullmatch(zone) is not None
+
+
 def _scope_index(zone: str) -> int | None:
     """Return the interface index for an IPv6 zone, or None if there is none."""
-    if len(zone) > _ZONE_MAX_LENGTH or _ZONE_PATTERN.fullmatch(zone) is None:
+    if not _is_zone(zone):
         return None
     if zone.isdigit():
         return int(zone)
@@ -1075,8 +1085,9 @@ class AdbClient:
             literal, _, zone = host.partition("%")
             scope = _scope_index(zone)
             if scope is None:
-                msg = f"adb server address: unknown network interface in {host!r}"
-                raise ValueError(msg)
+                # An OSError, as every other reason that the server cannot be
+                # reached (see `_connect`).
+                raise OSError(errno.ENODEV, f"no network interface {zone!r}")
             address = (literal, self._address.port, 0, scope)
         sock = _new_socket(socket.AF_INET6 if ":" in host else socket.AF_INET)
         try:
