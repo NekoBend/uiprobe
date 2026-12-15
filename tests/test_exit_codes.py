@@ -8,7 +8,7 @@ the number and writes the error object from the code. For every code of a
 class the table has a number, every program reports each class with it, and
 the pairs of the failures that only the command line reports (`USAGE_ERROR`,
 `INTERRUPTED`, `INTERNAL_ERROR`) agree with the table. adbwire knows neither
-the numbers nor the schema of the error object.
+the numbers nor the schema of the error object (tests/adbwire/test_errors.py).
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ from pathlib import Path
 
 import pytest
 
-import adbwire.errors
 from uiprobe._clishared import (
     EXIT_CODES,
     INTERNAL_ERROR,
@@ -112,11 +111,6 @@ def test_the_table_is_the_one_of_the_docs() -> None:
     assert documented_codes() == EXIT_CODES
 
 
-def test_the_table_is_on_the_command_line_side() -> None:
-    # Not in adbwire, whose errors are the transport's.
-    assert not hasattr(adbwire.errors, "EXIT_CODES")
-
-
 def test_every_error_class_is_found() -> None:
     names = {f"{cls.__module__}.{cls.__qualname__}" for cls in ERROR_CLASSES}
     assert {
@@ -165,16 +159,6 @@ def test_every_program_reports_a_class_by_the_table(
     else:
         assert captured.out == ""
         assert captured.err == f"{program}: error: a message\n"
-
-
-def test_adbwire_holds_no_exit_code_and_no_error_schema() -> None:
-    for path in sorted((ROOT / "src" / "adbwire").rglob("*.py")):
-        text = path.read_text(encoding="utf-8")
-        assert "exit_code" not in text, path
-        assert "uiprobe.error" not in text, path
-        assert "UiprobeError" not in text, path
-        assert "EXIT_CODES" not in text, path
-    assert not hasattr(adbwire.errors, "ERROR_SCHEMA")
 
 
 def test_the_schema_name_is_unchanged() -> None:

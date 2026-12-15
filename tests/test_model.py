@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from adbwire._json import dumps
+from tests.adbwire.test_json import ESCAPED_CODE_POINTS, PLAIN_CHARS
 from uiprobe._clishared import _error_object
 from uiprobe.errors import (
     DumpError,
@@ -1207,15 +1208,6 @@ def test_screen_to_json_escapes_control_characters(char, compact):
     assert json.loads(out) == screen.to_dict()
 
 
-def test_json_helper_keeps_readable_text_and_round_trips():
-    data = {"ja": "ようこそ", "mixed": "ログイン\x9b2J\u2028", "n": [1, None]}
-    out = dumps(data)
-    assert "ようこそ" in out
-    assert "ログイン" in out
-    assert json.loads(out) == data
-    assert dumps(data, indent=1).startswith("{\n ")
-
-
 def test_screen_json_from_a_hostile_dump_has_no_raw_controls():
     xml = b"""<hierarchy rotation="0"><node index="0" text="&#x9b;2J" class="c"
       package="p" bounds="[0,0][1,1]"/></hierarchy>"""
@@ -1226,44 +1218,7 @@ def test_screen_json_from_a_hostile_dump_has_no_raw_controls():
     assert "\\u009b" in out
 
 
-_ESCAPED_RANGES = [
-    (0x7F, 0x9F),
-    (0x061C, 0x061C),
-    (0x200E, 0x200F),
-    (0x2028, 0x2029),
-    (0x202A, 0x202E),
-    (0x2066, 0x2069),
-    (0x206A, 0x206F),
-]
-_ESCAPED_CODE_POINTS = [
-    code for low, high in _ESCAPED_RANGES for code in range(low, high + 1)
-]
-# Neighbours of the ranges, and text, that must stay as they are in JSON.
-_PLAIN_CHARS = ["\u00a0", "\u00a1", "\u200c", "\u200d", "\u2030", "\u3042", "a", "~"]
-
-
-@pytest.mark.parametrize("code", _ESCAPED_CODE_POINTS, ids=hex)
-def test_json_helper_escapes_every_unsafe_code_point(code):
-    char = chr(code)
-    data = {"k": f"a{char}b", char: [char]}
-    out = dumps(data)
-    assert char not in out
-    assert f"\\u{code:04x}" in out
-    assert out.count(f"\\u{code:04x}") == 3
-    assert json.loads(out) == data
-    assert json.loads(dumps(data, indent=2)) == data
-
-
-@pytest.mark.parametrize("char", _PLAIN_CHARS, ids=lambda c: hex(ord(c)))
-def test_json_helper_leaves_neighbouring_characters_alone(char):
-    data = {"k": f"a{char}b"}
-    out = dumps(data)
-    assert f"a{char}b" in out
-    assert "\\u" not in out
-    assert json.loads(out) == data
-
-
-@pytest.mark.parametrize("code", _ESCAPED_CODE_POINTS, ids=hex)
+@pytest.mark.parametrize("code", ESCAPED_CODE_POINTS, ids=hex)
 @pytest.mark.parametrize("compact", [True, False])
 def test_screen_json_escapes_every_unsafe_code_point(code, compact):
     char = chr(code)
@@ -1274,7 +1229,7 @@ def test_screen_json_escapes_every_unsafe_code_point(code, compact):
     assert json.loads(out) == screen.to_dict()
 
 
-@pytest.mark.parametrize("char", _PLAIN_CHARS, ids=lambda c: hex(ord(c)))
+@pytest.mark.parametrize("char", PLAIN_CHARS, ids=lambda c: hex(ord(c)))
 def test_screen_json_keeps_neighbouring_characters(char):
     screen = make_screen([make_element(text=f"a{char}b")])
     out = screen.to_json()
@@ -1282,7 +1237,7 @@ def test_screen_json_keeps_neighbouring_characters(char):
     assert json.loads(out) == screen.to_dict()
 
 
-@pytest.mark.parametrize("code", _ESCAPED_CODE_POINTS, ids=hex)
+@pytest.mark.parametrize("code", ESCAPED_CODE_POINTS, ids=hex)
 def test_tree_escapes_every_unsafe_code_point(code):
     char = chr(code)
     assert tree_line(text=f"a{char}b") == f'e1 TextView "a\\u{code:04x}b"'
@@ -1678,29 +1633,3 @@ def test_a_parent_cycle_does_not_hang_the_descendant_walk():
     with pytest.raises(ElementNotVisibleError) as info:
         screen.tap_point(screen.elements[0])
     assert info.value.details["covered_by"] == "e3"
-
-
-@pytest.mark.parametrize(
-    ("text", "escaped"),
-    [
-        ("\u206a", "\\u206a"),
-        ("\u200b", "\\u200b"),
-        ("\x7f\x9b", "\\u007f\\u009b"),
-        ("\u2028\u2029", "\\u2028\\u2029"),
-        ("\U000e0001", "\\udb40\\udc01"),
-        ("\u0378", "\\u0378"),
-    ],
-)
-def test_json_escapes_format_and_unassigned_characters(text, escaped):
-    from adbwire._json import dumps
-
-    out = dumps({"k": text})
-    assert out == f'{{"k": "{escaped}"}}'
-    assert json.loads(out) == {"k": text}
-
-
-def test_json_keeps_printable_text_as_it_is():
-    from adbwire._json import dumps
-
-    value = {"k": "ログイン \u00e9 \u00a0 \u200d \U0001f600"}
-    assert dumps(value) == json.dumps(value, ensure_ascii=False)
