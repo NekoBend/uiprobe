@@ -80,6 +80,14 @@ def test_a_refused_file_is_an_adb_error_with_the_devices_message(server):
     assert caught.value.details["request"] == "sync:"
 
 
+@pytest.mark.parametrize(("length", "kept"), [(4096, True), (4097, False)])
+def test_the_message_of_a_refused_file_is_kept_up_to_4096_bytes(server, length, kept):
+    server.fail_pushes("x" * length)
+    with pytest.raises(AdbError) as caught:
+        client_for(server).push(SERIAL, PATH, b"x")
+    assert caught.value.details.get("message") == ("x" * length if kept else None)
+
+
 @pytest.mark.parametrize(
     "path",
     [

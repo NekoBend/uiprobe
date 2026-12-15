@@ -36,6 +36,7 @@ from adbwire.errors import (
     AdbError,
     AdbServerUnavailableError,
     AdbVariableError,
+    AdbwireError,
     DeviceNotFoundError,
     DeviceOfflineError,
     DeviceUnauthorizedError,
@@ -944,6 +945,31 @@ def test_transport_other_failure_is_adb_error(fake_adb: FakeAdbServer) -> None:
     }
 
 
+@pytest.mark.parametrize(
+    ("text", "error"),
+    [
+        ("device 'D1' Not Found", DeviceNotFoundError),
+        ("no devices/emulators found", DeviceNotFoundError),
+        (
+            "device unauthorized.\nThis adb server's $ADB_VENDOR_KEYS is not set",
+            DeviceUnauthorizedError,
+        ),
+        ("device  offline\n", DeviceOfflineError),
+        ("more than one device/emulator", AdbError),
+        ("日本語: \x1b[31m", AdbError),
+    ],
+)
+def test_the_text_of_a_refused_transport_is_kept_as_it_was_sent(
+    fake_adb: FakeAdbServer, text: str, error: type[AdbwireError]
+) -> None:
+    # A caller can tell cases apart that adbwire's own classes do not.
+    fake_adb.fail_request("host:transport:d1", text)
+    with pytest.raises(error) as info:
+        client_for(fake_adb).shell("d1", "id")
+    assert type(info.value) is error
+    assert info.value.details["message"] == text
+
+
 def test_fail_on_host_request_and_service(fake_adb: FakeAdbServer) -> None:
     fake_adb.add_device("d1")
     fake_adb.fail_request("host:version", "no")
@@ -1167,6 +1193,7 @@ def test_output_timeout_reports_the_timeout_in_effect(
     started = time.perf_counter()
     with pytest.raises(AdbError) as info:
         client.shell("d1", "slow", timeout=0.3)
+    assert info.value.details["reason"] == "timeout"
     assert info.value.details["stage"] == "output"
     assert info.value.details["timeout_seconds"] == 0.3
     assert time.perf_counter() - started < 5

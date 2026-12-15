@@ -1,9 +1,10 @@
 """The error types of the adb transport.
 
 Every problem with a device or adb is an `AdbwireError` whose `code` is a
-fixed string. The code is the whole contract: which exit status and which
-JSON a command line prints for it is up to that command line. The tools built
-on adbwire re-export these classes, so their names are the same objects.
+fixed string. The code, and the entries of `details` that a class names in its
+docstring, are the whole contract: which exit status and which JSON a command
+line prints for it is up to that command line. The tools built on adbwire
+re-export these classes, so their names are the same objects.
 
 A wrong argument or environment variable is not an `AdbwireError`: it raises
 `TypeError` or `ValueError` before anything is contacted. `AdbVariableError`
@@ -97,7 +98,18 @@ class DeviceUnauthorizedError(AdbwireError):
 
 
 class AdbError(AdbwireError):
-    """The adb server answered FAIL, or the protocol broke."""
+    """The adb server answered FAIL, or the protocol broke.
+
+    Two entries of `details` can be relied on:
+
+    - ``reason`` is ``"timeout"`` when an answer or a command's output did not
+      come within the timeout.
+    - ``message`` is the text of the server's (or, for a pushed file, the
+      device's) FAIL, unchanged but for bytes that are not UTF-8. It is
+      missing when the FAIL is malformed or cut short, or, for a pushed file,
+      longer than 4096 bytes. A `DeviceNotFoundError`, `DeviceOfflineError` or
+      `DeviceUnauthorizedError` made from a FAIL has it too.
+    """
 
     code = "adb_error"
 
