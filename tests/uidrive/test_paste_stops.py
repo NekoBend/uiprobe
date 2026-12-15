@@ -596,10 +596,12 @@ def test_the_time_for_the_key_can_run_out_while_the_device_is_selected(
 def test_the_whole_time_limit_can_run_out_while_the_device_is_selected(
     device, android, fake_adb, monkeypatch, now
 ):
-    # The first dump takes 57.5 of the 60 seconds and the selection for the
-    # key the other 2.5. Only those 2.5 seconds passed since the helper got the
-    # text and since the second dump, so neither of those two limits is reached.
-    android.dump_hooks[1] = takes(now, 57.5)
+    # The first dump takes 50.5 of the 60 seconds, the helper 7 and the
+    # selection for the key 2.5. That is 9.5 of the 10 seconds since the helper
+    # got the text and 2.5 of the 3 since the second dump, so neither of those
+    # two limits is reached.
+    android.dump_hooks[1] = takes(now, 50.5)
+    android.text_hook = takes(now, 7.0)
     once_answered(fake_adb, monkeypatch, SELECTED, key_is_next, takes(now, 2.5))
     assert_key_too_late(paste_error(device))
     assert_no_key(fake_adb, android)
@@ -654,9 +656,18 @@ def test_the_clean_up_is_not_sent_when_the_connection_changes_under_it(
     device, android, fake_adb, monkeypatch
 ):
     android.helper_keeps_jar = True
-    act = reads_elsewhere(device, android, again=False)
+    read = reads_elsewhere(device, android, again=False)
+    made = []
+
+    def act() -> None:
+        read()
+        made.append(len(fake_adb.requests))
+
     once_answered(fake_adb, monkeypatch, SELECTED, cleanup_is_next, act)
     result = device.paste_text(TEXT, package=SHOP)
+    # The device was selected for the clean-up, and then nothing was asked on
+    # that connection: the next request opens another one.
+    assert fake_adb.requests[made[0]] == "host:devices-l"
     assert result == (False, SHOP)  # pasted, and the file may still be there
     assert not [r for r in fake_adb.requests if is_cleanup(r)]
     assert DEVICE_JAR in android._files
@@ -739,15 +750,15 @@ def not_verified(why: str, before: str, sent: str, after: str) -> dict[str, obje
 
 
 def test_the_most_places_searched_for_a_replaced_selection_are_certain(fake_adb):
-    # How many places are tried depends on how much of the start and of the end
-    # of the two texts is equal. Here that is the whole text both times, so it
-    # is (446 + 1) x (446 + 1) = 199,809 places, just under the limit of 200,000.
+    # The limit of 200,000 is on the length of the equal start plus one, times
+    # that of the equal end plus one. Here both are the whole text, so that is
+    # 447 x 447 = 199,809, just under it.
     text = "a" * 446
     assert verdict(fake_adb, text, "#", text) == differs(text, "#", text)
 
 
 def test_a_text_with_too_many_places_for_a_selection_is_not_verified(fake_adb):
-    # 448 x 448 = 200,704 places: a replaced selection is not ruled out.
+    # 448 x 448 = 200,704 is over the limit: a replaced selection is not ruled out.
     text = "a" * 447
     assert verdict(fake_adb, text, "#", text) == not_verified(
         "selection_replaced", text, "#", text
