@@ -33,12 +33,6 @@ class _ClosedPipe(io.StringIO):
         raise BrokenPipeError
 
 
-def test_the_package_version_matches_pyproject():
-    with (ROOT / "pyproject.toml").open("rb") as handle:
-        project = tomllib.load(handle)["project"]
-    assert uiprobe.__version__ == project["version"]
-
-
 PACKAGES = (adbwire, adbguest, uiprobe, stateset, uidrive, uicrawl)
 
 
@@ -49,12 +43,26 @@ def test_every_package_version_matches_pyproject(package):
     assert package.__version__ == project["version"]
 
 
+def test_the_packages_tested_are_the_packages_built():
+    with (ROOT / "pyproject.toml").open("rb") as handle:
+        built = tomllib.load(handle)["tool"]["uv"]["build-backend"]["module-name"]
+    assert sorted(package.__name__ for package in PACKAGES) == sorted(built)
+
+
 PROGRAMS = {
     "uiprobe": (uiprobe, uiprobe_cli.run),
     "stateset": (stateset, stateset_cli.run),
     "uidrive": (uidrive, uidrive_cli.run),
     "uicrawl": (uicrawl, uicrawl_cli.run),
 }
+
+
+def test_the_programs_tested_are_the_programs_installed():
+    with (ROOT / "pyproject.toml").open("rb") as handle:
+        scripts = tomllib.load(handle)["project"]["scripts"]
+    assert sorted(PROGRAMS) == sorted(scripts)
+    for name, (package, _run) in PROGRAMS.items():
+        assert scripts[name] == f"{package.__name__}.cli:main"
 
 
 def _version_lines(capsys):
