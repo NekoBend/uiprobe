@@ -1086,7 +1086,7 @@ def late_refusal(capsys, fake_adb, android, reason: str, *, text: str = "") -> d
     assert error["details"]["reason"] == reason
     assert error["details"]["step"] == "paste"
     assert error["details"]["clip_cleared"] is True  # only what was confirmed
-    assert error["message"].endswith("the paste key was not sent; ") or True
+    assert isinstance(error["message"], str)
     assert "the paste key was not sent" in error["message"]
     assert not [i for i in android.inputs if i.kind == "key"]  # never pressed
     assert shown(android) == text

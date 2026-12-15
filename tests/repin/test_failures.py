@@ -10,7 +10,7 @@ import pytest
 
 from adbwire.pin import REPIN_WAIT
 from adbwire.select import IDENTITY_COMMAND
-from tests.crawl_driver.helpers import (
+from tests.uicrawl.crawl_driver.helpers import (
     SERIAL,
     TRANSPORT,
     lines,

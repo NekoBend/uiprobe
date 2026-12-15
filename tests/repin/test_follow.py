@@ -15,7 +15,7 @@ from adbwire.pin import (
     REPIN_WAIT,
 )
 from adbwire.select import IDENTITY_COMMAND, PIN_NOT_PROVEN
-from tests.crawl_driver.helpers import (
+from tests.uicrawl.crawl_driver.helpers import (
     SERIAL,
     SHOP,
     TRANSPORT,
