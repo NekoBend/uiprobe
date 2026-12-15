@@ -151,18 +151,40 @@ _DIR_FD_EVENTS = frozenset({"os.remove", "os.rmdir", "shutil.rmtree"})
 
 
 def _project_root(conftest: Path) -> Path:
-    """Return the repository: the nearest folder above `conftest` with a pyproject.toml.
+    """Return the repository of `conftest`, from the two layouts it is used in.
 
-    The folder of this file differs between repositories (``tests/adbwire`` in
-    one, ``tests`` in another), so it is found by its marker. No marker is an
-    error: the file guard must never judge against a guessed folder.
+    * ``tests/adbwire/conftest.py`` (the tools' repository): two folders up;
+    * ``tests/conftest.py`` (adbwire's own repository): one folder up.
+
+    The root must hold ``pyproject.toml`` and ``src/adbwire/adb.py``, and no
+    folder between it and `conftest` may hold a ``pyproject.toml``. Anything
+    else raises when this module is imported: the file guard never judges
+    against a guessed folder, and nothing above the root is looked at.
     """
-    here = conftest.resolve().parent
-    for folder in here.parents:
-        if (folder / "pyproject.toml").is_file():
-            return folder
-    msg = f"no pyproject.toml above {here}: cannot tell the repository"
-    raise RuntimeError(msg)
+    path = conftest.resolve()
+    folder = path.parent
+    if path.name != "conftest.py":
+        root = None
+    elif folder.name == "adbwire" and folder.parent.name == "tests":
+        root = path.parents[2]
+    elif folder.name == "tests":
+        root = path.parents[1]
+    else:
+        root = None
+    if root is None:
+        msg = f"{path}: not tests/adbwire/conftest.py or tests/conftest.py"
+        raise RuntimeError(msg)
+    for marker in ("pyproject.toml", "src/adbwire/adb.py"):
+        if not (root / marker).is_file():
+            msg = f"{root}: no {marker}, so it is not the repository of {path}"
+            raise RuntimeError(msg)
+    for between in path.parents:
+        if between == root:
+            break
+        if (between / "pyproject.toml").exists():
+            msg = f"{between}: a pyproject.toml below the repository {root}"
+            raise RuntimeError(msg)
+    return root
 
 
 # pytest and the interpreter manage these on their own, under the repository.

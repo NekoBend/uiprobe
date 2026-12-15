@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib
 import io
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -184,15 +185,57 @@ def test_the_repository_is_the_folder_of_pyproject_and_the_source():
     assert Path(__file__).resolve().parent != PROJECT
 
 
-def test_the_repository_is_the_nearest_folder_with_a_pyproject(tmp_path):
-    outer = tmp_path / "outer"
-    inner = outer / "inner"
-    (inner / "tests" / "sub").mkdir(parents=True)
-    (outer / "pyproject.toml").write_text("")
-    start = inner / "tests" / "sub" / "conftest.py"
-    assert conftest._project_root(start) == outer
-    (inner / "pyproject.toml").write_text("")
-    assert conftest._project_root(start) == inner
+def _layout(root: Path, conftest: str) -> Path:
+    """A repository at `root` with its markers and an empty `conftest`."""
+    (root / "src" / "adbwire").mkdir(parents=True)
+    (root / "src" / "adbwire" / "adb.py").write_text("")
+    (root / "pyproject.toml").write_text("")
+    path = root / conftest
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("")
+    return path
+
+
+def test_the_repository_is_found_in_both_layouts(tmp_path):
+    tools = _layout(tmp_path / "tools", "tests/adbwire/conftest.py")
+    assert conftest._project_root(tools) == tmp_path / "tools"
+    own = _layout(tmp_path / "own", "tests/conftest.py")
+    assert conftest._project_root(own) == tmp_path / "own"
+
+
+@pytest.mark.parametrize(
+    "conftest_path", ["tests/adbwire/conftest.py", "tests/conftest.py"]
+)
+def test_a_stray_pyproject_below_the_repository_raises(tmp_path, conftest_path):
+    path = _layout(tmp_path / "repo", conftest_path)
+    (path.parent / "pyproject.toml").write_text("")
+    with pytest.raises(RuntimeError, match="below the repository"):
+        conftest._project_root(path)
+    (path.parent / "pyproject.toml").unlink()
+    (tmp_path / "repo" / "tests" / "pyproject.toml").write_text("")
+    with pytest.raises(RuntimeError, match="below the repository"):
+        conftest._project_root(path)
+
+
+@pytest.mark.parametrize("marker", ["pyproject.toml", "src/adbwire/adb.py"])
+def test_a_missing_marker_raises_and_nothing_above_is_read(tmp_path, marker):
+    path = _layout(tmp_path / "repo", "tests/adbwire/conftest.py")
+    # A repository above, which an upward search would find.
+    (tmp_path / "pyproject.toml").write_text("")
+    (tmp_path / "src" / "adbwire").mkdir(parents=True)
+    (tmp_path / "src" / "adbwire" / "adb.py").write_text("")
+    (tmp_path / "repo" / marker).unlink()
+    with pytest.raises(RuntimeError, match=re.escape(f"no {marker}")):
+        conftest._project_root(path)
+
+
+@pytest.mark.parametrize(
+    "conftest_path", ["tests/other/conftest.py", "test/conftest.py", "conftest.py"]
+)
+def test_another_layout_raises(tmp_path, conftest_path):
+    path = _layout(tmp_path / "repo", conftest_path)
+    with pytest.raises(RuntimeError, match=r"not tests/adbwire/conftest\.py"):
+        conftest._project_root(path)
 
 
 def test_pycache_is_allowed_inside_the_repository():
