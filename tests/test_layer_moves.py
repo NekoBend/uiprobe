@@ -109,7 +109,8 @@ LAUNCH_RE_EXPORTS = (
 
 
 def test_package_rule_is_one_object_under_both_names() -> None:
-    crawl_preview, packagename = uicrawl.crawl_preview, adbwire.packagename
+    crawl_preview = uicrawl.crawl_preview
+    packagename = adbwire.packagename
     assert crawl_preview.check_package is packagename.check_package
     assert crawl_preview.PACKAGE_PATTERN is packagename.PACKAGE_PATTERN
     assert crawl_preview.MAX_PACKAGE_LENGTH is packagename.MAX_PACKAGE_LENGTH

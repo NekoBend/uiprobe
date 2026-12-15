@@ -10,10 +10,13 @@ names (`SOURCE`).
 The reader works out which expressions may evaluate to an adbwire module: a
 name bound to one (by an import, an assignment of a module, a walrus, a
 ``global`` or ``nonlocal``), an attribute of one that is a module,
-``getattr(module, "literal")``, and a name another scanned module binds to one
-and that is imported from it or read as its attribute. Names are bound per
-lexical scope as Python binds them; a name bound more than once stands for
-every module it is bound to.
+``getattr(module, "literal")``, a name another scanned module binds to one
+and that is imported from it or read as its attribute, and an element of a
+tuple, list or set of modules (indexed, iterated by a loop or a
+comprehension, or given to a ``parametrize`` of one name, whose parameter
+and ``ids`` lambda then get the elements). Names are bound per lexical scope
+as Python binds them; a name bound more than once stands for every module it
+is bound to.
 
 It fails closed. Every such expression must be one of:
 
@@ -24,15 +27,20 @@ It fails closed. Every such expression must be one of:
   (monkeypatch's), with a literal name, which uses that name; a ``hasattr``
   directly under ``assert not`` checks an absence and uses nothing;
 * the value of a plain assignment to a name in a function or at module level
-  (the uses of that name are read in turn).
+  (the uses of that name are read in turn);
+* an element of a tuple, list or set that is itself used as above.
 
-Anything else (a module passed to a call, put in a tuple, bound in a class
-body, a name that is not a literal, ...) is an escape. Each escape is counted
-by its place (file, scope, line), and the escapes must be exactly those in
-`ESCAPES`, which also names what each one reaches. ``from adbwire.M import N``
-uses ``adbwire.M.N`` and ``import adbwire.M`` the module; a literal dotted path
-given to monkeypatch uses that path. The paths that tests/test_old_names.py
-looks up from its tables are checked against the list too.
+Anything else (a module passed to a call, a container unpacked, a module bound
+in a class body, a star import from adbwire, a name that is not a literal,
+...) is an escape. Each escape is counted by its place (file, scope, line),
+and the escapes must be exactly those in `ESCAPES`, which names what each one
+reaches and works those names out again from the test's own data.
+``from adbwire.M import N`` uses ``adbwire.M.N`` and ``import adbwire.M`` the
+module. A literal dotted path given to monkeypatch is walked for real, from
+the longest module it starts with, and each part read from an adbwire module
+on the way is used; a path that cannot be walked is an escape. The paths that
+tests/test_old_names.py looks up from its tables are checked against the list
+too.
 
 Not seen: a module reached through a string other than monkeypatch's dotted
 path (``importlib``, code run in a subprocess), and the members of a class
@@ -42,47 +50,55 @@ path (``importlib``, code run in a subprocess), and the members of a class
 from __future__ import annotations
 
 import ast
+import importlib
+import types
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+import uiprobe.errors
 from tests.adbwire.test_promised_names import PROMISED, SOURCE
 from tests.test_old_names import BASE, NOT_API, OLD_NAMES, is_gone
+from tests.test_packages import ERRORS
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
 # The packages built on adbwire.
 USERS = ("adbguest", "stateset", "uicrawl", "uidrive", "uiprobe")
 
+
+def _errors_only_adbwire_has() -> tuple[str, ...]:
+    """What test_each_package_offers_the_errors_of_its_api reads from
+    adbwire.errors: each class of its table that uiprobe.errors does not
+    hold, but NotEmulatorError (uicrawl's)."""
+    return tuple(
+        sorted(
+            {
+                f"adbwire.errors.{name}"
+                for names in ERRORS.values()
+                for name in names
+                if name != "NotEmulatorError" and not hasattr(uiprobe.errors, name)
+            }
+        )
+    )
+
+
 # Each place where an adbwire module escapes the reader: (file, scope, line),
-# with how many escapes it holds and the adbwire names reached there.
-ESCAPES: dict[tuple[str, str, int], tuple[int, tuple[str, ...]]] = {
-    # PACKAGES holds every package; a test reads __version__ of each, and the
-    # ids of its parameters read __name__.
-    ("tests/test_version.py", "<module>", 42): (
-        1,
-        ("adbwire.__name__", "adbwire.__version__"),
-    ),
-    # Both modules are unpacked from one tuple; three names are compared.
-    (
-        "tests/test_layer_moves.py",
-        "test_package_rule_is_one_object_under_both_names",
-        112,
-    ): (
-        1,
-        (
-            "adbwire.packagename.MAX_PACKAGE_LENGTH",
-            "adbwire.packagename.PACKAGE_PATTERN",
-            "adbwire.packagename.check_package",
-        ),
-    ),
-    # The home of an error class is uiprobe.errors, else adbwire.errors; the
-    # only one found in adbwire.errors alone is InputFailedError.
+# with how many escapes it holds, the adbwire names reached there, and how to
+# work those names out from the test's own data (compared with them).
+ESCAPES: dict[
+    tuple[str, str, int], tuple[int, tuple[str, ...], Callable[[], tuple[str, ...]]]
+] = {
+    # The home of an error class is uiprobe.errors, else adbwire.errors.
     (
         "tests/test_packages.py",
         "test_each_package_offers_the_errors_of_its_api",
         64,
-    ): (1, ("adbwire.errors.InputFailedError",)),
+    ): (1, ("adbwire.errors.InputFailedError",), _errors_only_adbwire_has),
 }
 
 # Calls that name an attribute of their first argument.
@@ -90,6 +106,16 @@ _ATTRIBUTE_FUNCTIONS = frozenset({"setattr", "getattr", "delattr", "hasattr"})
 # Methods (of monkeypatch) that do so.
 _ATTRIBUTE_METHODS = frozenset({"setattr", "delattr"})
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+# The expressions that may evaluate to a module or a container of modules.
+_VALUES = (
+    ast.Name,
+    ast.Attribute,
+    ast.NamedExpr,
+    ast.Tuple,
+    ast.List,
+    ast.Set,
+    ast.Subscript,
+)
 
 
 def adbwire_modules() -> frozenset[str]:
@@ -172,8 +198,11 @@ class _Binder(ast.NodeVisitor):
         self.parent_of: dict[ast.AST, ast.AST] = {}
         self._nonlocal: list[tuple[_Scope, str, _Value]] = []
         self.imported: set[str] = set()  # the adbwire names imported
-        # Imports in a class body that bind an adbwire module (escapes).
-        self.class_imports: list[tuple[_Scope, ast.AST, str]] = []
+        # Imports that escape: in a class body that bind an adbwire module,
+        # and star imports from adbwire.
+        self.escaping_imports: list[tuple[_Scope, ast.AST]] = []
+        # Lambdas given as ``ids`` of a parametrize: the values they get.
+        self._ids_values: dict[int, _Value] = {}
         # Star imports from a scanned module: (scope, node, module).
         self.star_imports: list[tuple[_Scope, ast.AST, str]] = []
         self.visit(tree)
@@ -235,6 +264,11 @@ class _Binder(ast.NodeVisitor):
     ) -> None:
         self.scope_of[node] = self.scope
         arguments = node.args
+        parametrized = (
+            self._parametrized(node.decorator_list)
+            if not isinstance(node, ast.Lambda)
+            else {}
+        )
         outer: list[ast.AST] = [*arguments.defaults]
         outer += [d for d in arguments.kw_defaults if d is not None]
         if not isinstance(node, ast.Lambda):
@@ -248,10 +282,31 @@ class _Binder(ast.NodeVisitor):
         inner = self._enter(node)
         for argument in _all_arguments(arguments):
             inner.bindings.setdefault(argument.arg, []).append(None)
+            if argument.arg in parametrized:
+                inner.bindings[argument.arg].append(parametrized[argument.arg])
+        ids_value = self._ids_values.get(id(node))
+        if ids_value is not None and arguments.args:
+            inner.bindings[arguments.args[0].arg].append(ids_value)
         body: list[ast.AST] = (
             [node.body] if isinstance(node, ast.Lambda) else list(node.body)
         )
         self._visit_in(inner, body, node)
+
+    def _parametrized(self, decorators: list[ast.expr]) -> dict[str, _Value]:
+        """The parameters a ``parametrize`` of one name binds to the elements
+        of its values (and the parameter of a lambda given as its ``ids``)."""
+        found: dict[str, _Value] = {}
+        for decorator in decorators:
+            names = _parametrize_name(decorator)
+            if names is None:
+                continue
+            assert isinstance(decorator, ast.Call)
+            value: _Value = ("elements", decorator.args[1], self.scope)
+            found[names] = value
+            for keyword in decorator.keywords:
+                if keyword.arg == "ids" and isinstance(keyword.value, ast.Lambda):
+                    self._ids_values[id(keyword.value)] = value
+        return found
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         self._visit_function(node)
@@ -284,6 +339,11 @@ class _Binder(ast.NodeVisitor):
         inner = self._enter(node)
         parts: list[ast.AST] = []
         for index, generator in enumerate(node.generators):
+            if isinstance(generator.target, ast.Name):
+                where = inner if index else self.scope
+                inner.bindings.setdefault(generator.target.id, []).append(
+                    ("elements", generator.iter, where)
+                )
             self.parent_of[generator] = node
             self.scope_of[generator] = inner
             own = [generator.target, *generator.ifs]
@@ -328,7 +388,7 @@ class _Binder(ast.NodeVisitor):
 
     def _bind_import(self, node: ast.AST, name: str, value: _Value) -> None:
         if self.scope.is_class and value is not None and value[0] == "adbwire":
-            self.class_imports.append((self.scope, node, str(value[1])))
+            self.escaping_imports.append((self.scope, node))
         self.bind(name, value)
 
     def visit_Import(self, node: ast.Import) -> None:
@@ -351,6 +411,8 @@ class _Binder(ast.NodeVisitor):
         for alias in node.names:
             name = f"{source}.{alias.name}"
             if alias.name == "*":
+                if from_adbwire:
+                    self.escaping_imports.append((self.scope, node))
                 if source in self.project:
                     self.star_imports.append((self.scope, node, source))
                 continue
@@ -360,6 +422,16 @@ class _Binder(ast.NodeVisitor):
             if value is None and source in self.project:
                 value = ("from", source, alias.name)
             self._bind_import(node, alias.asname or alias.name, value)
+        self.generic_visit(node)
+
+    def visit_For(self, node: ast.For) -> None:
+        if isinstance(node.target, ast.Name):
+            self.bind(node.target.id, ("elements", node.iter, self.scope))
+        self.generic_visit(node)
+
+    def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
+        if isinstance(node.target, ast.Name):
+            self.bind(node.target.id, ("elements", node.iter, self.scope))
         self.generic_visit(node)
 
     def visit_Assign(self, node: ast.Assign) -> None:
@@ -510,7 +582,10 @@ class _Reader:
             return self._export(str(first), str(second))
         assert isinstance(first, ast.expr)
         assert isinstance(second, _Scope)
-        return self.evaluate(file, first, second)
+        tokens = self.evaluate(file, first, second)
+        if kind == "elements":
+            return _elements(tokens)
+        return tokens
 
     def _export(self, module: str, name: str) -> set[_Token]:
         """What the module-level name `name` of a scanned module may be."""
@@ -565,6 +640,21 @@ class _Reader:
                 return self._attribute(
                     self.evaluate(file, node.args[0], scope), attribute
                 )
+        return self._evaluate_container(file, node, scope)
+
+    def _evaluate_container(
+        self, file: _File, node: ast.AST, scope: _Scope
+    ) -> set[_Token]:
+        """A tuple, list or set of modules, or an element taken from one."""
+        if isinstance(node, ast.Tuple | ast.List | ast.Set):
+            return {
+                (f"items-{kind}", module)
+                for element in node.elts
+                for kind, module in self.evaluate(file, element, scope)
+                if kind in {"adbwire", "project"}
+            }
+        if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load):
+            return _elements(self.evaluate(file, node.value, scope))
         return set()
 
     def _leaks(self, module: str) -> bool:
@@ -579,7 +669,9 @@ class _Reader:
         )
 
     def _live(self, tokens: set[_Token]) -> bool:
-        return any(kind == "adbwire" or self._leaks(module) for kind, module in tokens)
+        return any(
+            kind.endswith("adbwire") or self._leaks(module) for kind, module in tokens
+        )
 
     # --- uses ---
 
@@ -590,21 +682,38 @@ class _Reader:
         line = getattr(node, "lineno", 0)
         self.uses.escapes[file.name, scope.qualname, line] += 1
 
-    def normalize(self, path: str) -> str:
-        """The adbwire name a dotted path stands for: the longest module it
-        starts with, plus the next part when there is one."""
+    def _dotted_path(self, path: str) -> list[str] | None:
+        """The adbwire names a dotted path reaches, walked for real: import
+        the longest module it starts with, then read each further part; each
+        part read from an adbwire module is a name. None when the walk fails
+        before the last part (the last may be missing: a new attribute)."""
         parts = path.split(".")
         for end in range(len(parts), 0, -1):
-            if ".".join(parts[:end]) in self.modules:
-                return ".".join(parts[: end + 1])
-        return path
+            try:
+                found: object = importlib.import_module(".".join(parts[:end]))
+            except ImportError:
+                continue
+            break
+        else:
+            return None
+        reached = []
+        for index in range(end, len(parts)):
+            if isinstance(found, types.ModuleType) and found.__name__ in self.modules:
+                reached.append(f"{found.__name__}.{parts[index]}")
+            try:
+                found = getattr(found, parts[index])
+            except AttributeError:
+                if index == len(parts) - 1:
+                    break
+                return None
+        return reached
 
     def _read(self, file: _File) -> None:
         binder = file.binder
         assert binder is not None
         for name in binder.imported:
             self._use(file, name)
-        for scope, node, _module in binder.class_imports:
+        for scope, node in binder.escaping_imports:
             self._escape(file, scope, node)
         for scope, node, module in binder.star_imports:
             if self._leaks(module):
@@ -620,11 +729,13 @@ class _Reader:
             elif _attribute_call(node):
                 assert isinstance(node, ast.Call)
                 self._read_call(file, node, scope)
-            if isinstance(
-                node, ast.Name | ast.Attribute | ast.NamedExpr
-            ) or _is_getattr(node):
+            if isinstance(node, _VALUES) or _is_getattr(node):
                 tokens = self.evaluate(file, node, scope)
-                if self._live(tokens) and not self._followed(file, node, scope):
+                modules = {t for t in tokens if not t[0].startswith("items-")}
+                items = tokens - modules
+                if (self._live(modules) and not self._followed(file, node, scope)) or (
+                    self._live(items) and not self._iterated(file, node, scope)
+                ):
                     self._escape(file, scope, node)
 
     def _followed(self, file: _File, node: ast.AST, scope: _Scope) -> bool:
@@ -642,6 +753,29 @@ class _Reader:
             return parent.arg == "target" and _attribute_call(call)
         if isinstance(parent, ast.Assign | ast.AnnAssign | ast.NamedExpr):
             return parent.value is node and _plain_binding(parent, scope)
+        if isinstance(parent, ast.Tuple | ast.List | ast.Set):
+            # An element: the container is checked in its turn.
+            return any(element is node for element in parent.elts)
+        return False
+
+    def _iterated(self, file: _File, node: ast.AST, scope: _Scope) -> bool:
+        """Whether a container of modules is used only in a way read here:
+        kept in a name, iterated by a loop, a comprehension or a parametrize
+        of one name, or indexed."""
+        assert file.binder is not None
+        parent = file.binder.parent_of.get(node)
+        if isinstance(parent, ast.Assign | ast.AnnAssign | ast.NamedExpr):
+            return parent.value is node and _plain_binding(parent, scope)
+        if isinstance(parent, ast.For | ast.AsyncFor | ast.comprehension):
+            return parent.iter is node and isinstance(parent.target, ast.Name)
+        if isinstance(parent, ast.Subscript):
+            return parent.value is node
+        if isinstance(parent, ast.Call):
+            return (
+                _parametrize_name(parent) is not None
+                and len(parent.args) > 1
+                and parent.args[1] is node
+            )
         return False
 
     def _read_call(self, file: _File, call: ast.Call, scope: _Scope) -> None:
@@ -652,10 +786,12 @@ class _Reader:
         dotted = _literal(target)
         if dotted is not None:
             # monkeypatch's dotted form: "package.module.name".
-            if isinstance(call.func, ast.Attribute) and (
-                dotted.split(".")[0] == "adbwire"
-            ):
-                self._use(file, self.normalize(dotted))
+            if isinstance(call.func, ast.Attribute):
+                reached = self._dotted_path(dotted)
+                if reached is None:
+                    self._escape(file, scope, call)
+                for name in reached or ():
+                    self._use(file, name)
             return
         tokens = self.evaluate(file, target, scope)
         if not self._live(tokens):
@@ -671,6 +807,28 @@ class _Reader:
         for kind, module in tokens:
             if kind == "adbwire":
                 self._use(file, f"{module}.{attribute}")
+
+
+def _elements(tokens: set[_Token]) -> set[_Token]:
+    """What an element of the containers in `tokens` may be."""
+    return {
+        (kind.removeprefix("items-"), module)
+        for kind, module in tokens
+        if kind.startswith("items-")
+    }
+
+
+def _parametrize_name(node: ast.AST) -> str | None:
+    """The one parameter of ``pytest.mark.parametrize("name", values)``."""
+    if not (isinstance(node, ast.Call) and len(node.args) >= 2):
+        return None
+    function = node.func
+    if not (isinstance(function, ast.Attribute) and function.attr == "parametrize"):
+        return None
+    name = _literal(node.args[0])
+    if name is None or "," in name or not name.strip().isidentifier():
+        return None
+    return name.strip()
 
 
 def _plain_binding(
@@ -788,9 +946,12 @@ def test_every_adbwire_name_used_is_promised() -> None:
 
 def test_the_escapes_are_exactly_the_listed_ones() -> None:
     escapes = names_used(users_files()).escapes
-    assert dict(escapes) == {place: count for place, (count, _) in ESCAPES.items()}
-    for _, reached in ESCAPES.values():
-        assert set(reached) <= PROMISED
+    listed = {place: count for place, (count, _, _) in ESCAPES.items()}
+    assert dict(escapes) == listed
+    for place, (_, reached, work_out) in ESCAPES.items():
+        # The names reached there, worked out again, are exactly those listed.
+        assert reached == work_out(), place
+        assert set(reached) <= PROMISED, place
 
 
 def test_the_paths_of_the_old_names_table_are_promised() -> None:
@@ -891,6 +1052,11 @@ class Holder:
     def method(self):
         pin.FROM_THE_MODULE  # a method does not see the class's names
 
+class Other:
+    from adbwire import errors as pin  # a class-local module (an escape)
+    def method(self):
+        pin.NOT_FROM_THE_CLASS
+
 def outer():
     from adbwire import state as near
     def inner():
@@ -916,8 +1082,10 @@ def read_global():
         "adbwire.pin.FROM_OUTER",
         "adbwire.select.FROM_GLOBAL",
     } <= names(uses)
+    assert "adbwire.pin.NOT_FROM_THE_CLASS" in names(uses)
+    assert "adbwire.errors.NOT_FROM_THE_CLASS" not in names(uses)
     assert not {n for n in names(uses) if n.endswith("IN_COMPREHENSION")}
-    assert escapes(uses) == {}
+    assert escapes(uses) == {("Other", 9): 1}
 
 
 def test_keyword_forms_and_aliases_are_seen() -> None:
@@ -1000,6 +1168,7 @@ def test(monkeypatch, name):
     assert getattr(adbwire.packagename, name) is not None
 
 MODULES = (pin,)
+print(MODULES)
 first, second = pin, errors
 
 class Holder:
@@ -1014,12 +1183,66 @@ def give():
         ("test", 6): 1,
         ("test", 7): 1,
         ("test", 9): 1,
-        ("<module>", 11): 1,
-        ("<module>", 12): 2,
-        ("Holder", 15): 1,
+        ("<module>", 12): 1,
+        ("<module>", 13): 1,
         ("Holder", 16): 1,
-        ("give", 19): 1,
+        ("Holder", 17): 1,
+        ("give", 20): 1,
     }
+
+
+def test_a_star_import_from_adbwire_escapes() -> None:
+    uses = read("""\
+from adbwire.pin import *
+DeviceInfo
+""")
+    assert escapes(uses) == {("<module>", 1): 1}
+
+
+def test_a_dotted_path_is_walked_through_the_modules_it_names() -> None:
+    uses = read("""\
+def test(monkeypatch):
+    monkeypatch.setattr("uiprobe.device.listing.select._getprop", None)
+    monkeypatch.setattr("adbwire.failure.EXIT_MARKER", "x")
+    monkeypatch.delattr("adbwire.pin.NOT_THERE_YET", raising=False)
+    monkeypatch.setattr("time.sleep", None)
+    monkeypatch.setattr("uiprobe.no_such_module.x", None)
+""")
+    assert names(uses) == {
+        "adbwire.select._getprop",
+        "adbwire.failure.EXIT_MARKER",
+        "adbwire.pin.NOT_THERE_YET",
+    }
+    assert escapes(uses) == {("test", 6): 1}
+
+
+def test_containers_of_modules_are_followed_where_they_are_iterated() -> None:
+    uses = read("""\
+import adbwire
+from adbwire import pin, errors
+
+PACKAGES = (adbwire, errors)
+
+@pytest.mark.parametrize("package", PACKAGES, ids=lambda package: package.__name__)
+def test(package):
+    package.__version__
+
+for module in [pin]:
+    module.IN_A_LOOP
+[m.IN_A_COMPREHENSION for m in (errors,)]
+PACKAGES[0].BY_INDEX
+""")
+    assert {
+        "adbwire.__name__",
+        "adbwire.__version__",
+        "adbwire.errors.__name__",
+        "adbwire.errors.__version__",
+        "adbwire.pin.IN_A_LOOP",
+        "adbwire.errors.IN_A_COMPREHENSION",
+        "adbwire.BY_INDEX",
+        "adbwire.errors.BY_INDEX",
+    } <= names(uses)
+    assert escapes(uses) == {}
 
 
 def test_a_module_held_by_another_scanned_module_is_followed() -> None:
