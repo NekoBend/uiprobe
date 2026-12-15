@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from tests.crawl_driver.helpers import (
+from tests.uicrawl.crawl_driver.helpers import (
     SHOP,
     TRANSPORT,
     Clock,
