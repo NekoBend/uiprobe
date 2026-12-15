@@ -9,15 +9,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from adbwire.errors import InputFailedError
+from adbwire.pin import SEND_STOPPED, _monotonic
+from adbwire.select import PIN_NOT_PROVEN
 from tests.fake_device import El, FakeAndroid, Screen
-from uiprobe.device import (
-    MAX_WHEEL_AMOUNT,
-    PIN_NOT_PROVEN,
-    SEND_STOPPED,
-    Device,
-    _monotonic,
-)
-from uiprobe.errors import DeviceNotFoundError, InputFailedError
+from uidrive import Device
+from uidrive.gestures import MAX_WHEEL_AMOUNT
+from uiprobe.errors import DeviceNotFoundError
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer

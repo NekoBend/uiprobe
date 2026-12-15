@@ -19,8 +19,8 @@ import pytest
 
 from adbguest.clipjar import DEVICE_JAR, pinned_jar
 from tests.fake_device import El, FakeAndroid, Screen
-from uiprobe import cli
-from uiprobe.device import Device
+from uidrive import Device, cli
+from uiprobe._clishared import EXIT_CODES, _error_object
 from uiprobe.errors import UiprobeError
 
 SERIAL = "emulator-5554"
@@ -589,7 +589,7 @@ def test_a_refusal_from_python_is_the_same_error(device, android, fake_adb):
     android.show("other")
     with pytest.raises(ElementNotFoundError) as caught:
         device.paste_text("x", package=SHOP)
-    assert caught.value.exit_code == 12
+    assert EXIT_CODES[caught.value.code] == 12
     sent_nothing(fake_adb, android)
 
 
@@ -724,11 +724,11 @@ def test_the_text_inserted_in_the_middle_is_accepted(fake_adb):
 
 def test_a_cut_text_in_python_is_an_input_failed_error(device, android):
     android.paste_limit = 2
-    from uiprobe.errors import InputFailedError
+    from adbwire.errors import InputFailedError
 
     with pytest.raises(InputFailedError) as caught:
         device.paste_text(JAPANESE, package=SHOP)
-    assert caught.value.exit_code == 14
+    assert EXIT_CODES[caught.value.code] == 14
     assert caught.value.details["shown_length"] == 2
 
 
@@ -954,7 +954,7 @@ def test_ctrl_c_from_python_reaches_the_caller_after_the_clean_up(
 
 def interrupt_first_read(monkeypatch, *, then=None) -> None:
     """Make the first read of the helper's output raise `KeyboardInterrupt`."""
-    from uiprobe.adb import ExecStream
+    from adbwire.adb import ExecStream
 
     real = ExecStream.read_line
     calls = []
@@ -997,7 +997,7 @@ def test_a_failed_pin_sends_no_removal_and_says_the_jar_may_remain(
     def lose_the_pin() -> None:
         device._broken = ("the device changed", {"serial": SERIAL})
 
-    from uiprobe.adb import ExecStream
+    from adbwire.adb import ExecStream
     from uiprobe.errors import AdbError
 
     def read_line(_self, _timeout=None):
@@ -1030,7 +1030,7 @@ def test_a_denied_unlink_is_a_warning_when_the_paste_worked(android, fake_adb, c
     code, out, err = run_cli(capsys, fake_adb, *paste_argv())
     assert code == 0  # the text is in the field: a second run would paste again
     assert out == "typed 6 characters via clipboard (checked)\n"
-    assert err == f"uiprobe: warning: {JAR_NOTE}\n"
+    assert err == f"uidrive: warning: {JAR_NOTE}\n"
     assert shown(android) == JAPANESE
     assert DEVICE_JAR in android._files
 
@@ -1453,7 +1453,7 @@ def test_a_helper_stream_that_ends_moves_the_pin_epoch(fake_adb):
 
 
 def test_a_failed_send_on_the_stream_moves_the_pin_epoch(fake_adb, monkeypatch):
-    from uiprobe.adb import ExecStream
+    from adbwire.adb import ExecStream
     from uiprobe.errors import AdbError
 
     FakeAndroid(
@@ -1476,7 +1476,7 @@ def test_a_device_replaced_under_the_same_serial_never_gets_the_removal(
     fake_adb, monkeypatch
 ):
     from adbwire import pin
-    from uiprobe.adb import ExecStream
+    from adbwire.adb import ExecStream
     from uiprobe.errors import AdbError
 
     android = FakeAndroid(
@@ -1504,7 +1504,7 @@ def test_a_device_replaced_under_the_same_serial_never_gets_the_removal(
 def test_the_removal_is_checked_on_its_connection_right_before_it_is_sent(
     fake_adb, monkeypatch
 ):
-    from uiprobe.device import Device as DeviceClass
+    from uicrawl import Device as DeviceClass
 
     FakeAndroid(
         fake_adb, SERIAL, form(query()), start="main", clipboard=True, transport_id=7
@@ -1529,7 +1529,7 @@ def test_the_removal_is_checked_on_its_connection_right_before_it_is_sent(
 def test_ctrl_c_between_the_push_and_the_helper_says_the_jar_may_remain(
     android, fake_adb, capsys, monkeypatch
 ):
-    from uiprobe.adb import AdbClient
+    from adbwire.adb import AdbClient
 
     def open_exec(*_args, **_kwargs):
         raise KeyboardInterrupt
@@ -1552,7 +1552,7 @@ def test_ctrl_c_between_the_push_and_the_helper_says_the_jar_may_remain(
 
 @pytest.mark.usefixtures("android")
 def test_ctrl_c_in_text_mode_prints_the_same_words(fake_adb, capsys, monkeypatch):
-    from uiprobe.adb import AdbClient
+    from adbwire.adb import AdbClient
 
     def open_exec(*_args, **_kwargs):
         raise KeyboardInterrupt
@@ -1608,7 +1608,7 @@ def test_ctrl_c_before_anything_was_sent_is_a_plain_interrupt(
 def test_a_python_caller_gets_a_keyboard_interrupt_with_the_state(
     device, android, monkeypatch
 ):
-    from uiprobe.device import PasteInterrupted
+    from uidrive.clipboard import PasteInterrupted
 
     android.helper_fault = "error_at_clear"
     interrupt_first_read(monkeypatch)
@@ -1674,7 +1674,7 @@ def error_classes():
 def test_every_error_class_leaves_with_a_fixed_message(
     device, monkeypatch, index, stage
 ):
-    from uiprobe.adb import ExecStream
+    from adbwire.adb import ExecStream
 
     kind, details, message = error_classes()[index]
     target = (Device, "foreground") if stage == "guard" else (ExecStream, "read_line")
@@ -1685,7 +1685,9 @@ def test_every_error_class_leaves_with_a_fixed_message(
     error = caught.value
     assert isinstance(error, UiprobeError)
     assert timed_out or error.message.startswith(message)
-    assert SECRET not in json.dumps(error.to_dict()) + str(error)
+    assert SECRET not in json.dumps(
+        _error_object(error.code, error.message, error.details)
+    ) + str(error)
     assert error.__cause__ is None
     assert error.__context__ is None
     assert error.details["via"] == "clipboard"
@@ -1701,7 +1703,9 @@ def test_a_pin_failure_leaves_with_a_fixed_message(device, fake_adb):
 
     with pytest.raises(DeviceNotFoundError) as caught:
         device.paste_text(JAPANESE, package=SHOP)
-    assert SECRET not in json.dumps(caught.value.to_dict())
+    assert SECRET not in json.dumps(
+        _error_object(caught.value.code, caught.value.message, caught.value.details)
+    )
     assert caught.value.__context__ is None
     assert fake_adb.requests == ["host:devices-l"]
 
@@ -1799,7 +1803,7 @@ def test_the_check_afterwards_is_inside_the_route_limit(device, android, monkeyp
 def test_partial_reads_do_not_extend_a_read(fake_adb):
     import time as clock
 
-    from uiprobe.adb import AdbClient, ServerAddress
+    from adbwire.adb import AdbClient, ServerAddress
     from uiprobe.errors import AdbError
 
     FakeAndroid(
@@ -1970,7 +1974,7 @@ def test_a_field_with_no_neighbours_still_passes(fake_adb):
 
 
 def test_neighbours_are_the_nearest_labelled_siblings_and_ancestor_siblings():
-    from uiprobe.device.clipboard import _neighbours
+    from uidrive.clipboard import _neighbours
     from uiprobe.model import Bounds, Element
 
     def el(i, parent, text="", desc="", cls="android.view.View"):
@@ -2097,7 +2101,7 @@ def test_a_twin_that_appears_before_the_key_is_refused(fake_adb, capsys):
 @pytest.mark.parametrize("stage", ["guard", "helper"])
 @pytest.mark.usefixtures("android")
 def test_a_raw_reason_from_the_os_is_not_kept(device, monkeypatch, stage):
-    from uiprobe.adb import ExecStream
+    from adbwire.adb import ExecStream
     from uiprobe.errors import AdbError
 
     target = (Device, "foreground") if stage == "guard" else (ExecStream, "read_line")
@@ -2106,7 +2110,9 @@ def test_a_raw_reason_from_the_os_is_not_kept(device, monkeypatch, stage):
     with pytest.raises(AdbError) as caught:
         device.paste_text(JAPANESE, package=SHOP)
     assert "reason" not in caught.value.details
-    assert "SECRET" not in json.dumps(caught.value.to_dict())
+    assert "SECRET" not in json.dumps(
+        _error_object(caught.value.code, caught.value.message, caught.value.details)
+    )
 
 
 @pytest.mark.usefixtures("android")
@@ -2274,7 +2280,7 @@ def test_fields_that_differ_only_in_content_description_are_not_twins(fake_adb):
 
 
 def test_the_cap_from_the_dump_to_the_key_is_a_number():
-    from uiprobe.device import KEY_AFTER_DUMP
+    from uidrive.clipboard import KEY_AFTER_DUMP
 
     assert KEY_AFTER_DUMP == 3.0
 
@@ -2541,7 +2547,7 @@ def screen_changed(capsys, fake_adb, android) -> dict:
     error = late_refusal(capsys, fake_adb, android, "screen_changed")
     assert error["message"] == (
         "the screen changed after it was checked; the paste key was not sent;"
-        " try again on a still screen, or use plain uiprobe type for ASCII text"
+        " try again on a still screen, or use plain uidrive type for ASCII text"
     )
     return error
 
@@ -2720,8 +2726,8 @@ def test_an_unreadable_boot_id_stops_the_step(fake_adb, capsys):
 
 
 def test_invalid_utf8_on_stdin_is_a_usage_error_without_context(monkeypatch):
-    from uiprobe.cli.commands import _stdin_text
-    from uiprobe.cli.parser import _UsageError
+    from uidrive.cli.commands import _stdin_text
+    from uiprobe._clishared import _UsageError
 
     stdin_text(monkeypatch, b"ab\xff\xfecd")
     with pytest.raises(_UsageError) as caught:
@@ -2853,7 +2859,9 @@ def test_a_failed_pin_after_a_swap_shows_no_identifier_to_a_later_read(fake_adb)
         device.paste_text(JAPANESE, package=SHOP)
     with pytest.raises(DeviceNotFoundError) as later:
         device.foreground()  # a later read through the same object
-    shown_text = json.dumps(later.value.to_dict()) + str(later.value)
+    shown_text = json.dumps(
+        _error_object(later.value.code, later.value.message, later.value.details)
+    ) + str(later.value)
     assert SERIAL not in shown_text
     assert NEW_BOOT not in shown_text
     assert BOOT not in shown_text
@@ -2876,7 +2884,7 @@ def test_a_composition_of_class_zero_marks_is_not_a_text_difference(fake_adb, ca
 
 
 def test_the_joined_search_finds_a_composition_near_the_front_and_the_back():
-    from uiprobe.device.clipboard import _could_compose
+    from uidrive.clipboard import _could_compose
 
     long = "y" * 60
     # at the end of the earlier text
@@ -2896,13 +2904,7 @@ DATA = Path(__file__).resolve().parent.parent / "data" / "clipboard"
 def field_from(name: str, *, hints: bool):
     """A `_Field` read from a dump of an emulator trial (structure kept, the text
     is the test text)."""
-    from uiprobe.device.clipboard import (
-        _chain,
-        _Field,
-        _neighbours,
-        _Where,
-        _window_content,
-    )
+    from uidrive.clipboard import _chain, _Field, _neighbours, _Where, _window_content
     from uiprobe.model import parse_uiautomator_dump
 
     elements = parse_uiautomator_dump((DATA / name).read_bytes()).elements
@@ -2914,7 +2916,7 @@ def field_from(name: str, *, hints: bool):
 
 
 def test_the_clear_button_that_narrows_the_field_is_the_same_field():
-    from uiprobe.device.clipboard import _same_after
+    from uidrive.clipboard import _same_after
 
     before = field_from("api36_before.xml", hints=True)
     after = field_from("api36_after.xml", hints=True)
@@ -2925,7 +2927,7 @@ def test_the_clear_button_that_narrows_the_field_is_the_same_field():
 
 
 def test_the_api28_clear_button_is_the_same_field_too():
-    from uiprobe.device.clipboard import _same_after
+    from uidrive.clipboard import _same_after
 
     before = field_from("api28_before.xml", hints=False)
     after = field_from("api28_after_pasted_once.xml", hints=False)
@@ -2934,7 +2936,7 @@ def test_the_api28_clear_button_is_the_same_field_too():
 
 
 def test_a_field_elsewhere_with_the_same_attributes_is_not_the_same_after():
-    from uiprobe.device.clipboard import _same_after
+    from uidrive.clipboard import _same_after
 
     before = field_from("api36_before.xml", hints=True)
     after = field_from("api36_after.xml", hints=True)
@@ -2950,7 +2952,7 @@ def test_a_field_elsewhere_with_the_same_attributes_is_not_the_same_after():
     [{"hint": "Other"}, {"content_desc": "Other"}, {"resource_id": "x:id/other"}],
 )
 def test_a_field_with_another_attribute_is_not_the_same_after(difference):
-    from uiprobe.device.clipboard import _same_after
+    from uidrive.clipboard import _same_after
 
     before = field_from("api36_before.xml", hints=True)
     after = field_from("api36_after.xml", hints=True)
@@ -2959,7 +2961,7 @@ def test_a_field_with_another_attribute_is_not_the_same_after(difference):
 
 
 def test_the_api36_first_paste_replaced_the_placeholder():
-    from uiprobe.device.clipboard import _placeholder_replaced, _same_after
+    from uidrive.clipboard import _placeholder_replaced, _same_after
 
     before = field_from("api36_before.xml", hints=True)
     after = field_from("api36_after.xml", hints=True)
@@ -2977,7 +2979,7 @@ def test_the_api36_first_paste_replaced_the_placeholder():
 
 
 def test_the_api28_first_paste_replaced_the_placeholder():
-    from uiprobe.device.clipboard import _placeholder_replaced, _same_after
+    from uidrive.clipboard import _placeholder_replaced, _same_after
 
     before = field_from("api28_before.xml", hints=False)
     after = field_from("api28_after_pasted_once.xml", hints=False)
@@ -2987,7 +2989,7 @@ def test_the_api28_first_paste_replaced_the_placeholder():
 
 
 def test_the_hintless_dump_of_a_second_paste_is_verified_by_its_plain_sum():
-    from uiprobe.device.clipboard import _inserted
+    from uidrive.clipboard import _inserted
 
     before = field_from("api28_after_pasted_once.xml", hints=False)
     after = field_from("api28_after_second.xml", hints=False)
@@ -2997,7 +2999,7 @@ def test_the_hintless_dump_of_a_second_paste_is_verified_by_its_plain_sum():
 
 
 def test_the_hintless_dump_of_a_first_paste_is_not_a_plain_sum():
-    from uiprobe.device.clipboard import _inserted
+    from uidrive.clipboard import _inserted
 
     before = field_from("api28_before.xml", hints=False)
     after = field_from("api28_after_pasted_once.xml", hints=False)
@@ -3110,7 +3112,7 @@ def element_with(left, top, right, bottom):
     ],
 )
 def test_only_the_right_edge_may_move_and_only_a_little(new, ok):
-    from uiprobe.device.clipboard import _bounds_after_ok
+    from uidrive.clipboard import _bounds_after_ok
 
     assert _bounds_after_ok(element_with(0, 0, 400, 50), element_with(*new)) is ok
 
@@ -3268,7 +3270,7 @@ RESET_ERRORS = [
 
 @pytest.mark.parametrize("error", RESET_ERRORS, ids=lambda e: type(e).__name__)
 def test_a_stream_that_resets_says_so_when_read_or_written(error):
-    from uiprobe.adb import STREAM_RESET, ExecStream
+    from adbwire.adb import STREAM_RESET, ExecStream
     from uiprobe.errors import AdbError
 
     stream = ExecStream(_BrokenSocket(error), "exec:x", 1.0)  # ty: ignore[invalid-argument-type]
@@ -3281,7 +3283,7 @@ def test_a_stream_that_resets_says_so_when_read_or_written(error):
 
 
 def test_any_other_stream_error_keeps_no_reason():
-    from uiprobe.adb import ExecStream
+    from adbwire.adb import ExecStream
     from uiprobe.errors import AdbError
 
     stream = ExecStream(_BrokenSocket(OSError(5, "I/O error")), "exec:x", 1.0)  # ty: ignore[invalid-argument-type]
@@ -3295,7 +3297,7 @@ def test_any_other_stream_error_keeps_no_reason():
 def test_a_reset_while_waiting_for_ok_is_no_answer_not_an_adb_error(
     fake_adb, capsys, monkeypatch, error
 ):
-    from uiprobe.adb import ExecStream
+    from adbwire.adb import ExecStream
     from uiprobe.errors import AdbError
 
     def line(self, _until):
@@ -3313,7 +3315,7 @@ def test_a_reset_while_waiting_for_ok_is_no_answer_not_an_adb_error(
 def test_a_reset_while_sending_the_text_is_no_answer_too(
     fake_adb, capsys, monkeypatch, error
 ):
-    from uiprobe.adb import ExecStream
+    from adbwire.adb import ExecStream
 
     real = ExecStream.send
 
@@ -3332,7 +3334,7 @@ def test_a_reset_while_sending_the_text_is_no_answer_too(
 
 @pytest.mark.usefixtures("android")
 def test_an_adb_failure_elsewhere_is_still_an_adb_error(fake_adb, capsys, monkeypatch):
-    from uiprobe.adb import AdbClient
+    from adbwire.adb import AdbClient
     from uiprobe.errors import AdbError
 
     def open_exec(*_args, **_kwargs):
@@ -3350,9 +3352,9 @@ def test_an_adb_failure_elsewhere_is_still_an_adb_error(fake_adb, capsys, monkey
 def test_the_crawl_code_does_not_know_the_clipboard_route():
     from pathlib import Path
 
-    import uiprobe
+    import uicrawl
 
-    root = Path(uiprobe.__file__).parent
+    root = Path(uicrawl.__file__).parent
     crawl_files = [
         *root.glob("crawl*.py"),
         *(root / "crawl").rglob("*.py"),
@@ -3382,7 +3384,10 @@ def test_every_error_of_the_route_is_a_uiprobe_error_without_the_text(
     device = Device(adb_server=fake_adb.address)
     with pytest.raises(UiprobeError) as caught:
         device.paste_text(JAPANESE, package=SHOP)
-    assert JAPANESE not in json.dumps(caught.value.to_dict(), ensure_ascii=False)
+    assert JAPANESE not in json.dumps(
+        _error_object(caught.value.code, caught.value.message, caught.value.details),
+        ensure_ascii=False,
+    )
     assert JAPANESE not in str(caught.value)
 
 
@@ -3399,7 +3404,7 @@ def test_the_help_says_plainly_that_the_clipboard_is_lost(capsys):
 def test_a_helper_whose_input_ended_clears_before_a_later_paste(android, fake_adb):
     # What API 36 did in the trial: this is why uiprobe keeps the input open
     # until after the paste key (the happy path's log is set, paste, cleared).
-    from uiprobe.adb import AdbClient, ServerAddress
+    from adbwire.adb import AdbClient, ServerAddress
 
     host, port = fake_adb.address.removeprefix("tcp:").rsplit(":", 1)
     client = AdbClient(ServerAddress(host, int(port)), timeout=2)

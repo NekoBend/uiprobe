@@ -12,8 +12,8 @@ import pytest
 
 from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT
 from tests.fake_device import FakeAndroid
+from uicrawl import cli
 from uicrawl.settings import SETTINGS_FILE, render_default_settings
-from uiprobe import cli
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -40,7 +40,7 @@ def _settle_given(
     out: Path,
     *extra: str,
 ) -> object:
-    import uiprobe.cli.crawl_press as cli_module
+    import uicrawl.cli.crawl_press as cli_module
 
     seen: list[object] = []
     original = cli_module.crawl_run

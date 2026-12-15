@@ -118,14 +118,14 @@ class _Plan:
     new_full: bool = True
     new_bare: bool = False
     # The anchor of a switch row pressed at its text part (see
-    # `uiprobe.crawl.rowpart`), None for every other row.
+    # `uicrawl.crawl.rowpart`), None for every other row.
     row_anchor: Anchor | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class _ScrollPlan:
     """The scroll handed out last: its container, its key (see
-    `uiprobe.guards.container_key`), the whole screen as it was (every element's
+    `uicrawl.guards.container_key`), the whole screen as it was (every element's
     id, class, package, texts, flags and bounds) and, once it was re-checked,
     the screen read right before it was sent."""
 
@@ -136,7 +136,7 @@ class _ScrollPlan:
     activity: str | None
     pre: Screen | None = None
     # The family of the screen id it was planned on (see `_canon`), and the
-    # name of the screen by its lists (see `uiprobe.guards.lists_key`).
+    # name of the screen by its lists (see `uicrawl.guards.lists_key`).
     family: str = ""
     lists: str = ""
     # The package and activity (see `_activity_key`).
@@ -731,7 +731,7 @@ class CrawlEngine:
 
         For a `Scroll`, see `_recheck_scroll`: the fresh screen must be the
         target with the same screen id and no keyboard, before the deadline,
-        `uiprobe.guards.scroll_target` must give exactly the planned container
+        `uicrawl.guards.scroll_target` must give exactly the planned container
         and point on it, and everything in the container and at the point must
         be as it was when the scroll was planned, text included.
 
@@ -1002,7 +1002,7 @@ class CrawlEngine:
         ``screen`` (the first screen read after it) with ``foreground`` in
         front: ``navigation`` (another app, another activity or a dialog came
         up), ``changed`` (a state or text of something that is the same element
-        on both screens changed, see `uiprobe.guards.changed_by_wheel`), or None.
+        on both screens changed, see `uicrawl.guards.changed_by_wheel`), or None.
 
         The driver asks it to write the transition's end line, before it calls
         `next`. The first answer is kept with the pending scroll and the
@@ -1524,7 +1524,7 @@ class CrawlEngine:
     # -- scrolling (Policy.scroll_lists) -------------------------------------------
     # A screen with nothing left to press, or at the depth limit, gets a turn of
     # the mouse wheel (content further down comes up) at the point
-    # `uiprobe.guards.scroll_target` gives inside its largest scrollable
+    # `uicrawl.guards.scroll_target` gives inside its largest scrollable
     # element. The wheel event goes to the window under the pointer, not to the
     # focused window (the driver checks the window there). The screen read
     # afterwards is judged like any other, so its new rows are tried as usual.
@@ -1587,7 +1587,7 @@ class CrawlEngine:
         `scroll_target` finds a point (it says no on a dialog, an irreversible
         screen, without a container of an allowed class, or when no point has
         only plain elements at it). The container is counted and blocked under
-        its key (see `uiprobe.guards.container_key`), which does not change when
+        its key (see `uicrawl.guards.container_key`), which does not change when
         a header does. Only the target screen gets here: a screen of another
         app, a shown keyboard and a due relaunch are decided before.
         """
@@ -1938,7 +1938,7 @@ class CrawlEngine:
             self._skipped[key] = SkippedElement(sid, fingerprint, reasons, details)
 
     # -- the row parts of switch rows (Policy.press_row_part_of_switch_rows) --------
-    # See `uiprobe.crawl.rowpart`. Every method is a no-op unless the rule is
+    # See `uicrawl.crawl.rowpart`. Every method is a no-op unless the rule is
     # active, and none of this state is in `_State`.
 
     def _watch_rows(

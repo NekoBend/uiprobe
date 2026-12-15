@@ -386,15 +386,15 @@ def test_find_adb_argument_wins(tmp_path: Path) -> None:
     arg = make_file(tmp_path / "arg" / "adb")
     other = make_file(tmp_path / "env" / "adb")
     env = {"UIPROBE_ADB": str(other), "PATH": str(other.parent)}
-    assert find_adb(arg, env) == arg
-    assert find_adb(str(arg), env) == arg
+    assert find_adb(arg, env, tool_variable="UIPROBE_ADB") == arg
+    assert find_adb(str(arg), env, tool_variable="UIPROBE_ADB") == arg
 
 
 def test_find_adb_environment_before_path(tmp_path: Path) -> None:
     configured = make_file(tmp_path / "env" / ADB_NAME)
     on_path = make_file(tmp_path / "bin" / ADB_NAME)
     env = {"UIPROBE_ADB": str(configured), "PATH": str(on_path.parent)}
-    assert find_adb(None, env) == configured
+    assert find_adb(None, env, tool_variable="UIPROBE_ADB") == configured
     assert find_adb(None, {"PATH": str(on_path.parent)}) == on_path
 
 
@@ -427,11 +427,22 @@ def test_find_adb_invalid_explicit_values(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="adb argument"):
         find_adb(tmp_path, {})
     with pytest.raises(ValueError, match="UIPROBE_ADB"):
-        find_adb(None, {"UIPROBE_ADB": str(tmp_path / "missing")})
+        find_adb(
+            None,
+            {"UIPROBE_ADB": str(tmp_path / "missing")},
+            tool_variable="UIPROBE_ADB",
+        )
 
 
 def test_find_adb_empty_environment_values_count_as_unset() -> None:
-    assert find_adb(None, {"UIPROBE_ADB": "", "ANDROID_HOME": ""}) is None
+    assert (
+        find_adb(
+            None,
+            {"UIPROBE_ADB": "", "ADBWIRE_ADB": "", "ANDROID_HOME": ""},
+            tool_variable="UIPROBE_ADB",
+        )
+        is None
+    )
 
 
 def test_find_adb_empty_argument_is_an_error_not_a_search() -> None:
@@ -444,7 +455,7 @@ def test_find_adb_reads_process_environment(
 ) -> None:
     exe = make_file(tmp_path / "adb")
     monkeypatch.setenv("UIPROBE_ADB", str(exe))
-    assert find_adb() == exe
+    assert find_adb(tool_variable="UIPROBE_ADB") == exe
 
 
 def test_find_adb_path_wins_over_the_sdk_directories(tmp_path: Path) -> None:
@@ -515,7 +526,11 @@ def test_find_adb_returns_the_file_that_was_checked_not_a_path_lookup(
     # was validated in the current directory would be ignored.
     here = make_file(tmp_path / "work" / "adb")
     monkeypatch.chdir(here.parent)
-    for found in (find_adb("adb", {}), find_adb(None, {"UIPROBE_ADB": "adb"})):
+    for found in (
+        find_adb("adb", {}),
+        find_adb(None, {"UIPROBE_ADB": "adb"}, tool_variable="UIPROBE_ADB"),
+        find_adb(None, {"ADBWIRE_ADB": "adb"}),
+    ):
         assert found == here
         assert found is not None
         assert found.is_absolute()
@@ -1258,7 +1273,7 @@ def test_retry_gives_up_after_the_deadline(
             True,
             None,
             "adb_not_found",
-            "install platform-tools or set UIPROBE_ADB",
+            "install platform-tools or set ADBWIRE_ADB)",
         ),
     ],
 )

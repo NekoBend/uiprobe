@@ -15,19 +15,20 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from stateset.vibrate import _vibrate_script
-from tests.fake_adb_server import Fail
-from tests.fake_device import El, FakeAndroid, Screen, assert_no_resend_after_drop
-from uiprobe import cli
-from uiprobe.device import (
-    _CHANGING_COMMANDS,
+from adbwire.errors import InputFailedError
+from adbwire.pin import _FIXED_FLOOR as _CHANGING_COMMANDS
+from stateset import (
     DEFAULT_VIBRATE_MS,
     MAX_VIBRATE_MS,
     MIN_VIBRATE_API,
     Device,
     VibrateResult,
+    cli,
 )
-from uiprobe.errors import InputFailedError
+from stateset.vibrate import _vibrate_script
+from tests.fake_adb_server import Fail
+from tests.fake_device import El, FakeAndroid, Screen, assert_no_resend_after_drop
+from uiprobe._clishared import EXIT_CODES
 
 if TYPE_CHECKING:
     from tests.conftest import LocalShell
@@ -133,7 +134,7 @@ def test_api_26_to_28_refuse_more_than_200_ms_on_the_device(fake_adb, api, ms):
     android = make_android(fake_adb, api)
     with pytest.raises(InputFailedError) as info:
         Device(adb_server=fake_adb.address).vibrate(ms)
-    assert info.value.exit_code == 14
+    assert EXIT_CODES[info.value.code] == 14
     assert info.value.message == (
         f"Android API {api} accepts at most 200 ms for a shell vibration and"
         f" {ms} ms was asked; no vibration command ran"
@@ -182,7 +183,7 @@ def test_cli_the_default_is_refused_on_api_26(capsys, fake_adb):
     code, out, err = invoke(capsys, fake_adb, "vibrate")
     assert (code, out) == (14, "")
     assert err == (
-        "uiprobe: error: Android API 26 accepts at most 200 ms for a shell"
+        "stateset: error: Android API 26 accepts at most 200 ms for a shell"
         " vibration and 500 ms was asked; no vibration command ran\n"
     )
     code, out, err = invoke(capsys, fake_adb, "vibrate", "--json")
@@ -206,7 +207,7 @@ def test_dnd_on_api_27_to_30_is_other_output(fake_adb):
     android.answer_input(output="Ignoring because device is on DND mode\n")
     with pytest.raises(InputFailedError) as info:
         Device(adb_server=fake_adb.address).vibrate(200)
-    assert info.value.exit_code == 14
+    assert EXIT_CODES[info.value.code] == 14
     assert info.value.message == (
         "the vibrate command printed a line other than the exit status marker"
     )
@@ -224,7 +225,7 @@ def test_below_api_26_no_vibration_command_runs(fake_adb, api):
     android = make_android(fake_adb, api)
     with pytest.raises(InputFailedError) as info:
         Device(adb_server=fake_adb.address).vibrate()
-    assert info.value.exit_code == 14
+    assert EXIT_CODES[info.value.code] == 14
     assert info.value.message == (
         f"vibrate needs Android API 26 or later and this device has API {api};"
         " no vibration command ran"
@@ -250,7 +251,7 @@ def test_cli_api_24_json_and_text(capsys, fake_adb):
     code, out, err = invoke(capsys, fake_adb, "vibrate")
     assert (code, out) == (14, "")
     assert err == (
-        "uiprobe: error: vibrate needs Android API 26 or later and this device"
+        "stateset: error: vibrate needs Android API 26 or later and this device"
         " has API 24; no vibration command ran\n"
     )
     assert log(fake_adb) == one_request() * 2
@@ -988,7 +989,7 @@ def test_help_says_what_is_sent_and_what_exit_0_means(capsys):
         " request",
         "a connection error that adb reports exits with its own code instead,"
         " for example 10 (adb_error)",
-        "uiprobe never requests force (-f)",
+        "stateset never requests force (-f)",
         "can suppress the vibration",
         "exit 0 does not prove that the device vibrated",
         "sent once and never resent",

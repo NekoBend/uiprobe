@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 from adbwire.adb import quote_args
-from adbwire.errors import AdbError, DeviceNotFoundError, UiprobeError
+from adbwire.errors import AdbError, DeviceNotFoundError
 from adbwire.failure import _EXIT_SUFFIX, _escaped, _escaped_line, _input_failure
 from adbwire.packagename import check_package
 from adbwire.select import PIN_NOT_PROVEN, _Dispatch, _dispatch
@@ -24,7 +24,7 @@ from uiprobe.device.screen import (  # noqa: F401
     _png_error,
     _stock_screenshot,
 )
-from uiprobe.errors import LaunchFailedError
+from uiprobe.errors import LaunchFailedError, UiprobeError
 
 DEFAULT_LAUNCH_TIMEOUT: Final = 10.0
 
@@ -120,7 +120,7 @@ class _AppsMixin(_StateSetState):
         ``in_launch``, when it is gone). After its first request, a request
         that fails (also one a read swallows) ends the launch (`AdbError` with
         ``launch_interrupted`` when the error itself was swallowed).
-        On a device that is not pinned (as ``uiprobe launch`` uses), each
+        On a device that is not pinned (as ``stateset launch`` uses), each
         request selects the device by its serial. Accepted limit: when the
         device behind the serial is replaced between the launcher read and
         the start, the start uses the component read just before (it fails,
@@ -138,7 +138,7 @@ class _AppsMixin(_StateSetState):
             TypeError: `package` is not a str, `restart` is not a bool, or
                 `timeout` is not a number (a bool is not).
             ValueError: `package` does not follow the Android package rule
-                (see `uiprobe.crawl_preview.PACKAGE_PATTERN`), or `timeout` is
+                (see `uicrawl.crawl_preview.PACKAGE_PATTERN`), or `timeout` is
                 not from 0 to 600 seconds. Both are raised before the adb
                 server is contacted.
             LaunchFailedError: ``details`` hold ``package`` and ``reason``:

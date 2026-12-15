@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from adbwire.pin import MAX_RECONNECTS, REPIN_POLL
+from adbwire.select import IDENTITY_COMMAND, PIN_NOT_PROVEN
 from tests.crawl_driver.helpers import (
     SHOP,
     TRANSPORT,
@@ -15,16 +17,9 @@ from tests.crawl_driver.helpers import (
     run,
 )
 from tests.fake_adb_server import Reset
-from uicrawl import crawl_driver
+from uicrawl import Device, crawl_driver
 from uicrawl.crawl import Limits
 from uicrawl.crawl_driver import driver as driver_module
-from uiprobe.device import (
-    IDENTITY_COMMAND,
-    MAX_RECONNECTS,
-    PIN_NOT_PROVEN,
-    REPIN_POLL,
-    Device,
-)
 from uiprobe.errors import (
     AdbError,
     DeviceNotFoundError,

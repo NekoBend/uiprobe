@@ -27,9 +27,9 @@ from typing import TYPE_CHECKING
 import pytest
 
 from uicrawl import crawl_driver
+from uicrawl.cli import crawl_press
 from uicrawl.crawl_driver import CrawlResult, _app_window, _Run
-from uiprobe import cli
-from uiprobe.device import Device
+from uiprobe import Device, cli
 from uiprobe.inputwindows import (
     RULES,
     Unreadable,
@@ -1374,7 +1374,7 @@ def test_the_crawl_hint_names_diagnose_only_with_a_reader_rule(unknown, rule, na
         cover_unknown=unknown,
         cover_rule=rule,
     )
-    [hint] = cli._press_hints(result, package="com.example.shop", back=False)
+    [hint] = crawl_press._press_hints(result, package="com.example.shop", back=False)
     assert ("diagnose tap-window" in hint) is named
     assert (f"rule {rule}" in hint) is named
 
@@ -1632,10 +1632,10 @@ def test_the_short_uid_note_is_the_given_sentence():
 
 
 def test_the_crawl_and_diagnose_share_one_app_window_test(monkeypatch):
-    # cli calls the very function the crawl's _Run.app_window calls.
+    # diagnose calls the very function the crawl's _Run.app_window calls.
     gate_module = sys.modules[_Run.app_window.__module__]
-    assert cli._app_window is vars(gate_module)["_app_window"]
-    assert cli._app_window is crawl_driver._app_window
+    assert cli.diagnose._app_window is vars(gate_module)["_app_window"]
+    assert cli.diagnose._app_window is crawl_driver._app_window
     calls: list[str] = []
 
     def spy(package: str, _window: InputWindow, _app: PackageUid) -> bool:

@@ -6,6 +6,8 @@ import contextlib
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from adbwire.pin import PIN_WAIT_STOPPED
+from adbwire.select import PIN_NOT_PROVEN
 from uicrawl.crawl import Back, Launch, Observation, Scroll, Tap
 from uicrawl.crawl_driver.constants import (
     _SEND_PATHS,
@@ -35,13 +37,13 @@ from uicrawl.crawl_driver.helpers import (
 from uicrawl.crawl_driver.observe import _window_name
 from uicrawl.crawl_driver.state import _RunState
 from uicrawl.runlog import RunFolderError
-from uiprobe.device import PIN_NOT_PROVEN, PIN_WAIT_STOPPED, displays_seen
+from uiprobe.device.focus import displays_seen
 from uiprobe.errors import DeviceNotFoundError, LaunchFailedError, UiprobeError
 from uiprobe.inputwindows import ROTATION, Unreadable
 
 if TYPE_CHECKING:
     from uicrawl.crawl import Action
-    from uiprobe.device import FocusedWindow
+    from uiprobe.device.focus import FocusedWindow
     from uiprobe.inputwindows import InputWindow
     from uiprobe.model import Screen
     from uiprobe.packageuid import PackageUid

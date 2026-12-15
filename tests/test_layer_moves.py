@@ -18,20 +18,22 @@ from importlib.util import resolve_name
 from pathlib import Path
 
 import adbwire
+import adbwire.packagename
+import adbwire.pin
 import stateset.apps
 import stateset.launch
+import uicrawl
+import uicrawl.also_target
+import uicrawl.crawl_preview
 import uidrive
-import uiprobe.also_target
-import uiprobe.crawl_preview
-import uiprobe.device.pin
 import uiprobe.device.screen
-import uiprobe.packagename
 
 PACKAGE_DIR = Path(uiprobe.__file__).parent
 DEVICE_DIR = PACKAGE_DIR / "device"
 ADBWIRE_DIR = Path(adbwire.__file__).parent
 STATESET_DIR = Path(stateset.__file__).parent
 UIDRIVE_DIR = Path(uidrive.__file__).parent
+UICRAWL_DIR = Path(uicrawl.__file__).parent
 SEND_NAMES = {
     "tap",
     "_wheel_scroll",
@@ -55,27 +57,19 @@ SEND_NAMES = {
     "_force_stop",
 }
 SEND_MODULES = {
-    "uiprobe.device.apps",
-    "uiprobe.device.clipboard",
-    "uiprobe.device.gestures",
-    "uiprobe.device.keys",
+    "stateset.apps",
     "uidrive.clipboard",
     "uidrive.gestures",
     "uidrive.keys",
 }
 SCREEN_SEND_MODULES = SEND_MODULES | {
-    "uiprobe.device.sendstate",
-    "uiprobe.device.launch",
-    "uiprobe.device.input",
-    "uiprobe.device.vibrate",
-    "uiprobe.device.text",
-    "uidrive.input",
     "uidrive.sendstate",
+    "stateset.launch",
+    "uidrive.input",
+    "stateset.vibrate",
     "uidrive.text",
     "stateset.apps",
     "stateset.clipboard",
-    "stateset.launch",
-    "stateset.vibrate",
 }
 SCREEN_METHODS = {
     "screenshot",
@@ -115,18 +109,16 @@ LAUNCH_RE_EXPORTS = (
 
 
 def test_package_rule_is_one_object_under_both_names() -> None:
-    assert uiprobe.crawl_preview.check_package is uiprobe.packagename.check_package
-    assert uiprobe.crawl_preview.PACKAGE_PATTERN is uiprobe.packagename.PACKAGE_PATTERN
-    assert (
-        uiprobe.crawl_preview.MAX_PACKAGE_LENGTH
-        is uiprobe.packagename.MAX_PACKAGE_LENGTH
-    )
+    crawl_preview, packagename = uicrawl.crawl_preview, adbwire.packagename
+    assert crawl_preview.check_package is packagename.check_package
+    assert crawl_preview.PACKAGE_PATTERN is packagename.PACKAGE_PATTERN
+    assert crawl_preview.MAX_PACKAGE_LENGTH is packagename.MAX_PACKAGE_LENGTH
     for name in ("check_package", "PACKAGE_PATTERN", "MAX_PACKAGE_LENGTH"):
-        assert name in uiprobe.crawl_preview.__all__
+        assert name in crawl_preview.__all__
 
 
 def test_changing_commands_keep_their_four_entries() -> None:
-    assert uiprobe.device.pin._CHANGING_COMMANDS == (
+    assert adbwire.pin._FIXED_FLOOR == (
         "input ",
         "monkey ",
         "am ",
@@ -138,8 +130,8 @@ def test_changing_commands_keep_their_four_entries() -> None:
 
 
 def test_home_command_is_the_one_in_screen() -> None:
-    assert uiprobe.also_target.HOME_COMMAND == uiprobe.device.screen.HOME_COMMAND
-    assert uiprobe.also_target.HOME_COMMAND == (
+    assert uicrawl.also_target.HOME_COMMAND == uiprobe.device.screen.HOME_COMMAND
+    assert uicrawl.also_target.HOME_COMMAND == (
         "cmd package resolve-activity --brief"
         " -a android.intent.action.MAIN -c android.intent.category.HOME"
     )
@@ -168,11 +160,13 @@ def test_state_imports_no_send_module() -> None:
 
 
 def test_import_checker_catches_relative_imports() -> None:
-    assert "uiprobe.device.apps" in imported_modules(
-        "from .apps import DEFAULT_LAUNCH_TIMEOUT\n"
+    assert "stateset.apps" in imported_modules(
+        "from .apps import DEFAULT_LAUNCH_TIMEOUT\n", package="stateset"
     )
-    assert "uiprobe.device.clipboard" in imported_modules("from . import clipboard\n")
-    assert imported_modules("from uiprobe.device.keys import X\n") & SEND_MODULES
+    assert "uidrive.clipboard" in imported_modules(
+        "from . import clipboard\n", package="uidrive"
+    )
+    assert imported_modules("from uidrive.keys import X\n") & SEND_MODULES
     assert not imported_modules("from .pin import X\n") & SEND_MODULES
 
 
@@ -216,11 +210,11 @@ def test_script_start_is_assigned_in_pin_only() -> None:
 def test_home_command_is_assigned_in_screen_only() -> None:
     assert "HOME_COMMAND" in module_assigns(DEVICE_DIR / "screen.py")
     assert "HOME_COMMAND" not in module_assigns(STATESET_DIR / "apps.py")
-    assert "HOME_COMMAND" not in module_assigns(PACKAGE_DIR / "also_target.py")
+    assert "HOME_COMMAND" not in module_assigns(UICRAWL_DIR / "also_target.py")
 
 
 def test_package_rule_is_defined_in_packagename_only() -> None:
-    home, old = ADBWIRE_DIR / "packagename.py", PACKAGE_DIR / "crawl_preview.py"
+    home, old = ADBWIRE_DIR / "packagename.py", UICRAWL_DIR / "crawl_preview.py"
     assert "check_package" in module_defs(home)
     assert {"PACKAGE_PATTERN", "MAX_PACKAGE_LENGTH"} <= module_assigns(home)
     assert "check_package" not in module_defs(old)
@@ -273,7 +267,7 @@ def test_launch_re_exports_the_launcher_parsers() -> None:
 
 
 def test_launcher_parsers_are_defined_in_screen_only() -> None:
-    screen, launch = DEVICE_DIR / "screen.py", DEVICE_DIR / "launch.py"
+    screen, launch = DEVICE_DIR / "screen.py", STATESET_DIR / "launch.py"
     assert module_defs(screen) >= SCREEN_PARSERS
     assert not SCREEN_PARSERS & module_defs(launch)
     assert module_assigns(screen) >= SCREEN_PARSER_CONSTANTS
@@ -281,6 +275,6 @@ def test_launcher_parsers_are_defined_in_screen_only() -> None:
 
 
 def test_screen_import_checker_forbids_launch() -> None:
-    assert imported_modules("from .launch import _is_component\n") & (
-        SCREEN_SEND_MODULES
-    )
+    assert imported_modules(
+        "from .launch import _is_component\n", package="stateset"
+    ) & (SCREEN_SEND_MODULES)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 from typing import TYPE_CHECKING
 
+from adbwire.pin import _monotonic
 from uicrawl.crawl import (
     MAX_DUMP_FAILURES,
     RELAUNCH_LIMIT,
@@ -30,7 +31,6 @@ from uicrawl.crawl_driver.helpers import Progress, _Ended, _kind, _seconds
 from uicrawl.crawl_driver.person import REFUSED_START
 from uicrawl.crawl_driver.state import _RunState
 from uicrawl.runlog import RunFolderError
-from uiprobe.device import _monotonic
 from uiprobe.errors import LaunchFailedError, UiprobeError
 
 if TYPE_CHECKING:

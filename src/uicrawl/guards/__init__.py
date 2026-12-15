@@ -16,7 +16,7 @@ Deny words are matched on a normalized form of each field (see
 spaces, and also with all spaces removed. So ``signUp``, ``sign-up`` and
 ``SIGN UP`` all match the word ``sign up``. The forms of the deny words and
 of the fields also go through the match fold (`_match_fold`, defined once in
-``uiprobe.guards.words``): the accents of Latin letters are dropped and curly
+``uicrawl.guards.words``): the accents of Latin letters are dropped and curly
 apostrophes read as plain ones, so ``regístrate`` matches ``REGISTRATE`` and
 ``transfer`` matches ``Transférer``. Every value is matched without the fold
 (the matching of defaults version 15) and with it, and a word counts when
@@ -33,7 +33,7 @@ where it begins a word, not inside one: ``call`` matches ``Call us`` and
 (``Quickpay``). A word of a user (settings file, ``--deny``) follows the
 word-start rule unless it is one of them. The rule, with its exact
 boundary, is defined once, above `_visible_starts` in
-``uiprobe.guards.words``: a word begins at the start of the field, after any
+``uicrawl.guards.words``: a word begins at the start of the field, after any
 character that is not inside a Latin word (a space, a separator, punctuation,
 an apostrophe, a digit, a letter of another script, a removed invisible
 character) and at a camelCase boundary; the end of the word is free. Every
@@ -215,7 +215,7 @@ A switch row of one of two fixed shapes may be pressed at its text part when
 whose rotation is not 0 stays refused): Samsung's row with ``:id/widget_frame``,
 ``:id/switch_divider_normal`` and ``:id/switch_widget``, and AOSP's row with
 ``:id/two_target_divider`` and ``:id/switchWidget``, exact structure and
-geometry in `uiprobe.guards.switchrows`. The row is then not refused for
+geometry in `uicrawl.guards.switchrows`. The row is then not refused for
 ``toggle`` or ``two_target_row``, but only at its press point in the text part
 (halfway between the row's left edge and the divider, at the row's vertical
 centre, at least 24 pixels left of the divider and 30% of the row's width left

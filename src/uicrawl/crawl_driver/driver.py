@@ -5,9 +5,14 @@ from __future__ import annotations
 import contextlib
 import os
 import time
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
 
+# Imported at run time, not only for type checking, so that
+# typing.get_type_hints() resolves the annotations of the public API.
+from collections.abc import Callable, Iterator  # noqa: TC003
+from dataclasses import dataclass, replace
+from pathlib import Path  # noqa: TC003
+
+from adbwire.pin import PIN_WAIT_STOPPED, _monotonic
 from uicrawl.also_target import (
     check_also_target,
     check_home,
@@ -31,17 +36,14 @@ from uicrawl.crawl_driver.helpers import (
 from uicrawl.crawl_driver.person import needs_person, needs_person_line
 from uicrawl.crawl_driver.run import _Run
 from uicrawl.crawl_preview import check_package
+from uicrawl.device import Device
+from uicrawl.device import Device as CrawlDevice
+from uicrawl.errors import NotEmulatorError
 from uicrawl.guards import PERMISSION_PACKAGES, Policy
 from uicrawl.runlog import RunFolderError, RunWriter
-from uiprobe.device import PIN_WAIT_STOPPED, _monotonic, forget_displays
-from uiprobe.errors import DeviceNotFoundError, NotEmulatorError, UiprobeError
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
-    from pathlib import Path
-
-    from uiprobe.device import Device
-    from uiprobe.packageuid import PackageUid
+from uiprobe.device.focus import forget_displays
+from uiprobe.errors import DeviceNotFoundError, UiprobeError
+from uiprobe.packageuid import PackageUid  # noqa: TC001
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,7 +188,7 @@ def crawl(
     (see the run folder page). A screen of
     another app gets a relaunch, not BACK, unless
     ``policy.back_on_other_screens`` is True. It is alpha;
-    ``uiprobe crawl --press`` runs it from the command line.
+    ``uicrawl crawl --press`` runs it from the command line.
 
     The order is: check the arguments, check the device, make the run folder,
     run. Nothing is written and no input is sent before the first two have
@@ -268,7 +270,8 @@ def crawl(
         The `CrawlResult` with the run folder, the stop reason and the counts.
 
     Raises:
-        TypeError: An argument has the wrong type.
+        TypeError: An argument has the wrong type; `device` must be a
+            `uicrawl.Device` (a read-only `uiprobe.Device` cannot press).
         ValueError: `screenshots` and ``record_text=False`` are both set,
             `package` is not a valid package name, `settle` is
             negative, not finite or not below 2**40, or `clock` returned a
@@ -291,6 +294,11 @@ def crawl(
             be written.
         UiprobeError: A device or adb error that prevents going on.
     """
+    # The device must be able to press: a read-only `uiprobe.Device` (or
+    # anything else) is refused before anything is written or sent.
+    if not isinstance(device, CrawlDevice):
+        msg = f"device must be a uicrawl.Device, not {type(device).__name__}"
+        raise TypeError(msg)
     # Arguments are turned into plain values once, here, and only those are
     # used: a subclass cannot run code (a device read, say) in the middle of
     # a check later. The callables (stop, clock, sleep) cannot be turned into
@@ -414,7 +422,7 @@ def _crawl_on(
     # and before anything is sent or written; no caller can say what it lists.
     # When it cannot be read or does not list the wheel scroll, the run does not
     # scroll (the engine gets the policy with the switch off). With the switch
-    # off nothing is read. `uiprobe crawl --press` is told the answer (or None
+    # off nothing is read. `uicrawl crawl --press` is told the answer (or None
     # when nothing was read) through `_on_checked` to print it in its plan.
     asked = policy.scroll_lists
     wheel = False

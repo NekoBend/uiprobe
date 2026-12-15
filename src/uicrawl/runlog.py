@@ -47,9 +47,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, Final
 
+from adbwire._json import dumps
 from uicrawl.crawl import Limits
 from uicrawl.guards import _WORD_REASONS, MAX_SCROLL_AMOUNT, UNREADABLE_SCREEN_ACTIONS
-from uiprobe._json import dumps
 from uiprobe.errors import UiprobeError
 from uiprobe.model import Element, Screen, _name, _quote
 from uiprobe.pngfile import check_new_path, depends_on_a_drive_folder
@@ -92,7 +92,6 @@ class RunFolderError(UiprobeError):
     """
 
     code = "run_folder_error"
-    exit_code = 1
 
 
 def _now() -> datetime:
@@ -303,7 +302,7 @@ def _check_point(point: Sequence[int] | None) -> list[int] | None:
 def _amount_field(kind: object, amount: int | None) -> dict[str, object]:
     """The ``amount`` key of a scroll's action (the size of the wheel turn),
     given for the kind ``scroll`` and only for it, from 1 to
-    `MAX_SCROLL_AMOUNT` (the range `uiprobe tree` accepts on a start line)."""
+    `MAX_SCROLL_AMOUNT` (the range `uicrawl tree` accepts on a start line)."""
     if (amount is not None) != (kind == "scroll"):
         msg = "amount goes with the kind scroll, and only with it"
         raise ValueError(msg)
@@ -616,7 +615,7 @@ class RunWriter:
         The crawl gives it only when it is not ``"stop"``, so a run
         folder without the key ended its runs on a screen that could not be
         read, as every run did before the setting existed. `notify_device`
-        True is written as ``notify_device: true`` (``uiprobe crawl --press
+        True is written as ``notify_device: true`` (``uicrawl crawl --press
         --notify-device``: the device may get one vibration after the run
         ends, when it needs a person); False writes nothing. `notify_desktop`
         True is written as ``notify_desktop: true`` (``--notify-desktop``: a
@@ -1136,7 +1135,7 @@ class RunWriter:
         `details`, when not empty, is written as ``details``: a list of
         objects with ``reason`` and, when given, ``word``, ``field``,
         ``element_id`` and ``note`` (all strings; the form of
-        `uiprobe.guards.Detail.to_dict`). A repeat keeps the first line's
+        `uicrawl.guards.Detail.to_dict`). A repeat keeps the first line's
         details.
         """
         checked = _check_screen_id(screen_id)
@@ -1225,7 +1224,7 @@ class RunWriter:
         leave a file that no line names.
 
         The lines go to a file of their own so that ``transitions.jsonl``
-        keeps the shape that earlier versions of ``uiprobe tree`` check.
+        keeps the shape that earlier versions of ``uicrawl tree`` check.
 
         Raises:
             ValueError: A node of ``screen`` is not of the screen's own package

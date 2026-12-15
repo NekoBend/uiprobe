@@ -1,30 +1,25 @@
-"""Error types shared by the library and the command line.
+"""The error types of uiprobe.
 
 Every problem with a device, adb, or the data it returns is a `UiprobeError`
-whose `code` is the same string the command line prints with ``--json``.
-Mistakes in the caller's arguments stay `TypeError` and `ValueError`.
+(the very class `adbwire.errors.AdbwireError`) whose `code` names the kind of
+error; the command lines print that code with ``--json`` and choose the exit
+code for it (`uiprobe._clishared.EXIT_CODES`). Mistakes in the caller's
+arguments stay `TypeError` and `ValueError`.
 """
 
 from __future__ import annotations
 
-from adbwire.errors import (
-    ERROR_SCHEMA as ERROR_SCHEMA,
-)
 from adbwire.errors import (
     AdbError,
     AdbServerUnavailableError,
     DeviceNotFoundError,
     DeviceOfflineError,
     DeviceUnauthorizedError,
-    InputFailedError,
     MultipleDevicesError,
-    UiprobeError,
 )
+from adbwire.errors import AdbwireError as UiprobeError
 
 __all__ = [
-    "INTERNAL_ERROR",
-    "INTERRUPTED",
-    "USAGE_ERROR",
     "AdbError",
     "AdbServerUnavailableError",
     "DeviceNotFoundError",
@@ -33,40 +28,30 @@ __all__ = [
     "DumpError",
     "ElementNotFoundError",
     "ElementNotVisibleError",
-    "InputFailedError",
     "LaunchFailedError",
     "MultipleDevicesError",
     "MultipleElementsError",
-    "NotEmulatorError",
     "ScreenshotFailedError",
     "UiprobeError",
 ]
-
-# (code, exit code) pairs for failures that only the command line produces.
-USAGE_ERROR: tuple[str, int] = ("usage_error", 2)
-INTERRUPTED: tuple[str, int] = ("interrupted", 130)
-INTERNAL_ERROR: tuple[str, int] = ("internal_error", 1)
 
 
 class DumpError(UiprobeError):
     """The uiautomator dump failed or its XML is unusable."""
 
     code = "dump_failed"
-    exit_code = 11
 
 
 class ElementNotFoundError(UiprobeError):
     """No element matches the criteria."""
 
     code = "element_not_found"
-    exit_code = 12
 
 
 class MultipleElementsError(UiprobeError):
     """More than one element matches the criteria."""
 
     code = "multiple_elements"
-    exit_code = 13
 
 
 class ElementNotVisibleError(UiprobeError):
@@ -83,7 +68,6 @@ class ElementNotVisibleError(UiprobeError):
     """
 
     code = "element_not_visible"
-    exit_code = 12
 
 
 class LaunchFailedError(UiprobeError):
@@ -122,7 +106,6 @@ class LaunchFailedError(UiprobeError):
     """
 
     code = "launch_failed"
-    exit_code = 15
 
 
 class ScreenshotFailedError(UiprobeError):
@@ -135,20 +118,3 @@ class ScreenshotFailedError(UiprobeError):
     """
 
     code = "screenshot_failed"
-    exit_code = 16
-
-
-class NotEmulatorError(UiprobeError):
-    """A pressing crawl refused to start on a device that is not an emulator.
-
-    Raised before anything is written and before any input is sent.
-    ``details["serial"]`` is the device and ``details["reason"]`` is
-    ``not_emulator`` (the device answered and is not an emulator) or
-    ``unreadable`` (the emulator check could not be
-    read, so the device counts as a real one; ``details["error"]`` is then the
-    code of the error the check raised). Passing ``allow_real_device=True``
-    skips the check.
-    """
-
-    code = "not_emulator"
-    exit_code = 17

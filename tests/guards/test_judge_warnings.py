@@ -356,7 +356,7 @@ def test_start_over_words_refuse_longer_words_that_contain_them(label) -> None:
 
 
 def test_text_output_names_the_phrase_that_refused_a_screen() -> None:
-    from uiprobe.cli import _reasons_text
+    from uicrawl.cli.crawl_dry import _reasons_text
 
     warning = el(
         "e3",

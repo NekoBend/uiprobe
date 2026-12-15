@@ -1,15 +1,15 @@
 """The packages a pressing crawl may also press in (``[rules] also_target``).
 
 A listed package counts as the target app for the judging of its screens (see
-`uiprobe.guards.judge`) and for the engine, with every guard that applies to
+`uicrawl.guards.judge`) and for the engine, with every guard that applies to
 the app itself. This module holds what is refused before anything is sent: the
 system UI, the home app, the target app itself, and a name that is not a
-package name (the static rules live in `uiprobe.guards.policy`, so that
+package name (the static rules live in `uicrawl.guards.policy`, so that
 `Policy` and `CrawlEngine` can refuse them too). The home app is the device's
 own answer to `HOME_COMMAND` (read once at the start, only when the list is
 not empty; if it cannot be read the run is refused) and the fixed list
 `FIXED_HOME_APPS`. Permission screens are never pressed, listed or not (that
-guard is in `uiprobe.guards.judge` and does not look at this list).
+guard is in `uicrawl.guards.judge` and does not look at this list).
 """
 
 from __future__ import annotations

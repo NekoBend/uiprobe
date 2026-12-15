@@ -1,12 +1,54 @@
 """stateset: change the state of an Android device.
 
-Start and stop an app, vibrate, and put text on the clipboard and clear it.
+Start and stop an app and vibrate (`Device`, which is `uiprobe.Device` plus
+these), and the clipboard helper that the paste route of `uidrive` uses to
+put text on the clipboard and clear it.
 """
 
-# stateset reads through uiprobe's read layer, and importing any module of
-# uiprobe first runs the package `uiprobe`, which in turn imports stateset
-# (through `uiprobe.device.Device`). Importing a read module here first makes
-# every entry point (`import stateset.apps` as much as `import uiprobe`) go
-# through `uiprobe` before any module of stateset starts, so the two packages
-# never wait for each other half-loaded.
-import uiprobe.device.screen  # noqa: F401
+from adbwire.errors import InputFailedError
+from stateset.apps import START_MIN_WAIT
+from stateset.device import Device
+from stateset.vibrate import (
+    DEFAULT_VIBRATE_MS,
+    MAX_VIBRATE_MS,
+    MIN_VIBRATE_API,
+    VibrateResult,
+)
+from uiprobe.errors import (
+    AdbError,
+    AdbServerUnavailableError,
+    DeviceNotFoundError,
+    DeviceOfflineError,
+    DeviceUnauthorizedError,
+    DumpError,
+    ElementNotFoundError,
+    ElementNotVisibleError,
+    LaunchFailedError,
+    MultipleDevicesError,
+    MultipleElementsError,
+    ScreenshotFailedError,
+    UiprobeError,
+)
+
+__all__ = [
+    "DEFAULT_VIBRATE_MS",
+    "MAX_VIBRATE_MS",
+    "MIN_VIBRATE_API",
+    "START_MIN_WAIT",
+    "AdbError",
+    "AdbServerUnavailableError",
+    "Device",
+    "DeviceNotFoundError",
+    "DeviceOfflineError",
+    "DeviceUnauthorizedError",
+    "DumpError",
+    "ElementNotFoundError",
+    "ElementNotVisibleError",
+    "InputFailedError",
+    "LaunchFailedError",
+    "MultipleDevicesError",
+    "MultipleElementsError",
+    "ScreenshotFailedError",
+    "UiprobeError",
+    "VibrateResult",
+]

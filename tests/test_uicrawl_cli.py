@@ -1,15 +1,19 @@
-"""``uicrawl crawl``, ``init`` and ``tree`` act exactly as the uiprobe commands.
+"""``uicrawl crawl``, ``init`` and ``tree``: the commands that left uiprobe.
 
-Each case runs the same arguments twice, once as ``uiprobe`` and once as
-``uicrawl``, each time on a fresh fake adb server and device and in a fresh
-working folder, and compares stdout, stderr, the exit code, the commands, the
-whole request log (transport selection included), the bytes on the wire, the
-files pushed, the inputs the device took and every file that the command
-wrote in the working folder (the settings file, a run folder, a page). The
-random name of the dump file is replaced by a fixed one. The wall clock is
+Each case runs one command line as ``uicrawl`` on a fresh fake adb server
+and device and in a fresh working folder, and returns stdout, stderr, the
+exit code, the commands, the whole request log (transport selection
+included), the bytes on the wire, the files pushed, the inputs the device
+took and every file that the command wrote in the working folder (the
+settings file, a run folder, a page). The checks here pin what matters of
+each result; the same cases, run as ``uiprobe`` on the source before the
+switch, give the same results but for the differences the switch made on
+purpose (the program name at the start of an error line, the name of the
+init command in the settings file, the person line). The random name of the
+dump file is replaced by a fixed one. The wall clock is
 frozen in both runs: the run folder records the time of each step, a run is
 named by the time it starts and a dump records one (the places that read the
-wall clock for these commands are `uicrawl.runlog`, `uiprobe.cli.crawl_dry` and
+wall clock for these commands are `uicrawl.runlog`, `uicrawl.cli.crawl_dry` and
 `uiprobe.device.reads`).
 """
 
@@ -26,17 +30,16 @@ import pytest
 from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT
 from tests.fake_adb_server import FakeAdbServer
 from tests.fake_device import FakeAndroid
-from uicrawl import runlog
+from uicrawl import cli, runlog
+from uicrawl.cli import crawl_dry, crawl_press
 from uicrawl.settings import SETTINGS_FILE, render_default_settings
-from uiprobe import __version__, cli
-from uiprobe.cli import crawl_dry, crawl_press
+from uiprobe import __version__
 from uiprobe.device import reads
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
-    from uiprobe.cli.parser import _Parser
 
 Result = tuple[int, str, str, list[tuple[str, str]], list[str]]
 Trace = tuple[list[str], bytes, list[tuple[str, str, int, bytes, tuple[int, ...]]]]
@@ -80,7 +83,7 @@ def _frozen_clock_and_no_pause(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def run_as(
-    build: Callable[[], _Parser],
+    run: Callable[[Sequence[str]], int],
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     where: Path,
@@ -114,7 +117,7 @@ def run_as(
         )
         with_device = argv[0] not in {"init", "tree"} if adb is None else adb
         device_options = ["--adb-server", server.address] if with_device else []
-        code = cli._run([*device_options, *argv], build)
+        code = run([*device_options, *argv])
         commands = [(kind, anonymous(command)) for _, kind, command in server.commands]
         trace: Trace = (
             [anonymous(request) for request in server.requests],
@@ -168,20 +171,9 @@ def both(
     settings_text: str | None = None,
     adb: bool | None = None,
 ) -> tuple[Result, Files]:
-    """Return the result of `argv` as uicrawl, after checking it equals uiprobe's."""
-    first = run_as(
-        cli._build_parser,
-        capsys,
-        monkeypatch,
-        tmp_path / "uiprobe",
-        argv,
-        seed=seed,
-        settings=settings,
-        settings_text=settings_text,
-        adb=adb,
-    )
-    second = run_as(
-        cli._build_uicrawl_parser,
+    """Return the result of `argv` as uicrawl, with the files it wrote."""
+    result, _, written = run_as(
+        cli.run,
         capsys,
         monkeypatch,
         tmp_path / "uicrawl",
@@ -191,10 +183,7 @@ def both(
         settings_text=settings_text,
         adb=adb,
     )
-    assert second[1] == first[1]
-    assert second[0] == first[0]
-    assert second[2] == first[2]
-    return second[0], second[2]
+    return result, written
 
 
 def error_code(out: str) -> str:
@@ -258,7 +247,7 @@ def test_crawl_without_a_settings_file_stops(capsys, monkeypatch, tmp_path):
         capsys, monkeypatch, tmp_path, ["crawl", SHOP], settings=False
     )
     assert (code, out) == (2, "")
-    assert err.startswith("uiprobe: error: ")
+    assert err.startswith("uicrawl: error: ")
     assert commands == []
 
 
@@ -267,7 +256,7 @@ def test_crawl_with_a_config_that_is_missing(capsys, monkeypatch, tmp_path):
         capsys, monkeypatch, tmp_path, ["crawl", SHOP, "--config", "nope.toml"]
     )
     assert (code, out) == (2, "")
-    assert err.startswith("uiprobe: error: ")
+    assert err.startswith("uicrawl: error: ")
     assert commands == []
 
 
@@ -348,7 +337,7 @@ def test_crawl_press_refuses_a_run_folder_that_exists(capsys, monkeypatch, tmp_p
         seed=seed,
     )
     assert (code, out) == (1, "")
-    assert err.startswith("uiprobe: error: cannot make the run folder run")
+    assert err.startswith("uicrawl: error: cannot make the run folder run")
     assert commands == []
 
 
@@ -400,7 +389,7 @@ def test_init_never_overwrites(capsys, monkeypatch, tmp_path):
         capsys, monkeypatch, tmp_path, ["init"]
     )
     assert (code, out) == (2, "")
-    assert err.startswith("uiprobe: error: ")
+    assert err.startswith("uicrawl: error: ")
     assert commands == []
     assert written == {}
 
@@ -416,7 +405,7 @@ def test_init_in_a_missing_folder(capsys, monkeypatch, tmp_path):
         capsys, monkeypatch, tmp_path, ["init", "nope/rules.toml"], settings=False
     )
     assert (code, out) == (2, "")
-    assert err.startswith("uiprobe: error: ")
+    assert err.startswith("uicrawl: error: ")
     assert commands == []
     assert written == {}
 
@@ -432,7 +421,7 @@ def test_init_refuses_a_device_option(capsys, monkeypatch, tmp_path):
     )
     assert (code, out) == (2, "")
     assert err == (
-        "uiprobe: error: init takes no device options"
+        "uicrawl: error: init takes no device options"
         " (-s, --adb, --adb-server, --no-start-server)\n"
     )
     assert commands == []
@@ -494,7 +483,7 @@ def test_tree_of_a_folder_that_is_missing(capsys, monkeypatch, tmp_path):
         capsys, monkeypatch, tmp_path, ["tree", "nowhere"]
     )
     assert (code, out) == (2, "")
-    assert err.startswith("uiprobe: error: ")
+    assert err.startswith("uicrawl: error: ")
     assert commands == []
 
 
@@ -529,7 +518,7 @@ def test_tree_html_with_json_is_refused(capsys, monkeypatch, tmp_path):
 def test_a_usage_error_sends_nothing(capsys, monkeypatch, tmp_path, argv):
     (code, out, err, commands, _), written = both(capsys, monkeypatch, tmp_path, argv)
     assert (code, out) == (2, "")
-    assert err.startswith("uiprobe: error: ")
+    assert err.startswith("uicrawl: error: ")
     assert commands == []
     assert written == {}
 
@@ -538,7 +527,7 @@ def test_a_usage_error_sends_nothing(capsys, monkeypatch, tmp_path, argv):
 
 
 def test_help_lists_only_the_three_commands(capsys):
-    assert cli._run(["--help"], cli._build_uicrawl_parser) == 0
+    assert cli.run(["--help"]) == 0
     out = capsys.readouterr().out
     assert out.startswith("usage: uicrawl ")
     for name in ("crawl", "init", "tree"):
@@ -559,19 +548,14 @@ def test_help_lists_only_the_three_commands(capsys):
         assert f"\n    {name} " not in out
 
 
-def test_the_command_help_is_the_one_of_uiprobe(capsys):
+def test_each_command_has_its_help(capsys):
     for command in ("crawl", "init", "tree"):
-        assert cli._run([command, "--help"], cli._build_uicrawl_parser) == 0
-        uicrawl = capsys.readouterr().out
         assert cli.run([command, "--help"]) == 0
-        uiprobe = capsys.readouterr().out
-        # The usage lines wrap at another width for the longer program name.
-        uicrawl = uicrawl.replace("usage: uicrawl ", "usage: uiprobe ")
-        assert " ".join(uicrawl.split()) == " ".join(uiprobe.split())
+        assert capsys.readouterr().out.startswith(f"usage: uicrawl {command} ")
 
 
 def test_version_names_the_program(capsys):
-    assert cli._run(["--version"], cli._build_uicrawl_parser) == 0
+    assert cli.run(["--version"]) == 0
     assert capsys.readouterr().out == f"uicrawl {__version__}\n"
 
 
@@ -583,13 +567,13 @@ def test_version_names_the_program(capsys):
     ],
 )
 def test_another_command_is_an_invalid_choice(capsys, word):
-    code = cli._run([word], cli._build_uicrawl_parser)
+    code = cli.run([word])
     captured = capsys.readouterr()
     assert (code, captured.out) == (2, "")
     # The wording of argparse's message differs between Python versions (the
     # choices are quoted from 3.13 on), so check the parts that matter.
     assert captured.err.startswith(
-        f"uiprobe: error: argument COMMAND: invalid choice: {word!r}"
+        f"uicrawl: error: argument COMMAND: invalid choice: {word!r}"
     )
     for allowed in ("crawl", "init", "tree"):
         assert allowed in captured.err
@@ -597,15 +581,15 @@ def test_another_command_is_an_invalid_choice(capsys, word):
 
 
 def test_no_command_is_a_usage_error(capsys):
-    code = cli._run([], cli._build_uicrawl_parser)
+    code = cli.run([])
     captured = capsys.readouterr()
     assert (code, captured.out) == (2, "")
-    assert captured.err.startswith("uiprobe: error: ")
+    assert captured.err.startswith("uicrawl: error: ")
 
 
 def test_the_entry_point_runs_the_uicrawl_parser(capsys, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["uicrawl", "dump"])
     with pytest.raises(SystemExit) as info:
-        cli.uicrawl_main()
+        cli.main()
     assert info.value.code == 2
     assert "invalid choice: 'dump'" in capsys.readouterr().err

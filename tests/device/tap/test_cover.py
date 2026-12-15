@@ -14,7 +14,7 @@ from tests.device.tap.helpers import (
     invoke,
     sent_inputs,
 )
-from uiprobe.device import Device
+from uidrive import Device
 from uiprobe.errors import (
     AdbError,
     ElementNotVisibleError,

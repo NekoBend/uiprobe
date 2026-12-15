@@ -15,13 +15,12 @@ from tests.fake_device import (
     FakeAndroid,
     Screen,
 )
-from uicrawl import crawl_driver
+from uicrawl import Device, crawl_driver
 from uicrawl.crawl import (
     Limits,
 )
 from uicrawl.crawl_driver import crawl
 from uicrawl.guards import Policy
-from uiprobe.device import Device
 from uiprobe.errors import (
     AdbError,
     LaunchFailedError,

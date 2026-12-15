@@ -14,6 +14,7 @@ from tests.device.launch.helpers import (
     sent,
 )
 from tests.fake_adb_server import Stall
+from uiprobe._clishared import EXIT_CODES
 from uiprobe.errors import LaunchFailedError
 
 # --- the start's wait ---
@@ -53,7 +54,7 @@ def test_a_start_that_stays_silent_fails_with_start_timeout(
     assert str(info.value).startswith(
         f"the reply of am start -W --user current for {SHOP} did not come within"
     )
-    assert info.value.exit_code == 15
+    assert EXIT_CODES[info.value.code] == 15
     assert sent(fake_adb) == [RESOLVE, START]  # never resent
 
 
@@ -103,7 +104,7 @@ def test_launch_not_in_front_after_the_timeout(device, android, clock, fake_adb)
         device.launch(SHOP, timeout=2)
     error = info.value
     assert error.code == "launch_failed"
-    assert error.exit_code == 15
+    assert EXIT_CODES[error.code] == 15
     assert error.details == {
         "package": SHOP,
         "reason": "not_in_front",

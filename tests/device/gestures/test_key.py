@@ -9,9 +9,7 @@ from tests.device.gestures.helpers import (
     no_request,
     sent_inputs,
 )
-from uiprobe.device import (
-    KEY_ALIASES,
-)
+from uidrive.keys import KEY_ALIASES
 
 # --- Device.key ---
 

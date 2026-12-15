@@ -25,21 +25,23 @@ from typing import TYPE_CHECKING, Final
 from adbwire.errors import (
     AdbError,
     AdbServerUnavailableError,
+    AdbwireError,
     DeviceNotFoundError,
     DeviceOfflineError,
     DeviceUnauthorizedError,
-    UiprobeError,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
 __all__ = [
+    "ADB_VARIABLE",
     "DEFAULT_SERVER",
     "AdbClient",
     "DeviceInfo",
     "ExecStream",
     "ServerAddress",
+    "adb_variables",
     "find_adb",
     "parse_devices_l",
     "quote_args",
@@ -53,6 +55,11 @@ START_SERVER_TIMEOUT: Final = 30.0
 START_RETRY_SECONDS: Final = 5.0
 START_RETRY_INTERVAL: Final = 0.1
 MAX_INT_DIGITS: Final = 9
+# The most ASCII digits a port may have, from every source.
+MAX_PORT_DIGITS: Final = 5
+# The variable that names the adb executable for every tool built on adbwire.
+# A tool may name one of its own, which is read first (see `find_adb`).
+ADB_VARIABLE: Final = "ADBWIRE_ADB"
 # The most data the sync service takes in one DATA message.
 SYNC_CHUNK: Final = 64 * 1024
 # The longest remote path `AdbClient.push` takes, in UTF-8 bytes: the sync
@@ -97,12 +104,26 @@ _START_HINTS: Final = {
         " launch again"
     ),
     "address_not_default": "adb start-server is not run for an address you chose",
-    "adb_not_found": "adb was not found; install platform-tools or set UIPROBE_ADB",
-    "android_adb_server_address_set": (
-        "ANDROID_ADB_SERVER_ADDRESS is set, so adb start-server is not run; "
-        "give the server address as ADB_SERVER_SOCKET=tcp:IP:PORT or --adb-server"
-    ),
+    # Completed with the variables that name adb (see `_adb_not_found_hint`).
+    "adb_not_found": "adb was not found; install platform-tools or set ",
 }
+# The message of a value of ANDROID_ADB_SERVER_ADDRESS that is not accepted.
+_ADDRESS_VARIABLE_MESSAGE: Final = (
+    f"{_ADB_ADDRESS_VARIABLE} must be an IP address (IPv4, or IPv6 in square"
+    " brackets such as [::1]) or 'localhost'; host names are not resolved, so"
+    " write the server's IP address there, or set ADB_SERVER_SOCKET=tcp:IP:PORT;"
+    " got {value!r}"
+)
+
+
+def adb_variables(tool_variable: str | None = None) -> tuple[str, ...]:
+    """Return the variables that name adb, in the order `find_adb` reads them."""
+    return (ADB_VARIABLE,) if tool_variable is None else (tool_variable, ADB_VARIABLE)
+
+
+def _adb_not_found_hint(tool_variable: str | None) -> str:
+    """The hint of a server that was not started because adb is not found."""
+    return _START_HINTS["adb_not_found"] + " or ".join(adb_variables(tool_variable))
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,7 +210,8 @@ def _new_socket(family: socket.AddressFamily) -> socket.socket:
 
 
 def _parse_port(text: str, source: str) -> int:
-    port = ascii_int(text)
+    """Read a port: 1 to 5 ASCII digits, from 1 to 65535 (``05037`` is 5037)."""
+    port = ascii_int(text) if len(text) <= MAX_PORT_DIGITS else None
     if port is None or not 1 <= port <= 65535:
         msg = f"{source}: invalid port {text!r} (expected 1-65535)"
         raise ValueError(msg)
@@ -222,11 +244,23 @@ def _parse_tcp_address(value: str, source: str) -> ServerAddress:
 def resolve_server_address(
     adb_server: str | None = None, environ: Mapping[str, str] | None = None
 ) -> ServerAddress:
-    """Pick the adb server address.
+    """Pick the adb server address, as adb does.
 
-    Order: the argument, ``ADB_SERVER_SOCKET``, ``ANDROID_ADB_SERVER_PORT``
-    (port only, on 127.0.0.1), then `DEFAULT_SERVER`. Only empty environment
-    values count as unset: an empty argument is a malformed address.
+    Order: the argument, ``ADB_SERVER_SOCKET``, ``ANDROID_ADB_SERVER_ADDRESS``
+    (the host; the port is ``ANDROID_ADB_SERVER_PORT``, else 5037),
+    ``ANDROID_ADB_SERVER_PORT`` alone (a port on 127.0.0.1), then
+    `DEFAULT_SERVER`. A non-empty ``ADB_SERVER_SOCKET`` is the whole answer:
+    the other two variables are then not read, even when they are malformed.
+    ``ANDROID_ADB_SERVER_PORT`` is checked before ``ANDROID_ADB_SERVER_ADDRESS``.
+    Only empty environment values count as unset: an empty argument is a
+    malformed address. Every port is 1 to 5 ASCII digits, from 1 to 65535.
+
+    ``ANDROID_ADB_SERVER_ADDRESS`` holds only a host: an IPv4 address, an IPv6
+    address in square brackets (``[::1]``, also with a zone such as
+    ``[fe80::1%eth0]``) or ``localhost`` (127.0.0.1, not looked up). A host
+    name, an IPv6 address without brackets, a bracketed IPv4 address or
+    ``[localhost]`` and a value with a port are refused, so that no address
+    other than adb's own is used.
 
     Raises:
         TypeError: The argument is not a string.
@@ -240,10 +274,36 @@ def resolve_server_address(
         return _parse_tcp_address(adb_server, "adb server argument")
     if socket_value := env.get("ADB_SERVER_SOCKET"):
         return _parse_tcp_address(socket_value, "ADB_SERVER_SOCKET")
+    port: int | None = None
     if port_value := env.get("ANDROID_ADB_SERVER_PORT"):
         port = _parse_port(port_value, "ANDROID_ADB_SERVER_PORT")
+    if host_value := env.get(_ADB_ADDRESS_VARIABLE):
+        host = _address_variable_host(host_value)
+        return ServerAddress(host, DEFAULT_PORT if port is None else port)
+    if port is not None:
         return ServerAddress("127.0.0.1", port)
     return DEFAULT_SERVER
+
+
+def _address_variable_host(value: str) -> str:
+    """Read the host of ``ANDROID_ADB_SERVER_ADDRESS`` (see `resolve_server_address`).
+
+    adb builds ``tcp:HOST:PORT`` from this variable and reads the host and the
+    port of that again, so an IPv6 address is accepted only in brackets, where
+    it cannot be read two ways.
+
+    Raises:
+        ValueError: The value is not accepted; nothing has been contacted.
+    """
+    bracketed = len(value) >= 2 and value.startswith("[") and value.endswith("]")
+    inner = value[1:-1] if bracketed else value
+    try:
+        host = _literal_host(inner, _ADB_ADDRESS_VARIABLE, bracketed=bracketed)
+    except ValueError:
+        host = None
+    if host is None or (":" in host and not bracketed):
+        raise ValueError(_ADDRESS_VARIABLE_MESSAGE.format(value=value))
+    return host
 
 
 def _existing_file(value: str | os.PathLike[str], source: str) -> Path:
@@ -278,26 +338,32 @@ def _search_path(path_value: str, name: str) -> Path | None:
 def find_adb(
     adb: str | os.PathLike[str] | None = None,
     environ: Mapping[str, str] | None = None,
+    *,
+    tool_variable: str | None = None,
 ) -> Path | None:
     """Locate the adb executable without running it.
 
-    Order: the argument, ``UIPROBE_ADB``, ``adb`` on PATH (absolute entries
-    only), then ``platform-tools/adb`` under ``ANDROID_HOME`` and
-    ``ANDROID_SDK_ROOT``. The result is an absolute path.
+    Order: the argument, the tool's own variable `tool_variable` when the
+    caller names one (uiprobe's tools name ``UIPROBE_ADB``), ``ADBWIRE_ADB``,
+    ``adb`` on PATH (absolute entries only), then ``platform-tools/adb`` under
+    ``ANDROID_HOME`` and ``ANDROID_SDK_ROOT``. The result is an absolute path.
 
     Returns:
         The path, or None when adb cannot be found.
 
     Raises:
         TypeError: The argument is neither a string nor a path.
-        ValueError: The argument or ``UIPROBE_ADB`` is not an existing file.
-            An empty argument is an error; an empty ``UIPROBE_ADB`` is unset.
+        ValueError: The argument or a variable that names adb is not an
+            existing file; the message names it. A wrong tool variable is an
+            error even when ``ADBWIRE_ADB`` is right. An empty argument is an
+            error; an empty variable is unset.
     """
     env = os.environ if environ is None else environ
     if adb is not None:
         return _existing_file(adb, "adb argument")
-    if configured := env.get("UIPROBE_ADB"):
-        return _existing_file(configured, "UIPROBE_ADB")
+    for variable in adb_variables(tool_variable):
+        if configured := env.get(variable):
+            return _existing_file(configured, variable)
     name = "adb.exe" if sys.platform == "win32" else "adb"
     if on_path := _search_path(env.get("PATH", ""), name):
         return on_path
@@ -595,7 +661,7 @@ def _fail(request: str, message: str) -> AdbError:
     )
 
 
-def _transport_error(serial: str, message: str) -> UiprobeError:
+def _transport_error(serial: str, message: str) -> AdbwireError:
     lowered = message.lower()
     details = {"serial": serial, "message": message}
     if "not found" in lowered or "no device" in lowered:
@@ -719,7 +785,10 @@ class AdbClient:
 
     Every request uses a new connection. When the server is down, the client
     runs ``adb start-server`` once, but only if `start_server` is True, the
-    address is the default one, and `adb_path` is known.
+    address is the default one, and `adb_path` is known. `tool_variable` is
+    the tool's own variable that names adb, if any: the message of a server
+    that was not started because adb was not found names it before
+    ``ADBWIRE_ADB``.
     """
 
     def __init__(
@@ -729,12 +798,14 @@ class AdbClient:
         adb_path: Path | None = None,
         start_server: bool = True,
         timeout: float = 10.0,
+        tool_variable: str | None = None,
     ) -> None:
         self._address = address
         self._adb_path = adb_path
         self._start_server = start_server
         self._timeout = timeout
         self._start_attempted = False
+        self._tool_variable = tool_variable
 
     @property
     def address(self) -> ServerAddress:
@@ -1014,7 +1085,12 @@ class AdbClient:
         }
         if skipped in _START_HINTS:
             details["start_skipped"] = skipped
-            message += f" ({_START_HINTS[skipped]})"
+            hint = (
+                _adb_not_found_hint(self._tool_variable)
+                if skipped == "adb_not_found"
+                else _START_HINTS[skipped]
+            )
+            message += f" ({hint})"
         return AdbServerUnavailableError(message, details=details)
 
     def _start_blocker(self) -> str | None:
@@ -1024,7 +1100,9 @@ class AdbClient:
         if not self._address.is_default:
             return "address_not_default"
         if start_blocked_by_environment():
-            return "android_adb_server_address_set"
+            # Not reached through `resolve_server_address`, where a non-empty
+            # variable always chooses the address; a second guard.
+            return "address_not_default"
         if self._adb_path is None:
             return "adb_not_found"
         if self._start_attempted:

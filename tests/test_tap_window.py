@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from adbwire.failure import EXIT_MARKER
 from tests.crawl_driver.helpers import (
     SCREENS,
     SERIAL,
@@ -21,9 +22,9 @@ from tests.crawl_driver.helpers import (
 from tests.fake_device import FakeAndroid
 from tests.repin.helpers import Waits, listing, renumber
 from tests.test_inputwindows import DISPLAY1
+from uicrawl import Device
 from uicrawl.crawl import Limits
 from uicrawl.guards import Policy
-from uiprobe.device import EXIT_MARKER, Device
 from uiprobe.packageuid import PackageUid
 
 if TYPE_CHECKING:

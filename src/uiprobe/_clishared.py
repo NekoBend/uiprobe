@@ -6,14 +6,16 @@ its parser, its handlers and what it does beyond these rules:
 
 * the exit status of every error code (`EXIT_CODES`);
 * the output: printing (`_emit`, `_flush`), the ``uiprobe.error/1`` object
-  and the error line (`_fail`, `_report`), and a closed output pipe;
+  and the error line (`_fail`, `_report`), the warning line (`_warn`), and a
+  closed output pipe; an error or warning line starts with the name of the
+  program that prints it (`program`, which every one of these takes);
 * the usage errors and the parser that raises them instead of exiting
   (`_UsageError`, `_GuidedUsageError`, `_Parser`), the ``--version`` option
   and the top-level parser (`_new_parser`);
 * the device options before and after the command (`_add_common_options`,
   `_single_serial`, `_command_index`, `_device_option_after_type`);
-* running one program (`_Program`, `_run`): reading the command line, the
-  handler, and the report of a failure with its exit code;
+* running one program (`_Program`, `_run`): its name, reading the command
+  line, the handler, and the report of a failure with its exit code;
 * the stream set-up and flush of a console entry point (`_main`).
 
 Results go to stdout; progress and warnings go to stderr. With ``--json``
@@ -34,24 +36,18 @@ import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, NoReturn, Protocol, TextIO, override
 
+from adbwire._json import dumps
 from uiprobe import __version__
-from uiprobe._json import dumps
-from uiprobe.errors import (
-    ERROR_SCHEMA,
-    INTERNAL_ERROR,
-    INTERRUPTED,
-    USAGE_ERROR,
-    UiprobeError,
-)
+from uiprobe.errors import UiprobeError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
 
 # The exit status of every error code, as docs/output.md lists them (0 is
-# success and has no code). For now each error class also carries its own
-# `exit_code`, which the command lines still use, and `to_dict()`;
-# tests/test_exit_codes.py checks that this table and the classes agree.
+# success and has no code). The error classes carry only their code; every
+# command line of the family takes the status from here
+# (tests/test_exit_codes.py checks the table against the docs and the classes).
 EXIT_CODES: Final[dict[str, int]] = {
     "internal_error": 1,
     "file_error": 1,
@@ -73,6 +69,14 @@ EXIT_CODES: Final[dict[str, int]] = {
     "not_emulator": 17,
     "interrupted": 130,
 }
+
+# The schema of the error object every command line prints with ``--json``.
+ERROR_SCHEMA: Final = "uiprobe.error/1"
+
+# (code, exit code) pairs for failures that only the command line produces.
+USAGE_ERROR: Final = ("usage_error", EXIT_CODES["usage_error"])
+INTERRUPTED: Final = ("interrupted", EXIT_CODES["interrupted"])
+INTERNAL_ERROR: Final = ("internal_error", EXIT_CODES["internal_error"])
 
 
 # --- Output -----------------------------------------------------------------
@@ -96,6 +100,12 @@ def _flush(stream: TextIO) -> None:
         raise BrokenPipeError(errno.EPIPE, "the output was closed") from exc
 
 
+def _exit_code(error: UiprobeError) -> int:
+    """Return the exit status of `error`, by its code (`EXIT_CODES`); a code
+    the table does not know is an unexpected error (1)."""
+    return EXIT_CODES.get(error.code, INTERNAL_ERROR[1])
+
+
 def _error_object(
     code: str, message: str, details: dict[str, object] | None = None
 ) -> dict[str, object]:
@@ -110,11 +120,18 @@ def _fail(
     message: str,
     *,
     as_json: bool,
+    program: str,
     details: dict[str, object] | None = None,
 ) -> int:
-    """Report an error that has no `UiprobeError`; return its exit code."""
+    """Report an error that has no `UiprobeError` as `program`; return its exit
+    code."""
     code, status = kind
-    return _report(_error_object(code, message, details), status, as_json=as_json)
+    return _report(
+        _error_object(code, message, details),
+        status,
+        as_json=as_json,
+        program=program,
+    )
 
 
 def _is_pipe(stream: TextIO | None) -> bool:
@@ -160,14 +177,30 @@ def _emit(text: str, *, stream: TextIO | None = None) -> None:
         raise BrokenPipeError(errno.EPIPE, "the output was closed") from exc
 
 
-def _report(error: dict[str, object], status: int, *, as_json: bool) -> int:
+def _report(
+    error: dict[str, object], status: int, *, as_json: bool, program: str
+) -> int:
+    """Print the error object `error`, or its line for `program`; return `status`.
+
+    The program's name is passed with every report, never kept in a global,
+    so programs run at once (in threads) each print their own name.
+    """
     if as_json:
         _emit(dumps(error))
     else:
         inner = error["error"]
         message = inner["message"] if isinstance(inner, dict) else ""
-        _emit(f"uiprobe: error: {_printable(str(message))}", stream=sys.stderr)
+        line = f"{program}: error: {_printable(str(message))}"
+        _emit(line, stream=sys.stderr)
     return status
+
+
+def _warn(text: str, *, program: str) -> None:
+    """Print a warning line on stderr: `program`'s name, then `text` as given.
+
+    `text` is printed as it is: escape what came from outside first.
+    """
+    _emit(f"{program}: warning: {text}", stream=sys.stderr)
 
 
 def _json_requested(argv: Sequence[str]) -> bool:
@@ -264,9 +297,19 @@ def _add_common_options(parser: argparse.ArgumentParser, *, in_command: bool) ->
     )
 
 
-def _new_parser(prog: str) -> _Parser:
-    """Return the top-level parser of `prog`, with the options before a command."""
-    parser = _Parser(prog=prog, allow_abbrev=False)
+def _new_parser(prog: str, *, epilog: str | None = None) -> _Parser:
+    """Return the top-level parser of `prog`, with the options before a command.
+
+    `epilog` is a line printed under the commands in the help, as it is
+    written: it is never wrapped to the terminal width. (The top-level parser
+    has no description, so the raw formatter changes nothing else.)
+    """
+    parser = _Parser(
+        prog=prog,
+        allow_abbrev=False,
+        epilog=epilog,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument(
         "--version",
         action=_VersionAction,
@@ -349,13 +392,20 @@ class _InterruptReport(Protocol):
     def __call__(self, exc: KeyboardInterrupt, *, as_json: bool) -> int: ...
 
 
+class _EarlyReport(Protocol):
+    """Answer a command line before it is parsed: an exit code, or None to go on."""
+
+    def __call__(self, argv: Sequence[str], *, as_json: bool) -> int | None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class _Program:
-    """One command line: its parser, its handlers and its own rules.
+    """One command line: its name, its parser, its handlers and its own rules.
 
+    `name` starts its error and warning lines (``uidrive: error: ...``).
     `build` returns the parser; `handlers` maps each command word to its
-    handler, which returns the exit code. The three hooks are what a program
-    does beyond the shared rules; None means it does nothing more:
+    handler, which returns the exit code. The hooks are what a program does
+    beyond the shared rules; None means it does nothing more:
 
     * `hidden_words` gets the command line before it is parsed. It may raise
       a usage error at once, and it returns the message that replaces any
@@ -365,13 +415,18 @@ class _Program:
       its ``details``, or None for none.
     * `interrupted` reports Ctrl+C (``KeyboardInterrupt``) and returns its
       exit code; without it the report is a plain ``interrupted``.
+    * `before` gets the command line before it is parsed and may answer it
+      with an exit code (it reports the failure itself), or return None to
+      go on.
     """
 
+    name: str
     build: Callable[[], _Parser]
     handlers: Mapping[str, Callable[[argparse.Namespace], int]]
     hidden_words: Callable[[Sequence[str]], str | None] | None = None
     usage_details: Callable[[Exception], dict[str, object] | None] | None = None
     interrupted: _InterruptReport | None = None
+    before: _EarlyReport | None = None
 
 
 def _parse_args(argv: Sequence[str], program: _Program) -> argparse.Namespace:
@@ -393,12 +448,18 @@ def _parse_args(argv: Sequence[str], program: _Program) -> argparse.Namespace:
     raise _UsageError(hidden)
 
 
-def _guided_failure(exc: _GuidedUsageError, *, as_json: bool) -> int:
+def _guided_failure(exc: _GuidedUsageError, *, as_json: bool, program: str) -> int:
     """Report a usage error that has several lines; return its exit code."""
     if as_json:
-        return _fail(USAGE_ERROR, str(exc), as_json=True, details=exc.details)
+        return _fail(
+            USAGE_ERROR,
+            str(exc),
+            as_json=True,
+            program=program,
+            details=exc.details,
+        )
     for index, line in enumerate(exc.lines):
-        prefix = "uiprobe: error: " if index == 0 else ""
+        prefix = f"{program}: error: " if index == 0 else ""
         _emit(prefix + _printable(line), stream=sys.stderr)
     return USAGE_ERROR[1]
 
@@ -409,7 +470,7 @@ def _report_interrupt(
     """Report Ctrl+C as `program` does; return its exit code."""
     if program.interrupted is not None:
         return program.interrupted(exc, as_json=as_json)
-    return _fail(INTERRUPTED, "interrupted", as_json=as_json)
+    return _fail(INTERRUPTED, "interrupted", as_json=as_json, program=program.name)
 
 
 def _report_failure(exc: BaseException, program: _Program, *, as_json: bool) -> int:
@@ -418,12 +479,23 @@ def _report_failure(exc: BaseException, program: _Program, *, as_json: bool) -> 
         # The reader of our output went away; there is nobody to tell.
         return INTERNAL_ERROR[1]
     if isinstance(exc, UiprobeError):
-        return _report(exc.to_dict(), exc.exit_code, as_json=as_json)
+        return _report(
+            _error_object(exc.code, exc.message, exc.details),
+            _exit_code(exc),
+            as_json=as_json,
+            program=program.name,
+        )
     if isinstance(exc, _GuidedUsageError):
-        return _guided_failure(exc, as_json=as_json)
+        return _guided_failure(exc, as_json=as_json, program=program.name)
     if isinstance(exc, _UsageError | TypeError | ValueError):
         details = None if program.usage_details is None else program.usage_details(exc)
-        return _fail(USAGE_ERROR, str(exc), as_json=as_json, details=details)
+        return _fail(
+            USAGE_ERROR,
+            str(exc),
+            as_json=as_json,
+            program=program.name,
+            details=details,
+        )
     if isinstance(exc, KeyboardInterrupt):
         return _report_interrupt(exc, program, as_json=as_json)
     name = type(exc).__name__
@@ -431,6 +503,7 @@ def _report_failure(exc: BaseException, program: _Program, *, as_json: bool) -> 
         INTERNAL_ERROR,
         f"unexpected {name}: {exc}",
         as_json=as_json,
+        program=program.name,
         details={"type": name},
     )
 
@@ -440,6 +513,10 @@ def _run(argv: Sequence[str], program: _Program) -> int:
     return the exit code."""
     as_json = _json_requested(argv)
     try:
+        if program.before is not None:
+            early = program.before(argv, as_json=as_json)
+            if early is not None:
+                return early
         args = _parse_args(argv, program)
         return program.handlers[args.command](args)
     except SystemExit as exc:
@@ -530,11 +607,11 @@ def _main(program: _Program) -> NoReturn:
         code = _flush_streams(_run(argv, program))
     except KeyboardInterrupt:
         # Ctrl+C outside `_run`: while the streams are set up or flushed.
-        code = _interrupted(as_json=_json_requested(argv))
+        code = _interrupted(as_json=_json_requested(argv), program=program.name)
     sys.exit(code)
 
 
-def _interrupted(*, as_json: bool) -> int:
+def _interrupted(*, as_json: bool, program: str) -> int:
     """Report an interrupt that `_run` did not see; return its exit code.
 
     The exit code is always the interrupt's. Reporting and flushing are tried
@@ -545,7 +622,7 @@ def _interrupted(*, as_json: bool) -> int:
     # A second Ctrl+C or a gone reader: the exit code says it all.
     gone = (OSError, ValueError, KeyboardInterrupt)
     with contextlib.suppress(*gone):
-        _fail(INTERRUPTED, "interrupted", as_json=as_json)
+        _fail(INTERRUPTED, "interrupted", as_json=as_json, program=program)
     with contextlib.suppress(*gone):
         _flush_streams(INTERRUPTED[1])
     return INTERRUPTED[1]

@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-import uiprobe
+import uicrawl
+from adbwire.select import IDENTITY_COMMAND
 from tests.fake_device import (
     FakeAndroid,
     assert_input_kinds,
@@ -16,18 +17,16 @@ from tests.fake_device import (
     assert_no_text_input,
     assert_only_back_keys,
 )
-from uicrawl import crawl_driver
+from uicrawl import Device, crawl_driver
 from uicrawl.crawl import (
     Limits,
 )
 from uicrawl.crawl_driver import CrawlResult, crawl
+from uicrawl.errors import NotEmulatorError
 from uicrawl.guards import DEFAULT_DENY_EXCEPTIONS, Policy
 from uicrawl.runlog import RunFolderError
-from uiprobe.device import IDENTITY_COMMAND, Device
-from uiprobe.errors import (
-    AdbError,
-    NotEmulatorError,
-)
+from uiprobe._clishared import EXIT_CODES
+from uiprobe.errors import AdbError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -122,8 +121,8 @@ def test_a_small_app_is_crawled_end_to_end(tmp_path, device, android, clock):
 
 
 def test_crawl_run_is_exported():
-    assert uiprobe.crawl_run is crawl
-    assert uiprobe.CrawlResult is CrawlResult
+    assert uicrawl.crawl_run is crawl
+    assert uicrawl.CrawlResult is CrawlResult
 
 
 # --- before anything is written or sent ---
@@ -166,7 +165,7 @@ def test_a_real_device_is_refused_with_no_input_and_no_folder(
     with pytest.raises(NotEmulatorError) as caught:
         run(device, clock, out)
     assert caught.value.code == "not_emulator"
-    assert caught.value.exit_code == 17
+    assert EXIT_CODES[caught.value.code] == 17
     assert caught.value.details == {"serial": SERIAL, "reason": "not_emulator"}
     assert not out.exists()
     assert android.inputs == []

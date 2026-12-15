@@ -7,6 +7,12 @@ from __future__ import annotations
 # Device.diagnose_tap_window.
 from collections.abc import Callable  # noqa: TC003
 
+from adbwire.select import (
+    _OPTIONAL_ERRORS,
+    IDENTITY_COMMAND,
+    DeviceIdentity,
+    _parse_identity,
+)
 from uiprobe.device.focus import (
     _ABSENT,
     _FOCUSED_APP_SOURCE,
@@ -23,12 +29,6 @@ from uiprobe.device.focus import (
     _window_focus,
 )
 from uiprobe.device.readstate import _ReadState
-from uiprobe.device.select import (
-    _OPTIONAL_ERRORS,
-    IDENTITY_COMMAND,
-    DeviceIdentity,
-    _parse_identity,
-)
 from uiprobe.errors import AdbError, DeviceNotFoundError
 from uiprobe.inputwindows import InputWindow, read_window_at
 from uiprobe.windowdiag import TapWindowDiagnosis, diagnose_tap_window

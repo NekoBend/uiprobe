@@ -31,10 +31,9 @@ from uiprobe.cli import commands as cli_commands
 from uiprobe.device import reads
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
-    from uiprobe.cli.parser import _Parser
 
 Result = tuple[int, str, str, list[tuple[str, str]], list[str]]
 Trace = tuple[list[str], bytes, list[tuple[str, str, int, bytes, tuple[int, ...]]]]
@@ -101,7 +100,7 @@ def snapshot(folder: Path) -> Files:
 
 
 def run_as(
-    build: Callable[[], _Parser],
+    run: Callable[[Sequence[str]], int],
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     where: Path,
@@ -129,7 +128,7 @@ def run_as(
             server, SERIAL, SCREENS, start=start, api=api, transport_id=7
         )
         device_options = ["--adb-server", server.address] if with_device else []
-        code = cli._run([*device_options, *argv], build)
+        code = run([*device_options, *argv])
         commands = [(kind, anonymous(command)) for _, kind, command in server.commands]
         trace: Trace = (
             [anonymous(request) for request in server.requests],
@@ -162,7 +161,7 @@ def uiprobe(
 ) -> tuple[Result, Files]:
     """Return the result of `argv` as uiprobe, and the files it wrote."""
     result, _, written = run_as(
-        cli._build_parser,
+        cli.run,
         capsys,
         monkeypatch,
         tmp_path / "uiprobe",

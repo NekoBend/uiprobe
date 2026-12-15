@@ -9,6 +9,7 @@ import pytest
 
 from adbwire import pin as device_pin
 from adbwire import state as device_state
+from stateset import Device
 from tests.device.launch.helpers import (
     MISSING,
     SCREENS,
@@ -16,7 +17,6 @@ from tests.device.launch.helpers import (
     Clock,
 )
 from tests.fake_device import FakeAndroid
-from uiprobe.device import Device
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer

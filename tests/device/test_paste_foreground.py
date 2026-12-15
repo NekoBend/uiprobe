@@ -27,8 +27,9 @@ from tests.device.test_paste import (
     shown,
 )
 from tests.fake_device import El, FakeAndroid, Screen
-from uiprobe import cli
-from uiprobe.device import Device, PasteResult
+from uidrive import Device, cli
+from uidrive.clipboard import PasteResult
+from uiprobe._clishared import EXIT_CODES
 from uiprobe.errors import ElementNotFoundError
 
 SYSTEM_UI = "com.android.systemui"
@@ -305,7 +306,7 @@ def test_a_python_caller_is_refused_the_same_way(fake_adb):
     android.switch_after_dump(1, "other")
     with pytest.raises(ElementNotFoundError) as caught:
         Device(adb_server=fake_adb.address).paste_text("x", package=None)
-    assert caught.value.exit_code == 12
+    assert EXIT_CODES[caught.value.code] == 12
     assert caught.value.details["package"] == SHOP
     assert caught.value.details["package_from"] == "foreground"
     sent_nothing(fake_adb, android)

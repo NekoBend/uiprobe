@@ -6,6 +6,8 @@ import contextlib
 import re
 from typing import TYPE_CHECKING
 
+from adbwire.pin import PIN_WAIT_STOPPED, SEND_STOPPED
+from adbwire.select import PIN_NOT_PROVEN
 from uicrawl.crawl import (
     MAX_DUMP_FAILURES,
     Back,
@@ -34,7 +36,6 @@ from uicrawl.crawl_driver.helpers import (
 )
 from uicrawl.crawl_driver.state import _RunState
 from uicrawl.runlog import RunFolderError
-from uiprobe.device import PIN_NOT_PROVEN, PIN_WAIT_STOPPED, SEND_STOPPED
 from uiprobe.errors import DeviceNotFoundError, LaunchFailedError
 
 if TYPE_CHECKING:

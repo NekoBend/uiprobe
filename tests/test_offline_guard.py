@@ -67,10 +67,11 @@ exempts only that call's function reference; its arguments are checked as
 usual. An entry covers exactly one call site: a second identical call is
 flagged, and `test_each_allowed_call_has_exactly_one_site` fails.
 The settings reader has one read-only call, `os.open(path, _READ_FLAGS)`, in
-settings.py only. It is allowed because its flags cannot write: the flags are
-passed through the module constant `_READ_FLAGS`, whose definition is checked
-by AST (`read_flags_problems`: only O_RDONLY, O_NONBLOCK, O_CLOEXEC, O_NOCTTY,
-O_BINARY and O_NOINHERIT, combined with `|`, assigned directly or under a
+uidrive/settingsfile.py only. It is allowed because its flags cannot write:
+the flags are passed through the module constant `_READ_FLAGS`, whose
+definition is checked by AST (`read_flags_problems`: only O_RDONLY,
+O_NONBLOCK, O_CLOEXEC, O_NOCTTY, O_BINARY and O_NOINHERIT, combined with `|`,
+assigned directly or under a
 `sys.platform` branch) and whose runtime value is checked to hold
 none of O_WRONLY, O_RDWR, O_CREAT, O_TRUNC, O_APPEND, O_EXCL and O_TEMPORARY.
 A future file-creating call must create and never replace, for example:
@@ -86,7 +87,8 @@ under src/uiprobe (`namespace_routes`), because they could rebind the constant.
 Every file is also checked for a store, augmented store or delete whose target
 is an attribute of an imported module name (`os.O_NONBLOCK = ...`,
 `os.O_NONBLOCK |= ...`, `del os.x`, `sys.platform = ...`;
-`module_attribute_changes`). In settings.py, `os` and `sys` may be bound only by
+`module_attribute_changes`). In the reader (settingsfile.py) and in settings.py,
+`os` and `sys` may be bound only by
 the top-level `import os` and `import sys` (`unapproved_bindings`): a class,
 def, import alias, assignment, parameter, loop or with target, except name,
 match capture or global/nonlocal of those names is flagged.
@@ -125,6 +127,8 @@ UIDRIVE_DIR = ROOT / "src" / "uidrive"
 # The crawler, the settings file, the run folder and the tree: held to the same
 # rules too; its per-file allowances are keyed "uicrawl/<file>".
 UICRAWL_DIR = ROOT / "src" / "uicrawl"
+# The settings file reader, the one place with a read-only open of a path.
+READER = UIDRIVE_DIR / "settingsfile.py"
 SOURCES = sorted(
     [
         *SOURCE_DIR.rglob("*.py"),
@@ -458,17 +462,15 @@ ALLOWED_CALLS: dict[str, frozenset[str]] = {
     "uiprobe/model.py": frozenset(
         {"raw.replace(b'\\x00', b'')", "getattr(element, field)"}
     ),
-    # Settings file. (1) Creates the file for `uiprobe init`: mode "x" fails
+    # Settings file. Creates the file for `uicrawl init`: mode "x" fails
     # when the path exists, so an existing file is never opened for writing.
-    # (2) The one read-only open of the reader: its flags are the constant
-    # `_READ_FLAGS`, whose definition and value are checked below
-    # (`test_the_read_flags_are_read_only_*`).
     "uicrawl/settings.py": frozenset(
-        {
-            "open(path, 'x', encoding='utf-8', newline='\\n')",
-            "os.open(path, _READ_FLAGS)",
-        }
+        {"open(path, 'x', encoding='utf-8', newline='\\n')"}
     ),
+    # The settings file's reader, shared by `uidrive key` and the crawl: the
+    # one read-only open, whose flags are the constant `_READ_FLAGS`, whose
+    # definition and value are checked below (`test_the_read_flags_are_read_only_*`).
+    "uidrive/settingsfile.py": frozenset({"os.open(path, _READ_FLAGS)"}),
     # The run folder writer creates new files and one folder per call site, and
     # never opens an existing one: mode 'x' fails when the file exists and
     # os.mkdir fails when the folder exists or its parent is missing.
@@ -660,13 +662,14 @@ def file_changes(
 
 def test_sources_were_found():
     assert SOURCE_DIR.joinpath("errors.py") in SOURCES
-    assert SOURCE_DIR.joinpath("adb.py") in SOURCES
+    assert SOURCE_DIR.joinpath("model.py") in SOURCES
     assert ADBWIRE_DIR.joinpath("errors.py") in SOURCES
     assert ADBWIRE_DIR.joinpath("adb.py") in SOURCES
     assert ADBGUEST_DIR.joinpath("clipjar.py") in SOURCES
     assert STATESET_DIR.joinpath("apps.py") in SOURCES
     assert UIDRIVE_DIR.joinpath("input.py") in SOURCES
     assert UICRAWL_DIR.joinpath("settings.py") in SOURCES
+    assert READER in SOURCES
 
 
 @pytest.mark.parametrize("path", SOURCES, ids=source_id)
@@ -1476,17 +1479,17 @@ GOOD_FLAGS = (
 
 
 def test_the_read_flags_are_read_only_by_definition():
-    source = UICRAWL_DIR.joinpath("settings.py").read_text(encoding="utf-8")
+    source = READER.read_text(encoding="utf-8")
     assert read_flags_problems(source) == []
     assert read_flags_problems(GOOD_FLAGS) == []
 
 
 def test_the_read_flags_are_read_only_at_runtime():
-    from uicrawl import settings
+    from uidrive import settingsfile
 
     for name in WRITE_FLAG_NAMES:
         bit = getattr(os, name, 0)
-        assert not settings._READ_FLAGS & bit, name
+        assert not settingsfile._READ_FLAGS & bit, name
     assert os.O_RDONLY == 0  # so no access-mode bit is set
 
 
@@ -1585,7 +1588,7 @@ def test_sources_have_no_routes_to_module_globals(path):
 
 def test_no_other_source_file_touches_the_read_flags():
     for path in SOURCES:
-        if path.name == "settings.py" and path.parent == UICRAWL_DIR:
+        if path == READER:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
@@ -1593,9 +1596,11 @@ def test_no_other_source_file_touches_the_read_flags():
         assert not _foreign_bindings(tree, "_READ_FLAGS"), path
 
 
-def test_the_read_only_open_is_accepted_only_in_settings():
+def test_the_read_only_open_is_accepted_only_in_the_reader():
     source = f"import os\n{READ_ONLY_OPEN}"
-    assert not file_changes(source, "uicrawl/settings.py")
+    assert not file_changes(source, "uidrive/settingsfile.py")
+    assert file_changes(source, "uicrawl/settings.py")
+    assert file_changes(source, "sub/settingsfile.py")
     assert file_changes(source, "cli.py")
     assert file_changes(source, "uiprobe/device/reads.py")
     assert file_changes(source, "sub/settings.py")
@@ -1605,9 +1610,9 @@ def test_the_read_only_open_is_accepted_only_in_settings():
 def test_a_second_read_only_open_is_flagged():
     one = f"import os\ndef a(path):\n    return {READ_ONLY_OPEN}\n"
     two = one + f"\n\ndef b(path):\n    return {READ_ONLY_OPEN}\n"
-    assert not file_changes(one, "uicrawl/settings.py")
-    assert allowed_call_counts(two, "uicrawl/settings.py")[READ_ONLY_OPEN] == 2
-    assert file_changes(two, "uicrawl/settings.py") == [7]
+    assert not file_changes(one, "uidrive/settingsfile.py")
+    assert allowed_call_counts(two, "uidrive/settingsfile.py")[READ_ONLY_OPEN] == 2
+    assert file_changes(two, "uidrive/settingsfile.py") == [7]
 
 
 @pytest.mark.parametrize(
@@ -1627,13 +1632,13 @@ def test_a_second_read_only_open_is_flagged():
         "os.open(path, _OTHER_FLAGS)",
     ],
 )
-def test_a_changed_read_only_open_is_flagged_in_settings(call):
-    assert file_changes(f"import os\n{call}", "uicrawl/settings.py")
+def test_a_changed_read_only_open_is_flagged_in_the_reader(call):
+    assert file_changes(f"import os\n{call}", "uidrive/settingsfile.py")
 
 
 def test_the_read_only_open_does_not_cover_other_calls_around_it():
     source = f"import os\n{READ_ONLY_OPEN}\nopen(path, 'w')\nos.open(path, os.O_WRONLY)"
-    assert file_changes(source, "uicrawl/settings.py") == [3, 4]
+    assert file_changes(source, "uidrive/settingsfile.py") == [3, 4]
 
 
 MODULE_ATTRIBUTE_VECTORS = [
@@ -1721,8 +1726,9 @@ def test_the_plain_top_level_imports_of_os_and_sys_are_approved():
 
 
 def test_settings_binds_os_and_sys_only_by_the_plain_imports():
-    source = UICRAWL_DIR.joinpath("settings.py").read_text(encoding="utf-8")
-    assert unapproved_bindings(source) == []
+    for path in (READER, UICRAWL_DIR / "settings.py"):
+        source = path.read_text(encoding="utf-8")
+        assert unapproved_bindings(source) == [], path
 
 
 BYPASS_ANCHORS = {
@@ -1788,18 +1794,18 @@ BYPASS_VECTORS = {
 
 def _flagged_by_any_check(source: str) -> bool:
     return bool(
-        file_changes(source, "uicrawl/settings.py")
+        file_changes(source, "uidrive/settingsfile.py")
         or read_flags_problems(source)
         or namespace_routes(source)
         or module_attribute_changes(source)
         or unapproved_bindings(source)
-        or allowed_call_counts(source, "uicrawl/settings.py")[READ_ONLY_OPEN] != 1
+        or allowed_call_counts(source, "uidrive/settingsfile.py")[READ_ONLY_OPEN] != 1
     )
 
 
 @pytest.mark.parametrize("name", sorted(BYPASS_VECTORS))
-def test_each_route_to_the_read_flags_is_flagged_in_settings(name):
-    source = UICRAWL_DIR.joinpath("settings.py").read_text(encoding="utf-8")
+def test_each_route_to_the_read_flags_is_flagged_in_the_reader(name):
+    source = READER.read_text(encoding="utf-8")
     assert not _flagged_by_any_check(source)
     anchor, text = BYPASS_VECTORS[name]
     where = BYPASS_ANCHORS[anchor]

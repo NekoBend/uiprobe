@@ -13,7 +13,7 @@ from tests.fake_device import (
     FakeAndroid,
     assert_no_press_inside,
 )
-from uicrawl import crawl_driver, runlog
+from uicrawl import Device, crawl_driver, runlog
 from uicrawl.crawl import (
     TAP_NOT_SENT,
     Back,
@@ -30,7 +30,7 @@ from uicrawl.crawl_driver import gate as gate_module
 from uicrawl.crawl_driver import observe as observe_module
 from uicrawl.guards import Policy
 from uicrawl.runlog import RunWriter
-from uiprobe.device import Device, FocusedWindow
+from uiprobe.device.focus import FocusedWindow
 from uiprobe.errors import (
     AdbError,
     DeviceNotFoundError,

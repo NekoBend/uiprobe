@@ -57,6 +57,6 @@ def needs_person(
 def needs_person_line(words: str) -> str:
     """The line that says a run needs a person (`words`: why)."""
     return (
-        f"uiprobe: the crawl stopped and needs a person: {words};"
+        f"uicrawl: the crawl stopped and needs a person: {words};"
         " fix the device, then start a new run"
     )

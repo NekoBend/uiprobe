@@ -67,7 +67,6 @@ class PngFileError(UiprobeError):
     """
 
     code = "file_error"
-    exit_code = 1
 
 
 class PngInterruptedError(KeyboardInterrupt):

@@ -14,10 +14,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from adbwire import adb
+from adbwire.adb import ServerAddress
 from tests.helpers import recording_adb, unused_address, unused_port
-from uiprobe import cli
-from uiprobe.adb import ServerAddress
-from uiprobe.device import Device, device_details, devices
+from uiprobe import Device, cli
+from uiprobe.device import device_details, devices
 from uiprobe.errors import AdbServerUnavailableError
 
 if TYPE_CHECKING:
@@ -140,21 +140,49 @@ def test_the_error_tells_how_to_fix_a_missing_adb(monkeypatch, capsys):
     err = capsys.readouterr().err
     assert code == 3
     assert "adb was not found" in err
-    assert "UIPROBE_ADB" in err
+    # Both variables that name adb, the tool's own first.
+    assert "install platform-tools or set UIPROBE_ADB or ADBWIRE_ADB)" in err
+
+
+def test_adbwire_adb_is_read_after_uiprobe_adb(recorder, monkeypatch, capsys):
+    script, log, _ = recorder
+    monkeypatch.delenv("UIPROBE_ADB")
+    monkeypatch.setenv("ADBWIRE_ADB", str(script))
+    code, payload = run_json(capsys, "devices")
+    assert code == 3
+    assert payload["error"]["details"]["start_attempted"] is True
+    assert log.read_text().splitlines() == ["start-server"]
+
+
+def test_a_wrong_uiprobe_adb_is_an_error_even_with_adbwire_adb(
+    recorder, monkeypatch, capsys, tmp_path
+):
+    script, log, _ = recorder
+    monkeypatch.setenv("UIPROBE_ADB", str(tmp_path / "missing"))
+    monkeypatch.setenv("ADBWIRE_ADB", str(script))
+    code, payload = run_json(capsys, "devices")
+    assert code == 2
+    assert payload["error"]["code"] == "usage_error"
+    assert payload["error"]["message"].startswith("UIPROBE_ADB: not an existing file")
+    assert not log.exists()
 
 
 def test_a_set_android_adb_server_address_never_runs_adb(
     recorder, monkeypatch, capsys, processes
 ):
+    # The variable is read as the host of the server: a chosen address, for
+    # which adb is never started.
     _, log, _ = recorder
-    monkeypatch.setenv("ANDROID_ADB_SERVER_ADDRESS", "192.0.2.1")
+    port = str(unused_port())
+    monkeypatch.setenv("ANDROID_ADB_SERVER_ADDRESS", "127.0.0.1")
+    monkeypatch.setenv("ANDROID_ADB_SERVER_PORT", port)
     code, payload = run_json(capsys, "devices")
     assert code == 3
     error = payload["error"]
-    assert error["details"]["start_skipped"] == "android_adb_server_address_set"
+    assert error["details"]["start_skipped"] == "address_not_default"
     assert error["details"]["start_attempted"] is False
-    assert "ANDROID_ADB_SERVER_ADDRESS is set" in error["message"]
-    assert "ADB_SERVER_SOCKET=tcp:IP:PORT" in error["message"]
+    assert error["details"]["address"] == f"tcp:127.0.0.1:{port}"
+    assert "ANDROID_ADB_SERVER_ADDRESS is set" not in error["message"]
     assert not log.exists()
     assert processes == []
 
@@ -176,7 +204,11 @@ def test_an_empty_android_adb_server_address_counts_as_unset(
     ]
 
 
-def test_android_adb_server_address_is_not_read_as_an_address(recorder, monkeypatch):
-    _, _, down = recorder
+def test_android_adb_server_address_with_a_port_is_refused(recorder, monkeypatch):
+    # The variable holds a host only; a value with a port was ignored as an
+    # address before, and is refused now, before anything is contacted.
+    _, log, _ = recorder
     monkeypatch.setenv("ANDROID_ADB_SERVER_ADDRESS", "192.0.2.1:1")
-    assert adb.resolve_server_address(None) == down
+    with pytest.raises(ValueError, match="ANDROID_ADB_SERVER_ADDRESS must be"):
+        adb.resolve_server_address(None)
+    assert not log.exists()

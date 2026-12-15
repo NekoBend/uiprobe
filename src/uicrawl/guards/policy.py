@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import re
 import unicodedata
+
+# Imported at run time, not only for type checking, so that
+# typing.get_type_hints() resolves the annotations of the public API.
+from collections.abc import Iterable  # noqa: TC003
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from uicrawl.guards.constants import (
     _EDGE_SIDES,
@@ -39,12 +43,11 @@ from uicrawl.guards.words import (
     _forms_match,
     normalize,
 )
-from uiprobe.model import MIN_VISIBLE_PX, Bounds
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-
-    from uiprobe.model import Element
+from uiprobe.model import (
+    MIN_VISIBLE_PX,
+    Bounds,
+    Element,
+)
 
 # -- policy ----------------------------------------------------------------------
 
@@ -68,7 +71,7 @@ _MAX_PACKAGE: Final = 255
 
 def _package_name(item: object) -> str:
     """`item` when it follows the Android package rule (the rule of
-    `uiprobe.crawl_preview.check_package`, which this module cannot import)."""
+    `uicrawl.crawl_preview.check_package`, which this module cannot import)."""
     if not isinstance(item, str):
         msg = f"also_target: package must be a str, not {type(item).__name__}"
         raise AlsoTargetError(msg)
@@ -290,13 +293,13 @@ class Policy:
     pressing crawl only, not by `judge`. True lets the crawl turn a mouse wheel
     over a list (content further down comes up) on a screen with nothing left
     to press, to reach the rows below the fold, when the device's own ``input``
-    usage lists the wheel scroll (see `uiprobe.guards.scroll_target` for where
+    usage lists the wheel scroll (see `uicrawl.guards.scroll_target` for where
     the wheel is turned and what it is never turned over). False gives the
     crawl that sends no wheel input and reads no usage.
 
     ``press_row_part_of_switch_rows`` (default `PRESS_ROW_PART_OF_SWITCH_ROWS`,
     False) lets `judge` pass a switch row of one of two fixed shapes (see
-    `uiprobe.guards.switchrows`) for ``toggle`` and ``two_target_row`` at a
+    `uicrawl.guards.switchrows`) for ``toggle`` and ``two_target_row`` at a
     press point in the row's text part, away from its switch; the crawl also
     watches whether such a press changed the switch and stops pressing row
     parts when it did or cannot tell. It counts only while ``skip_toggles``,
@@ -325,11 +328,11 @@ class Policy:
 
     ``added_deny_words`` (default ``()``) records the words that
     `with_deny_words` added (``--deny``). Deny matching reads every value
-    without and with the match fold (see `uiprobe.guards.words`); an exception
+    without and with the match fold (see `uicrawl.guards.words`); an exception
     word that equals an added word only apart from accents or apostrophes is
     kept for the reading without the fold, as defaults version 15 kept it, and
     left out of the folded one (`folded_deny_exceptions`). An exception phrase
-    that holds an added word lets nothing through (`uiprobe.guards.judge`).
+    that holds an added word lets nothing through (`uicrawl.guards.judge`).
     An exception word that equals any other deny word, also only apart from
     accents or apostrophes, is refused.
 
@@ -470,7 +473,7 @@ class Policy:
         (`folded_deny_exceptions`). An exception phrase that holds an added
         word without the fold is dropped, as by version 15; one that holds it
         only with the fold is kept, so that it still counts towards the cap on
-        phrase rows, but lets nothing through (`uiprobe.guards.judge`). The
+        phrase rows, but lets nothing through (`uicrawl.guards.judge`). The
         added words are recorded in `added_deny_words`.
 
         Raises:
@@ -682,7 +685,7 @@ class Decision:
     with no phrases in the policy. ``switch_row`` is set when the element is a
     recognised switch row (only with ``Policy.press_row_part_of_switch_rows``,
     ``skip_toggles``, ``skip_two_target_rows`` and ``check_tap_window``, and on
-    a screen whose rotation is 0; see `uiprobe.guards.switchrows`): ``point``
+    a screen whose rotation is 0; see `uicrawl.guards.switchrows`): ``point``
     is then its press point in the text part.
     """
 

@@ -637,7 +637,7 @@ def _long_screen(count):
 
 
 def test_each_separator_gets_one_gap_line_and_only_the_html_makes_them():
-    from uiprobe.cli.tree import _NO_OTHERS, _entries, _Others, _Tally
+    from uicrawl.cli.tree import _NO_OTHERS, _entries, _Others, _Tally
 
     tree = _long_screen(400)
     html = _entries(tree, "s-0", ids=False, why=False, tally=_Tally(), others=_Others())

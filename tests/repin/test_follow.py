@@ -7,6 +7,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from adbwire.pin import (
+    MAX_RECONNECTS,
+    MAX_REPINS,
+    PIN_WAIT_STOPPED,
+    REPIN_POLL,
+    REPIN_WAIT,
+)
+from adbwire.select import IDENTITY_COMMAND, PIN_NOT_PROVEN
 from tests.crawl_driver.helpers import (
     SERIAL,
     SHOP,
@@ -15,17 +23,8 @@ from tests.crawl_driver.helpers import (
     lines,
     run,
 )
+from uicrawl import Device
 from uicrawl.crawl import Limits
-from uiprobe.device import (
-    IDENTITY_COMMAND,
-    MAX_RECONNECTS,
-    MAX_REPINS,
-    PIN_NOT_PROVEN,
-    PIN_WAIT_STOPPED,
-    REPIN_POLL,
-    REPIN_WAIT,
-    Device,
-)
 from uiprobe.errors import (
     AdbError,
     DeviceNotFoundError,

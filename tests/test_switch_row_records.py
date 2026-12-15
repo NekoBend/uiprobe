@@ -12,6 +12,7 @@ from types import MethodType, SimpleNamespace
 
 import pytest
 
+from tests import family
 from tests.switch_row_screens import PKG, flag_flipped, page
 from tests.test_tree import (
     Folder,
@@ -194,7 +195,7 @@ def test_tree_gates_a_switch_row_line_that_is_not_as_written(tmp_path, capsys):
         _log(base).write_bytes(broken(**changes))
         code, _, err = run_tree(capsys, str(base.path))
         assert code == 0
-        assert err == f"uiprobe: warning: {GATE_WARNING}\n", changes
+        assert err == f"uicrawl: warning: {GATE_WARNING}\n", changes
 
 
 def test_tree_gates_a_line_before_its_start_or_for_a_tap_not_sent(tmp_path, capsys):
@@ -215,7 +216,7 @@ def test_tree_gates_a_line_before_its_start_or_for_a_tap_not_sent(tmp_path, caps
     moved = [raw[row], *raw[:row], *raw[row + 1 :]]  # before every start line
     _log(base).write_bytes(b"\n".join(moved) + b"\n")
     _, _, err = run_tree(capsys, str(base.path))
-    assert err == f"uiprobe: warning: {GATE_WARNING}\n"
+    assert err == f"uicrawl: warning: {GATE_WARNING}\n"
     # a line that names the tap closed as not sent (action 10 of full_run)
     not_sent = json.loads(raw[row])
     not_sent["action_id"] = next(
@@ -223,7 +224,7 @@ def test_tree_gates_a_line_before_its_start_or_for_a_tap_not_sent(tmp_path, caps
     )
     _log(base).write_bytes(b"\n".join([*raw, json.dumps(not_sent).encode()]) + b"\n")
     _, _, err = run_tree(capsys, str(base.path))
-    assert err == f"uiprobe: warning: {GATE_WARNING}\n"
+    assert err == f"uicrawl: warning: {GATE_WARNING}\n"
 
 
 # -- the driver's seams ---------------------------------------------------------------
@@ -324,9 +325,8 @@ def test_a_run_that_ends_with_a_send_that_raised_records_unknown_and_says_so(tmp
     assert "no more row parts were pressed" in summary
     assert engine.row_parts_stopped
     # and uiprobe tree reads the folder without a warning
-    from uiprobe import cli
 
-    assert cli.run(["tree", str(tmp_path / "run")]) == 0
+    assert family.run(["tree", str(tmp_path / "run")]) == 0
 
 
 def lines_of(path):

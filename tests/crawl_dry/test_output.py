@@ -10,13 +10,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from tests import family
 from tests.fake_adb_server import Fail
 from tests.fake_device import El, FakeAndroid, Screen
+from uicrawl import Device, Policy, preview
 from uicrawl.guards import REASONS, judge
 from uicrawl.settings import (
     SETTINGS_FILE,
 )
-from uiprobe import Device, Policy, cli, preview
 
 if TYPE_CHECKING:
     from uiprobe.model import Screen as ModelScreen
@@ -422,7 +423,7 @@ def test_keyboard_interrupt_during_the_preview(
         assert error["error"]["code"] == "interrupted"
     else:
         assert out == ""
-        assert err == "uiprobe: error: interrupted\n"
+        assert err == "uicrawl: error: interrupted\n"
     assert android.inputs == []
 
 
@@ -438,7 +439,7 @@ def test_keyboard_interrupt_while_reading_the_foreground(fake_adb, capsys, monke
 
 
 def test_crawl_help_says_the_preview_is_the_default(capsys):
-    code = cli.run(["crawl", "--help"])
+    code = family.run(["crawl", "--help"])
     out = " ".join(capsys.readouterr().out.split())
     assert code == 0
     assert "The preview is the default" in out

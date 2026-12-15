@@ -19,12 +19,11 @@ from tests.crawl_driver.helpers import (
     spy,
     start_requests,
 )
-from uicrawl import crawl_driver
+from uicrawl import Device, crawl_driver
 from uicrawl.crawl import (
     Limits,
 )
 from uicrawl.runlog import RunFolderError, RunWriter
-from uiprobe.device import Device
 from uiprobe.errors import (
     AdbError,
     DeviceNotFoundError,

@@ -11,7 +11,7 @@ from tests.device.gestures.helpers import (
     invoke,
     sent_inputs,
 )
-from uiprobe.device import (
+from uidrive.keys import (
     _KEY_CODES,
     DEVICE_WIDE_KEY_PREFIXES,
     DEVICE_WIDE_KEYS,

@@ -12,7 +12,7 @@ from tests.device.core.helpers import (
     script_dump,
 )
 from tests.fake_adb_server import Fail
-from uiprobe.device import Device
+from uiprobe import Device
 
 
 def test_dump_activity_falls_back_to_focused_app(phone):

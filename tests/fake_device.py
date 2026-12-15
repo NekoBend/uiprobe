@@ -49,8 +49,8 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from adbguest.clipjar import DEVICE_JAR
+from adbwire.select import IDENTITY_COMMAND
 from tests.fake_adb_server import Reset
-from uiprobe.device import IDENTITY_COMMAND
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping, Sequence

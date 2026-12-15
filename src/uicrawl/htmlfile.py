@@ -1,6 +1,6 @@
 """Save an HTML page into a new file.
 
-`save_html` is the only place where the page of `uiprobe tree --html` reaches
+`save_html` is the only place where the page of `uicrawl tree --html` reaches
 the disk. It has one create-only open and one write call, as `pngfile.py` has
 for a screenshot:
 
@@ -46,7 +46,6 @@ class HtmlFileError(UiprobeError):
     """
 
     code = "file_error"
-    exit_code = 1
 
 
 class HtmlInterruptedError(KeyboardInterrupt):

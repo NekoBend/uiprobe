@@ -7,6 +7,7 @@ from dataclasses import replace
 
 import pytest
 
+from adbwire.errors import InputFailedError
 from tests.device.tap.helpers import (
     LONG_COMMAND,
     SERIAL,
@@ -22,13 +23,9 @@ from tests.fake_device import (
     Screen,
     assert_no_resend_after_drop,
 )
-from uiprobe.device import Device
-from uiprobe.errors import (
-    AdbError,
-    ElementNotVisibleError,
-    InputFailedError,
-    UiprobeError,
-)
+from uidrive import Device
+from uiprobe._clishared import EXIT_CODES
+from uiprobe.errors import AdbError, ElementNotVisibleError, UiprobeError
 from uiprobe.model import Bounds, Element
 
 INPUT_REQUEST = re.compile(r"^shell:input\b")
@@ -112,7 +109,7 @@ def test_tap_with_an_element_without_a_visible_part(
     with pytest.raises(ElementNotVisibleError) as info:
         device.tap(element(screen, text))
     assert info.value.code == "element_not_visible"
-    assert info.value.exit_code == 12
+    assert EXIT_CODES[info.value.code] == 12
     assert info.value.details["element"] == element(screen, text).id
     assert len(fake_adb.requests) == before
     assert android.inputs == []
@@ -276,7 +273,7 @@ def test_a_nonzero_exit_status(device, android):
     android.answer_input(status=255, output="Error: bad\n")
     error = tap_failure(device)
     assert error.code == "input_failed"
-    assert error.exit_code == 14
+    assert EXIT_CODES[error.code] == 14
     assert error.details == {
         "command": "tap",
         "point": [80, 35],

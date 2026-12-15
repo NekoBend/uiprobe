@@ -12,12 +12,13 @@ from tests.fake_device import (
     FakeAndroid,
     Screen,
 )
+from uicrawl import Device
 from uicrawl.crawl import (
     Limits,
 )
 from uicrawl.crawl_driver import CrawlResult, crawl
 from uicrawl.guards import Policy
-from uiprobe.device import Device, FocusedWindow
+from uiprobe.device.focus import FocusedWindow
 from uiprobe.errors import (
     AdbError,
 )

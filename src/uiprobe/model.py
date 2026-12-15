@@ -13,20 +13,21 @@ import json
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, cast
 
-from uiprobe._json import dumps
+# Imported at run time, not only for type checking, so that
+# typing.get_type_hints() resolves the annotations of the public API.
+from collections.abc import Iterator  # noqa: TC003
+from dataclasses import dataclass
+from datetime import datetime  # noqa: TC003
+from typing import Final, cast
+
+from adbwire._json import dumps
 from uiprobe.errors import (
     DumpError,
     ElementNotFoundError,
     ElementNotVisibleError,
     MultipleElementsError,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-    from datetime import datetime
 
 __all__ = [
     "MIN_VISIBLE_PX",
@@ -431,7 +432,7 @@ class Screen:
 
         It is the center of the visible part (see `visible_bounds`), rounded
         down. This is the ``center`` that ``uiprobe find`` prints and the point
-        ``uiprobe tap`` presses.
+        ``uidrive tap`` presses.
 
         The element must also be on top there: `hit_target` at the point must
         be the element or one of its descendants (a label inside a button is
@@ -713,7 +714,7 @@ class Screen:
 # U+200B ZWSP, U+200C ZWNJ, U+200D ZWJ, U+2060 WJ, U+FEFF BOM, U+00AD soft
 # hyphen, and the bidi marks and controls U+200E, U+200F, U+202A-U+202E and
 # U+2066-U+2069. No other format character and no space is dropped. The crawl
-# guards keep their own, wider handling (uiprobe.guards.words).
+# guards keep their own, wider handling (uicrawl.guards.words).
 _SELECTOR_IGNORED: Final = frozenset(
     "\u200b\u200c\u200d\u2060\ufeff\u00ad\u200e\u200f"
     "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"

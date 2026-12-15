@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from adbwire.pin import SEND_STOPPED
+from adbwire.select import PIN_NOT_PROVEN
 from tests.crawl_driver.helpers import (
     SERIAL,
     SHOP,
@@ -27,16 +29,10 @@ from tests.fake_device import (
     assert_no_text_input,
     assert_only_back_keys,
 )
-from uicrawl import crawl_tree
+from uicrawl import Device, crawl_run, crawl_tree
 from uicrawl.crawl import CrawlEngine, Limits, Scroll
 from uicrawl.crawl_tree import read_tree
 from uicrawl.guards import Policy
-from uiprobe import crawl_run
-from uiprobe.device import (
-    PIN_NOT_PROVEN,
-    SEND_STOPPED,
-    Device,
-)
 from uiprobe.errors import DeviceNotFoundError
 
 if TYPE_CHECKING:

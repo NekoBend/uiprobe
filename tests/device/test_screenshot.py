@@ -24,8 +24,8 @@ import pytest
 from tests.device.test_displays import make as make_display_text
 from tests.fake_device import BLACK_PNG, PNG, El, FakeAndroid, Screen
 from tests.helpers import unused_address
-from uiprobe import cli, pngfile
-from uiprobe.device import Device
+from uiprobe import Device, cli, pngfile
+from uiprobe._clishared import EXIT_CODES
 from uiprobe.errors import ScreenshotFailedError
 from uiprobe.pngfile import PngFileError, check_png, save_png
 
@@ -349,7 +349,7 @@ def test_an_unresolved_display_raises_and_sends_nothing_more(
     with pytest.raises(ScreenshotFailedError) as raised:
         device.screenshot()
     error = raised.value
-    assert (error.code, error.exit_code) == ("screenshot_failed", 16)
+    assert (error.code, EXIT_CODES[error.code]) == ("screenshot_failed", 16)
     assert error.details == {
         "reason": "multiple_displays_unresolved",
         "bytes": len(WARNING),
@@ -417,7 +417,7 @@ def test_a_bad_image_is_screenshot_failed(device, android, name):
     with pytest.raises(ScreenshotFailedError) as raised:
         device.screenshot()
     error = raised.value
-    assert (error.code, error.exit_code) == ("screenshot_failed", 16)
+    assert (error.code, EXIT_CODES[error.code]) == ("screenshot_failed", 16)
     assert "may forbid screenshots" in error.message
     assert "private browser tab" in error.message
     assert "uiprobe dump" in error.message
@@ -1256,8 +1256,7 @@ def test_plain_output_is_the_same_when_another_display_is_on(
 def test_a_replaced_screenshot_method_is_still_used_by_the_command(
     tmp_path, monkeypatch, fake_adb
 ) -> None:
-    from uiprobe import cli
-    from uiprobe.device import Device
+    from uiprobe import Device, cli
     from uiprobe.errors import ScreenshotFailedError
 
     def refuse(_self: Device) -> bytes:
@@ -1281,7 +1280,7 @@ def test_a_replaced_screenshot_method_is_still_used_by_the_command(
 
 @pytest.mark.usefixtures("android")
 def test_a_subclass_attribute_does_not_shadow_the_internal_capture(fake_adb) -> None:
-    from uiprobe.device import Device
+    from uiprobe import Device
 
     class Odd(Device):
         _screenshot_and_display = None  # type: ignore[assignment]

@@ -6,6 +6,7 @@ import re
 
 import pytest
 
+from adbwire.errors import InputFailedError
 from tests.device.gestures.helpers import (
     SUFFIX,
     SWIPE_COMMAND,
@@ -15,11 +16,8 @@ from tests.fake_adb_server import Reset
 from tests.fake_device import (
     assert_no_resend_after_drop,
 )
-from uiprobe.errors import (
-    AdbError,
-    InputFailedError,
-    UiprobeError,
-)
+from uiprobe._clishared import EXIT_CODES
+from uiprobe.errors import AdbError, UiprobeError
 
 # --- input_failed ---
 
@@ -29,7 +27,7 @@ def test_swipe_input_failed_details(device, android):
     with pytest.raises(InputFailedError) as info:
         device.swipe((10, 20), (30, 40), duration_ms=500)
     assert info.value.code == "input_failed"
-    assert info.value.exit_code == 14
+    assert EXIT_CODES[info.value.code] == 14
     assert info.value.details == {
         "command": "swipe",
         "from": [10, 20],

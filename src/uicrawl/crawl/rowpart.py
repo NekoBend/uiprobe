@@ -3,7 +3,7 @@
 With ``Policy.press_row_part_of_switch_rows`` (and ``skip_toggles``,
 ``skip_two_target_rows`` and the tap window check on; a row on a screen whose
 rotation is not 0 stays refused, judged per screen) the crawl may press the text
-part of a switch row (see `uiprobe.guards.switchrows`). A press there should
+part of a switch row (see `uicrawl.guards.switchrows`). A press there should
 leave the row's switch alone; this module is how the engine finds out, and how
 it stops when it cannot be sure. It holds no clock, device or file.
 

@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple, NoReturn
 
 from adbguest.clipjar import DEVICE_JAR, pinned_jar, require_pinned  # noqa: F401
 from adbwire.adb import STREAM_RESET, ExecStream, quote_args  # noqa: F401
+from adbwire.errors import InputFailedError
 from adbwire.failure import _EXIT_SUFFIX, _input_failure
 from adbwire.packagename import check_package
 from adbwire.pin import SEND_STOPPED, _monotonic  # noqa: F401
@@ -49,7 +50,6 @@ from uiprobe.errors import (
     DeviceUnauthorizedError,
     DumpError,
     ElementNotFoundError,
-    InputFailedError,
     MultipleDevicesError,
     UiprobeError,
 )
@@ -1215,7 +1215,7 @@ def _refusal(
         what = "the dump does not say that the focused field is not a password field"
     end = "the paste key was not sent" if late else "nothing was sent"
     if reason == "screen_changed":
-        end += "; try again on a still screen, or use plain uiprobe type for ASCII text"
+        end += "; try again on a still screen, or use plain uidrive type for ASCII text"
     kept = {k: v for k, v in extra.items() if k != "unknown"}
     if package is not None:
         kept = {"package": package, **kept}

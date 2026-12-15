@@ -7,9 +7,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from adbwire.select import DeviceIdentity
 from tests.fake_adb_server import Fail
 from tests.fake_device import El, FakeAndroid, Screen, _hex
-from uiprobe.device import Device, DeviceIdentity, FocusedWindow
+from uiprobe import Device
+from uiprobe.device.focus import FocusedWindow
 from uiprobe.errors import AdbError, AdbServerUnavailableError
 
 if TYPE_CHECKING:

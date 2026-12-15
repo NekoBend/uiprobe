@@ -9,11 +9,12 @@ import json
 import re
 from typing import TYPE_CHECKING, Any
 
+from tests import family
 from tests.fake_device import El, FakeAndroid, Screen
+from uicrawl import Device
 from uicrawl.settings import (
     SETTINGS_FILE,
 )
-from uiprobe import Device, cli
 
 if TYPE_CHECKING:
     import pytest
@@ -109,7 +110,7 @@ def device_of(fake_adb: FakeAdbServer) -> Device:
 def invoke(
     capsys: pytest.CaptureFixture[str], fake_adb: FakeAdbServer, *argv: str
 ) -> tuple[int, str, str]:
-    code = cli.run(["--adb-server", fake_adb.address, *argv])
+    code = family.run(["--adb-server", fake_adb.address, *argv])
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 

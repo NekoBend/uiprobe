@@ -9,12 +9,12 @@ import pytest
 
 from tests.fake_adb_server import Fail
 from tests.fake_device import El, FakeAndroid, Screen
+from uicrawl import Policy, Preview, preview
 from uicrawl.guards import judge
 from uicrawl.settings import (
     SETTINGS_FILE,
     render_default_settings,
 )
-from uiprobe import Policy, Preview, preview
 from uiprobe.errors import AdbError
 
 if TYPE_CHECKING:

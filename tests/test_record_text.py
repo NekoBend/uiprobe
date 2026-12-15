@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from uicrawl import cli
 from uicrawl.crawl import Limits, fingerprint_of
 from uicrawl.crawl_tree import GATE_WARNING, read_tree
 from uicrawl.runlog import RunFolderError, RunWriter
-from uiprobe import cli
 from uiprobe.model import Bounds, Element, Screen
 
 if TYPE_CHECKING:

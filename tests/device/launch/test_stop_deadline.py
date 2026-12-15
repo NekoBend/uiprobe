@@ -13,6 +13,7 @@ from tests.device.launch.helpers import (
     Clock,
     sent,
 )
+from uiprobe._clishared import EXIT_CODES
 from uiprobe.errors import LaunchFailedError
 
 # --- the stop of restart ---
@@ -35,7 +36,7 @@ def test_restart_stop_failure_sends_no_start(device, android, fake_adb, answer, 
     with pytest.raises(LaunchFailedError) as info:
         device.launch(SHOP, restart=True)
     assert info.value.details == {"package": SHOP, "reason": "stop_failed", **extra}
-    assert info.value.exit_code == 15
+    assert EXIT_CODES[info.value.code] == 15
     assert sent(fake_adb, before) == [RESOLVE, STOP]
     assert not any(c.startswith("am start") for _, _, c in fake_adb.commands)
     assert "\x1b" not in info.value.message

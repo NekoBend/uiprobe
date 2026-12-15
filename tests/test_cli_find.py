@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from tests.fake_device import El, FakeAndroid, Screen
+from uiprobe import _clishared as clishared
 from uiprobe import cli
 
 if TYPE_CHECKING:
@@ -314,7 +315,7 @@ def test_find_value_after_double_dash_is_not_an_option(fake_adb, capsys):
     ],
 )
 def test_json_requested_stops_at_double_dash(argv, expected):
-    assert cli._json_requested(argv) is expected
+    assert clishared._json_requested(argv) is expected
 
 
 class _Stream(io.TextIOWrapper):
@@ -332,11 +333,11 @@ def test_stream_configuration_ignores_json_after_double_dash(monkeypatch):
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(sys, "stdout", _Stream(calls))
     monkeypatch.setattr(sys, "stderr", _Stream(calls))
-    cli._configure_streams(["dump", "--", "--json"])
+    clishared._configure_streams(["dump", "--", "--json"])
     assert calls
     assert all("encoding" not in call for call in calls)
     calls.clear()
-    cli._configure_streams(["dump", "--json", "--", "x"])
+    clishared._configure_streams(["dump", "--json", "--", "x"])
     assert {"encoding": "utf-8", "errors": "backslashreplace"} in calls
 
 

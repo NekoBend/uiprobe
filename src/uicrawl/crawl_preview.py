@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
-from uicrawl.guards import Policy, judge
-from uiprobe.packagename import MAX_PACKAGE_LENGTH, PACKAGE_PATTERN, check_package
+from adbwire.packagename import MAX_PACKAGE_LENGTH, PACKAGE_PATTERN, check_package
 
-if TYPE_CHECKING:
-    from uicrawl.guards import Judgement
-    from uiprobe.device import Device
-    from uiprobe.model import Screen
+# Imported at run time, not only for type checking, so that
+# typing.get_type_hints() resolves the annotations of the public API.
+from uicrawl.guards import (
+    Judgement,
+    Policy,
+    judge,
+)
+from uiprobe.device import Device  # noqa: TC001
+from uiprobe.model import Screen  # noqa: TC001
 
 __all__ = [
     "MAX_PACKAGE_LENGTH",
@@ -54,7 +57,7 @@ def preview(device: Device, package: str, policy: Policy | None = None) -> Previ
 
     The reads happen in this order: ``device.dump()``, then
     ``device.foreground()``, then ``device.keyboard_shown()``; then the screen
-    is judged with `uiprobe.guards.judge`. `policy` None means ``Policy()``.
+    is judged with `uicrawl.guards.judge`. `policy` None means ``Policy()``.
 
     Raises:
         TypeError: `package` is not a str, or `policy` is neither None nor a
@@ -81,7 +84,7 @@ def preview(device: Device, package: str, policy: Policy | None = None) -> Previ
         # The checks that need no device: a listed system UI, fixed home app,
         # the target itself, a duplicate or a bad name never marks an element
         # pressable (the device's own home app is checked by a pressing run
-        # and by `uiprobe crawl --dry-run`).
+        # and by `uicrawl crawl --dry-run`).
         from uicrawl.also_target import check_also_target
 
         check_also_target(package, policy.also_target)

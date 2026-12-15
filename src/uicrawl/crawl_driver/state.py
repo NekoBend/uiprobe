@@ -4,17 +4,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from adbwire.pin import _monotonic
 from uicrawl.crawl import CrawlEngine, Scroll, Tap  # noqa: TC001
 from uicrawl.guards import PERMISSION_PACKAGES, Policy
 from uicrawl.runlog import RunWriter  # noqa: TC001
-from uiprobe.device import _monotonic
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from uicrawl.crawl import Action, Launch, Limits, Observation, Relaunch
     from uicrawl.crawl_driver.helpers import Progress, _Seen
-    from uiprobe.device import Device, FocusedWindow
+    from uicrawl.device import Device
+    from uiprobe.device.focus import FocusedWindow
     from uiprobe.inputwindows import InputWindow
     from uiprobe.model import Element, Screen
     from uiprobe.packageuid import PackageUid
@@ -87,7 +88,7 @@ class _RunState:
         self.limits = limits
         self.notes: list[str] = []
         # What the last check refused when the run ends with not_sent (see
-        # `uiprobe.crawl_driver.person.REFUSED_START`); "" otherwise.
+        # `uicrawl.crawl_driver.person.REFUSED_START`); "" otherwise.
         self.stop_refused = ""
         # Whether the run's stop followed a reconnect: the start of the app, or
         # the restart for a screen that could not be read, was not sent

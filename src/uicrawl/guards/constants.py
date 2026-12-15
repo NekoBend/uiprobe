@@ -680,7 +680,7 @@ _CHECKABLE: Final = "checkable"
 # The resource id suffix of the divider AOSP Settings draws between the two
 # targets of a two-target row (the row and its gear).
 _TWO_TARGET_DIVIDER: Final = ":id/two_target_divider"
-# The row-part rule (see `uiprobe.guards.switchrows`) knows two shapes of a row
+# The row-part rule (see `uicrawl.guards.switchrows`) knows two shapes of a row
 # with a text part and a switch of its own. The ids are fixed here, not a
 # setting: Samsung One UI Settings and AOSP Settings.
 _SWITCH_DIVIDER_NORMAL: Final = ":id/switch_divider_normal"
@@ -719,7 +719,7 @@ _NAVIGATE_UP: Final = "Navigate up"
 # The class name endings of adjustable controls (see the ``slider`` rule).
 _SLIDER_CLASSES: Final = ("SeekBar", "RatingBar", "Slider")
 # The crawl's scrolling (see `Policy.scroll_lists`). Every default lives here
-# and nowhere else: the policy, the limits, the settings file and `uiprobe init`
+# and nowhere else: the policy, the limits, the settings file and `uicrawl init`
 # read them.
 DEFAULT_SCROLL_LISTS: Final = False
 # What a pressing crawl does once a screen cannot be read 3 times in a row (see
@@ -761,7 +761,7 @@ SCROLL_POINT_CLASSES: Final = frozenset(
 # The one exception beside the list: a decoration view that Samsung's apps draw
 # over a list page. It is exactly `android.view.View`, its resource id is
 # `<package>:id/<name>` with one of these names, and it has no flag, label or
-# child (see `uiprobe.guards.scroll._allowed`).
+# child (see `uicrawl.guards.scroll._allowed`).
 DECORATION_CLASS: Final = "android.view.View"
 DECORATION_IDS: Final = frozenset({"round_corner"})
 _NUMBER_CATEGORIES: Final = frozenset({"Nd", "Nl", "No"})

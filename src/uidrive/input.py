@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from adbwire.adb import AdbError, quote_args
+from adbwire.errors import InputFailedError
 from adbwire.failure import _EXIT_SUFFIX, _input_failure, _lines
 from adbwire.select import PIN_NOT_PROVEN, _dispatch
 from uidrive.gestures import (
@@ -30,7 +31,7 @@ from uidrive.text import (
     _typing_stopped,
 )
 from uiprobe.device.parse import _parse_display_size
-from uiprobe.errors import InputFailedError, UiprobeError
+from uiprobe.errors import UiprobeError
 from uiprobe.model import Bounds, Element
 
 _SCROLL_LINE = re.compile(
@@ -207,7 +208,7 @@ class _InputMixin(_SendState):
         the elements of the `Screen` returned by the latest `dump` of this
         device (the same object, not an equal copy); the point is then
         ``screen.tap_point(element)``, the center of the part of the element
-        that is on the display, the same point ``uiprobe tap`` presses and
+        that is on the display, the same point ``uidrive tap`` presses and
         ``uiprobe find`` prints as ``center``. An element that has no visible
         part (under 8 x 8 pixels counts as none) is not pressed, and neither is
         one that is covered: the topmost meaningful element at the point must

@@ -3,12 +3,54 @@
 The crawler (`crawl`, `crawl_driver`, `guards`), the settings file, the run
 folder, the dry run (`crawl_preview`) and the tree of a saved run
 (`crawl_tree`), with the desktop notification of a run that needs a person.
+`crawl_run` presses on a `Device` (`uidrive.Device` and `stateset.Device`
+together); `preview` only reads, so it takes a `uiprobe.Device`.
 """
 
-# uicrawl reads and sends through uiprobe, and importing any module of uiprobe
-# first runs the package `uiprobe`, which in turn imports uicrawl (for
-# `crawl_run` and the names that moved here). Importing uiprobe here first
-# makes every entry point (`import uicrawl.settings` as much as
-# `import uiprobe`) go through `uiprobe` before any module of uicrawl starts,
-# so the two packages never wait for each other half-loaded.
-import uiprobe  # noqa: F401
+from adbwire.errors import InputFailedError
+from uicrawl.crawl_driver import CrawlResult, Progress
+from uicrawl.crawl_driver import crawl as crawl_run
+from uicrawl.crawl_preview import Preview, preview
+from uicrawl.device import Device
+from uicrawl.errors import NotEmulatorError
+from uicrawl.guards import Policy
+from uiprobe.errors import (
+    AdbError,
+    AdbServerUnavailableError,
+    DeviceNotFoundError,
+    DeviceOfflineError,
+    DeviceUnauthorizedError,
+    DumpError,
+    ElementNotFoundError,
+    ElementNotVisibleError,
+    LaunchFailedError,
+    MultipleDevicesError,
+    MultipleElementsError,
+    ScreenshotFailedError,
+    UiprobeError,
+)
+
+__all__ = [
+    "AdbError",
+    "AdbServerUnavailableError",
+    "CrawlResult",
+    "Device",
+    "DeviceNotFoundError",
+    "DeviceOfflineError",
+    "DeviceUnauthorizedError",
+    "DumpError",
+    "ElementNotFoundError",
+    "ElementNotVisibleError",
+    "InputFailedError",
+    "LaunchFailedError",
+    "MultipleDevicesError",
+    "MultipleElementsError",
+    "NotEmulatorError",
+    "Policy",
+    "Preview",
+    "Progress",
+    "ScreenshotFailedError",
+    "UiprobeError",
+    "crawl_run",
+    "preview",
+]

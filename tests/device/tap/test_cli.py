@@ -20,8 +20,8 @@ from tests.fake_device import (
     Screen,
     assert_no_resend_after_drop,
 )
-from uiprobe import cli
-from uiprobe.device import Device
+from uidrive import Device, cli
+from uiprobe._clishared import EXIT_CODES
 from uiprobe.errors import (
     ElementNotFoundError,
     ElementNotVisibleError,
@@ -304,7 +304,7 @@ def test_cli_tap_input_failed_text(capsys, fake_adb, android):
     code, out, err = invoke(capsys, fake_adb, "tap", "--xy", "80", "35")
     assert code == 14
     assert out == ""
-    assert err.startswith("uiprobe: error: ")
+    assert err.startswith("uidrive: error: ")
     assert len(android.inputs) == 1
 
 
@@ -320,7 +320,7 @@ def test_cli_tap_disabled_element_is_pressed_with_a_warning(capsys, fake_adb, an
     code, out, err = invoke(capsys, fake_adb, "tap", "--text", "Off", "--json")
     assert code == 0
     assert json.loads(out)["element"]["flags"] == ["clickable", "disabled"]
-    assert err == "uiprobe: warning: e11 is disabled; pressing it anyway\n"
+    assert err == "uidrive: warning: e11 is disabled; pressing it anyway\n"
     assert [i.point for i in android.inputs] == [(80, 325)]
 
 
@@ -353,4 +353,8 @@ def test_cli_tap_help_says_the_foreground_app_is_not_checked(capsys):
 
 
 def test_element_not_visible_shares_the_exit_code_of_not_found():
-    assert ElementNotVisibleError.exit_code == ElementNotFoundError.exit_code == 12
+    assert (
+        EXIT_CODES[ElementNotVisibleError.code]
+        == EXIT_CODES[ElementNotFoundError.code]
+        == 12
+    )

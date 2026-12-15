@@ -7,6 +7,7 @@ import re
 
 import pytest
 
+from stateset import Device
 from tests.device.launch.helpers import (
     DATA,
     MARK,
@@ -23,7 +24,7 @@ from tests.device.launch.helpers import (
     sent,
 )
 from tests.fake_device import El, FakeAndroid, Screen
-from uiprobe.device import Device
+from uiprobe._clishared import EXIT_CODES
 from uiprobe.errors import LaunchFailedError
 
 # --- the fixtures ---
@@ -119,7 +120,7 @@ def test_no_activity_found_stops_the_launch_before_anything_is_sent(
         "reason": "launcher_unreadable",
         "output": "No activity found",
     }
-    assert info.value.exit_code == 15
+    assert EXIT_CODES[info.value.code] == 15
     assert "could not be read on this device" in info.value.message
     assert sent(fake_adb) == [RESOLVE]  # no stop, no start
     assert android.stopped == []

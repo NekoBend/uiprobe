@@ -47,7 +47,7 @@ PROGRAM = {
 }
 TOOL = {"linux": "notify-send", "darwin": "osascript", "win32": "powershell.exe"}
 ARGV = {
-    "linux": ["/usr/bin/notify-send", "--", "uiprobe", TEXT],
+    "linux": ["/usr/bin/notify-send", "--", "uicrawl", TEXT],
     "darwin": [
         "/usr/bin/osascript",
         "-e",
@@ -56,7 +56,7 @@ ARGV = {
         "display notification (item 2 of argv) with title (item 1 of argv)",
         "-e",
         "end run",
-        "uiprobe",
+        "uicrawl",
         TEXT,
     ],
     "win32": [POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", SCRIPT],
@@ -129,7 +129,7 @@ def test_windows_gets_the_text_only_in_the_environment():
     assert not any(WORDS in part for part in argv)
     assert kwargs["env"] == {
         **ENVIRON["win32"],
-        "UIPROBE_NOTIFY_TITLE": "uiprobe",
+        "UIPROBE_NOTIFY_TITLE": "uicrawl",
         "UIPROBE_NOTIFY_TEXT": TEXT,
     }
 

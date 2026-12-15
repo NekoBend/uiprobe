@@ -1,4 +1,4 @@
-"""The plan line, the JSON and the notes of ``uiprobe crawl --press`` about
+"""The plan line, the JSON and the notes of ``uicrawl crawl --press`` about
 pressing the text part of switch rows (``press_row_part_of_switch_rows``)."""
 
 from __future__ import annotations
@@ -12,12 +12,12 @@ import pytest
 
 from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT
 from tests.fake_device import FakeAndroid
+from uicrawl import cli
+from uicrawl.cli import crawl_press
 from uicrawl.crawl import RowPartResult
 from uicrawl.crawl_driver import CrawlResult
 from uicrawl.guards import Policy
 from uicrawl.settings import SETTINGS_FILE, render_default_settings
-from uiprobe import cli
-from uiprobe.cli import crawl_press
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer

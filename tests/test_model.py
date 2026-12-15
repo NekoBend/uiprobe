@@ -10,7 +10,8 @@ from typing import Any
 
 import pytest
 
-from uiprobe._json import dumps
+from adbwire._json import dumps
+from uiprobe._clishared import _error_object
 from uiprobe.errors import (
     DumpError,
     ElementNotFoundError,
@@ -1088,7 +1089,14 @@ def test_multiple_candidates_use_the_visible_center_and_exclude_hidden():
 def test_find_one_error_candidates_are_json_serializable(shop):
     with pytest.raises(ElementNotFoundError) as info:
         shop.find_one(text="zzz")
-    assert json.loads(dumps(info.value.to_dict()))["error"]["details"]["total"] == 3
+    assert (
+        json.loads(
+            dumps(
+                _error_object(info.value.code, info.value.message, info.value.details)
+            )
+        )["error"]["details"]["total"]
+        == 3
+    )
 
 
 def test_near_misses_requires_a_criterion(shop):
@@ -1684,7 +1692,7 @@ def test_a_parent_cycle_does_not_hang_the_descendant_walk():
     ],
 )
 def test_json_escapes_format_and_unassigned_characters(text, escaped):
-    from uiprobe._json import dumps
+    from adbwire._json import dumps
 
     out = dumps({"k": text})
     assert out == f'{{"k": "{escaped}"}}'
@@ -1692,7 +1700,7 @@ def test_json_escapes_format_and_unassigned_characters(text, escaped):
 
 
 def test_json_keeps_printable_text_as_it_is():
-    from uiprobe._json import dumps
+    from adbwire._json import dumps
 
     value = {"k": "ログイン \u00e9 \u00a0 \u200d \U0001f600"}
     assert dumps(value) == json.dumps(value, ensure_ascii=False)

@@ -7,12 +7,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from tests import family
 from tests.fake_device import (
     El,
     FakeAndroid,
     Screen,
 )
-from uiprobe import cli
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer
@@ -85,6 +85,6 @@ def no_request(android, fake_adb, call, error):
 def invoke(
     capsys: pytest.CaptureFixture[str], fake_adb: FakeAdbServer, *argv: str
 ) -> tuple[int, str, str]:
-    code = cli.run(["--adb-server", fake_adb.address, *argv])
+    code = family.run(["--adb-server", fake_adb.address, *argv])
     captured = capsys.readouterr()
     return code, captured.out, captured.err

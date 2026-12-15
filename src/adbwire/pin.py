@@ -7,14 +7,17 @@ import time
 # Imported at run time, not only for type checking, so that
 # typing.get_type_hints() resolves the annotations of Device's methods.
 from collections.abc import Callable  # noqa: TC003
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
+# Imported at run time, not only for type checking, so that
+# typing.get_type_hints() resolves the annotations of the public API.
+from adbwire.adb import DeviceInfo  # noqa: TC001
 from adbwire.errors import (
     AdbError,
     AdbServerUnavailableError,
+    AdbwireError,
     DeviceNotFoundError,
     DeviceUnauthorizedError,
-    UiprobeError,
 )
 from adbwire.select import (
     _OPTIONAL_ERRORS,
@@ -27,9 +30,6 @@ from adbwire.select import (
     _parse_identity,
 )
 from adbwire.state import _DeviceState
-
-if TYPE_CHECKING:
-    from adbwire.adb import DeviceInfo
 
 # The start of the script: it reads the level as ``getprop`` printed it, and
 # only when ``getprop`` exited with 0 and its output ends in a line feed.
@@ -505,7 +505,7 @@ class _PinMixin(_DeviceState):
             )
         except BaseException as error:
             code = (
-                error.code if isinstance(error, UiprobeError) else type(error).__name__
+                error.code if isinstance(error, AdbwireError) else type(error).__name__
             )
             self._fail(self._changed(f"could not be proven again ({code})"))
             raise
@@ -638,7 +638,7 @@ class _PinMixin(_DeviceState):
             self._transport_id = transport
             self._proven = self._epoch
             succeeded = True
-        except UiprobeError as error:
+        except AdbwireError as error:
             self._broken = (str(error), dict(error.details))
             self._epoch += 1
             raise

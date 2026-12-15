@@ -7,11 +7,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from uiprobe.device import Device
-from uiprobe.errors import (
-    ElementNotVisibleError,
-    InputFailedError,
-)
+from adbwire.errors import InputFailedError
+from uidrive import Device
+from uiprobe.errors import ElementNotVisibleError
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer

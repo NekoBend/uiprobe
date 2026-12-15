@@ -4,7 +4,7 @@ Only the run folder is read (``run-start.json``, ``run.json``,
 ``transitions.jsonl``, ``skipped.jsonl`` and ``screens/*.json``): nothing is
 sent to a device, no adb server is contacted and no file is written. The
 result is `RunTree`, plain data; the command line turns it into text or into
-``uiprobe.crawl_tree/1``.
+``uicrawl.crawl_tree/1``.
 
 Screens are the nodes. The edges are the taps that were sent: a tap's start
 line names the screen and the element, its end line says where it led. BACK
@@ -38,7 +38,7 @@ from uicrawl.crawl import _Prints
 from uicrawl.guards import MAX_SCROLL_AMOUNT, PERMISSION_PACKAGES
 from uicrawl.guards.tree import ROW_NAME_MEMBERS, _is_dialog, _Tree, row_members
 from uicrawl.settings import SettingsError
-from uicrawl.settings import _read_bytes as _read_capped
+from uidrive.settingsfile import _read_bytes as _read_capped
 from uiprobe.model import Bounds, Element, Screen
 
 if TYPE_CHECKING:
@@ -795,7 +795,7 @@ _KINDS: Final = frozenset({"launch", "tap", "scroll", "back", "relaunch"})
 _ELEMENT_STRINGS: Final = ("text", "resource_id", "content_desc", "hint", "parent")
 _HIDDEN_FIELDS: Final = ("text", "content_desc", "hint")
 GATE_WARNING: Final = (
-    "transitions.jsonl is not in the shape uiprobe writes; no press results are shown"
+    "transitions.jsonl is not in the shape uicrawl writes; no press results are shown"
 )
 CUT_WARNING: Final = (
     "transitions.jsonl ends with a line that was cut short; the line is ignored"
@@ -2681,7 +2681,7 @@ def _element_dict(row: Row) -> dict[str, object]:
 
 
 def tree_to_dict(tree: RunTree) -> dict[str, object]:
-    """The ``uiprobe.crawl_tree/1`` object for `tree`."""
+    """The ``uicrawl.crawl_tree/1`` object for `tree`."""
     run: dict[str, object] = {
         "package": tree.package,
         "label": tree.label,

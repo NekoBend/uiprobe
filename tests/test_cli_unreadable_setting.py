@@ -11,10 +11,10 @@ import pytest
 
 from tests.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT
 from tests.fake_device import FakeAndroid
+from uicrawl import cli
+from uicrawl.cli.crawl_press import _press_hints
 from uicrawl.crawl_driver import CrawlResult
 from uicrawl.settings import SETTINGS_FILE, render_default_settings
-from uiprobe import cli
-from uiprobe.cli.crawl_press import _press_hints
 
 if TYPE_CHECKING:
     from tests.fake_adb_server import FakeAdbServer
@@ -250,7 +250,7 @@ def test_the_hint_after_malformed_xml_has_its_own_wording(unreadable):
 def test_a_run_on_malformed_xml_says_so_in_its_hint(
     fake_adb, android, capsys, here, monkeypatch, value
 ):
-    from uiprobe.device import Device
+    from uicrawl import Device
 
     real = Device._dump_xml
 

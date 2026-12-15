@@ -23,9 +23,7 @@ from tests.fake_device import (
     FakeAndroid,
     Screen,
 )
-from uiprobe.device import (
-    Device,
-)
+from uidrive import Device
 from uiprobe.errors import (
     ElementNotVisibleError,
     UiprobeError,
