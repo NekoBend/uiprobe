@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from typing import TYPE_CHECKING, Final
 
+import uicrawl
 from uicrawl.guards import UNREADABLE_SCREEN_ACTIONS
 from uicrawl.settings import (
     _DEFAULT_ACTIONS,
@@ -70,7 +71,7 @@ def _press_only(args: argparse.Namespace) -> list[tuple[str, bool]]:
 
 def _build_parser() -> _Parser:
     """Return the parser of the `uicrawl` program: crawl, init and tree."""
-    parser = _new_parser(PROGRAM)
+    parser = _new_parser(PROGRAM, uicrawl.__version__)
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     _add_crawl_parser(commands.add_parser)
     _add_init_parser(commands.add_parser)

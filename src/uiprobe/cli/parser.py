@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse  # noqa: TC003 (a runtime import in the former cli.py)
 from typing import TYPE_CHECKING, Final
 
+import uiprobe
 from uiprobe._clishared import _add_common_options, _new_parser, _Parser
 from uiprobe.cli.name import PROGRAM
 
@@ -27,7 +28,7 @@ MOVED_EPILOG: Final = (
 def _build_parser() -> _Parser:
     """Return the parser of the `uiprobe` program: devices, dump, find,
     screenshot and diagnose."""
-    parser = _new_parser(PROGRAM, epilog=MOVED_EPILOG)
+    parser = _new_parser(PROGRAM, uiprobe.__version__, epilog=MOVED_EPILOG)
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     for name, text in (
         ("devices", "list devices"),

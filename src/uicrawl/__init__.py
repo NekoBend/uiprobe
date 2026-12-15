@@ -7,6 +7,9 @@ folder, the dry run (`crawl_preview`) and the tree of a saved run
 together); `preview` only reads, so it takes a `uiprobe.Device`.
 """
 
+# Also written in pyproject.toml; tests/test_version.py checks that they match.
+__version__ = "0.1.0a1.dev0"
+
 from adbwire.errors import InputFailedError
 from uicrawl.crawl_driver import CrawlResult, Progress
 from uicrawl.crawl_driver import crawl as crawl_run
