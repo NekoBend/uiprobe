@@ -1,10 +1,10 @@
 """Command lines of the family run through `tests.family`: cases that reach
 the programs built on uiprobe (stateset, uidrive, uicrawl).
 
-They were in tests/test_cli.py, which tests uiprobe's own command line. The
-help of a command of another program, and a library error raised by a
-uicrawl Device, are cases of those programs too; here they count as their
-tests (tests/test_clishared_names_used.py).
+tests/test_cli.py tests uiprobe's own command line. The help of a command of
+another program, and a library error raised by a uicrawl Device, are cases of
+those programs too; here they count as their tests
+(tests/test_clishared_names_used.py).
 """
 
 from __future__ import annotations

@@ -57,6 +57,8 @@ def users_files() -> list[Path]:
     """The source of the packages on adbguest and every test outside
     tests/adbguest and tests/adbwire."""
     files = [path for package in USERS for path in (SRC / package).rglob("*.py")]
+    missing = [p for p in USERS if not any(f.is_relative_to(SRC / p) for f in files)]
+    assert not missing, f"no source found for {missing}"
     tests = ROOT / "tests"
     files += [
         path

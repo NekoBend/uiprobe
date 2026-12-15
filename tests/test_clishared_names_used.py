@@ -121,6 +121,8 @@ def users_files() -> list[Path]:
     """The source of the three packages and every test outside tests/adbwire
     (read together, so that names resolve across them)."""
     files = [path for package in USERS for path in (SRC / package).rglob("*.py")]
+    missing = [p for p in USERS if not any(f.is_relative_to(SRC / p) for f in files)]
+    assert not missing, f"no source found for {missing}"
     return files + all_tests()
 
 
