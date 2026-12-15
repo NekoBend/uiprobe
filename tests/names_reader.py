@@ -16,9 +16,11 @@ to one (by an import, an assignment of a module, a walrus, a ``global`` or
 "literal")``, a name another scanned module binds to one and that is
 imported from it or read as its attribute, and an element of a tuple, list
 or set of modules (indexed, iterated by a loop or a comprehension, or given
-to a ``parametrize`` of one name, whose parameter and ``ids`` lambda then
-get the elements). Names are bound per lexical scope as Python binds them; a
-name bound more than once stands for every module it is bound to.
+to a ``parametrize`` of one name that decorates a function or a class, whose
+parameter (in the function, or in the methods of the class) and ``ids``
+lambda then get the elements). Names are bound per lexical scope as Python
+binds them; a name bound more than once stands for every module it is bound
+to.
 
 It fails closed. Every such expression must be one of:
 
@@ -34,18 +36,31 @@ It fails closed. Every such expression must be one of:
 
 Anything else (a module passed to a call, a container unpacked, a module bound
 in a class body, a star import from the target or a package around it, a name
-that is not a literal, ...) is an escape. Each escape is counted by its place
+that is not a literal, a ``parametrize`` given as ``pytestmark`` or with
+``indirect``, ...) is an escape. Each escape is counted by its place
 (file, scope, line); each test that uses the reader keeps the exact list of
 its escapes, which names what each one reaches and works those names out
 again from the test's own data. ``from <target>.M import N`` uses
-``<target>.M.N`` and ``import <target>.M`` the module. A literal dotted path
-given to monkeypatch is walked for real, from the longest module it starts
-with, and each part read from a module of the target on the way is used; a
-path that cannot be walked is an escape.
+``<target>.M.N`` and ``import <target>.M`` the module.
+
+A dotted path given to monkeypatch is walked for real, from the longest
+module it starts with, and each part read from a module of the target on the
+way is used (a path that is a module of the target uses that module); a
+path that cannot be walked is an escape. The path may be a literal, or an
+f-string, a ``+``, a conditional, or a name, whose strings are worked out
+from literals (a name bound to a literal, or to the elements of a literal
+tuple, list or set iterated by a loop, a comprehension or a parametrize);
+each string is walked. A path whose strings are not worked out is an escape
+when it may lead into the target: when the text it surely starts with may
+start a path into it, or names a module that leads to it through modules
+held as attributes.
 
 Not seen: a module reached through a string other than monkeypatch's dotted
-path (``importlib``, code run in a subprocess), and the members of a class
-(``_PinMixin._shell_text``).
+path (``importlib``, code run in a subprocess), a path given to monkeypatch
+unpacked from a container (``monkeypatch.setattr(*target, value)``), and the
+members of a class (``_PinMixin._shell_text``). `imports_of` works out what
+each file imports, by statement and by a string, for tests that pick their
+files by what they import.
 """
 
 from __future__ import annotations
@@ -77,6 +92,8 @@ _ATTRIBUTE_FUNCTIONS = frozenset({"setattr", "getattr", "delattr", "hasattr"})
 # Methods (of monkeypatch) that do so.
 _ATTRIBUTE_METHODS = frozenset({"setattr", "delattr"})
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+# The most strings a path is worked out to; more stand for "not known".
+_MANY = 1000
 # The expressions that may evaluate to a module or a container of modules.
 _VALUES = (
     ast.Name,
@@ -147,6 +164,8 @@ class _Scope:
     bindings: dict[str, list[_Value]] = field(default_factory=dict)
     global_names: set[str] = field(default_factory=set)
     nonlocal_names: set[str] = field(default_factory=set)
+    # A class: what a ``parametrize`` of the class binds in its methods.
+    parametrized: dict[str, _Value] = field(default_factory=dict)
 
     @property
     def is_class(self) -> bool:
@@ -202,6 +221,8 @@ class _Binder(ast.NodeVisitor):
         self._ids_values: dict[int, _Value] = {}
         # Star imports from a scanned module: (scope, node, module).
         self.star_imports: list[tuple[_Scope, ast.AST, str]] = []
+        # Loop and comprehension targets already bound to the elements.
+        self._element_targets: set[int] = set()
         self.visit(tree)
         for scope, name, value in self._nonlocal:
             owner = self.enclosing(scope, name)
@@ -261,11 +282,18 @@ class _Binder(ast.NodeVisitor):
     ) -> None:
         self.scope_of[node] = self.scope
         arguments = node.args
-        parametrized = (
-            self._parametrized(node.decorator_list)
-            if not isinstance(node, ast.Lambda)
-            else {}
-        )
+        parametrized: dict[str, list[_Value]] = {}
+        if not isinstance(node, ast.Lambda):
+            # The parametrize marks of the function and of the classes it is
+            # a method of (pytest applies a class's marks to its methods).
+            owners = [self._parametrized(node.decorator_list)]
+            owner: _Scope | None = self.scope
+            while owner is not None and owner.is_class:
+                owners.append(owner.parametrized)
+                owner = owner.parent
+            for found in owners:
+                for name, value in found.items():
+                    parametrized.setdefault(name, []).append(value)
         outer: list[ast.AST] = [*arguments.defaults]
         outer += [d for d in arguments.kw_defaults if d is not None]
         if not isinstance(node, ast.Lambda):
@@ -278,9 +306,9 @@ class _Binder(ast.NodeVisitor):
         self._visit_in(self.scope, outer, node)
         inner = self._enter(node)
         for argument in _all_arguments(arguments):
-            inner.bindings.setdefault(argument.arg, []).append(None)
-            if argument.arg in parametrized:
-                inner.bindings[argument.arg].append(parametrized[argument.arg])
+            # A parametrized argument gets the values of its parametrize only.
+            values = parametrized.get(argument.arg, [None])
+            inner.bindings.setdefault(argument.arg, []).extend(values)
         ids_value = self._ids_values.get(id(node))
         if ids_value is not None and arguments.args:
             inner.bindings[arguments.args[0].arg].append(ids_value)
@@ -291,11 +319,12 @@ class _Binder(ast.NodeVisitor):
 
     def _parametrized(self, decorators: list[ast.expr]) -> dict[str, _Value]:
         """The parameters a ``parametrize`` of one name binds to the elements
-        of its values (and the parameter of a lambda given as its ``ids``)."""
+        of its values (and the parameter of a lambda given as its ``ids``).
+        An indirect one hands them to a fixture instead: not followed."""
         found: dict[str, _Value] = {}
         for decorator in decorators:
             names = _parametrize_name(decorator)
-            if names is None:
+            if names is None or _indirect(decorator):
                 continue
             assert isinstance(decorator, ast.Call)
             value: _Value = ("elements", decorator.args[1], self.scope)
@@ -322,9 +351,12 @@ class _Binder(ast.NodeVisitor):
             *node.bases,
             *node.keywords,
         ]
+        parametrized = self._parametrized(node.decorator_list)
         self._visit_in(self.scope, outer, node)
         self.bind(node.name, None)
-        self._visit_in(self._enter(node), list(node.body), node)
+        inner = self._enter(node)
+        inner.parametrized = parametrized
+        self._visit_in(inner, list(node.body), node)
 
     def _visit_comprehension(
         self, node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
@@ -337,6 +369,7 @@ class _Binder(ast.NodeVisitor):
         parts: list[ast.AST] = []
         for index, generator in enumerate(node.generators):
             if isinstance(generator.target, ast.Name):
+                self._element_targets.add(id(generator.target))
                 where = inner if index else self.scope
                 inner.bindings.setdefault(generator.target.id, []).append(
                     ("elements", generator.iter, where)
@@ -424,11 +457,13 @@ class _Binder(ast.NodeVisitor):
 
     def visit_For(self, node: ast.For) -> None:
         if isinstance(node.target, ast.Name):
+            self._element_targets.add(id(node.target))
             self.bind(node.target.id, ("elements", node.iter, self.scope))
         self.generic_visit(node)
 
     def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
         if isinstance(node.target, ast.Name):
+            self._element_targets.add(id(node.target))
             self.bind(node.target.id, ("elements", node.iter, self.scope))
         self.generic_visit(node)
 
@@ -461,7 +496,10 @@ class _Binder(ast.NodeVisitor):
         self.visit(node.value)
 
     def visit_Name(self, node: ast.Name) -> None:
-        if isinstance(node.ctx, ast.Store | ast.Del):
+        if (
+            isinstance(node.ctx, ast.Store | ast.Del)
+            and id(node) not in self._element_targets
+        ):
             self.bind(node.id, None)
         self.generic_visit(node)
 
@@ -547,7 +585,7 @@ class Uses:
 class _Reader:
     """Reads every file; resolves names across them; finds the escapes."""
 
-    def __init__(self, files: list[File], target: Target) -> None:
+    def __init__(self, files: list[File], target: Target, *, read: bool = True) -> None:
         self.target = target
         self.files = {file.module: file for file in files}
         project = frozenset(self.files)
@@ -555,8 +593,9 @@ class _Reader:
             file.binder = _Binder(file.tree, target, project, file.package)
         self.uses = Uses()
         self._busy: set[object] = set()
-        for file in files:
-            self._read(file)
+        if read:
+            for file in files:
+                self._read(file)
 
     # --- evaluation ---
 
@@ -690,6 +729,141 @@ class _Reader:
             for kind, module in tokens
         )
 
+    # --- strings ---
+
+    def strings(self, file: File, node: ast.AST, scope: _Scope) -> set[str] | None:
+        """Every string `node` may evaluate to, or None when that is not known:
+        a literal, an f-string, a ``+`` or a conditional of such, or a name
+        bound to one of them, or to an element of a literal tuple, list, set
+        or dict (keys) of them (iterated by a loop, a comprehension or a
+        parametrize)."""
+        key = ("strings", id(node))
+        if key in self._busy:
+            return None
+        self._busy.add(key)
+        try:
+            found = self._strings(file, node, scope)
+        finally:
+            self._busy.discard(key)
+        return None if found is None or len(found) > _MANY else found
+
+    def _strings(self, file: File, node: ast.AST, scope: _Scope) -> set[str] | None:
+        assert file.binder is not None
+        if isinstance(node, ast.Constant):
+            return {node.value} if isinstance(node.value, str) else None
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            values = self._lookup(file.binder, scope, node.id)
+            return self._value_strings(file, values, elements=False)
+        if isinstance(node, ast.IfExp):
+            parts = [[node.body], [node.orelse]]
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            parts = [[node.left, node.right]]
+        elif isinstance(node, ast.JoinedStr):
+            parts = [list(node.values)]
+        else:
+            return None
+        # Each list of parts is joined; the lists are alternatives.
+        found: set[str] = set()
+        for joined in parts:
+            texts = {""}
+            for part in joined:
+                more = self._part_strings(file, part, scope)
+                if more is None:
+                    return None
+                texts = {a + b for a in texts for b in more}
+            found |= texts
+        return found
+
+    def _part_strings(
+        self, file: File, part: ast.AST, scope: _Scope
+    ) -> set[str] | None:
+        if not isinstance(part, ast.FormattedValue):
+            return self.strings(file, part, scope)
+        if part.conversion != -1 or part.format_spec is not None:
+            return None
+        return self.strings(file, part.value, scope)
+
+    def _value_strings(
+        self, file: File, values: list[_Value], *, elements: bool
+    ) -> set[str] | None:
+        """The strings that the bindings `values` may hold (or, with
+        `elements`, the strings their elements may be)."""
+        found: set[str] = set()
+        for value in values:
+            if value is None or len(value) == 2:
+                return None
+            kind, first, second = value
+            if kind == "from":
+                more = self._export_strings(str(first), str(second), elements=elements)
+            else:
+                assert isinstance(first, ast.expr)
+                assert isinstance(second, _Scope)
+                if kind == "elements" and elements:
+                    return None
+                if kind == "elements" or elements:
+                    more = self.element_strings(file, first, second)
+                else:
+                    more = self.strings(file, first, second)
+            if more is None:
+                return None
+            found |= more
+        return found
+
+    def _export_strings(
+        self, module: str, name: str, *, elements: bool
+    ) -> set[str] | None:
+        file = self.files.get(module)
+        key = ("export-strings", module, name, elements)
+        if file is None or file.binder is None or key in self._busy:
+            return None
+        self._busy.add(key)
+        try:
+            values = file.binder.module_scope.bindings.get(name, [None])
+            return self._value_strings(file, values, elements=elements)
+        finally:
+            self._busy.discard(key)
+
+    def element_strings(
+        self, file: File, node: ast.AST, scope: _Scope
+    ) -> set[str] | None:
+        """Every string an element of `node` may be, or None when not known."""
+        assert file.binder is not None
+        found: set[str] = set()
+        if isinstance(node, ast.Tuple | ast.List | ast.Set | ast.Dict):
+            elements = node.keys if isinstance(node, ast.Dict) else node.elts
+            for element in elements:
+                if element is None or isinstance(element, ast.Starred):
+                    return None
+                more = self.strings(file, element, scope)
+                if more is None:
+                    return None
+                found |= more
+            return found
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            values = self._lookup(file.binder, scope, node.id)
+            return self._value_strings(file, values, elements=True)
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in {"list", "tuple", "set", "sorted", "frozenset"}
+            and len(node.args) == 1
+            and not node.keywords
+        ):
+            return self.element_strings(file, node.args[0], scope)
+        return None
+
+    def _could_reach(self, node: ast.AST) -> bool:
+        """Whether a dotted path whose strings are not known may lead into the
+        target: the text it surely starts with may start a path into the
+        target, or the module (or object) that text names leads, through
+        modules held as attributes, to a module of the target."""
+        start = _known_start(node)
+        prefix = f"{self.target.prefix}."
+        if prefix.startswith(start) or start.startswith(prefix):
+            return True
+        found = _walk(start.rpartition(".")[0])
+        return found is None or _holds_a_module(found, self.target.modules)
+
     # --- uses ---
 
     def _use(self, file: File, name: str) -> None:
@@ -723,10 +897,13 @@ class _Reader:
         else:
             return None
         reached = []
+        if end == len(parts) and path in self.target.modules:
+            # The path names a module of the target: it is replaced.
+            reached.append(path)
         for index in range(end, len(parts)):
-            if (
-                isinstance(found, types.ModuleType)
-                and found.__name__ in self.target.modules
+            if isinstance(found, types.ModuleType) and (
+                found.__name__ in self.target.modules
+                or self.target.covers(f"{found.__name__}.{parts[index]}")
             ):
                 reached.append(f"{found.__name__}.{parts[index]}")
             try:
@@ -799,12 +976,36 @@ class _Reader:
         if isinstance(parent, ast.Subscript):
             return parent.value is node
         if isinstance(parent, ast.Call):
+            # A parametrize of one name that decorates a function or a class
+            # (its parameter is bound in the function, or in the methods);
+            # in any other place (``pytestmark``, an indirect one) the
+            # elements are not followed.
+            owner = file.binder.parent_of.get(parent)
             return (
                 _parametrize_name(parent) is not None
                 and len(parent.args) > 1
                 and parent.args[1] is node
+                and not _indirect(parent)
+                and isinstance(
+                    owner, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+                )
+                and parent in owner.decorator_list
             )
         return False
+
+    def _read_paths(
+        self, file: File, call: ast.Call, scope: _Scope, paths: set[str]
+    ) -> None:
+        """The names that dotted paths given to monkeypatch reach; a path
+        that cannot be walked is an escape (counted once for the call)."""
+        failed = False
+        for path in sorted(paths):
+            reached = self._dotted_path(path)
+            failed = failed or reached is None
+            for name in reached or ():
+                self._use(file, name)
+        if failed:
+            self._escape(file, scope, call)
 
     def _read_call(self, file: File, call: ast.Call, scope: _Scope) -> None:
         keywords = {k.arg: k.value for k in call.keywords if k.arg is not None}
@@ -815,14 +1016,17 @@ class _Reader:
         if dotted is not None:
             # monkeypatch's dotted form: "package.module.name".
             if isinstance(call.func, ast.Attribute):
-                reached = self._dotted_path(dotted)
-                if reached is None:
-                    self._escape(file, scope, call)
-                for name in reached or ():
-                    self._use(file, name)
+                self._read_paths(file, call, scope, {dotted})
             return
         tokens = self.evaluate(file, target, scope)
         if not self._live(tokens):
+            if isinstance(call.func, ast.Attribute) and _dotted_form(call):
+                # A dotted path that is not a literal: its strings, if known.
+                paths = self.strings(file, target, scope)
+                if paths is not None:
+                    self._read_paths(file, call, scope, paths)
+                elif self._could_reach(target):
+                    self._escape(file, scope, call)
             return
         attribute = _literal(
             call.args[1] if len(call.args) > 1 else keywords.get("name")
@@ -834,6 +1038,68 @@ class _Reader:
             return
         for kind, module in tokens:
             self._use_attribute(file, kind, module, attribute)
+
+
+def _dotted_form(call: ast.Call) -> bool:
+    """Whether a ``setattr`` or ``delattr`` method call (monkeypatch's) is
+    given a dotted path: setattr without a value besides the path's, delattr
+    without a name."""
+    if any(isinstance(argument, ast.Starred) for argument in call.args):
+        return False
+    keywords = {keyword.arg for keyword in call.keywords}
+    assert isinstance(call.func, ast.Attribute)
+    if call.func.attr == "setattr":
+        return len(call.args) < 3 and "value" not in keywords
+    return len(call.args) < 2 and "name" not in keywords
+
+
+def _known_start(node: ast.AST) -> str:
+    """The text that a string expression surely starts with."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.JoinedStr) and node.values:
+        return _known_start(node.values[0])
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _known_start(node.left)
+    return ""
+
+
+def _walk(path: str) -> object | None:
+    """The object a dotted path stands for (the longest importable module,
+    then attributes), or None when it cannot be walked. The empty path
+    cannot."""
+    if not path:
+        return None
+    parts = path.split(".")
+    for end in range(len(parts), 0, -1):
+        try:
+            found: object = importlib.import_module(".".join(parts[:end]))
+        except ImportError:
+            continue
+        for part in parts[end:]:
+            if not hasattr(found, part):
+                return None
+            found = getattr(found, part)
+        return found
+    return None
+
+
+def _holds_a_module(found: object, modules: frozenset[str]) -> bool:
+    """Whether `found` is one of `modules`, or leads to one through modules
+    held as attributes (followed as far as they go)."""
+    seen: set[int] = set()
+    todo = [found]
+    while todo:
+        value = todo.pop()
+        if id(value) in seen:
+            continue
+        seen.add(id(value))
+        if isinstance(value, types.ModuleType) and value.__name__ in modules:
+            return True
+        attributes = getattr(value, "__dict__", None)
+        if isinstance(attributes, dict):
+            todo += [v for v in attributes.values() if isinstance(v, types.ModuleType)]
+    return False
 
 
 def _elements(tokens: set[_Token]) -> set[_Token]:
@@ -856,6 +1122,13 @@ def _parametrize_name(node: ast.AST) -> str | None:
     if name is None or "," in name or not name.strip().isidentifier():
         return None
     return name.strip()
+
+
+def _indirect(node: ast.AST) -> bool:
+    """Whether a parametrize call hands its values to fixtures."""
+    return isinstance(node, ast.Call) and any(
+        keyword.arg == "indirect" for keyword in node.keywords
+    )
 
 
 def _plain_binding(
@@ -915,14 +1188,83 @@ def read(target: Target, source: str, **others: str) -> Uses:
     return read_files(target, files)
 
 
-def names_used(target: Target, paths: list[Path]) -> Uses:
-    """Each name of `target` the files use, with the files, and the escapes."""
+def _files(paths: list[Path]) -> list[File]:
     files = []
     for path in sorted(paths):
         module, package = module_of(path)
         tree = ast.parse(path.read_text(encoding="utf-8"))
         files.append(File(path.relative_to(ROOT).as_posix(), module, package, tree))
-    return read_files(target, files)
+    return files
+
+
+def names_used(target: Target, paths: list[Path]) -> Uses:
+    """Each name of `target` the files use, with the files, and the escapes."""
+    return read_files(target, _files(paths))
+
+
+# Calls that import a module named by a string.
+_DYNAMIC_IMPORTS = frozenset({"import_module", "__import__", "importorskip"})
+# The mark of a name that is not known from there on.
+UNKNOWN = "*"
+
+
+def imports_of(files: list[File]) -> dict[tuple[str, str], set[str]]:
+    """What each file (by module and package) imports: the modules and the
+    names of its import statements (absolute), and the modules it imports by
+    a string (``importlib.import_module``, ``__import__``,
+    ``pytest.importorskip``). Those strings are worked out as the dotted
+    paths given to monkeypatch are; one that is not is given as the text it
+    surely starts with, followed by `UNKNOWN`."""
+    reader = _Reader(files, Target("", frozenset(), frozenset()), read=False)
+    found: dict[tuple[str, str], set[str]] = {}
+    for file in files:
+        assert file.binder is not None
+        names = found.setdefault((file.module, file.package), set())
+        for node in ast.walk(file.tree):
+            if isinstance(node, ast.Import):
+                names |= {alias.name for alias in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                source = (
+                    resolve_relative(file.package, node.level, node.module)
+                    if node.level
+                    else node.module or ""
+                )
+                names.add(source)
+                names |= {f"{source}.{alias.name}" for alias in node.names}
+            elif _dynamic_import(node):
+                assert isinstance(node, ast.Call)
+                names |= _imported_by_name(reader, file, node)
+    return found
+
+
+def _dynamic_import(node: ast.AST) -> bool:
+    if not isinstance(node, ast.Call):
+        return False
+    function = node.func
+    if isinstance(function, ast.Attribute):
+        return function.attr in _DYNAMIC_IMPORTS
+    return isinstance(function, ast.Name) and function.id in _DYNAMIC_IMPORTS
+
+
+def _imported_by_name(reader: _Reader, file: File, call: ast.Call) -> set[str]:
+    assert file.binder is not None
+    keywords = {k.arg: k.value for k in call.keywords if k.arg is not None}
+    name = call.args[0] if call.args else keywords.get("name")
+    scope = file.binder.scope_of.get(call)
+    if name is None or scope is None:
+        return {UNKNOWN}
+    found = reader.strings(file, name, scope)
+    if found is None:
+        start = _known_start(name)
+        return {UNKNOWN if start.startswith(".") else start + UNKNOWN}
+    if any(text.startswith(".") for text in found):
+        return {UNKNOWN}  # relative to a package given apart
+    return found
+
+
+def module_imports(paths: list[Path]) -> dict[tuple[str, str], set[str]]:
+    """`imports_of` the files at `paths`."""
+    return imports_of(_files(paths))
 
 
 def not_promised(
