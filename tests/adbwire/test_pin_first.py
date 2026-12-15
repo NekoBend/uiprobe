@@ -244,8 +244,9 @@ def startable(phone, monkeypatch, tmp_path):
         "DEFAULT_SERVER",
         ServerAddress("127.0.0.1", phone.server.port, is_default=True),
     )
-    program = tmp_path / "adb"
-    program.touch()
+    # Any file that can be executed; Windows takes only an .exe.
+    program = tmp_path / "adb.exe"
+    program.touch(mode=0o755)
     return program, started
 
 

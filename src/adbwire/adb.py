@@ -331,17 +331,57 @@ def _address_variable_host(value: str) -> str:
     return host
 
 
-def _existing_file(value: str | os.PathLike[str], source: str) -> Path:
-    """Return the absolute path of an existing file, or raise `ValueError`.
+def _named_adb(value: str | os.PathLike[str], source: str, path_value: str) -> Path:
+    """Return the absolute path of the adb that `value` names.
 
-    The path is made absolute so that the file that is run is the file that
-    was checked: a bare name would be searched on PATH when it is executed.
+    A name without a directory is searched in `path_value` (see
+    `_search_path`), never in the current directory. Anything else is a path
+    to the file. The result is absolute, so that the file that is run is the
+    file that was checked.
+
+    Raises:
+        ValueError: There is no such file, or it cannot be run as adb.
     """
-    path = Path(value)
+    text = os.fspath(value)
+    path = Path(text)
+    if text and not os.path.dirname(text):  # noqa: PTH120 - Path("./adb") is "adb"
+        return _adb_on_path(text, source, path_value)
     if not path.is_file():
         msg = f"{source}: not an existing file: {path}"
         raise ValueError(msg)
+    _check_windows_name(path, source)
+    if not os.access(path, os.X_OK):
+        msg = f"{source}: not an executable file: {path}"
+        raise ValueError(msg)
     return path.absolute()
+
+
+def _adb_on_path(name: str, source: str, path_value: str) -> Path:
+    """Find the adb called `name` in `path_value`, or raise `ValueError`."""
+    if sys.platform == "win32":
+        if not Path(name).suffix:
+            name += ".exe"
+        _check_windows_name(Path(name), source)
+    found = _search_path(path_value, name)
+    if found is None:
+        msg = (
+            f"{source}: no executable {name!r} on PATH (a file in the current"
+            f" directory is written with its directory, as in ./{name})"
+        )
+        raise ValueError(msg)
+    return found
+
+
+def _check_windows_name(path: Path, source: str) -> None:
+    """On Windows, accept only an ``.exe`` file.
+
+    A ``.bat`` or ``.cmd`` file is run by ``cmd.exe``, which reads the
+    arguments by its own rules and looks for commands in the current
+    directory first.
+    """
+    if sys.platform == "win32" and path.suffix.lower() != ".exe":
+        msg = f"{source}: on Windows adb must be an .exe file: {path}"
+        raise ValueError(msg)
 
 
 def _search_path(path_value: str, name: str) -> Path | None:
@@ -371,7 +411,14 @@ def find_adb(
     Order: the argument, the tool's own variable `tool_variable` when the
     caller names one (uiprobe's tools name ``UIPROBE_ADB``), ``ADBWIRE_ADB``,
     ``adb`` on PATH (absolute entries only), then ``platform-tools/adb`` under
-    ``ANDROID_HOME`` and ``ANDROID_SDK_ROOT``. The result is an absolute path.
+    ``ANDROID_HOME`` and ``ANDROID_SDK_ROOT`` (absolute values only; a relative
+    one is not used). The result is an absolute path.
+
+    An argument or a variable holds the path of the file, or a name without a
+    directory (``adb``), which is searched on PATH by the same rule and never
+    in the current directory; ``./adb`` is the file there. (`pathlib` drops a
+    leading ``./``, so ``Path("./adb")`` is such a name too.) On Windows only
+    an ``.exe`` file is accepted, and a name without a suffix gets ``.exe``.
 
     Returns:
         The path, or None when adb cannot be found.
@@ -379,26 +426,28 @@ def find_adb(
     Raises:
         TypeError: The argument is neither a string nor a path.
         ValueError: The argument or a variable that names adb is not an
-            existing file; the message names it. A wrong tool variable is an
-            error even when ``ADBWIRE_ADB`` is right. An empty argument is an
-            error; an empty variable is unset. For a variable it is an
-            `AdbVariableError`, which carries the name.
+            existing file that can be executed, is a name that is not on PATH,
+            or is not an ``.exe`` file on Windows; the message names it. A
+            wrong tool variable is an error even when ``ADBWIRE_ADB`` is
+            right. An empty argument is an error; an empty variable is unset.
+            For a variable it is an `AdbVariableError`, which carries the name.
     """
     env = os.environ if environ is None else environ
+    path_value = env.get("PATH", "")
     if adb is not None:
-        return _existing_file(adb, "adb argument")
+        return _named_adb(adb, "adb argument", path_value)
     for variable in adb_variables(tool_variable):
         if configured := env.get(variable):
             with _read_from(variable):
-                return _existing_file(configured, variable)
+                return _named_adb(configured, variable, path_value)
     name = "adb.exe" if sys.platform == "win32" else "adb"
-    if on_path := _search_path(env.get("PATH", ""), name):
+    if on_path := _search_path(path_value, name):
         return on_path
     for variable in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
-        if root := env.get(variable):
-            candidate = Path(root) / "platform-tools" / name
-            if candidate.is_file():
-                return candidate.absolute()
+        root = Path(env.get(variable, ""))
+        candidate = root / "platform-tools" / name
+        if root.is_absolute() and candidate.is_file():
+            return candidate
     return None
 
 

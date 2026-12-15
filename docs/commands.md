@@ -234,7 +234,7 @@ These options are shared by every tool (`uiprobe`, `uidrive`, `stateset`, `uicra
 | Option | Meaning |
 | --- | --- |
 | `-s SERIAL`, `--serial SERIAL` | The device to use. May be given once. Without it, the device named in `ANDROID_SERIAL` is used, else the only ready device. `uiprobe devices` lists every device, also when `-s` is given. |
-| `--adb PATH` | The adb executable to run (it is run only to start the adb server). |
+| `--adb PATH` | The adb executable to run (it is run only to start the adb server): a path, or a name that is searched on `PATH` (see [Environment variables](#environment-variables)). |
 | `--adb-server tcp:HOST:PORT` | The adb server to talk to. `HOST` is an IP address or `localhost` (which means `127.0.0.1`); IPv6 addresses are written in brackets, `tcp:[::1]:5037`. A scoped IPv6 address such as `tcp:[fe80::1%eth0]:5037` is accepted. Host names are not accepted, because uiprobe never makes a DNS lookup: if you use a host name with adb, write the IP address for uiprobe instead. |
 | `--no-start-server` | Never start the adb server; fail if it is not running. |
 | `--json` | Print JSON. Errors are printed as JSON on stdout too. |
@@ -251,9 +251,11 @@ These options are shared by every tool (`uiprobe`, `uidrive`, `stateset`, `uicra
 | `ADB_SERVER_SOCKET` | The adb server address, `tcp:HOST:PORT`, with the same `HOST` rules as `--adb-server`. |
 | `ANDROID_ADB_SERVER_ADDRESS` | The host of the adb server, as adb reads it: an IPv4 address (`192.0.2.1`), an IPv6 address in square brackets (`[::1]`, also with a zone such as `[fe80::1%eth0]`) or `localhost` (which means `127.0.0.1`). The port is `ANDROID_ADB_SERVER_PORT`, else 5037. |
 | `ANDROID_ADB_SERVER_PORT` | The port of the adb server: on the host of `ANDROID_ADB_SERVER_ADDRESS` when that is set, else on `127.0.0.1`. |
-| `UIPROBE_ADB` | Path of the adb executable. |
-| `ADBWIRE_ADB` | Path of the adb executable, shared with the other tools built on the same adb layer; `UIPROBE_ADB` is read first. |
-| `ANDROID_HOME`, `ANDROID_SDK_ROOT` | SDK directories; `platform-tools/adb` (`platform-tools/adb.exe` on Windows) below them is used when adb is not found otherwise. |
+| `UIPROBE_ADB` | The adb executable: a path, or a name that is searched on `PATH`. |
+| `ADBWIRE_ADB` | The adb executable, in the same form, shared with the other tools built on the same adb layer; `UIPROBE_ADB` is read first. |
+| `ANDROID_HOME`, `ANDROID_SDK_ROOT` | SDK directories (absolute paths; a relative one is not used); `platform-tools/adb` (`platform-tools/adb.exe` on Windows) below them is used when adb is not found otherwise. |
+
+In `--adb`, `UIPROBE_ADB` and `ADBWIRE_ADB`, a name without a directory (`adb`) is searched on `PATH`, where relative and empty entries are skipped; the current directory is not searched, and a file there is written `./adb` (`./adb.exe` on Windows). A name that is not found on `PATH` and a file that cannot be executed are usage errors (exit 2). On Windows only an `.exe` file is accepted (the name `adb` means `adb.exe`): a `.bat` or `.cmd` file is a usage error, also when its path is given, because Windows runs it through `cmd.exe`, which can pick up a command from the current directory.
 
 The adb server address is taken from `--adb-server`, then `ADB_SERVER_SOCKET`, then `ANDROID_ADB_SERVER_ADDRESS` (with `ANDROID_ADB_SERVER_PORT` or 5037 as the port), then `ANDROID_ADB_SERVER_PORT` alone (on `127.0.0.1`), then `tcp:127.0.0.1:5037`. When `ADB_SERVER_SOCKET` is set, the other two variables are not read at all. A port, from any of these, is 1 to 5 ASCII digits from 1 to 65535 (`05037` is 5037; `005037` is a usage error). The adb executable is taken from `--adb`, then `UIPROBE_ADB`, then `ADBWIRE_ADB`, then `adb` on `PATH`, then the SDK directories; a variable that names a file that does not exist is a usage error that names it, even when the next one is right. Empty variables count as unset.
 

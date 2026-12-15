@@ -35,6 +35,7 @@ from adbwire.adb import (
 from adbwire.errors import (
     AdbError,
     AdbServerUnavailableError,
+    AdbVariableError,
     DeviceNotFoundError,
     DeviceOfflineError,
     DeviceUnauthorizedError,
@@ -430,8 +431,8 @@ def test_find_adb_none_found(tmp_path: Path) -> None:
 
 
 def test_find_adb_argument_wins(tmp_path: Path) -> None:
-    arg = make_file(tmp_path / "arg" / "adb")
-    other = make_file(tmp_path / "env" / "adb")
+    arg = make_file(tmp_path / "arg" / ADB_NAME)
+    other = make_file(tmp_path / "env" / ADB_NAME)
     env = {"UIPROBE_ADB": str(other), "PATH": str(other.parent)}
     assert find_adb(arg, env, tool_variable="UIPROBE_ADB") == arg
     assert find_adb(str(arg), env, tool_variable="UIPROBE_ADB") == arg
@@ -500,7 +501,7 @@ def test_find_adb_empty_argument_is_an_error_not_a_search() -> None:
 def test_find_adb_reads_process_environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    exe = make_file(tmp_path / "adb")
+    exe = make_file(tmp_path / ADB_NAME)
     monkeypatch.setenv("UIPROBE_ADB", str(exe))
     assert find_adb(tool_variable="UIPROBE_ADB") == exe
 
@@ -565,32 +566,158 @@ def test_find_adb_windows_name_on_path(
     assert find_adb(None, {"PATH": str(tmp_path)}) == exe
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="uses shell scripts")
-def test_find_adb_returns_the_file_that_was_checked_not_a_path_lookup(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # A relative name would be searched on PATH when run, and the file that
-    # was validated in the current directory would be ignored.
-    here = make_file(tmp_path / "work" / "adb")
-    monkeypatch.chdir(here.parent)
-    for found in (
-        find_adb("adb", {}),
-        find_adb(None, {"UIPROBE_ADB": "adb"}, tool_variable="UIPROBE_ADB"),
-        find_adb(None, {"ADBWIRE_ADB": "adb"}),
+def named(value: str, env: dict[str, str]) -> list[Path | None]:
+    """What `find_adb` answers when each of its three sources names `value`."""
+    return [
+        find_adb(value, env),
+        find_adb(None, {**env, "UIPROBE_ADB": value}, tool_variable="UIPROBE_ADB"),
+        find_adb(None, {**env, "ADBWIRE_ADB": value}),
+    ]
+
+
+def refusals(value: str, env: dict[str, str]) -> list[str]:
+    """The messages of the same three calls, each without its source."""
+    messages = []
+    for source, call in (
+        ("adb argument", lambda: find_adb(value, env)),
+        (
+            "UIPROBE_ADB",
+            lambda: find_adb(
+                None, {**env, "UIPROBE_ADB": value}, tool_variable="UIPROBE_ADB"
+            ),
+        ),
+        ("ADBWIRE_ADB", lambda: find_adb(None, {**env, "ADBWIRE_ADB": value})),
     ):
-        assert found == here
-        assert found is not None
-        assert found.is_absolute()
+        with pytest.raises(ValueError, match=rf"^{source}: ") as info:
+            call()
+        if source != "adb argument":
+            assert isinstance(info.value, AdbVariableError)
+            assert info.value.variable == source
+        messages.append(str(info.value).removeprefix(f"{source}: "))
+    return messages
 
 
-def test_find_adb_sdk_result_is_absolute(
+def test_find_adb_searches_a_bare_name_on_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    name = "adb.exe" if sys.platform == "win32" else "adb"
-    make_file(tmp_path / "sdk" / "platform-tools" / name)
+    # The file of that name in the current directory is not the one meant,
+    # and a relative or empty PATH entry does not lead to it either.
+    here = make_file(tmp_path / "work" / ADB_NAME)
+    make_file(here.parent / "bin" / ADB_NAME)
+    on_path = make_file(tmp_path / "bin" / ADB_NAME)
+    monkeypatch.chdir(here.parent)
+    path = os.pathsep.join(["", ".", "bin", str(on_path.parent)])
+    assert named("adb", {"PATH": path}) == [on_path] * 3
+    assert named(ADB_NAME, {"PATH": path}) == [on_path] * 3
+
+
+def test_find_adb_searches_the_name_that_was_given(tmp_path: Path) -> None:
+    suffix = ".exe" if sys.platform == "win32" else ""
+    make_file(tmp_path / ADB_NAME)
+    other = make_file(tmp_path / f"adb-35{suffix}")
+    assert named("adb-35", {"PATH": str(tmp_path)}) == [other] * 3
+
+
+def test_find_adb_refuses_a_bare_name_that_is_not_on_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_file(tmp_path / ADB_NAME)
     monkeypatch.chdir(tmp_path)
-    found = find_adb(None, {"ANDROID_HOME": "sdk"})
-    assert found == tmp_path / "sdk" / "platform-tools" / name
+    sdk = make_file(tmp_path / "sdk" / "platform-tools" / ADB_NAME)
+    # It never falls through to the next place: the name was asked for.
+    env = {"PATH": "", "ANDROID_HOME": str(sdk.parent.parent)}
+    expected = (
+        f"no executable {ADB_NAME!r} on PATH (a file in the current directory is"
+        f" written with its directory, as in ./{ADB_NAME})"
+    )
+    assert refusals("adb", env) == [expected] * 3
+
+
+def test_find_adb_reads_a_name_with_a_directory_as_a_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here = make_file(tmp_path / "work" / ADB_NAME)
+    below = make_file(tmp_path / "work" / "tools" / ADB_NAME)
+    on_path = make_file(tmp_path / "bin" / ADB_NAME)
+    monkeypatch.chdir(here.parent)
+    env = {"PATH": str(on_path.parent)}
+    for value, expected in (
+        (f"./{ADB_NAME}", here),
+        (f"tools/{ADB_NAME}", below),
+        (f".{os.sep}{ADB_NAME}", here),
+    ):
+        for found in named(value, env):
+            assert found == expected
+            assert found is not None
+            assert found.is_absolute()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no executable bit")
+def test_find_adb_refuses_a_file_that_cannot_be_executed(tmp_path: Path) -> None:
+    plain = make_file(tmp_path / "plain" / "adb")
+    plain.chmod(0o644)
+    good = make_file(tmp_path / "bin" / "adb")
+    env = {"PATH": str(good.parent)}
+    expected = f"not an executable file: {plain}"
+    assert refusals(str(plain), env) == [expected] * 3
+
+
+@pytest.mark.parametrize("name", ["adb.bat", "adb.cmd", "ADB.BAT", "adb"])
+def test_find_adb_takes_only_an_exe_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    script = make_file(tmp_path / "scripts" / name)
+    exe = make_file(tmp_path / "bin" / "adb.exe")
+    env = {"PATH": str(exe.parent)}
+    expected = f"on Windows adb must be an .exe file: {script}"
+    assert refusals(str(script), env) == [expected] * 3
+    assert named(str(exe), env) == [exe] * 3
+
+
+def test_find_adb_adds_exe_to_a_bare_name_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    for other in ("adb", "adb.bat", "adb.cmd"):
+        make_file(tmp_path / "first" / other)
+    exe = make_file(tmp_path / "second" / "adb.exe")
+    env = {"PATH": os.pathsep.join(str(tmp_path / d) for d in ("first", "second"))}
+    assert named("adb", env) == [exe] * 3
+    assert named("adb.exe", env) == [exe] * 3
+
+
+@pytest.mark.parametrize("name", ["adb.bat", "adb.cmd"])
+def test_find_adb_refuses_a_bare_script_name_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    make_file(tmp_path / name)
+    expected = f"on Windows adb must be an .exe file: {name}"
+    assert refusals(name, {"PATH": str(tmp_path)}) == [expected] * 3
+
+
+def test_find_adb_accepts_any_case_of_exe_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    exe = make_file(tmp_path / "ADB.EXE")
+    assert named(str(exe), {}) == [exe] * 3
+
+
+def test_find_adb_does_not_use_a_relative_sdk_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_file(tmp_path / "sdk" / "platform-tools" / ADB_NAME)
+    make_file(tmp_path / "platform-tools" / ADB_NAME)
+    root = make_file(tmp_path / "root" / "platform-tools" / ADB_NAME)
+    monkeypatch.chdir(tmp_path)
+    for relative in ("sdk", "./sdk", "."):
+        assert find_adb(None, {"ANDROID_HOME": relative}) is None
+        assert find_adb(None, {"ANDROID_SDK_ROOT": relative}) is None
+        # The next variable is still read.
+        env = {"ANDROID_HOME": relative, "ANDROID_SDK_ROOT": str(tmp_path / "root")}
+        assert find_adb(None, env) == root
 
 
 def test_argument_type_errors_come_before_any_connection(
