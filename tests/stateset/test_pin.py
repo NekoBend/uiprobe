@@ -586,22 +586,29 @@ def test_time_that_passes_during_the_first_read_sends_no_am_command(
     assert android.stopped == []
 
 
+@pytest.mark.parametrize("moment", ["after the stop", "before the start"])
 def test_a_proof_made_again_after_the_stop_refuses_the_approved_epoch_at_the_start(
-    device, android, fake_adb, clock, monkeypatch
+    device, android, fake_adb, clock, monkeypatch, moment
 ):
-    real = device._start
     move = _move_the_pin(fake_adb, device)
+    real_stop, real_start = device._force_stop, device._start
     starts: list[int] = []
 
-    def start_after_a_proof(*args: object, **kwargs: object) -> object:
-        move()  # the pin moves between the second read and the start
-        starts.append(1)
-        return real(*args, **kwargs)
+    def stop(*args: object) -> None:
+        real_stop(*args)
+        if moment == "after the stop":
+            move()
 
-    monkeypatch.setattr(device, "_start", start_after_a_proof)
-    loose: Any = device
+    def start(*args: object, **kwargs: object) -> object:
+        starts.append(1)
+        if moment == "before the start":
+            move()
+        return real_start(*args, **kwargs)
+
+    monkeypatch.setattr(device, "_force_stop", stop)
+    monkeypatch.setattr(device, "_start", start)
     with pytest.raises(DeviceNotFoundError) as info:
-        loose.launch(
+        device.launch(
             SHOP, restart=True, _send_by=clock.now + 60.0, _epoch=device.pin_epoch
         )
     assert info.value.details["reason"] == PIN_NOT_PROVEN
@@ -609,6 +616,28 @@ def test_a_proof_made_again_after_the_stop_refuses_the_approved_epoch_at_the_sta
     assert starts == [1]
     assert android.stopped == [SHOP]
     assert [c.split()[1] for c in _changing(fake_adb)] == ["force-stop"]
+
+
+def test_stop_app_refuses_an_epoch_approved_before_a_new_proof(
+    device, android, fake_adb, clock
+):
+    approved = device.pin_epoch
+    _move_the_pin(fake_adb, device)()
+    with pytest.raises(DeviceNotFoundError) as info:
+        device.stop_app(SHOP, _send_by=clock.now + 60.0, _epoch=approved)
+    assert info.value.details["reason"] == PIN_NOT_PROVEN
+    assert _changing(fake_adb) == []
+    assert android.stopped == []
+
+
+def test_stop_app_on_a_pinned_device_refuses_a_send_time_that_has_passed(
+    device, android, fake_adb, clock
+):
+    with pytest.raises(DeviceNotFoundError) as info:
+        device.stop_app(SHOP, _send_by=clock.now - 1.0, _epoch=device.pin_epoch)
+    assert info.value.details["reason"] == SEND_STOPPED
+    assert _changing(fake_adb) == []
+    assert android.stopped == []
 
 
 # --- the exact commands ---
@@ -646,7 +675,9 @@ def test_a_restart_starts_the_activity_of_the_second_read(device, android, fake_
     assert _changing(fake_adb) == [_STOP, _START.format("com.example.shop/.Alt")]
 
 
-def test_launch_component_starts_the_given_component_without_a_read(device, fake_adb):
+def test_launch_component_starts_the_given_component_and_reads_no_launcher(
+    device, fake_adb
+):
     since = len(fake_adb.commands)
     loose: Any = device
     loose._launch_component(SHOP, "com.example.shop/.Alt")

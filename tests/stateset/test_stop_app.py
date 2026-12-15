@@ -163,7 +163,7 @@ def test_a_reply_that_is_not_a_success_is_stop_failed(
         (b"uiprobe-exit:0\nuiprobe-exit:0\n", {"output": "uiprobe-exit:0"}),
     ],
 )
-def test_a_reply_without_one_valid_marker_line_is_stop_failed(
+def test_a_raw_reply_that_is_not_a_clean_success_is_stop_failed(
     device, android, fake_adb, answer, extra
 ):
     android.override(re.compile(r"^am force-stop "), answer)

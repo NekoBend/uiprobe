@@ -264,6 +264,19 @@ def left_behind(state: _ClipState) -> tuple[dict[str, object], list[str]]:
     return details, notes
 
 
+def recorded_sends(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
+    """Everything given to a stream to send from now on, whether it went out or not."""
+    sent: list[bytes] = []
+    real = ExecStream.send
+
+    def send(self: ExecStream, data: bytes) -> None:
+        sent.append(data)
+        real(self, data)
+
+    monkeypatch.setattr(ExecStream, "send", send)
+    return sent
+
+
 def closed(stream: ExecStream) -> bool:
     return stream._sock.fileno() == -1
 
@@ -665,8 +678,9 @@ def test_one_line_of_noise_more_is_unexpected_output_and_is_not_shown(fake_adb):
 # --- a helper that does not answer ---
 
 
-def test_a_silent_helper_is_a_timeout(fake_adb):
+def test_a_silent_helper_is_a_timeout(fake_adb, monkeypatch):
     device, _ = scripted(fake_adb)
+    fake_clock(device, monkeypatch)  # a pause of the host is no passed deadline
     stream, state = started(device)
     before = device.pin_epoch
     with pytest.raises(InputFailedError) as caught:
@@ -690,6 +704,15 @@ def test_a_stream_that_ends_or_resets_is_no_answer_and_moves_the_pin_epoch(
     assert device.pin_epoch > before
     helper.join()
     assert helper.played == [ending]
+    # The proof is stale: nothing that changes the device goes out until the
+    # device is proven again.
+    with pytest.raises(DeviceNotFoundError) as refused:
+        change(device, device._dispatch(state, state.deadline))
+    assert refused.value.details["reason"] == "pin_not_proven"
+    assert "shell:wm size" not in fake_adb.requests
+    device.check_pin(emulator=True)
+    change(device, device._dispatch(state, state.deadline))
+    assert fake_adb.requests[-1] == "shell:wm size"
 
 
 RESET_ERRORS = [ConnectionResetError, ConnectionAbortedError, BrokenPipeError]
@@ -710,24 +733,41 @@ def test_a_send_on_a_stream_that_is_gone_is_no_answer_and_moves_the_pin_epoch(
     assert device.pin_epoch > before
 
 
-def test_another_adb_error_while_waiting_propagates_and_moves_the_pin_epoch(fake_adb):
+def test_another_adb_error_while_waiting_propagates_and_moves_the_pin_epoch(
+    fake_adb, monkeypatch
+):
     device, _ = scripted(fake_adb, b"x" * 5000)  # a line over the stream's limit
+    sent = recorded_sends(monkeypatch)
     stream, state = started(device)
     before = device.pin_epoch
     with pytest.raises(AdbError, match="a line over 4096 bytes"):
         device._set_clip(stream, TEXT, state)
     assert device.pin_epoch > before
+    assert_released_with_a_clear(device, stream, state)
+    assert sent == [TEXT.encode() + b"\n", b"x"]
 
 
 def test_another_adb_error_while_sending_propagates_and_moves_the_pin_epoch(fake_adb):
     device, _ = scripted(fake_adb, b"ok\n")
     stream, state = started(device)
-    fail_sends(stream, OSError("other"))  # no reset: not a helper that ended
+    # No reset: not a helper that ended.
+    stand_in = fail_sends(stream, OSError("other"))
     before = device.pin_epoch
     with pytest.raises(AdbError, match="sending to the adb server failed") as caught:
         device._set_clip(stream, TEXT, state)
     assert "reason" not in caught.value.details
     assert device.pin_epoch > before
+    assert_released_with_a_clear(device, stream, state)
+    assert stand_in.given == [TEXT.encode() + b"\n", b"x"]
+
+
+def assert_released_with_a_clear(
+    device: ClipDevice, stream: ExecStream, state: _ClipState
+) -> None:
+    """After a failed set the text may be there: it is reported, not forgotten."""
+    device._release(state)
+    assert closed(stream)
+    assert left_behind(state) == (HOLDS_TEXT | JAR_LEFT, [CLIP_NOTE, JAR_NOTE])
 
 
 # --- how long the helper may take ---
@@ -1038,6 +1078,7 @@ def test_a_release_without_the_helpers_word_raises_nothing_and_claims_nothing(
     if answer == (WAIT,):  # the only case that waits out the whole time
         monkeypatch.setattr(clipboard, "CLEANUP_CLEAR_TIMEOUT", 0.1)
     device, helper = scripted(fake_adb, b"ok\n", *answer)
+    fake_clock(device, monkeypatch)  # a pause of the host is no passed deadline
     stream, state = started(device)
     device._set_clip(stream, TEXT, state)
     raised = recorded_raises(monkeypatch)
@@ -1107,14 +1148,8 @@ def test_a_set_that_fails_before_ok_still_has_the_text_cleared_if_it_can_be(
     if not cleared:
         monkeypatch.setattr(clipboard, "CLEANUP_CLEAR_TIMEOUT", 0.1)
     device, helper = scripted(fake_adb, *script)
-    sent: list[bytes] = []
-    send = ExecStream.send
-
-    def spy(self: ExecStream, data: bytes) -> None:
-        sent.append(data)
-        send(self, data)
-
-    monkeypatch.setattr(ExecStream, "send", spy)
+    fake_clock(device, monkeypatch)  # a pause of the host is no passed deadline
+    sent = recorded_sends(monkeypatch)
     stream, state = started(device)
     with pytest.raises(InputFailedError) as caught:
         device._set_clip(stream, TEXT, state)
@@ -1228,14 +1263,8 @@ def test_a_release_clears_again_after_a_clear_that_failed(
     # In the lost case the helper reads the first clear byte and prints nothing
     # until the next one.
     device, helper = scripted(fake_adb, b"ok\n", WAIT, *tail)
-    sent: list[bytes] = []
-    send = ExecStream.send
-
-    def spy(self: ExecStream, data: bytes) -> None:
-        sent.append(data)
-        send(self, data)
-
-    monkeypatch.setattr(ExecStream, "send", spy)
+    fake_clock(device, monkeypatch)  # a pause of the host is no passed deadline
+    sent = recorded_sends(monkeypatch)
     stream, state = started(device)
     device._set_clip(stream, TEXT, state)
     with pytest.raises(InputFailedError) as caught:
