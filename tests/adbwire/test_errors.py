@@ -7,7 +7,6 @@ line: adbwire knows neither the numbers nor the schema of an error object.
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
@@ -24,11 +23,13 @@ from adbwire.errors import (
     MultipleDevicesError,
 )
 
+from .conftest import _PROJECT_ROOT
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-# The source of adbwire.
-ADBWIRE = Path(adbwire.__file__).parent
+# The source of adbwire in this checkout (the repository the guard checked).
+ADBWIRE = _PROJECT_ROOT / "src" / "adbwire"
 
 # Every class of adbwire.errors with its code.
 TABLE = [
@@ -106,7 +107,9 @@ def test_the_table_is_on_the_command_line_side() -> None:
 
 
 def test_adbwire_holds_no_exit_code_and_no_error_schema() -> None:
-    for path in sorted(ADBWIRE.rglob("*.py")):
+    paths = sorted(ADBWIRE.rglob("*.py"))
+    assert ADBWIRE / "errors.py" in paths
+    for path in paths:
         text = path.read_text(encoding="utf-8")
         assert "exit_code" not in text, path
         assert "uiprobe.error" not in text, path
