@@ -800,23 +800,35 @@ class ExecStream:
 class AdbClient:
     """Talks to the adb server at one address.
 
+    The address has no default, so that no caller reaches 127.0.0.1:5037 by
+    leaving it out while the environment names another server: pass what
+    `resolve_server_address` returned, or `DEFAULT_SERVER` when that is meant.
+
     Every request uses a new connection. When the server is down, the client
     runs ``adb start-server`` once, but only if `start_server` is True, the
     address is the default one, and `adb_path` is known. `tool_variable` is
     the tool's own variable that names adb, if any: the message of a server
     that was not started because adb was not found names it before
     ``ADBWIRE_ADB``.
+
+    Raises:
+        ValueError: `adb_path` is not absolute. Such a path would be resolved
+            when adb is run, against PATH or the current directory of that
+            moment; `find_adb` returns an absolute one.
     """
 
     def __init__(
         self,
-        address: ServerAddress = DEFAULT_SERVER,
+        address: ServerAddress,
         *,
         adb_path: Path | None = None,
         start_server: bool = True,
         timeout: float = 10.0,
         tool_variable: str | None = None,
     ) -> None:
+        if adb_path is not None and not Path(adb_path).is_absolute():
+            msg = f"adb_path must be an absolute path, not {str(adb_path)!r}"
+            raise ValueError(msg)
         self._address = address
         self._adb_path = adb_path
         self._start_server = start_server

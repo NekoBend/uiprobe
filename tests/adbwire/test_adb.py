@@ -1101,6 +1101,25 @@ def _fast_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(adb, "START_RETRY_INTERVAL", 0.02)
 
 
+def test_a_client_needs_an_address(connections: list[tuple[object, ...]]) -> None:
+    with pytest.raises(TypeError, match="address"):
+        AdbClient()  # ty: ignore[missing-argument]
+    assert connections == []
+
+
+@pytest.mark.parametrize("value", ["adb", "./adb", "tools/adb"])
+def test_a_client_refuses_a_relative_adb_path(
+    value: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Refused even though the file exists, and whether or not adb may be run.
+    monkeypatch.chdir(tmp_path)
+    make_file(tmp_path / value)
+    address = ServerAddress("127.0.0.1", unused_port(), is_default=True)
+    for start_server in (True, False):
+        with pytest.raises(ValueError, match="adb_path must be an absolute path"):
+            AdbClient(address, adb_path=Path(value), start_server=start_server)
+
+
 def test_unavailable_without_adb_path() -> None:
     address = ServerAddress("127.0.0.1", unused_port(), is_default=True)
     with pytest.raises(AdbServerUnavailableError) as info:
