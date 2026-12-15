@@ -82,7 +82,18 @@ class FrozenDatetime(datetime):
 
     @classmethod
     def now(cls, tz: tzinfo | None = None) -> Self:
-        return cls(2026, 12, 14, 9, 0, 0, tzinfo=UTC).astimezone(tz)
+        fixed = datetime(2026, 12, 14, 9, 0, 0, tzinfo=UTC).astimezone(tz)
+        return cls(
+            fixed.year,
+            fixed.month,
+            fixed.day,
+            fixed.hour,
+            fixed.minute,
+            fixed.second,
+            fixed.microsecond,
+            fixed.tzinfo,
+            fold=fixed.fold,
+        )
 
 
 def anonymous(text: str) -> str:
