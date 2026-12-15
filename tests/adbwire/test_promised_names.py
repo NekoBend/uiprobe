@@ -66,6 +66,7 @@ SOURCE = (
 TESTS = (
     "adbwire",
     "adbwire.__file__",
+    "adbwire.__name__",
     "adbwire.__version__",
     "adbwire._json",
     "adbwire.adb",
