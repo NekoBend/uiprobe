@@ -42,7 +42,7 @@ The files of a crawl run folder (`uiprobe.run_start/1`, `uiprobe.transition_star
 | 0 | | Success. This includes a crawl preview that found nothing to press, and a pressing crawl that ended by one of its stop reasons (also `not_sent` and `unreadable_restarted`; see the table below). |
 | 1 | `internal_error`, `file_error`, `run_folder_error` | Unexpected error. `run_folder_error` is `uicrawl crawl --press` failing to make its run folder or to complete one of its files (`details.path` names it). `file_error` is `uiprobe screenshot` failing to create its file (`details.created` is `false`) or to finish writing it (`true`; the partial file stays and `details.path` names it). |
 | 2 | `usage_error` | Bad command line or argument. |
-| 3 | `adb_server_unavailable` | The adb server cannot be reached or started. |
+| 3 | `adb_server_unavailable` | The adb server cannot be reached or started. When `adb start-server` ended with an exit status other than 0, `details.start_exit_status` is its exit status and `details.start_output`, when it printed something, the first 200 characters of that (without the blank space around it; control characters and everything outside ASCII are then written as escapes, so the value can be longer; it can name files and the user of this computer). The message never holds that text. |
 | 4 | `device_not_found`, `multiple_devices` | No device matches, or several are ready and none was chosen. |
 | 5 | `device_offline`, `device_unauthorized` | The device is connected but not usable. |
 | 10 | `adb_error` | The adb server refused a request or the protocol broke. |

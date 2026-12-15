@@ -17,7 +17,7 @@ import threading
 import time
 import types
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -43,6 +43,9 @@ from adbwire.errors import (
 
 from .fake_adb_server import Fail, FakeAdbServer, Stall, Trickle
 from .helpers import allow_port, recording_adb, unused_port
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def client_for(server: FakeAdbServer) -> AdbClient:
@@ -1340,7 +1343,134 @@ def test_start_server_failing_exit_status(tmp_path: Path) -> None:
     with pytest.raises(AdbServerUnavailableError) as info:
         AdbClient(address, adb_path=script).devices()
     assert "status 1" in str(info.value.details["reason"])
+    assert info.value.details["start_exit_status"] == 1
+    # It printed nothing.
+    assert "start_output" not in info.value.details
     assert log.exists()
+
+
+class StartServer:
+    """Stands in for ``subprocess.run``: a fixed answer of adb, and what it
+    does first (`before`)."""
+
+    def __init__(
+        self,
+        returncode: int,
+        stderr: bytes = b"",
+        stdout: bytes = b"",
+        before: Callable[[], object] = lambda: None,
+    ) -> None:
+        self.answer = (returncode, stdout, stderr)
+        self.before = before
+        self.runs = 0
+
+    def __call__(
+        self, args: list[str], **_kwargs: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        self.runs += 1
+        self.before()
+        return subprocess.CompletedProcess(args, *self.answer)
+
+
+def failed_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, start: StartServer
+) -> AdbServerUnavailableError:
+    """The error of a request whose ``adb start-server`` answers `start`."""
+    monkeypatch.setattr(adb.subprocess, "run", start)
+    address = ServerAddress("127.0.0.1", unused_port(), is_default=True)
+    with pytest.raises(AdbServerUnavailableError) as info:
+        AdbClient(address, adb_path=tmp_path / "adb").devices()
+    assert start.runs == 1
+    return info.value
+
+
+def test_a_failed_start_keeps_what_adb_printed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    connections: list[tuple[object, ...]],
+) -> None:
+    printed = (
+        b"* daemon not running; starting now at tcp:5037\n"
+        b"ADB server didn't ACK\r\n\x1b[31m\xff \xe6\x97\xa5\n"
+    )
+    start = StartServer(1, stderr=printed, stdout=b"and this\n")
+    error = failed_start(monkeypatch, tmp_path, start)
+    address = error.details["address"]
+    assert error.details == {
+        "address": address,
+        "start_attempted": True,
+        "reason": "adb start-server exited with status 1",
+        "start_exit_status": 1,
+        "start_output": (
+            "* daemon not running; starting now at tcp:5037\\nADB server didn't"
+            " ACK\\r\\n\\x1b[31m\\ufffd \\u65e5\\n\\nand this"
+        ),
+    }
+    # Not in the message, which people paste and tools log.
+    assert error.message == f"adb server is unavailable at {address}"
+    # One look before the start and one after it; no waiting.
+    assert len(connections) == 2
+
+
+def test_what_adb_printed_is_cut_at_200_characters(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    start = StartServer(255, stderr=b"\n" + b"x" * 199 + b"yz" * 5000)
+    details = failed_start(monkeypatch, tmp_path, start).details
+    assert details["start_exit_status"] == 255
+    assert details["start_output"] == "x" * 199 + "y"
+
+
+def test_what_adb_printed_is_cut_before_it_is_escaped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    start = StartServer(1, stderr=b"\x1b" * 201)
+    details = failed_start(monkeypatch, tmp_path, start).details
+    assert details["start_output"] == "\\x1b" * 200
+
+
+def test_a_server_started_by_another_program_meanwhile_is_used(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    port = unused_port()
+    server = FakeAdbServer(port=port)
+    start = StartServer(1, stderr=b"cannot bind listener", before=server.start)
+    monkeypatch.setattr(adb.subprocess, "run", start)
+    client = AdbClient(
+        ServerAddress("127.0.0.1", port, is_default=True), adb_path=tmp_path / "adb"
+    )
+    try:
+        assert client.server_version() == 41
+        assert client.server_version() == 41
+    finally:
+        server.stop()
+    assert start.runs == 1
+
+
+def test_an_adb_that_does_not_end_is_not_followed_by_another_look(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    connections: list[tuple[object, ...]],
+) -> None:
+    def hang() -> None:
+        raise subprocess.TimeoutExpired(["adb", "start-server"], 30)
+
+    details = failed_start(monkeypatch, tmp_path, StartServer(0, before=hang)).details
+    assert "could not run" in str(details["reason"])
+    assert "start_exit_status" not in details
+    assert len(connections) == 1
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="uses a shell script")
+def test_adb_gets_no_standard_input(tmp_path: Path) -> None:
+    # The read ends at once, with nothing: the input is empty.
+    script = tmp_path / "adb"
+    script.write_text('#!/bin/sh\nread line\necho "read $? [$line]" >&2\nexit 1\n')
+    script.chmod(0o755)
+    address = ServerAddress("127.0.0.1", unused_port(), is_default=True)
+    with pytest.raises(AdbServerUnavailableError) as info:
+        AdbClient(address, adb_path=script).devices()
+    assert info.value.details["start_output"] == "read 1 []"
 
 
 def test_start_server_cannot_run(tmp_path: Path) -> None:
@@ -1364,6 +1494,7 @@ def test_start_server_then_connect(
     ) -> subprocess.CompletedProcess[bytes]:
         calls.append(args)
         assert kwargs["check"] is False
+        assert kwargs["stdin"] == subprocess.DEVNULL
         assert kwargs["capture_output"] is True
         assert kwargs["timeout"] == 30
         assert "shell" not in kwargs

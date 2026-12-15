@@ -234,9 +234,9 @@ def startable(phone, monkeypatch, tmp_path):
     that started one (the start itself is replaced)."""
     started = []
 
-    def start(client: AdbClient) -> str:
+    def start(client: AdbClient) -> adb._StartFailure:
         started.append(client)
-        return "not started by the test"
+        return adb._StartFailure("not started by the test")
 
     monkeypatch.setattr(AdbClient, "_run_start_server", start)
     monkeypatch.setattr(

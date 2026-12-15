@@ -20,7 +20,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, NamedTuple
 
 from adbwire.errors import (
     AdbError,
@@ -31,6 +31,7 @@ from adbwire.errors import (
     DeviceOfflineError,
     DeviceUnauthorizedError,
 )
+from adbwire.failure import _escaped
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
@@ -55,6 +56,8 @@ START_SERVER_TIMEOUT: Final = 30.0
 # How long to keep retrying the connection after `adb start-server`.
 START_RETRY_SECONDS: Final = 5.0
 START_RETRY_INTERVAL: Final = 0.1
+# The most characters of adb's output kept when `adb start-server` fails.
+START_OUTPUT_LIMIT: Final = 200
 MAX_INT_DIGITS: Final = 9
 # The most ASCII digits a port may have, from every source.
 MAX_PORT_DIGITS: Final = 5
@@ -856,6 +859,17 @@ class ExecStream:
         self._sock.close()
 
 
+class _StartFailure(NamedTuple):
+    """Why ``adb start-server`` did not start a server.
+
+    `exit_status` is None when adb could not be run or did not end in time.
+    """
+
+    reason: str
+    exit_status: int | None = None
+    output: str = ""
+
+
 class AdbClient:
     """Talks to the adb server at one address.
 
@@ -1153,19 +1167,28 @@ class AdbClient:
         except OSError as exc:
             reason = f"cannot connect to the adb server: {exc}"
         skipped = "in_launch" if no_start else self._start_blocker()
+        failure: _StartFailure | None = None
         if skipped is None:
-            start_reason = self._run_start_server()
-            if start_reason is None:
+            failure = self._run_start_server()
+            if failure is None:
                 sock = self._retry_open()
                 if sock is not None:
                     return sock
-                start_reason = "the adb server did not come up after start-server"
-            reason = start_reason
-        raise self._unavailable(reason, skipped)
+                reason = "the adb server did not come up after start-server"
+            else:
+                if failure.exit_status is not None:
+                    # Another program may have started the server meanwhile,
+                    # which makes this start fail: look once more.
+                    with contextlib.suppress(OSError):
+                        return self._open()
+                reason = failure.reason
+        raise self._unavailable(reason, skipped, failure)
 
     def _unavailable(
-        self, reason: str, skipped: str | None
+        self, reason: str, skipped: str | None, failure: _StartFailure | None = None
     ) -> AdbServerUnavailableError:
+        """Build the error. What adb printed goes into the details only, never
+        into the message: it can hold file paths and user names."""
         message = f"adb server is unavailable at {self._address}"
         details: dict[str, object] = {
             "address": str(self._address),
@@ -1180,6 +1203,10 @@ class AdbClient:
                 else _START_HINTS[skipped]
             )
             message += f" ({hint})"
+        if failure is not None and failure.exit_status is not None:
+            details["start_exit_status"] = failure.exit_status
+            if failure.output:
+                details["start_output"] = failure.output
         return AdbServerUnavailableError(message, details=details)
 
     def _start_blocker(self) -> str | None:
@@ -1198,26 +1225,35 @@ class AdbClient:
             return "already_attempted"
         return None
 
-    def _run_start_server(self) -> str | None:
-        """Run ``adb start-server`` once; return a reason when it failed.
+    def _run_start_server(self) -> _StartFailure | None:
+        """Run ``adb start-server`` once; return what went wrong, if anything.
 
         The child gets ``ADB_MDNS=0`` so a server uiprobe starts does not send
-        mDNS queries onto the local network, and none of the variables that
-        choose a server address.
+        mDNS queries onto the local network, none of the variables that choose
+        a server address, and an empty standard input, so that it cannot take
+        what was typed or piped for the tool.
         """
         self._start_attempted = True
         try:
             result = subprocess.run(
                 [str(self._adb_path), "start-server"],
                 check=False,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 timeout=START_SERVER_TIMEOUT,
                 env=_start_server_environment(),
             )
         except (OSError, subprocess.SubprocessError) as exc:
-            return f"adb start-server could not run: {exc}"
+            return _StartFailure(f"adb start-server could not run: {exc}")
         if result.returncode != 0:
-            return f"adb start-server exited with status {result.returncode}"
+            # adb reports on stderr; stdout follows in case it has something.
+            printed = b"\n".join((result.stderr, result.stdout))
+            text = printed.decode("utf-8", "replace").strip()
+            return _StartFailure(
+                f"adb start-server exited with status {result.returncode}",
+                result.returncode,
+                _escaped(text, START_OUTPUT_LIMIT),
+            )
         return None
 
     def _retry_open(self) -> socket.socket | None:
