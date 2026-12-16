@@ -15,14 +15,6 @@ from adbwire.pin import (
     REPIN_WAIT,
 )
 from adbwire.select import IDENTITY_COMMAND, PIN_NOT_PROVEN
-from tests.uicrawl.crawl_driver.helpers import (
-    SERIAL,
-    SHOP,
-    TRANSPORT,
-    Clock,
-    lines,
-    run,
-)
 from uicrawl import Device
 from uicrawl.crawl import Limits
 from uiprobe.errors import (
@@ -30,11 +22,20 @@ from uiprobe.errors import (
     DeviceNotFoundError,
 )
 
+from ..crawl_driver.helpers import (
+    SERIAL,
+    SHOP,
+    TRANSPORT,
+    Clock,
+    lines,
+    run,
+)
+
 if TYPE_CHECKING:
     from pathlib import Path
 
 
-from tests.repin.helpers import (
+from .helpers import (
     OTHER_BOOT,
     Waits,
     _renumber_after,
