@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from adbwire.adb import AdbClient
-from tests.device.gestures.helpers import (
+
+from .helpers import (
     SUFFIX,
     SWIPE_COMMAND,
     no_request,

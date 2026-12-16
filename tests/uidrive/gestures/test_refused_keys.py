@@ -6,16 +6,17 @@ import json
 
 import pytest
 
-from tests.device.gestures.helpers import (
-    SUFFIX,
-    invoke,
-    sent_inputs,
-)
 from uidrive.keys import (
     _KEY_CODES,
     DEVICE_WIDE_KEY_PREFIXES,
     DEVICE_WIDE_KEYS,
     KEY_ALIASES,
+)
+
+from .helpers import (
+    SUFFIX,
+    invoke,
+    sent_inputs,
 )
 
 # --- device-wide keys are refused ---

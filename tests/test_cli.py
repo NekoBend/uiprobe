@@ -89,7 +89,10 @@ def test_multiple_devices_text(phone, capsys):
     phone.add_device("emulator-5556")
     code, out, err = invoke(capsys, "dump", "--adb-server", phone.address)
     assert (code, out) == (4, "")
-    assert err == "uiprobe: error: 2 devices are connected; choose one with --serial\n"
+    assert err == (
+        "uiprobe: error: 2 devices are connected; "
+        "choose one by its serial, or set ANDROID_SERIAL\n"
+    )
 
 
 def test_device_not_found(fake_adb, capsys):

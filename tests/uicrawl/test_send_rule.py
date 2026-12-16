@@ -58,13 +58,14 @@ import pytest
 
 from adbwire.pin import _class_floor
 from tests.fake_device import FakeAndroid, Screen
-from tests.uicrawl.crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT, Clock
-from tests.uicrawl.crawl_driver.scroll_screens import screens as scroll_screens
 from uicrawl import Device, crawl_driver
 from uicrawl.crawl import Limits, Relaunch, Tap
 from uicrawl.crawl_driver import crawl
 from uicrawl.guards import Policy
 from uicrawl.runlog import RunWriter
+
+from .crawl_driver.helpers import SCREENS, SERIAL, SHOP, TRANSPORT, Clock
+from .crawl_driver.scroll_screens import screens as scroll_screens
 
 if TYPE_CHECKING:
     from collections.abc import Callable

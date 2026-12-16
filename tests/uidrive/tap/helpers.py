@@ -5,11 +5,12 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from tests import family
 from tests.fake_device import (
     El,
     Screen,
 )
+
+from ..programs import run
 
 if TYPE_CHECKING:
     import pytest
@@ -83,7 +84,7 @@ def element(screen: ScreenModel, text: str) -> Element:
 def invoke(
     capsys: pytest.CaptureFixture[str], fake_adb: FakeAdbServer, *argv: str
 ) -> tuple[int, str, str]:
-    code = family.run(["--adb-server", fake_adb.address, *argv])
+    code = run(["--adb-server", fake_adb.address, *argv])
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
