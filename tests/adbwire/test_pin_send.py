@@ -44,13 +44,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 NEW = TRANSPORT + 1
-# The start of the vibrate script, written out (an entry of the fixed floor).
-VIBRATE_START = (
-    "nl=$(echo; echo .); nl=${nl%.};"
-    ' sdk=$(getprop ro.build.version.sdk 2>/dev/null; echo ".$?");'
-    ' case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac;'
-    ' case "$sdk" in '
-)
 
 
 @pytest.fixture
@@ -73,7 +66,6 @@ CHANGING_COMMANDS = [
     pytest.param("input tap 1 2", {"read_only": True}, id="input"),
     pytest.param("monkey -p pkg 1", {"read_only": True}, id="monkey"),
     pytest.param("am force-stop pkg", {"read_only": True}, id="am"),
-    pytest.param(VIBRATE_START + "x", {"read_only": True}, id="vibrate"),
     pytest.param("svc power off", {"read_only": True}, id="declared"),  # by the class
     pytest.param(READ, {}, id="unmarked"),  # not marked as a read
 ]

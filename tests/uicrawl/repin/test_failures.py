@@ -10,12 +10,6 @@ import pytest
 
 from adbwire.pin import REPIN_WAIT
 from adbwire.select import IDENTITY_COMMAND
-from tests.uicrawl.crawl_driver.helpers import (
-    SERIAL,
-    TRANSPORT,
-    lines,
-    run,
-)
 from uicrawl import Device
 from uicrawl.crawl import Limits
 from uiprobe.errors import (
@@ -26,12 +20,19 @@ from uiprobe.errors import (
     DumpError,
 )
 
+from ..crawl_driver.helpers import (
+    SERIAL,
+    TRANSPORT,
+    lines,
+    run,
+)
+
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
 
-from tests.repin.helpers import (
+from .helpers import (
     OTHER_BOOT,
     Waits,
     listing,

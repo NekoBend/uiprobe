@@ -16,7 +16,7 @@ import pytest
 from adbwire.errors import InputFailedError
 from adbwire.pin import SEND_STOPPED
 from adbwire.select import IDENTITY_COMMAND, PIN_NOT_PROVEN
-from stateset import Device
+from stateset import Device, vibrate
 from tests.fake_device import RESOLVE_INFO, El, FakeAndroid, Screen
 from uiprobe.errors import DeviceNotFoundError, LaunchFailedError
 
@@ -739,6 +739,39 @@ def test_vibrate_sends_the_typed_out_request(device, fake_adb):
     assert [r for r in requests if r.startswith("shell:")] == [
         f"shell:{FakeAndroid.vibrate_request(100)}"
     ]
+
+
+# The start of the vibrate script, typed out. stateset defines it and declares
+# it in its vibrate mixin; adbwire's fixed floor does not hold it.
+_SCRIPT_START = (
+    "nl=$(echo; echo .); nl=${nl%.};"
+    ' sdk=$(getprop ro.build.version.sdk 2>/dev/null; echo ".$?");'
+    ' case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac;'
+    ' case "$sdk" in '
+)
+
+
+def test_the_script_start_is_the_typed_out_one():
+    assert vibrate._SCRIPT_START == _SCRIPT_START
+
+
+class _Recording(Device):
+    """A stateset Device that records how `_shell_text` calls `_call`."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[bool, bool]] = []
+
+    def _call(self, send, *, strict, changing, dispatch=None):
+        del send, dispatch  # only the flags matter here
+        self.calls.append((strict, changing))
+        return b""
+
+
+def test_the_vibrate_script_counts_as_changing_even_when_marked_read_only():
+    device = _Recording()
+    device._shell_text(_SCRIPT_START + "echo x; esac", read_only=True)
+    device._shell_text(vibrate._vibrate_script(100), read_only=True)
+    assert device.calls == [(True, True), (True, True)]
 
 
 def test_a_launch_sends_one_start_of_the_activity_it_read(device, fake_adb):

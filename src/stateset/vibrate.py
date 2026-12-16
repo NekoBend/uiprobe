@@ -42,8 +42,26 @@ from adbwire.failure import (
     _OUTPUT_LIMIT,
     EXIT_MARKER,
 )
-from adbwire.pin import _SCRIPT_START
 from stateset.state import _StateSetState
+
+# The start of the script: it reads the level as ``getprop`` printed it, and
+# only when ``getprop`` exited with 0 and its output ends in a line feed.
+# ``echo ".$?"`` after the output keeps every trailing line feed (command
+# substitution would drop them) and appends the exit status; the value is
+# used only when it ends in ``$nl.0`` (``$nl``: one line feed, made the same
+# way from ``echo``), and then with that suffix removed. Anything else empties
+# it, so it matches no level pattern. ``getprop``'s error output is
+# discarded: the ``shell:`` service sends it in the same stream as the rest,
+# where a failed read's message would make the reply unreadable. `_VibrateMixin`
+# lists it in its `_CHANGING_PREFIXES`, so a request that starts with it always
+# counts as one that changes the device.
+_SCRIPT_START: Final = (
+    "nl=$(echo; echo .); nl=${nl%.};"
+    ' sdk=$(getprop ro.build.version.sdk 2>/dev/null; echo ".$?");'
+    ' case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac;'
+    ' case "$sdk" in '
+)
+
 
 DEFAULT_VIBRATE_MS: Final = 500
 
