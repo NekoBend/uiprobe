@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from tests.device.gestures.helpers import (
+from uidrive.keys import KEY_ALIASES
+
+from .helpers import (
     SUFFIX,
     no_request,
     sent_inputs,
 )
-from uidrive.keys import KEY_ALIASES
 
 # --- Device.key ---
 

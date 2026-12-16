@@ -13,7 +13,13 @@ import re
 
 import pytest
 
-from tests.device.test_paste import (
+from tests.fake_device import El, FakeAndroid, Screen
+from uidrive import Device, cli
+from uidrive.clipboard import PasteResult
+from uiprobe._clishared import EXIT_CODES
+from uiprobe.errors import ElementNotFoundError
+
+from .test_paste import (
     EDIT,
     JAPANESE,
     SERIAL,
@@ -26,11 +32,6 @@ from tests.device.test_paste import (
     sent_nothing,
     shown,
 )
-from tests.fake_device import El, FakeAndroid, Screen
-from uidrive import Device, cli
-from uidrive.clipboard import PasteResult
-from uiprobe._clishared import EXIT_CODES
-from uiprobe.errors import ElementNotFoundError
 
 SYSTEM_UI = "com.android.systemui"
 
