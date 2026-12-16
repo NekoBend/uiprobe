@@ -8,6 +8,7 @@ import os
 import posixpath
 import re
 import stat
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -849,6 +850,40 @@ def test_invalid_runs_dir_values_are_refused(here, value, message):
     with pytest.raises(SettingsError) as caught:
         load_settings(path)
     assert str(caught.value) == f"{path}: {message}"
+
+
+def refused_runs_dir(here: Path, value: str) -> str:
+    """The error for `value`, written as a TOML literal string, without the path."""
+    text = render_default_settings().replace(
+        '# runs_dir = "uiprobe-runs"\n', f"runs_dir = '{value}'\n"
+    )
+    path = write_settings(here, text)
+    with pytest.raises(SettingsError) as caught:
+        load_settings(path)
+    # The path may be shown escaped, so cut at the file's name.
+    return str(caught.value).partition(f"{path.name}: ")[2]
+
+
+@pytest.mark.parametrize("value", ["C:\\.", "c:/.", "C:\\.\\", "C:\\\\."])
+def test_a_drive_root_gets_no_hint_on_windows(here, monkeypatch, value):
+    # Without its ending it would be "C:", the current folder on that drive.
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert refused_runs_dir(here, value) == 'runs_dir: must not end with "/."'
+
+
+@pytest.mark.parametrize(
+    ("platform", "value", "hint"),
+    [
+        ("win32", "C:\\runs\\.", r"'C:\\runs'"),
+        ("win32", "C:runs/.", "'C:runs'"),
+        ("linux", "C:/.", "'C:'"),  # an ordinary folder name on POSIX
+    ],
+)
+def test_other_folders_keep_the_hint(here, monkeypatch, platform, value, hint):
+    monkeypatch.setattr(sys, "platform", platform)
+    assert refused_runs_dir(here, value) == (
+        f'runs_dir: must not end with "/."; write {hint}'
+    )
 
 
 # --- naming the run folder only when it is this run's ----------------------------
