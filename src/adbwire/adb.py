@@ -899,9 +899,11 @@ class AdbClient:
     ``ADBWIRE_ADB``.
 
     Raises:
-        ValueError: `adb_path` is not absolute. Such a path would be resolved
-            when adb is run, against PATH or the current directory of that
-            moment; `find_adb` returns an absolute one.
+        ValueError: `adb_path` is not absolute, or on Windows not an ``.exe``
+            file. A relative path would be resolved when adb is run, against
+            PATH or the current directory of that moment, and Windows runs a
+            ``.bat`` or ``.cmd`` file through ``cmd.exe``. What `find_adb`
+            returns is always accepted.
     """
 
     def __init__(
@@ -913,9 +915,13 @@ class AdbClient:
         timeout: float = 10.0,
         tool_variable: str | None = None,
     ) -> None:
-        if adb_path is not None and not Path(adb_path).is_absolute():
-            msg = f"adb_path must be an absolute path, not {str(adb_path)!r}"
-            raise ValueError(msg)
+        if adb_path is not None:
+            # A plain path: the file that is checked is the file that is run.
+            adb_path = Path(adb_path)
+            if not adb_path.is_absolute():
+                msg = f"adb_path must be an absolute path, not {str(adb_path)!r}"
+                raise ValueError(msg)
+            _check_windows_name(adb_path, "adb_path")
         self._address = address
         self._adb_path = adb_path
         self._start_server = start_server
