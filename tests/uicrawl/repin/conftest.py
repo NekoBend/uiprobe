@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests.fake_device import FakeAndroid
-from tests.uicrawl.crawl_driver.helpers import (
+
+from ..crawl_driver.helpers import (
     SCREENS,
     SERIAL,
     TRANSPORT,

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from tests.uicrawl.crawl_driver.helpers import (
+from uicrawl import Device
+
+from ..crawl_driver.helpers import (
     SERIAL,
 )
-from uicrawl import Device
 
 if TYPE_CHECKING:
     from collections.abc import Callable
