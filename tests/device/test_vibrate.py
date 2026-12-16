@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from adbwire.errors import InputFailedError
-from adbwire.pin import _FIXED_FLOOR as _CHANGING_COMMANDS
+from adbwire.pin import _class_floor
 from stateset import (
     DEFAULT_VIBRATE_MS,
     MAX_VIBRATE_MS,
@@ -94,7 +94,7 @@ def test_the_script_is_the_typed_out_one():
 
 def test_the_script_is_a_request_that_changes_the_device():
     # So that it goes out only on a proven pin, never after a renumbered one.
-    assert _vibrate_script(500).startswith(_CHANGING_COMMANDS)
+    assert _vibrate_script(500).startswith(_class_floor(Device))
 
 
 # --- the command per API level ---

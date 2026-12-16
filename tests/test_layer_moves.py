@@ -191,9 +191,9 @@ def class_declared(path: Path, class_name: str) -> set[str]:
     raise AssertionError(f"{class_name} not found in {path}")
 
 
-def test_script_start_is_assigned_in_pin_only() -> None:
-    assert "_SCRIPT_START" in module_assigns(ADBWIRE_DIR / "pin.py")
-    assert "_SCRIPT_START" not in module_assigns(STATESET_DIR / "vibrate.py")
+def test_script_start_is_assigned_in_stateset_vibrate_only() -> None:
+    assert "_SCRIPT_START" in module_assigns(STATESET_DIR / "vibrate.py")
+    assert "_SCRIPT_START" not in module_assigns(ADBWIRE_DIR / "pin.py")
 
 
 def test_home_command_is_assigned_in_screen_only() -> None:

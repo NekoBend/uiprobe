@@ -148,7 +148,7 @@ import adbwire
 import adbwire.pin
 import adbwire.errors as errors
 from adbwire import adb as adb_module, select
-from adbwire.pin import _PinMixin, _SCRIPT_START
+from adbwire.pin import _PinMixin, _class_floor
 from adbwire._json import dumps
 
 adbwire.pin._FIXED_FLOOR
@@ -174,7 +174,7 @@ monkeypatch.setattr("adbwire.failure.EXIT_MARKER", "x")
         "adbwire.pin",
         "adbwire.pin._FIXED_FLOOR",
         "adbwire.pin._PinMixin",
-        "adbwire.pin._SCRIPT_START",
+        "adbwire.pin._class_floor",
         "adbwire.select",
         "adbwire.select.IDENTITY_COMMAND",
         "adbwire.state",
