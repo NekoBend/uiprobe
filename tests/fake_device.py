@@ -31,7 +31,7 @@ and where the keyboard sits on screen are assumptions, as is the API level
 empty output (only API 24 and 36 are captured). ``am start`` of a component
 whose app already has screens on the stack resumes the app's top screen:
 assumed, not captured. The outputs of ``cmd package resolve-activity`` and
-``am start -W`` follow the captures in tests/data/launch (API 24 and 36
+``am start -W`` follow the captures in tests/stateset/data/launch (API 24 and 36
 emulators, a Samsung API 36 phone); API 25 to 35 are assumed to print the API
 24 shape of ``am start -W``.
 """
@@ -76,7 +76,7 @@ RESOLVE_INFO = (
 RESOLVE_NONE = "No activity found\n"
 # ``am start -W -a android.intent.action.MAIN -c
 # android.intent.category.LAUNCHER -n CMP``, captured on API 24 and 36
-# emulators and a Samsung API 36 phone (tests/data/launch). The component is
+# emulators and a Samsung API 36 phone (tests/stateset/data/launch). The component is
 # echoed in its short form; assumed, not captured: also when it was given in
 # full (``Intent.toShortString`` prints the short form).
 AM_START_STARTING = (
@@ -1350,7 +1350,7 @@ class FakeAndroid:
         pattern. The first branch of the second case statement whose patterns
         match runs; its statements are ``echo`` (``$sdk`` replaced), ``cmd
         ...`` (see `_vibrate`) and ``echo uiprobe-exit:$?``. This models the
-        shell; tests/device/test_vibrate.py also runs the script in one.
+        shell; tests/stateset/test_vibrate.py also runs the script in one.
         """
         printed, read_status = self.sdk_getprop or (
             self.props.get("ro.build.version.sdk", "") + "\n",

@@ -8,7 +8,7 @@ import pytest
 
 from stateset import apps as device_apps
 from tests.adbwire.fake_adb_server import Stall
-from tests.device.launch.helpers import (
+from tests.stateset.launch.helpers import (
     RESOLVE,
     SHOP,
     START,

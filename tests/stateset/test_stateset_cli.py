@@ -19,8 +19,8 @@ from adbwire import state as device_state
 from stateset import __version__, cli
 from stateset.cli import commands as cli_commands
 from tests.adbwire.fake_adb_server import FakeAdbServer
-from tests.device.launch.helpers import MISSING, SCREENS, SERIAL, SHOP, Clock
 from tests.fake_device import FakeAndroid
+from tests.stateset.launch.helpers import MISSING, SCREENS, SERIAL, SHOP, Clock
 
 Result = tuple[int, str, str, list[tuple[str, str, str]]]
 
