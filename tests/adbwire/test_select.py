@@ -86,7 +86,9 @@ def test_select_multiple_ready():
     with pytest.raises(MultipleDevicesError) as caught:
         select_device([info("a"), info("b"), info("c", "offline")], None, {})
     assert caught.value.details == {"serials": ["a", "b"]}
-    assert "--serial" in caught.value.message
+    assert caught.value.message == (
+        "2 devices are connected; choose one by its serial, or set ANDROID_SERIAL"
+    )
 
 
 def test_select_nothing_connected():
