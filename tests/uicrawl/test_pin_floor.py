@@ -1,7 +1,7 @@
 """The floor of the pin on `uicrawl.Device`.
 
 A shell request through `_shell` or `_shell_text` whose command starts with an
-entry of the fixed floor of `adbwire.pin` (the four entries of the adbwire
+entry of the fixed floor of `adbwire.pin` (the three entries of the adbwire
 tests, written out), or with a prefix that a class of the device's MRO
 declares in `_CHANGING_PREFIXES`, counts as changing even when the caller
 marks it read-only. Both are checked at every request. The rule itself is
@@ -9,7 +9,8 @@ checked with a bare subclass of `_PinMixin` in tests/adbwire/test_pin_floor.py,
 whose parts these tests use. They show that nothing can make the floor of the
 crawl's device weaker than the fixed one:
 
-* the device class has the four fixed entries, and exactly those four;
+* the device class has the three fixed entries, and exactly those three plus
+  the start of the vibrate script, which stateset's vibrate mixin declares;
 * a Device subclass that declares ``()`` keeps the fixed floor; another base
   whose `__init_subclass__` skips ``super()``, a `_floor` on the instance, and
   a declaration on the instance change nothing; no code in src/uicrawl stores
@@ -46,6 +47,7 @@ from tests.adbwire.test_pin_floor import (
     FIXED_COMMANDS,
     MALFORMED,
     RULE,
+    VIBRATE_SCRIPT_START,
     _Extra,
     _Odd,
     _OtherMixin,
@@ -71,8 +73,12 @@ DECLARED = {
     _InputMixin: ("input ",),
     _ClipboardMixin: ("input ",),
     _AppsMixin: ("am ", "monkey "),
-    _VibrateMixin: (FIXED[3],),
+    _VibrateMixin: (VIBRATE_SCRIPT_START,),
 }
+
+# A command for each entry of the device's floor: the fixed ones and the
+# vibrate script.
+FLOOR_COMMANDS = (*FIXED_COMMANDS, VIBRATE_SCRIPT_START)
 
 
 def declared(cls: type) -> set[str]:
@@ -94,9 +100,12 @@ def test_every_device_class_has_the_fixed_floor(cls: type[_PinMixin]) -> None:
 
 
 @pytest.mark.parametrize("cls", DEVICE_CLASSES, ids=lambda c: c.__name__)
-def test_today_the_floor_of_every_class_is_the_fixed_one(cls: type[_PinMixin]) -> None:
-    # What the mixins declare overlaps the fixed floor: nothing changed.
-    assert _class_floor(cls) == FIXED
+def test_today_the_floor_of_every_class_is_the_fixed_one_and_the_vibrate_script(
+    cls: type[_PinMixin],
+) -> None:
+    # What the mixins declare overlaps the fixed floor, but for the vibrate
+    # script.
+    assert _class_floor(cls) == (*FIXED, VIBRATE_SCRIPT_START)
     assert _class_floor(_PinMixin) == FIXED
 
 
@@ -121,7 +130,7 @@ def test_an_empty_declaration_on_a_device_keeps_the_fixed_floor() -> None:
     class DeviceChild(Device):
         _CHANGING_PREFIXES = ()
 
-    assert _class_floor(DeviceChild) == FIXED
+    assert _class_floor(DeviceChild) == (*FIXED, VIBRATE_SCRIPT_START)
 
 
 @pytest.mark.parametrize("cls", DEVICE_CLASSES, ids=lambda c: c.__name__)
@@ -130,9 +139,9 @@ def test_a_base_that_skips_the_class_hook_removes_nothing(
 ) -> None:
     custom = type("CustomDevice", (_OtherMixin, cls), {})
     with_extra = type("CustomExtraDevice", (_OtherMixin, cls, _Extra), {})
-    assert flags_of_marked(_recording(custom)(), *FIXED_COMMANDS) == [(True, True)] * 4
+    assert flags_of_marked(_recording(custom)(), *FLOOR_COMMANDS) == [(True, True)] * 4
     assert flags_of_marked(
-        _recording(with_extra)(), *FIXED_COMMANDS, EXTRA + "off", "dumpsys window"
+        _recording(with_extra)(), *FLOOR_COMMANDS, EXTRA + "off", "dumpsys window"
     ) == [(True, True)] * 5 + [(False, False)]
 
 
@@ -196,6 +205,9 @@ def test_a_malformed_declaration_fails_at_the_request_too(
 def test_the_rule_holds_on_every_class(
     cls: type[_PinMixin], command: str, *, read_only: bool, changing: bool
 ) -> None:
+    # stateset's vibrate mixin adds the script to the floor of the device.
+    if command.startswith(VIBRATE_SCRIPT_START):
+        changing = True
     device = _recording(cls)()
     device._shell_text(command, read_only=read_only)
     assert device.calls == [{"strict": changing, "changing": changing}]  # ty: ignore[missing-attribute]
@@ -243,7 +255,7 @@ def test_a_declaration_changed_between_requests_counts_at_once() -> None:
 @pytest.mark.parametrize("cls", DEVICE_CLASSES, ids=lambda c: c.__name__)
 def test_a_strict_marked_request_keeps_the_floor(cls: type[_PinMixin]) -> None:
     device = _recording(type("ExtraDevice", (cls, _Extra), {}))()
-    for command in (*FIXED_COMMANDS, EXTRA + "off", "dumpsys window"):
+    for command in (*FLOOR_COMMANDS, EXTRA + "off", "dumpsys window"):
         device._shell_text(command, strict=True, read_only=True)
     calls = device.calls  # ty: ignore[missing-attribute]
     assert [(c["strict"], c["changing"]) for c in calls] == [(True, True)] * 5 + [
@@ -273,12 +285,12 @@ def test_a_str_subclass_is_classified_and_sent_as_a_plain_str() -> None:
             return send({}, None) if changing else send({})
 
     device = Sending()
-    for command in (*FIXED_COMMANDS, EXTRA + "off"):
+    for command in (*FLOOR_COMMANDS, EXTRA + "off"):
         device._shell_text(_Odd(command), read_only=True)
         device._shell(_Odd(command), read_only=True)
     assert device.calls == [(True, True)] * 10
     assert [type(c) for c in sent] == [str] * 10
-    assert sent == [c for c in (*FIXED_COMMANDS, EXTRA + "off") for _ in range(2)]
+    assert sent == [c for c in (*FLOOR_COMMANDS, EXTRA + "off") for _ in range(2)]
 
 
 # --- 5. every mixin declares what it sends ---
