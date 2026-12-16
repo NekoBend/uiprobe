@@ -115,6 +115,40 @@ def test_launch_not_in_front_after_the_timeout(device, android, clock, fake_adb)
     assert sent(fake_adb) == [RESOLVE, START]  # never sent twice
 
 
+# `dumpsys window` of a device with two displays: the app is on display 0, and
+# the launcher on display 1 (the cover screen of a closed foldable) has the
+# focus.
+TWO_DISPLAYS = (
+    "WINDOW MANAGER DISPLAY CONTENTS (dumpsys window displays)\n"
+    "  Display: mDisplayId=0 (organized)\n"
+    "  mCurrentFocus=null\n"
+    f"  mFocusedApp=ActivityRecord{{def456 u0 {SHOP}/.Main t14}}\n"
+    "  Display: mDisplayId=1 (organized)\n"
+    "  mCurrentFocus=Window{bcd234 u0 com.example.launcher/.Home}\n"
+    "  mFocusedApp=ActivityRecord{fed654 u0 com.example.launcher/.Home t4}\n"
+    "WINDOW MANAGER WINDOWS (dumpsys window windows)\n"
+    "  mTopFocusedDisplayId=1\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("window", "named"),
+    [
+        (TWO_DISPLAYS, True),
+        (TWO_DISPLAYS.replace("  mTopFocusedDisplayId=1\n", ""), False),
+    ],
+    ids=["focus_on_display_1", "focused_display_unknown"],
+)
+def test_launch_says_when_another_display_has_the_focus(device, android, window, named):
+    android.override(re.compile(r"^dumpsys window\Z"), window.encode())
+    with pytest.raises(LaunchFailedError) as info:
+        device.launch(SHOP, timeout=0)
+    assert info.value.details["reason"] == "not_in_front"
+    assert info.value.details["foreground"] is None
+    message = str(info.value)
+    assert ("another display, perhaps the cover screen" in message) is named
+
+
 def test_launch_default_timeout_is_ten_seconds(device, android, clock):
     android.launch_in_front = False
     with pytest.raises(LaunchFailedError) as info:
