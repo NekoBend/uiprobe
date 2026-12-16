@@ -7,6 +7,7 @@ import contextlib
 import errno
 import importlib
 import os
+import re
 import selectors
 import signal
 import socket
@@ -368,6 +369,15 @@ def test_bad_zone_names_are_rejected_without_any_lookup(
         )
 
 
+def test_a_bad_zone_is_named_as_the_reason() -> None:
+    expected = (
+        "adb server argument: the zone of host 'fe80::1%a!b' is not the name or"
+        " number of a network interface"
+    )
+    with pytest.raises(ValueError, match=f"^{re.escape(expected)}$"):
+        resolve_server_address("tcp:[fe80::1%a!b]:5037", {})
+
+
 @pytest.mark.parametrize("zone", ["eth0", "wlan0.100", "br-lan_1", "a" * 63, "12"])
 def test_well_formed_zone_names_are_accepted_without_any_lookup(
     zone: str, monkeypatch: pytest.MonkeyPatch
@@ -654,6 +664,18 @@ def test_find_adb_reads_a_name_with_a_directory_as_a_path(
             assert found == expected
             assert found is not None
             assert found.is_absolute()
+
+
+def test_find_adb_searches_a_path_object_that_lost_its_dot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here = make_file(tmp_path / "work" / ADB_NAME)
+    on_path = make_file(tmp_path / "bin" / ADB_NAME)
+    monkeypatch.chdir(here.parent)
+    env = {"PATH": str(on_path.parent)}
+    # pathlib drops the "./", so this is the bare name.
+    assert find_adb(Path(f"./{ADB_NAME}"), env) == on_path
+    assert find_adb(f"./{ADB_NAME}", env) == here
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no executable bit")
@@ -1006,6 +1028,25 @@ def test_broken_responses_raise_adb_error(fake_adb: FakeAdbServer, raw: bytes) -
     fake_adb.send_raw("host:devices-l", raw)
     with pytest.raises(AdbError):
         client_for(fake_adb).devices()
+
+
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        (b"FAIL0005a\xff\xfeb\n", "a\ufffd\ufffdb\n"),
+        (b"FAIL0000", ""),
+        (b"FAILzzzz", None),  # no length
+        (b"FAIL0010cut", None),
+        (b"FAIL", None),
+    ],
+)
+def test_the_text_of_a_fail_is_there_only_when_all_of_it_came(
+    fake_adb: FakeAdbServer, raw: bytes, message: str | None
+) -> None:
+    fake_adb.send_raw("host:devices-l", raw)
+    with pytest.raises(AdbError) as info:
+        client_for(fake_adb).devices()
+    assert info.value.details.get("message") == message
 
 
 def test_invalid_version_payload(fake_adb: FakeAdbServer) -> None:

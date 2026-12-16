@@ -205,6 +205,23 @@ def test_a_wrong_uiprobe_adb_is_an_error_even_with_adbwire_adb(
     assert not log.exists()
 
 
+def test_an_adb_that_cannot_be_executed_is_a_usage_error(
+    recorder, monkeypatch, capsys, processes
+):
+    script, _, _ = recorder
+    script.chmod(0o644)
+    monkeypatch.setenv("PATH", str(script.parent))
+    for value, reason in (
+        (str(script), f"not an executable file: {script}"),
+        (script.name, f"no executable {script.name!r} on PATH"),
+    ):
+        monkeypatch.setenv("UIPROBE_ADB", value)
+        code, payload = run_json(capsys, "devices")
+        assert (code, payload["error"]["code"]) == (2, "usage_error")
+        assert payload["error"]["message"].startswith(f"UIPROBE_ADB: {reason}")
+    assert processes == []
+
+
 def test_a_set_android_adb_server_address_never_runs_adb(
     recorder, monkeypatch, capsys, processes
 ):
