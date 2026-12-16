@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import _thread
 import contextlib
+import dataclasses
 import errno
 import importlib
 import os
+import re
 import selectors
 import signal
 import socket
@@ -17,7 +19,7 @@ import threading
 import time
 import types
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -35,6 +37,8 @@ from adbwire.adb import (
 from adbwire.errors import (
     AdbError,
     AdbServerUnavailableError,
+    AdbVariableError,
+    AdbwireError,
     DeviceNotFoundError,
     DeviceOfflineError,
     DeviceUnauthorizedError,
@@ -42,6 +46,9 @@ from adbwire.errors import (
 
 from .fake_adb_server import Fail, FakeAdbServer, Stall, Trickle
 from .helpers import allow_port, recording_adb, unused_port
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
 
 
 def client_for(server: FakeAdbServer) -> AdbClient:
@@ -250,16 +257,65 @@ def test_connecting_to_a_scoped_literal_passes_the_scope_index(
     assert connected == [("family", socket.AF_INET6), ("fe80::1", 9, 0, index)]
 
 
-def test_unknown_interface_is_rejected_without_connecting(
-    monkeypatch: pytest.MonkeyPatch, connections: list[tuple[object, ...]]
+@pytest.mark.parametrize(
+    ("argument", "env"),
+    [
+        ("tcp:[fe80::1%vpn0]:5037", {}),
+        (None, {"ADB_SERVER_SOCKET": "tcp:[fe80::1%vpn0]:5037"}),
+        (None, {"ANDROID_ADB_SERVER_ADDRESS": "[fe80::1%vpn0]"}),
+    ],
+)
+def test_an_interface_that_is_missing_is_a_server_that_cannot_be_reached(
+    monkeypatch: pytest.MonkeyPatch,
+    connections: list[tuple[object, ...]],
+    processes: list[list[str]],
+    tmp_path: Path,
+    argument: str | None,
+    env: dict[str, str],
 ) -> None:
+    # The address is well formed; the interface (of a VPN, say) is down.
+    interfaces: dict[str, int] = {}
+
+    def lookup(name: str) -> int:
+        if name in interfaces:
+            return interfaces[name]
+        raise OSError("no such device")
+
+    opened: list[object] = []
+
+    class Refusing:
+        def __init__(self, family: int) -> None:
+            opened.append(family)
+
+        def settimeout(self, value: float | None) -> None:
+            pass
+
+        def connect_ex(self, address: tuple[object, ...]) -> int:
+            opened.append(address)
+            return errno.ECONNREFUSED
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(adb, "_new_socket", Refusing)
     monkeypatch.setattr(socket, "getaddrinfo", _no_lookup)
-    monkeypatch.setattr(socket, "if_nametoindex", _fake_if_nametoindex)
-    with pytest.raises(ValueError, match=r"adb server argument.*unknown network"):
-        resolve_server_address("tcp:[fe80::1%nope0]:5037", {})
-    with pytest.raises(ValueError, match="ADB_SERVER_SOCKET"):
-        resolve_server_address(None, {"ADB_SERVER_SOCKET": "tcp:[fe80::1%nope0]:5037"})
+    monkeypatch.setattr(socket, "if_nametoindex", lookup)
+    address = resolve_server_address(argument, env)
+    assert address.host == "fe80::1%vpn0"
+    client = AdbClient(address, adb_path=tmp_path / ADB_NAME)
+    with pytest.raises(AdbServerUnavailableError) as info:
+        client.server_version()
+    assert "no network interface 'vpn0'" in str(info.value.details["reason"])
+    assert info.value.details["address"] == "tcp:[fe80::1%vpn0]:5037"
+    assert info.value.details["start_skipped"] == "address_not_default"
+    assert opened == []
     assert connections == []
+    assert processes == []
+    # It is looked up at every connection, so it may come back.
+    interfaces["vpn0"] = 9
+    with pytest.raises(AdbServerUnavailableError):
+        client.server_version()
+    assert opened == [socket.AF_INET6, ("fe80::1", 5037, 0, 9)]
 
 
 def test_start_server_child_environment_has_no_address_variables(
@@ -282,7 +338,7 @@ def test_start_server_child_environment_has_no_address_variables(
     monkeypatch.setenv("UIPROBE_TEST_KEEP", "yes")
     client = AdbClient(
         ServerAddress("127.0.0.1", unused_port(), is_default=True),
-        adb_path=tmp_path / "adb",
+        adb_path=tmp_path / ADB_NAME,
     )
     assert client._run_start_server() is None
     (env,) = seen
@@ -299,7 +355,7 @@ def test_start_server_child_environment_has_no_address_variables(
     "zone",
     ["a..b", ".a", "a.", "a\x00b", "x" * 64, "e\u0301th0", "\u0663", "a b", "a%b", ""],
 )
-def test_bad_zone_names_are_rejected_before_any_lookup(
+def test_bad_zone_names_are_rejected_without_any_lookup(
     zone: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def lookup(name: str) -> int:
@@ -314,20 +370,26 @@ def test_bad_zone_names_are_rejected_before_any_lookup(
         )
 
 
+def test_a_bad_zone_is_named_as_the_reason() -> None:
+    expected = (
+        "adb server argument: the zone of host 'fe80::1%a!b' is not the name or"
+        " number of a network interface"
+    )
+    with pytest.raises(ValueError, match=f"^{re.escape(expected)}$"):
+        resolve_server_address("tcp:[fe80::1%a!b]:5037", {})
+
+
 @pytest.mark.parametrize("zone", ["eth0", "wlan0.100", "br-lan_1", "a" * 63, "12"])
-def test_well_formed_zone_names_reach_the_lookup(
+def test_well_formed_zone_names_are_accepted_without_any_lookup(
     zone: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    looked_up: list[str] = []
-
     def lookup(name: str) -> int:
-        looked_up.append(name)
-        return 2
+        msg = f"if_nametoindex called with {name!r}"
+        raise AssertionError(msg)
 
     monkeypatch.setattr(socket, "if_nametoindex", lookup)
     address = resolve_server_address(f"tcp:[fe80::1%{zone}]:5037", {})
     assert address.host == f"fe80::1%{zone}"
-    assert set(looked_up) == (set() if zone.isdigit() else {zone})
 
 
 def test_resolve_ipv6() -> None:
@@ -384,8 +446,8 @@ def test_find_adb_none_found(tmp_path: Path) -> None:
 
 
 def test_find_adb_argument_wins(tmp_path: Path) -> None:
-    arg = make_file(tmp_path / "arg" / "adb")
-    other = make_file(tmp_path / "env" / "adb")
+    arg = make_file(tmp_path / "arg" / ADB_NAME)
+    other = make_file(tmp_path / "env" / ADB_NAME)
     env = {"UIPROBE_ADB": str(other), "PATH": str(other.parent)}
     assert find_adb(arg, env, tool_variable="UIPROBE_ADB") == arg
     assert find_adb(str(arg), env, tool_variable="UIPROBE_ADB") == arg
@@ -454,7 +516,7 @@ def test_find_adb_empty_argument_is_an_error_not_a_search() -> None:
 def test_find_adb_reads_process_environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    exe = make_file(tmp_path / "adb")
+    exe = make_file(tmp_path / ADB_NAME)
     monkeypatch.setenv("UIPROBE_ADB", str(exe))
     assert find_adb(tool_variable="UIPROBE_ADB") == exe
 
@@ -519,32 +581,210 @@ def test_find_adb_windows_name_on_path(
     assert find_adb(None, {"PATH": str(tmp_path)}) == exe
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="uses shell scripts")
-def test_find_adb_returns_the_file_that_was_checked_not_a_path_lookup(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # A relative name would be searched on PATH when run, and the file that
-    # was validated in the current directory would be ignored.
-    here = make_file(tmp_path / "work" / "adb")
-    monkeypatch.chdir(here.parent)
-    for found in (
-        find_adb("adb", {}),
-        find_adb(None, {"UIPROBE_ADB": "adb"}, tool_variable="UIPROBE_ADB"),
-        find_adb(None, {"ADBWIRE_ADB": "adb"}),
+def named(value: str, env: dict[str, str]) -> list[Path | None]:
+    """What `find_adb` answers when each of its three sources names `value`."""
+    return [
+        find_adb(value, env),
+        find_adb(None, {**env, "UIPROBE_ADB": value}, tool_variable="UIPROBE_ADB"),
+        find_adb(None, {**env, "ADBWIRE_ADB": value}),
+    ]
+
+
+def refusals(value: str, env: dict[str, str]) -> list[str]:
+    """The messages of the same three calls, each without its source."""
+    messages = []
+    for source, call in (
+        ("adb argument", lambda: find_adb(value, env)),
+        (
+            "UIPROBE_ADB",
+            lambda: find_adb(
+                None, {**env, "UIPROBE_ADB": value}, tool_variable="UIPROBE_ADB"
+            ),
+        ),
+        ("ADBWIRE_ADB", lambda: find_adb(None, {**env, "ADBWIRE_ADB": value})),
     ):
-        assert found == here
-        assert found is not None
-        assert found.is_absolute()
+        with pytest.raises(ValueError, match=rf"^{source}: ") as info:
+            call()
+        if source != "adb argument":
+            assert isinstance(info.value, AdbVariableError)
+            assert info.value.variable == source
+        messages.append(str(info.value).removeprefix(f"{source}: "))
+    return messages
 
 
-def test_find_adb_sdk_result_is_absolute(
+def test_find_adb_searches_a_bare_name_on_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    name = "adb.exe" if sys.platform == "win32" else "adb"
-    make_file(tmp_path / "sdk" / "platform-tools" / name)
+    # The file of that name in the current directory is not the one meant,
+    # and a relative or empty PATH entry does not lead to it either.
+    here = make_file(tmp_path / "work" / ADB_NAME)
+    make_file(here.parent / "bin" / ADB_NAME)
+    on_path = make_file(tmp_path / "bin" / ADB_NAME)
+    monkeypatch.chdir(here.parent)
+    path = os.pathsep.join(["", ".", "bin", str(on_path.parent)])
+    assert named("adb", {"PATH": path}) == [on_path] * 3
+    assert named(ADB_NAME, {"PATH": path}) == [on_path] * 3
+
+
+def test_find_adb_searches_the_name_that_was_given(tmp_path: Path) -> None:
+    suffix = ".exe" if sys.platform == "win32" else ""
+    make_file(tmp_path / ADB_NAME)
+    other = make_file(tmp_path / f"adb-35{suffix}")
+    assert named("adb-35", {"PATH": str(tmp_path)}) == [other] * 3
+
+
+def test_find_adb_refuses_a_bare_name_that_is_not_on_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_file(tmp_path / ADB_NAME)
     monkeypatch.chdir(tmp_path)
-    found = find_adb(None, {"ANDROID_HOME": "sdk"})
-    assert found == tmp_path / "sdk" / "platform-tools" / name
+    sdk = make_file(tmp_path / "sdk" / "platform-tools" / ADB_NAME)
+    # It never falls through to the next place: the name was asked for.
+    env = {"PATH": "", "ANDROID_HOME": str(sdk.parent.parent)}
+    expected = (
+        f"no executable {ADB_NAME!r} on PATH (a file in the current directory is"
+        f" written with its directory, as in ./{ADB_NAME})"
+    )
+    assert refusals("adb", env) == [expected] * 3
+
+
+def test_find_adb_reads_a_name_with_a_directory_as_a_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here = make_file(tmp_path / "work" / ADB_NAME)
+    below = make_file(tmp_path / "work" / "tools" / ADB_NAME)
+    on_path = make_file(tmp_path / "bin" / ADB_NAME)
+    monkeypatch.chdir(here.parent)
+    env = {"PATH": str(on_path.parent)}
+    for value, expected in (
+        (f"./{ADB_NAME}", here),
+        (f"tools/{ADB_NAME}", below),
+        (f".{os.sep}{ADB_NAME}", here),
+    ):
+        for found in named(value, env):
+            assert found == expected
+            assert found is not None
+            assert found.is_absolute()
+
+
+def test_find_adb_searches_a_path_object_that_lost_its_dot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here = make_file(tmp_path / "work" / ADB_NAME)
+    on_path = make_file(tmp_path / "bin" / ADB_NAME)
+    monkeypatch.chdir(here.parent)
+    env = {"PATH": str(on_path.parent)}
+    # pathlib drops the "./", so this is the bare name.
+    assert find_adb(Path(f"./{ADB_NAME}"), env) == on_path
+    assert find_adb(f"./{ADB_NAME}", env) == here
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no executable bit")
+def test_find_adb_refuses_a_file_that_cannot_be_executed(tmp_path: Path) -> None:
+    plain = make_file(tmp_path / "plain" / "adb")
+    plain.chmod(0o644)
+    good = make_file(tmp_path / "bin" / "adb")
+    env = {"PATH": str(good.parent)}
+    expected = f"not an executable file: {plain}"
+    assert refusals(str(plain), env) == [expected] * 3
+
+
+@pytest.mark.parametrize("name", ["adb.bat", "adb.cmd", "ADB.BAT", "adb"])
+def test_find_adb_takes_only_an_exe_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    script = make_file(tmp_path / "scripts" / name)
+    exe = make_file(tmp_path / "bin" / "adb.exe")
+    env = {"PATH": str(exe.parent)}
+    expected = f"on Windows adb must be an .exe file: {script}"
+    assert refusals(str(script), env) == [expected] * 3
+    assert named(str(exe), env) == [exe] * 3
+
+
+def test_find_adb_adds_exe_to_a_bare_name_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    for other in ("adb", "adb.bat", "adb.cmd"):
+        make_file(tmp_path / "first" / other)
+    exe = make_file(tmp_path / "second" / "adb.exe")
+    env = {"PATH": os.pathsep.join(str(tmp_path / d) for d in ("first", "second"))}
+    assert named("adb", env) == [exe] * 3
+    assert named("adb.exe", env) == [exe] * 3
+
+
+@pytest.mark.parametrize("name", ["adb.bat", "adb.cmd"])
+def test_find_adb_refuses_a_bare_script_name_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    make_file(tmp_path / name)
+    expected = f"on Windows adb must be an .exe file: {name}"
+    assert refusals(name, {"PATH": str(tmp_path)}) == [expected] * 3
+
+
+def test_find_adb_accepts_any_case_of_exe_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    exe = make_file(tmp_path / "ADB.EXE")
+    assert named(str(exe), {}) == [exe] * 3
+
+
+def test_find_adb_does_not_use_a_relative_sdk_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_file(tmp_path / "sdk" / "platform-tools" / ADB_NAME)
+    make_file(tmp_path / "platform-tools" / ADB_NAME)
+    root = make_file(tmp_path / "root" / "platform-tools" / ADB_NAME)
+    monkeypatch.chdir(tmp_path)
+    for relative in ("sdk", "./sdk", "."):
+        assert find_adb(None, {"ANDROID_HOME": relative}) is None
+        assert find_adb(None, {"ANDROID_SDK_ROOT": relative}) is None
+        # The next variable is still read.
+        env = {"ANDROID_HOME": relative, "ANDROID_SDK_ROOT": str(tmp_path / "root")}
+        assert find_adb(None, env) == root
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no executable bit")
+def test_find_adb_skips_an_sdk_file_that_cannot_be_executed(tmp_path: Path) -> None:
+    plain = make_file(tmp_path / "home" / "platform-tools" / "adb")
+    plain.chmod(0o644)
+    good = make_file(tmp_path / "root" / "platform-tools" / "adb")
+    home = {"ANDROID_HOME": str(tmp_path / "home")}
+    assert find_adb(None, home) is None
+    assert find_adb(None, {"ANDROID_SDK_ROOT": str(tmp_path / "home")}) is None
+    assert find_adb(None, home | {"ANDROID_SDK_ROOT": str(tmp_path / "root")}) == good
+
+
+@pytest.fixture
+def unreadable_adb(tmp_path: Path) -> Iterator[Path]:
+    """An adb in a directory that this user may not look into."""
+    adb = make_file(tmp_path / "closed" / "platform-tools" / ADB_NAME)
+    adb.parent.chmod(0)
+    try:
+        if os.access(adb, os.F_OK):
+            pytest.skip("this user can look into every directory")
+        yield adb
+    finally:
+        adb.parent.chmod(0o755)
+
+
+def test_find_adb_takes_an_unreadable_directory_as_one_without_adb(
+    tmp_path: Path, unreadable_adb: Path
+) -> None:
+    if sys.version_info < (3, 14):
+        # Why `find_adb` does not ask `Path.is_file`.
+        with pytest.raises(PermissionError):
+            unreadable_adb.is_file()
+    good = make_file(tmp_path / "bin" / ADB_NAME)
+    closed = str(unreadable_adb.parent)
+    expected = f"not an existing file: {unreadable_adb}"
+    assert refusals(str(unreadable_adb), {"PATH": str(good.parent)}) == [expected] * 3
+    assert find_adb(None, {"PATH": closed}) is None
+    assert find_adb(None, {"PATH": os.pathsep.join([closed, str(good.parent)])}) == good
+    assert find_adb(None, {"ANDROID_HOME": str(unreadable_adb.parents[1])}) is None
 
 
 def test_argument_type_errors_come_before_any_connection(
@@ -728,6 +968,31 @@ def test_transport_other_failure_is_adb_error(fake_adb: FakeAdbServer) -> None:
     }
 
 
+@pytest.mark.parametrize(
+    ("text", "error"),
+    [
+        ("device 'D1' Not Found", DeviceNotFoundError),
+        ("no devices/emulators found", DeviceNotFoundError),
+        (
+            "device unauthorized.\nThis adb server's $ADB_VENDOR_KEYS is not set",
+            DeviceUnauthorizedError,
+        ),
+        ("device  offline\n", DeviceOfflineError),
+        ("more than one device/emulator", AdbError),
+        ("日本語: \x1b[31m", AdbError),
+    ],
+)
+def test_the_text_of_a_refused_transport_is_kept_as_it_was_sent(
+    fake_adb: FakeAdbServer, text: str, error: type[AdbwireError]
+) -> None:
+    # A caller can tell cases apart that adbwire's own classes do not.
+    fake_adb.fail_request("host:transport:d1", text)
+    with pytest.raises(error) as info:
+        client_for(fake_adb).shell("d1", "id")
+    assert type(info.value) is error
+    assert info.value.details["message"] == text
+
+
 def test_fail_on_host_request_and_service(fake_adb: FakeAdbServer) -> None:
     fake_adb.add_device("d1")
     fake_adb.fail_request("host:version", "no")
@@ -764,6 +1029,25 @@ def test_broken_responses_raise_adb_error(fake_adb: FakeAdbServer, raw: bytes) -
     fake_adb.send_raw("host:devices-l", raw)
     with pytest.raises(AdbError):
         client_for(fake_adb).devices()
+
+
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        (b"FAIL0005a\xff\xfeb\n", "a\ufffd\ufffdb\n"),
+        (b"FAIL0000", ""),
+        (b"FAILzzzz", None),  # no length
+        (b"FAIL0010cut", None),
+        (b"FAIL", None),
+    ],
+)
+def test_the_text_of_a_fail_is_there_only_when_all_of_it_came(
+    fake_adb: FakeAdbServer, raw: bytes, message: str | None
+) -> None:
+    fake_adb.send_raw("host:devices-l", raw)
+    with pytest.raises(AdbError) as info:
+        client_for(fake_adb).devices()
+    assert info.value.details.get("message") == message
 
 
 def test_invalid_version_payload(fake_adb: FakeAdbServer) -> None:
@@ -951,6 +1235,7 @@ def test_output_timeout_reports_the_timeout_in_effect(
     started = time.perf_counter()
     with pytest.raises(AdbError) as info:
         client.shell("d1", "slow", timeout=0.3)
+    assert info.value.details["reason"] == "timeout"
     assert info.value.details["stage"] == "output"
     assert info.value.details["timeout_seconds"] == 0.3
     assert time.perf_counter() - started < 5
@@ -1101,12 +1386,89 @@ def _fast_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(adb, "START_RETRY_INTERVAL", 0.02)
 
 
-def test_unavailable_without_adb_path() -> None:
+def default_at(
+    monkeypatch: pytest.MonkeyPatch, port: int | None = None
+) -> ServerAddress:
+    """Make `port` (by default one nothing listens on) that of the default
+    server, the only one a client may start."""
+    address = ServerAddress(
+        "127.0.0.1", unused_port() if port is None else port, is_default=True
+    )
+    monkeypatch.setattr(adb, "DEFAULT_SERVER", address)
+    return address
+
+
+def test_a_client_needs_an_address(connections: list[tuple[object, ...]]) -> None:
+    with pytest.raises(TypeError, match="address"):
+        AdbClient()  # ty: ignore[missing-argument]
+    assert connections == []
+
+
+@pytest.mark.parametrize("value", ["adb", "./adb", "tools/adb"])
+def test_a_client_refuses_a_relative_adb_path(
+    value: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Refused even though the file exists, and whether or not adb may be run.
+    monkeypatch.chdir(tmp_path)
+    make_file(tmp_path / value)
     address = ServerAddress("127.0.0.1", unused_port(), is_default=True)
+    for start_server in (True, False):
+        with pytest.raises(ValueError, match="adb_path must be an absolute path"):
+            AdbClient(address, adb_path=Path(value), start_server=start_server)
+
+
+@pytest.mark.parametrize(
+    "name", ["adb.cmd", "adb.bat", "ADB.BAT", "adb", "adb.exe.cmd"]
+)
+def test_a_client_takes_only_an_exe_on_windows(
+    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = make_file(tmp_path / name)
+    expected = f"adb_path: on Windows adb must be an .exe file: {script}"
+    monkeypatch.setattr(sys, "platform", "win32")
+    for start_server in (True, False):
+        with pytest.raises(ValueError, match=f"^{re.escape(expected)}$"):
+            AdbClient(DEFAULT_SERVER, adb_path=script, start_server=start_server)
+    for accepted in ("adb.exe", "ADB.EXE", "other.exe"):
+        AdbClient(DEFAULT_SERVER, adb_path=tmp_path / accepted)
+
+
+def test_a_client_runs_the_path_it_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Renamed(Path):
+        def __str__(self) -> str:
+            return super().__str__().replace("adb.exe", "adb.cmd")
+
+    runs: list[list[str]] = []
+
+    def fake_run(
+        args: list[str], **_kwargs: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        runs.append(args)
+        return subprocess.CompletedProcess(args, 0, b"", b"")
+
+    monkeypatch.setattr(adb.subprocess, "run", fake_run)
+    client = AdbClient(DEFAULT_SERVER, adb_path=Renamed(tmp_path / "adb.exe"))
+    assert client._run_start_server() is None
+    assert runs == [[str(tmp_path / "adb.exe"), "start-server"]]
+
+
+def test_a_client_takes_any_name_elsewhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    for name in ("adb", "adb.sh", "my-adb"):
+        AdbClient(DEFAULT_SERVER, adb_path=tmp_path / name)
+
+
+def test_unavailable_without_adb_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    address = default_at(monkeypatch)
     with pytest.raises(AdbServerUnavailableError) as info:
         AdbClient(address).server_version()
     assert info.value.details["address"] == str(address)
     assert info.value.details["start_attempted"] is False
+    assert info.value.details["start_skipped"] == "adb_not_found"
     assert "reason" in info.value.details
 
 
@@ -1116,10 +1478,16 @@ def test_unavailable_without_adb_path() -> None:
     [(False, True, True), (True, False, True), (True, True, False)],
 )
 def test_start_server_conditions_not_met(
-    tmp_path: Path, *, is_default: bool, start_server: bool, use_path: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    is_default: bool,
+    start_server: bool,
+    use_path: bool,
 ) -> None:
     script, log = recording_adb(tmp_path)
-    address = ServerAddress("127.0.0.1", unused_port(), is_default=is_default)
+    default = default_at(monkeypatch)
+    address = dataclasses.replace(default, is_default=is_default)
     client = AdbClient(
         address, adb_path=script if use_path else None, start_server=start_server
     )
@@ -1130,9 +1498,11 @@ def test_start_server_conditions_not_met(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="uses a shell script")
-def test_start_server_runs_once_per_client(tmp_path: Path) -> None:
+def test_start_server_runs_once_per_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     script, log = recording_adb(tmp_path)
-    address = ServerAddress("127.0.0.1", unused_port(), is_default=True)
+    address = default_at(monkeypatch)
     client = AdbClient(address, adb_path=script)
     for _ in range(2):
         with pytest.raises(AdbServerUnavailableError) as info:
@@ -1142,18 +1512,179 @@ def test_start_server_runs_once_per_client(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="uses a shell script")
-def test_start_server_failing_exit_status(tmp_path: Path) -> None:
+def test_start_server_failing_exit_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     script, log = recording_adb(tmp_path, exit_code=1)
-    address = ServerAddress("127.0.0.1", unused_port(), is_default=True)
+    address = default_at(monkeypatch)
     with pytest.raises(AdbServerUnavailableError) as info:
         AdbClient(address, adb_path=script).devices()
     assert "status 1" in str(info.value.details["reason"])
+    assert info.value.details["start_exit_status"] == 1
+    # It printed nothing.
+    assert "start_output" not in info.value.details
     assert log.exists()
 
 
-def test_start_server_cannot_run(tmp_path: Path) -> None:
-    address = ServerAddress("127.0.0.1", unused_port(), is_default=True)
-    client = AdbClient(address, adb_path=tmp_path / "missing-adb")
+@pytest.mark.parametrize(
+    ("change", "started"),
+    [({}, True), ({"port": 2}, False), ({"host": "::1"}, False)],
+)
+def test_only_the_default_address_itself_starts_a_server(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    change: dict[str, Any],
+    started: bool,  # noqa: FBT001
+) -> None:
+    def refused(_client: AdbClient) -> socket.socket:
+        raise ConnectionRefusedError
+
+    start = StartServer(1)
+    monkeypatch.setattr(adb.subprocess, "run", start)
+    monkeypatch.setattr(AdbClient, "_open", refused)
+    # A copy keeps the mark; only an equal one is the default address.
+    address = dataclasses.replace(default_at(monkeypatch, 1), **change)
+    assert address.is_default
+    with pytest.raises(AdbServerUnavailableError) as info:
+        AdbClient(address, adb_path=tmp_path / ADB_NAME).devices()
+    assert info.value.details["start_attempted"] is started
+    skipped = None if started else "address_not_default"
+    assert info.value.details.get("start_skipped") == skipped
+    assert start.runs == int(started)
+
+
+class StartServer:
+    """Stands in for ``subprocess.run``: a fixed answer of adb, and what it
+    does first (`before`)."""
+
+    def __init__(
+        self,
+        returncode: int,
+        stderr: bytes = b"",
+        stdout: bytes = b"",
+        before: Callable[[], object] = lambda: None,
+    ) -> None:
+        self.answer = (returncode, stdout, stderr)
+        self.before = before
+        self.runs = 0
+
+    def __call__(
+        self, args: list[str], **_kwargs: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        self.runs += 1
+        self.before()
+        return subprocess.CompletedProcess(args, *self.answer)
+
+
+def failed_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, start: StartServer
+) -> AdbServerUnavailableError:
+    """The error of a request whose ``adb start-server`` answers `start`."""
+    monkeypatch.setattr(adb.subprocess, "run", start)
+    address = default_at(monkeypatch)
+    with pytest.raises(AdbServerUnavailableError) as info:
+        AdbClient(address, adb_path=tmp_path / ADB_NAME).devices()
+    assert start.runs == 1
+    return info.value
+
+
+def test_a_failed_start_keeps_what_adb_printed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    connections: list[tuple[object, ...]],
+) -> None:
+    printed = (
+        b"* daemon not running; starting now at tcp:5037\n"
+        b"ADB server didn't ACK\r\n\x1b[31m\xff \xe6\x97\xa5\n"
+    )
+    start = StartServer(1, stderr=printed, stdout=b"and this\n")
+    error = failed_start(monkeypatch, tmp_path, start)
+    address = error.details["address"]
+    assert error.details == {
+        "address": address,
+        "start_attempted": True,
+        "reason": "adb start-server exited with status 1",
+        "start_exit_status": 1,
+        "start_output": (
+            "* daemon not running; starting now at tcp:5037\\nADB server didn't"
+            " ACK\\r\\n\\x1b[31m\\ufffd \\u65e5\\n\\nand this"
+        ),
+    }
+    # Not in the message, which people paste and tools log.
+    assert error.message == f"adb server is unavailable at {address}"
+    # One look before the start and one after it; no waiting.
+    assert len(connections) == 2
+
+
+def test_what_adb_printed_is_cut_at_200_characters(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    start = StartServer(255, stderr=b"\n" + b"x" * 199 + b"yz" * 5000)
+    details = failed_start(monkeypatch, tmp_path, start).details
+    assert details["start_exit_status"] == 255
+    assert details["start_output"] == "x" * 199 + "y"
+
+
+def test_what_adb_printed_is_cut_before_it_is_escaped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    start = StartServer(1, stderr=b"\x1b" * 201)
+    details = failed_start(monkeypatch, tmp_path, start).details
+    assert details["start_output"] == "\\x1b" * 200
+
+
+def test_a_server_started_by_another_program_meanwhile_is_used(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    port = unused_port()
+    server = FakeAdbServer(port=port)
+    start = StartServer(1, stderr=b"cannot bind listener", before=server.start)
+    monkeypatch.setattr(adb.subprocess, "run", start)
+    client = AdbClient(
+        default_at(monkeypatch, port),
+        adb_path=tmp_path / ADB_NAME,
+    )
+    try:
+        assert client.server_version() == 41
+        assert client.server_version() == 41
+    finally:
+        server.stop()
+    assert start.runs == 1
+
+
+def test_an_adb_that_does_not_end_is_not_followed_by_another_look(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    connections: list[tuple[object, ...]],
+) -> None:
+    def hang() -> None:
+        raise subprocess.TimeoutExpired(["adb", "start-server"], 30)
+
+    details = failed_start(monkeypatch, tmp_path, StartServer(0, before=hang)).details
+    assert "could not run" in str(details["reason"])
+    assert "start_exit_status" not in details
+    assert len(connections) == 1
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="uses a shell script")
+def test_adb_gets_no_standard_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The read ends at once, with nothing: the input is empty.
+    script = tmp_path / "adb"
+    script.write_text('#!/bin/sh\nread line\necho "read $? [$line]" >&2\nexit 1\n')
+    script.chmod(0o755)
+    address = default_at(monkeypatch)
+    with pytest.raises(AdbServerUnavailableError) as info:
+        AdbClient(address, adb_path=script).devices()
+    assert info.value.details["start_output"] == "read 1 []"
+
+
+def test_start_server_cannot_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    address = default_at(monkeypatch)
+    client = AdbClient(address, adb_path=tmp_path / "missing" / ADB_NAME)
     with pytest.raises(AdbServerUnavailableError) as info:
         client.devices()
     assert info.value.details["start_attempted"] is True
@@ -1172,6 +1703,7 @@ def test_start_server_then_connect(
     ) -> subprocess.CompletedProcess[bytes]:
         calls.append(args)
         assert kwargs["check"] is False
+        assert kwargs["stdin"] == subprocess.DEVNULL
         assert kwargs["capture_output"] is True
         assert kwargs["timeout"] == 30
         assert "shell" not in kwargs
@@ -1188,10 +1720,8 @@ def test_start_server_then_connect(
         return subprocess.CompletedProcess(args, 0, b"", b"")
 
     monkeypatch.setattr(adb.subprocess, "run", fake_run)
-    adb_path = tmp_path / "adb"
-    client = AdbClient(
-        ServerAddress("127.0.0.1", port, is_default=True), adb_path=adb_path
-    )
+    adb_path = tmp_path / ADB_NAME
+    client = AdbClient(default_at(monkeypatch, port), adb_path=adb_path)
     try:
         assert client.server_version() == 41
         assert client.server_version() == 41
@@ -1236,7 +1766,8 @@ def test_retry_keeps_trying_until_the_server_listens(
         ),
     )
     client = AdbClient(
-        ServerAddress("127.0.0.1", port, is_default=True), adb_path=tmp_path / "adb"
+        default_at(monkeypatch, port),
+        adb_path=tmp_path / ADB_NAME,
     )
     try:
         assert client.server_version() == 41
@@ -1257,9 +1788,9 @@ def test_retry_gives_up_after_the_deadline(
         return subprocess.CompletedProcess(args, 0, b"", b"")
 
     monkeypatch.setattr(adb.subprocess, "run", fake_run)
-    address = ServerAddress("127.0.0.1", unused_port(), is_default=True)
+    address = default_at(monkeypatch)
     with pytest.raises(AdbServerUnavailableError) as info:
-        AdbClient(address, adb_path=tmp_path / "adb").devices()
+        AdbClient(address, adb_path=tmp_path / ADB_NAME).devices()
     assert "did not come up" in str(info.value.details["reason"])
     assert info.value.details["start_attempted"] is True
 
@@ -1267,8 +1798,8 @@ def test_retry_gives_up_after_the_deadline(
 @pytest.mark.parametrize(
     ("address_is_default", "start_server", "adb_path", "skipped", "hint"),
     [
-        (True, False, "adb", "disabled", "disabled"),
-        (False, True, "adb", "address_not_default", "address you chose"),
+        (True, False, ADB_NAME, "disabled", "disabled"),
+        (False, True, ADB_NAME, "address_not_default", "address you chose"),
         (
             True,
             True,
@@ -1280,6 +1811,7 @@ def test_retry_gives_up_after_the_deadline(
 )
 def test_unavailable_says_why_the_server_was_not_started(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     *,
     address_is_default: bool,
     start_server: bool,
@@ -1287,7 +1819,8 @@ def test_unavailable_says_why_the_server_was_not_started(
     skipped: str,
     hint: str,
 ) -> None:
-    address = ServerAddress("127.0.0.1", unused_port(), is_default=address_is_default)
+    default = default_at(monkeypatch)
+    address = dataclasses.replace(default, is_default=address_is_default)
     client = AdbClient(
         address,
         adb_path=None if adb_path is None else tmp_path / adb_path,
@@ -1301,9 +1834,11 @@ def test_unavailable_says_why_the_server_was_not_started(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="uses a shell script")
-def test_unavailable_after_a_failed_start_has_no_skip_reason(tmp_path: Path) -> None:
+def test_unavailable_after_a_failed_start_has_no_skip_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     script, _log = recording_adb(tmp_path, exit_code=1)
-    address = ServerAddress("127.0.0.1", unused_port(), is_default=True)
+    address = default_at(monkeypatch)
     client = AdbClient(address, adb_path=script)
     for _ in range(2):  # the second call finds the one attempt already used
         with pytest.raises(AdbServerUnavailableError) as info:

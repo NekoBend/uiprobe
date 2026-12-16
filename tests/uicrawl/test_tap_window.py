@@ -11,7 +11,6 @@ import pytest
 
 from adbwire.failure import EXIT_MARKER
 from tests.fake_device import FakeAndroid
-from tests.repin.helpers import Waits, listing, renumber
 from tests.test_inputwindows import DISPLAY1
 from uicrawl import Device
 from uicrawl.crawl import Limits
@@ -27,6 +26,7 @@ from .crawl_driver.helpers import (
     lines,
     run,
 )
+from .repin.helpers import Waits, listing, renumber
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

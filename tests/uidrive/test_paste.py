@@ -2875,7 +2875,7 @@ def test_the_joined_search_finds_a_composition_near_the_front_and_the_back():
 
 # --- real emulator dumps, hint-less dumps, the compiled files ---
 
-DATA = Path(__file__).resolve().parent.parent / "data" / "clipboard"
+DATA = Path(__file__).resolve().parent / "data" / "clipboard"
 
 
 def field_from(name: str, *, hints: bool):

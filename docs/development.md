@@ -29,6 +29,16 @@ UIPROBE_TEST_REQUIRE_OFFLINE=1 unshare -rn uv run --offline pytest
 
 The network rules are in [network.md](network.md).
 
+Five of the packages keep their tests in a folder of their own under `tests/`:
+
+- `tests/adbwire/` holds the tests of `adbwire` alone, which move with it to its own repository later. None of them imports `adbguest`.
+- `tests/adbguest/` holds the tests of `adbguest` alone, which move with it to its own repository later.
+- `tests/uidrive/` holds the tests of `uidrive` alone, which move with it to its own repository later.
+- `tests/stateset/` holds the tests of `stateset` alone, which move with it to its own repository later.
+- `tests/uicrawl/` holds the tests of `uicrawl` alone, which move with it to its own repository later.
+
+`tests/names_reader.py` reads the source and the tests with `ast` and works out which names of one package the other packages use. Three checks are built on it: `tests/test_adbwire_names_used.py` and `tests/test_adbguest_names_used.py` check that every name of `adbwire` or `adbguest` that the other packages use is on the list of names that package promises (in its own `test_promised_names.py`), and `tests/test_clishared_names_used.py` does the same for `uiprobe._clishared`, which `stateset`, `uidrive` and `uicrawl` use.
+
 ## Layers
 
 The modules of uiprobe, `adbwire`, `adbguest`, `stateset`, `uidrive` and `uicrawl` sit in four layers, from the first to the last:

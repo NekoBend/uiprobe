@@ -25,6 +25,7 @@ SOURCE = (
     "adbwire.adb.quote_args",
     "adbwire.errors.AdbError",
     "adbwire.errors.AdbServerUnavailableError",
+    "adbwire.errors.AdbVariableError",
     "adbwire.errors.AdbwireError",
     "adbwire.errors.DeviceNotFoundError",
     "adbwire.errors.DeviceOfflineError",

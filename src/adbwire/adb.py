@@ -20,19 +20,21 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, NamedTuple
 
 from adbwire.errors import (
     AdbError,
     AdbServerUnavailableError,
+    AdbVariableError,
     AdbwireError,
     DeviceNotFoundError,
     DeviceOfflineError,
     DeviceUnauthorizedError,
 )
+from adbwire.failure import _escaped
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Generator, Mapping
 
 __all__ = [
     "ADB_VARIABLE",
@@ -54,6 +56,8 @@ START_SERVER_TIMEOUT: Final = 30.0
 # How long to keep retrying the connection after `adb start-server`.
 START_RETRY_SECONDS: Final = 5.0
 START_RETRY_INTERVAL: Final = 0.1
+# The most characters of adb's output kept when `adb start-server` fails.
+START_OUTPUT_LIMIT: Final = 200
 MAX_INT_DIGITS: Final = 9
 # The most ASCII digits a port may have, from every source.
 MAX_PORT_DIGITS: Final = 5
@@ -116,6 +120,16 @@ _ADDRESS_VARIABLE_MESSAGE: Final = (
 )
 
 
+@contextlib.contextmanager
+def _read_from(variable: str) -> Generator[None]:
+    """Turn a `ValueError` about the value of `variable` into one that carries
+    the variable's name; the message stays."""
+    try:
+        yield
+    except ValueError as error:
+        raise AdbVariableError(str(error), variable) from None
+
+
 def adb_variables(tool_variable: str | None = None) -> tuple[str, ...]:
     """Return the variables that name adb, in the order `find_adb` reads them."""
     return (ADB_VARIABLE,) if tool_variable is None else (tool_variable, ADB_VARIABLE)
@@ -130,8 +144,10 @@ def _adb_not_found_hint(tool_variable: str | None) -> str:
 class ServerAddress:
     """Where the adb server listens.
 
-    `is_default` is True only for `DEFAULT_SERVER`: it marks an address the
-    user did not choose, which is the only case where uiprobe may start adb.
+    `is_default` marks `DEFAULT_SERVER`, the address of a user who chose none,
+    which is the only case where uiprobe may start adb. A copy with another
+    host or port keeps the mark, so `AdbClient` starts adb only when the whole
+    address equals `DEFAULT_SERVER`.
     """
 
     host: str
@@ -151,12 +167,14 @@ def _literal_host(host: str, source: str, *, bracketed: bool = False) -> str:
     """Return `host` as an IP address literal, mapping ``localhost`` to 127.0.0.1.
 
     A bracketed IPv6 literal may carry a zone (``fe80::1%eth0`` or
-    ``fe80::1%3``); the zone is kept in the result. Host names are refused so
-    that connecting never makes a DNS query.
+    ``fe80::1%3``); the zone is kept in the result. Only its form is checked
+    here: whether the interface exists now is seen when connecting, since a
+    VPN that is down is not a wrong address. Host names are refused so that
+    connecting never makes a DNS query.
 
     Raises:
         ValueError: `host` is not an IP address literal or ``localhost``, or
-            its zone names an interface that does not exist.
+            its zone cannot be the name or number of an interface.
     """
     ip: ipaddress.IPv4Address | ipaddress.IPv6Address | None
     if host.lower() == "localhost" and not bracketed:
@@ -176,9 +194,12 @@ def _literal_host(host: str, source: str, *, bracketed: bool = False) -> str:
     if (
         isinstance(ip, ipaddress.IPv6Address)
         and ip.scope_id
-        and _scope_index(ip.scope_id) is None
+        and not _is_zone(ip.scope_id)
     ):
-        msg = f"{source}: host {host!r} names an unknown network interface"
+        msg = (
+            f"{source}: the zone of host {host!r} is not the name or number of a"
+            " network interface"
+        )
         raise ValueError(msg)
     return str(ip)
 
@@ -190,9 +211,14 @@ def _start_server_environment() -> dict[str, str]:
     return env
 
 
+def _is_zone(zone: str) -> bool:
+    """Whether `zone` has the form of an interface name or number."""
+    return len(zone) <= _ZONE_MAX_LENGTH and _ZONE_PATTERN.fullmatch(zone) is not None
+
+
 def _scope_index(zone: str) -> int | None:
     """Return the interface index for an IPv6 zone, or None if there is none."""
-    if len(zone) > _ZONE_MAX_LENGTH or _ZONE_PATTERN.fullmatch(zone) is None:
+    if not _is_zone(zone):
         return None
     if zone.isdigit():
         return int(zone)
@@ -264,7 +290,8 @@ def resolve_server_address(
 
     Raises:
         TypeError: The argument is not a string.
-        ValueError: A value is malformed; the message names its source.
+        ValueError: A value is malformed; the message names its source. For a
+            variable it is an `AdbVariableError`, which carries the name.
     """
     env = os.environ if environ is None else environ
     if adb_server is not None:
@@ -273,12 +300,15 @@ def resolve_server_address(
             raise TypeError(msg)
         return _parse_tcp_address(adb_server, "adb server argument")
     if socket_value := env.get("ADB_SERVER_SOCKET"):
-        return _parse_tcp_address(socket_value, "ADB_SERVER_SOCKET")
+        with _read_from("ADB_SERVER_SOCKET"):
+            return _parse_tcp_address(socket_value, "ADB_SERVER_SOCKET")
     port: int | None = None
     if port_value := env.get("ANDROID_ADB_SERVER_PORT"):
-        port = _parse_port(port_value, "ANDROID_ADB_SERVER_PORT")
+        with _read_from("ANDROID_ADB_SERVER_PORT"):
+            port = _parse_port(port_value, "ANDROID_ADB_SERVER_PORT")
     if host_value := env.get(_ADB_ADDRESS_VARIABLE):
-        host = _address_variable_host(host_value)
+        with _read_from(_ADB_ADDRESS_VARIABLE):
+            host = _address_variable_host(host_value)
         return ServerAddress(host, DEFAULT_PORT if port is None else port)
     if port is not None:
         return ServerAddress("127.0.0.1", port)
@@ -306,17 +336,70 @@ def _address_variable_host(value: str) -> str:
     return host
 
 
-def _existing_file(value: str | os.PathLike[str], source: str) -> Path:
-    """Return the absolute path of an existing file, or raise `ValueError`.
+def _named_adb(value: str | os.PathLike[str], source: str, path_value: str) -> Path:
+    """Return the absolute path of the adb that `value` names.
 
-    The path is made absolute so that the file that is run is the file that
-    was checked: a bare name would be searched on PATH when it is executed.
+    A name without a directory is searched in `path_value` (see
+    `_search_path`), never in the current directory. Anything else is a path
+    to the file. The result is absolute, so that the file that is run is the
+    file that was checked.
+
+    Raises:
+        ValueError: There is no such file, or it cannot be run as adb.
     """
-    path = Path(value)
-    if not path.is_file():
+    text = os.fspath(value)
+    path = Path(text)
+    if text and not os.path.dirname(text):  # noqa: PTH120 - Path("./adb") is "adb"
+        return _adb_on_path(text, source, path_value)
+    if not _is_file(path):
         msg = f"{source}: not an existing file: {path}"
         raise ValueError(msg)
+    _check_windows_name(path, source)
+    if not os.access(path, os.X_OK):
+        msg = f"{source}: not an executable file: {path}"
+        raise ValueError(msg)
     return path.absolute()
+
+
+def _adb_on_path(name: str, source: str, path_value: str) -> Path:
+    """Find the adb called `name` in `path_value`, or raise `ValueError`."""
+    if sys.platform == "win32":
+        if not Path(name).suffix:
+            name += ".exe"
+        _check_windows_name(Path(name), source)
+    found = _search_path(path_value, name)
+    if found is None:
+        msg = (
+            f"{source}: no executable {name!r} on PATH (a file in the current"
+            f" directory is written with its directory, as in ./{name})"
+        )
+        raise ValueError(msg)
+    return found
+
+
+def _check_windows_name(path: Path, source: str) -> None:
+    """On Windows, accept only an ``.exe`` file.
+
+    A ``.bat`` or ``.cmd`` file is run by ``cmd.exe``, which reads the
+    arguments by its own rules and looks for commands in the current
+    directory first.
+    """
+    if sys.platform == "win32" and path.suffix.lower() != ".exe":
+        msg = f"{source}: on Windows adb must be an .exe file: {path}"
+        raise ValueError(msg)
+
+
+def _is_file(path: Path) -> bool:
+    """Whether `path` is a file; False when its directory cannot be read.
+
+    `Path.is_file` raises `PermissionError` for that before Python 3.14.
+    """
+    return os.path.isfile(path)  # noqa: PTH113
+
+
+def _is_executable(path: Path) -> bool:
+    """Whether `path` is a file that this user has permission to execute."""
+    return _is_file(path) and os.access(path, os.X_OK)
 
 
 def _search_path(path_value: str, name: str) -> Path | None:
@@ -330,7 +413,7 @@ def _search_path(path_value: str, name: str) -> Path | None:
         if not entry or not directory.is_absolute():
             continue
         candidate = directory / name
-        if candidate.is_file() and os.access(candidate, os.X_OK):
+        if _is_executable(candidate):
             return candidate
     return None
 
@@ -346,7 +429,15 @@ def find_adb(
     Order: the argument, the tool's own variable `tool_variable` when the
     caller names one (uiprobe's tools name ``UIPROBE_ADB``), ``ADBWIRE_ADB``,
     ``adb`` on PATH (absolute entries only), then ``platform-tools/adb`` under
-    ``ANDROID_HOME`` and ``ANDROID_SDK_ROOT``. The result is an absolute path.
+    ``ANDROID_HOME`` and ``ANDROID_SDK_ROOT`` (absolute values only; a relative
+    one is not used). On PATH and under these two, a file without
+    permission to execute it is skipped. The result is an absolute path.
+
+    An argument or a variable holds the path of the file, or a name without a
+    directory (``adb``), which is searched on PATH by the same rule and never
+    in the current directory; ``./adb`` is the file there. (`pathlib` drops a
+    leading ``./``, so ``Path("./adb")`` is such a name too.) On Windows only
+    an ``.exe`` file is accepted, and a name without a suffix gets ``.exe``.
 
     Returns:
         The path, or None when adb cannot be found.
@@ -354,24 +445,28 @@ def find_adb(
     Raises:
         TypeError: The argument is neither a string nor a path.
         ValueError: The argument or a variable that names adb is not an
-            existing file; the message names it. A wrong tool variable is an
-            error even when ``ADBWIRE_ADB`` is right. An empty argument is an
-            error; an empty variable is unset.
+            existing file that can be executed, is a name that is not on PATH,
+            or is not an ``.exe`` file on Windows; the message names it. A
+            wrong tool variable is an error even when ``ADBWIRE_ADB`` is
+            right. An empty argument is an error; an empty variable is unset.
+            For a variable it is an `AdbVariableError`, which carries the name.
     """
     env = os.environ if environ is None else environ
+    path_value = env.get("PATH", "")
     if adb is not None:
-        return _existing_file(adb, "adb argument")
+        return _named_adb(adb, "adb argument", path_value)
     for variable in adb_variables(tool_variable):
         if configured := env.get(variable):
-            return _existing_file(configured, variable)
+            with _read_from(variable):
+                return _named_adb(configured, variable, path_value)
     name = "adb.exe" if sys.platform == "win32" else "adb"
-    if on_path := _search_path(env.get("PATH", ""), name):
+    if on_path := _search_path(path_value, name):
         return on_path
     for variable in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
-        if root := env.get(variable):
-            candidate = Path(root) / "platform-tools" / name
-            if candidate.is_file():
-                return candidate.absolute()
+        root = Path(env.get(variable, ""))
+        candidate = root / "platform-tools" / name
+        if root.is_absolute() and _is_executable(candidate):
+            return candidate
     return None
 
 
@@ -780,26 +875,55 @@ class ExecStream:
         self._sock.close()
 
 
+class _StartFailure(NamedTuple):
+    """Why ``adb start-server`` did not start a server.
+
+    `exit_status` is None when adb could not be run or did not end in time.
+    """
+
+    reason: str
+    exit_status: int | None = None
+    output: str = ""
+
+
 class AdbClient:
     """Talks to the adb server at one address.
 
+    The address has no default, so that no caller reaches 127.0.0.1:5037 by
+    leaving it out while the environment names another server: pass what
+    `resolve_server_address` returned, or `DEFAULT_SERVER` when that is meant.
+
     Every request uses a new connection. When the server is down, the client
     runs ``adb start-server`` once, but only if `start_server` is True, the
-    address is the default one, and `adb_path` is known. `tool_variable` is
+    address is `DEFAULT_SERVER`, and `adb_path` is known. `tool_variable` is
     the tool's own variable that names adb, if any: the message of a server
     that was not started because adb was not found names it before
     ``ADBWIRE_ADB``.
+
+    Raises:
+        ValueError: `adb_path` is not absolute, or on Windows not an ``.exe``
+            file. A relative path would be resolved when adb is run, against
+            PATH or the current directory of that moment, and Windows runs a
+            ``.bat`` or ``.cmd`` file through ``cmd.exe``. What `find_adb`
+            returns is always accepted.
     """
 
     def __init__(
         self,
-        address: ServerAddress = DEFAULT_SERVER,
+        address: ServerAddress,
         *,
         adb_path: Path | None = None,
         start_server: bool = True,
         timeout: float = 10.0,
         tool_variable: str | None = None,
     ) -> None:
+        if adb_path is not None:
+            # A plain path: the file that is checked is the file that is run.
+            adb_path = Path(adb_path)
+            if not adb_path.is_absolute():
+                msg = f"adb_path must be an absolute path, not {str(adb_path)!r}"
+                raise ValueError(msg)
+            _check_windows_name(adb_path, "adb_path")
         self._address = address
         self._adb_path = adb_path
         self._start_server = start_server
@@ -1046,8 +1170,9 @@ class AdbClient:
             literal, _, zone = host.partition("%")
             scope = _scope_index(zone)
             if scope is None:
-                msg = f"adb server address: unknown network interface in {host!r}"
-                raise ValueError(msg)
+                # An OSError, as every other reason that the server cannot be
+                # reached (see `_connect`).
+                raise OSError(errno.ENODEV, f"no network interface {zone!r}")
             address = (literal, self._address.port, 0, scope)
         sock = _new_socket(socket.AF_INET6 if ":" in host else socket.AF_INET)
         try:
@@ -1064,19 +1189,28 @@ class AdbClient:
         except OSError as exc:
             reason = f"cannot connect to the adb server: {exc}"
         skipped = "in_launch" if no_start else self._start_blocker()
+        failure: _StartFailure | None = None
         if skipped is None:
-            start_reason = self._run_start_server()
-            if start_reason is None:
+            failure = self._run_start_server()
+            if failure is None:
                 sock = self._retry_open()
                 if sock is not None:
                     return sock
-                start_reason = "the adb server did not come up after start-server"
-            reason = start_reason
-        raise self._unavailable(reason, skipped)
+                reason = "the adb server did not come up after start-server"
+            else:
+                if failure.exit_status is not None:
+                    # Another program may have started the server meanwhile,
+                    # which makes this start fail: look once more.
+                    with contextlib.suppress(OSError):
+                        return self._open()
+                reason = failure.reason
+        raise self._unavailable(reason, skipped, failure)
 
     def _unavailable(
-        self, reason: str, skipped: str | None
+        self, reason: str, skipped: str | None, failure: _StartFailure | None = None
     ) -> AdbServerUnavailableError:
+        """Build the error. What adb printed goes into the details only, never
+        into the message: it can hold file paths and user names."""
         message = f"adb server is unavailable at {self._address}"
         details: dict[str, object] = {
             "address": str(self._address),
@@ -1091,13 +1225,18 @@ class AdbClient:
                 else _START_HINTS[skipped]
             )
             message += f" ({hint})"
+        if failure is not None and failure.exit_status is not None:
+            details["start_exit_status"] = failure.exit_status
+            if failure.output:
+                details["start_output"] = failure.output
         return AdbServerUnavailableError(message, details=details)
 
     def _start_blocker(self) -> str | None:
         """Return why ``adb start-server`` may not run now, or None if it may."""
         if not self._start_server:
             return "disabled"
-        if not self._address.is_default:
+        if self._address != DEFAULT_SERVER:
+            # Not the `is_default` mark alone (see `ServerAddress`).
             return "address_not_default"
         if start_blocked_by_environment():
             # Not reached through `resolve_server_address`, where a non-empty
@@ -1109,26 +1248,35 @@ class AdbClient:
             return "already_attempted"
         return None
 
-    def _run_start_server(self) -> str | None:
-        """Run ``adb start-server`` once; return a reason when it failed.
+    def _run_start_server(self) -> _StartFailure | None:
+        """Run ``adb start-server`` once; return what went wrong, if anything.
 
         The child gets ``ADB_MDNS=0`` so a server uiprobe starts does not send
-        mDNS queries onto the local network, and none of the variables that
-        choose a server address.
+        mDNS queries onto the local network, none of the variables that choose
+        a server address, and an empty standard input, so that it cannot take
+        what was typed or piped for the tool.
         """
         self._start_attempted = True
         try:
             result = subprocess.run(
                 [str(self._adb_path), "start-server"],
                 check=False,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 timeout=START_SERVER_TIMEOUT,
                 env=_start_server_environment(),
             )
         except (OSError, subprocess.SubprocessError) as exc:
-            return f"adb start-server could not run: {exc}"
+            return _StartFailure(f"adb start-server could not run: {exc}")
         if result.returncode != 0:
-            return f"adb start-server exited with status {result.returncode}"
+            # adb reports on stderr; stdout follows in case it has something.
+            printed = b"\n".join((result.stderr, result.stdout))
+            text = printed.decode("utf-8", "replace").strip()
+            return _StartFailure(
+                f"adb start-server exited with status {result.returncode}",
+                result.returncode,
+                _escaped(text, START_OUTPUT_LIMIT),
+            )
         return None
 
     def _retry_open(self) -> socket.socket | None:

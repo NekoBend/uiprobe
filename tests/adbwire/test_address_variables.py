@@ -9,6 +9,8 @@ brackets or ``localhost``, and ports of 1 to 5 ASCII digits.
 
 from __future__ import annotations
 
+import copy
+import pickle
 import socket
 import stat
 import sys
@@ -24,6 +26,7 @@ from adbwire.adb import (
     find_adb,
     resolve_server_address,
 )
+from adbwire.errors import AdbVariableError, AdbwireError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -67,6 +70,8 @@ def _no_name_lookups(monkeypatch: pytest.MonkeyPatch) -> None:
         ("[::1]", "5038", "::1", 5038),
         ("[fe80::1%12]", None, "fe80::1%12", 5037),
         ("[fe80::1%eth0]", None, "fe80::1%eth0", 5037),
+        # An interface this machine does not have: seen when connecting.
+        ("[fe80::1%wlan9]", None, "fe80::1%wlan9", 5037),
     ],
 )
 def test_the_variable_is_read_as_a_host(
@@ -105,7 +110,6 @@ def test_the_variable_is_read_as_a_host(
         " 192.0.2.1",
         "[fe80::1%a!b]",  # a zone that is not well formed
         "[fe80::1%" + "a" * 64 + "]",  # a zone of 64 characters
-        "[fe80::1%wlan9]",  # an interface this machine does not have
         "tcp:192.0.2.1:5037",
     ],
 )
@@ -122,11 +126,8 @@ def test_a_value_that_is_not_a_host_is_refused(value: str) -> None:
     assert "[::1]" in message
 
 
-def test_a_zone_of_63_characters_is_still_checked_as_a_name(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_zone_of_63_characters_is_accepted() -> None:
     zone = "a" * 63
-    monkeypatch.setattr(socket, "if_nametoindex", lambda name: 9 if name == zone else 0)
     address = resolve_server_address(None, {VARIABLE: f"[fe80::1%{zone}]"})
     assert address.host == f"fe80::1%{zone}"
 
@@ -312,3 +313,74 @@ def test_a_caller_without_a_tool_variable_reads_adbwire_adb_only(
     assert find_adb(None, {"UIPROBE_ADB": str(tool)}) is None
     env = {"UIPROBE_ADB": str(tmp_path / "missing"), "ADBWIRE_ADB": str(shared)}
     assert find_adb(None, env) == shared
+
+
+# --- the error of a wrong variable carries its name ---
+
+
+@pytest.mark.parametrize(
+    ("env", "variable", "message"),
+    [
+        (
+            {"ADB_SERVER_SOCKET": "nonsense"},
+            "ADB_SERVER_SOCKET",
+            "ADB_SERVER_SOCKET: invalid address 'nonsense' (expected tcp:HOST:PORT)",
+        ),
+        (
+            {"ADB_SERVER_SOCKET": "tcp:127.0.0.1:0"},
+            "ADB_SERVER_SOCKET",
+            "ADB_SERVER_SOCKET: invalid port '0' (expected 1-65535)",
+        ),
+        (
+            {"ANDROID_ADB_SERVER_PORT": "x", VARIABLE: "adb.example"},
+            "ANDROID_ADB_SERVER_PORT",
+            "ANDROID_ADB_SERVER_PORT: invalid port 'x' (expected 1-65535)",
+        ),
+        (
+            {"ANDROID_ADB_SERVER_PORT": "5038", VARIABLE: "adb.example"},
+            VARIABLE,
+            "ANDROID_ADB_SERVER_ADDRESS must be an IP address (IPv4, or IPv6 in"
+            " square brackets such as [::1]) or 'localhost'; host names are not"
+            " resolved, so write the server's IP address there, or set"
+            " ADB_SERVER_SOCKET=tcp:IP:PORT; got 'adb.example'",
+        ),
+    ],
+)
+def test_the_error_of_an_address_variable_carries_its_name(
+    env: dict[str, str], variable: str, message: str
+) -> None:
+    with pytest.raises(ValueError, match=variable) as info:
+        resolve_server_address(None, env)
+    assert type(info.value) is AdbVariableError
+    assert info.value.variable == variable
+    assert str(info.value) == message
+
+
+@pytest.mark.parametrize("variable", ["UIPROBE_ADB", "ADBWIRE_ADB"])
+def test_the_error_of_an_adb_variable_carries_its_name(
+    tmp_path: Path, variable: str
+) -> None:
+    missing = tmp_path / "missing"
+    with pytest.raises(AdbVariableError) as info:
+        find_adb(None, {variable: str(missing)}, tool_variable="UIPROBE_ADB")
+    assert info.value.variable == variable
+    assert str(info.value) == f"{variable}: not an existing file: {missing}"
+
+
+def test_the_error_of_an_argument_names_no_variable(tmp_path: Path) -> None:
+    env = {"ADB_SERVER_SOCKET": "nonsense", "ADBWIRE_ADB": "nonsense"}
+    with pytest.raises(ValueError, match="adb server argument") as info:
+        resolve_server_address("nonsense", env)
+    assert type(info.value) is ValueError
+    with pytest.raises(ValueError, match="adb argument") as info:
+        find_adb(tmp_path / "missing", env)
+    assert type(info.value) is ValueError
+
+
+def test_the_variable_error_is_a_value_error_that_can_be_copied() -> None:
+    error = AdbVariableError("X: bad", "X")
+    # A wrong setting, not a problem with a device or adb.
+    assert not isinstance(error, AdbwireError)
+    for other in (copy.copy(error), pickle.loads(pickle.dumps(error))):  # noqa: S301
+        assert type(other) is AdbVariableError
+        assert (str(other), other.variable) == ("X: bad", "X")

@@ -9,7 +9,6 @@ even by serial.
 
 from __future__ import annotations
 
-import contextlib
 from typing import Any
 
 import pytest
@@ -19,7 +18,6 @@ from adbwire.adb import AdbClient, ServerAddress
 from adbwire.errors import (
     AdbError,
     AdbServerUnavailableError,
-    AdbwireError,
     DeviceNotFoundError,
 )
 from adbwire.select import PIN_NOT_PROVEN
@@ -234,9 +232,9 @@ def startable(phone, monkeypatch, tmp_path):
     that started one (the start itself is replaced)."""
     started = []
 
-    def start(client: AdbClient) -> str:
+    def start(client: AdbClient) -> adb._StartFailure:
         started.append(client)
-        return "not started by the test"
+        return adb._StartFailure("not started by the test")
 
     monkeypatch.setattr(AdbClient, "_run_start_server", start)
     monkeypatch.setattr(
@@ -244,8 +242,9 @@ def startable(phone, monkeypatch, tmp_path):
         "DEFAULT_SERVER",
         ServerAddress("127.0.0.1", phone.server.port, is_default=True),
     )
-    program = tmp_path / "adb"
-    program.touch()
+    # Any file that can be executed; Windows takes only an .exe.
+    program = tmp_path / "adb.exe"
+    program.touch(mode=0o755)
     return program, started
 
 
@@ -285,26 +284,89 @@ def test_a_server_that_is_gone_before_the_first_proof_is_not_started(phone, star
     assert started == []
 
 
+@pytest.mark.parametrize("proof", ["succeeds", "fails"])
 @pytest.mark.parametrize("during", ["devices", "shell"])
-@pytest.mark.parametrize("request_of", [read, send])
-def test_a_request_during_the_first_proof_is_refused(phone, during, request_of):
+@pytest.mark.parametrize("request_of", [read, send, BarePin.pin_transport])
+def test_a_request_during_the_first_proof_is_refused(phone, during, request_of, proof):
     # Made from inside the pin's own listing or identity read, as another user
     # of the same device could.
     device = unpinned(phone)
+    if proof == "fails":
+        phone.identity_replies.append(b"")  # an identity that cannot be read
+    failures = []
+    epochs = []
 
     def ask() -> None:
         before = list(phone.asked)
-        refused(lambda: request_of(device), DEVICE_CHANGED, "during a proof")
+        epochs.append(device.pin_epoch)
+        failures.append(
+            refused(lambda: request_of(device), DEVICE_CHANGED, "during a proof")
+        )
+        epochs.append(device.pin_epoch)
         assert phone.asked == before
 
     before_call(device, during, ask)
-    # What pin_transport() itself answers is not checked here: only that
-    # nothing but the proof went out, and that the pin does not recover.
-    with contextlib.suppress(AdbwireError):
-        device.pin_transport()
-    assert READ_REQUEST not in phone.asked
-    assert INPUT_REQUEST not in phone.asked
+    # pin_transport() itself says that the pin failed. Nothing but the proof
+    # went out, and the pin does not recover. It is the first failure that is
+    # kept, whatever came of the proof.
     phone.mark()
-    for call in (read, send):
-        refused(lambda call=call: call(device), DEVICE_CHANGED, "during a proof")
+    failures.append(refused(device.pin_transport, DEVICE_CHANGED))
+    assert phone.asked == [LISTING, selected(TRANSPORT), IDENTITY_REQUEST]
+    phone.mark()
+    failures += [
+        refused(lambda call=call: call(device), DEVICE_CHANGED)
+        for call in (read, send, BarePin.pin_transport)
+    ]
     assert phone.asked == []
+    assert len({str(error) for error in failures}) == 1
+    assert all(error.details == failures[0].details for error in failures)
+    # One failure, noted when it happened, and no device is shown as pinned.
+    assert epochs == [0, 1]
+    assert device.pin_epoch == 1
+    assert (device.transport_id, device.pinned_identity) == (None, None)
+
+
+def test_a_request_while_an_interrupted_proof_ends_is_refused(phone):
+    class Asking(BarePin):
+        """Asks once when its serial is read while `armed`, as the code that
+        notes an unfinished proof does."""
+
+        armed = False
+
+        @property
+        def serial(self) -> str:
+            if self.armed:
+                self.armed = False
+                asked.append(refused(lambda: send(self), DEVICE_CHANGED))
+            return super().serial
+
+    asked = []
+    device = Asking(adb_server=phone.server.address)
+
+    def interrupt() -> None:
+        device.armed = True
+        raise KeyboardInterrupt
+
+    before_call(device, "shell", interrupt)
+    phone.mark()
+    with pytest.raises(KeyboardInterrupt):
+        device.pin_transport()
+    later = refused(lambda: send(device), DEVICE_CHANGED)
+    assert phone.asked == [LISTING]
+    # The first failure is the one that is kept, and it is counted once.
+    assert [str(error) for error in asked] == [str(later)]
+    assert device.pin_epoch == 1
+
+
+def test_a_device_made_with_pin_says_that_its_first_proof_failed(phone):
+    class Sharing(BarePin):
+        """Another user of the device asks during its first proof."""
+
+        def _first_proof(self):
+            refused(lambda: send(self), DEVICE_CHANGED, "during a proof")
+            return super()._first_proof()
+
+    with pytest.raises(DeviceNotFoundError, match="during a proof") as caught:
+        Sharing(adb_server=phone.server.address, pin=True)
+    assert caught.value.details["reason"] == DEVICE_CHANGED
+    assert INPUT_REQUEST not in phone.asked
