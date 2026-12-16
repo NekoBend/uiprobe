@@ -18,6 +18,10 @@ import socket
 import subprocess
 import sys
 import time
+
+# Imported at run time, not only for type checking, so that
+# typing.get_type_hints() resolves the annotations of the public API.
+from collections.abc import Callable, Mapping  # noqa: TC003
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, NamedTuple
@@ -34,7 +38,7 @@ from adbwire.errors import (
 from adbwire.failure import _escaped
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Mapping
+    from collections.abc import Generator
 
 __all__ = [
     "ADB_VARIABLE",
