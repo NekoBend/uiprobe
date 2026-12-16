@@ -7,19 +7,20 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.device.gestures.helpers import (
-    SHOP,
-    SUFFIX,
-    SWIPE_COMMAND,
-    invoke,
-    sent_inputs,
-)
 from tests.fake_device import (
     assert_no_resend_after_drop,
 )
 from uidrive import Device, cli
 from uidrive.gestures import DisplaySizeUnknownError
 from uiprobe.device.parse import _parse_display_size
+
+from .helpers import (
+    SHOP,
+    SUFFIX,
+    SWIPE_COMMAND,
+    invoke,
+    sent_inputs,
+)
 
 if TYPE_CHECKING:
     from tests.adbwire.fake_adb_server import FakeAdbServer

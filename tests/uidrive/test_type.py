@@ -16,13 +16,14 @@ from typing import TYPE_CHECKING
 import pytest
 
 from adbwire.errors import InputFailedError
-from tests import family
 from tests.adbwire.fake_adb_server import Fail
 from tests.fake_device import INPUT_MARKER_SUFFIX, El, FakeAndroid, Screen
 from uidrive import Device, cli
 from uidrive.text import TYPE_PIECE_SIZE, TextNotTypedError
 from uiprobe._clishared import _error_object
 from uiprobe.errors import AdbError, UiprobeError
+
+from .programs import run
 
 if TYPE_CHECKING:
     from tests.adbwire.fake_adb_server import FakeAdbServer
@@ -64,7 +65,7 @@ def pieces(fake_adb: FakeAdbServer) -> list[str]:
 def invoke(
     capsys: pytest.CaptureFixture[str], fake_adb: FakeAdbServer, *argv: str
 ) -> tuple[int, str, str]:
-    code = family.run(["--adb-server", fake_adb.address, *argv])
+    code = run(["--adb-server", fake_adb.address, *argv])
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 

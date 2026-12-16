@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from tests.adbwire.fake_adb_server import FakeAdbServer
     from uiprobe.model import Element
     from uiprobe.model import Screen as ScreenModel
-from tests.device.tap.helpers import (
+from .helpers import (
     COVER_SERIAL,
     LONG_COMMAND,
     MARKER_FORMS,

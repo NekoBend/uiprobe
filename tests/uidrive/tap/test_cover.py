@@ -7,19 +7,20 @@ from dataclasses import replace
 
 import pytest
 
-from tests.device.tap.helpers import (
-    COVER_SERIAL,
-    MATCH_SERIAL,
-    element,
-    invoke,
-    sent_inputs,
-)
 from uidrive import Device
 from uiprobe.errors import (
     AdbError,
     ElementNotVisibleError,
 )
 from uiprobe.model import Bounds, Element
+
+from .helpers import (
+    COVER_SERIAL,
+    MATCH_SERIAL,
+    element,
+    invoke,
+    sent_inputs,
+)
 
 ADMITTED = (
     "input tap 1 2; echo uiprobe-exit:$?",

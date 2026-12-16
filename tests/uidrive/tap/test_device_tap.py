@@ -9,14 +9,6 @@ import pytest
 
 from adbwire.errors import InputFailedError
 from tests.adbwire.fake_adb_server import Reset
-from tests.device.tap.helpers import (
-    LONG_COMMAND,
-    SERIAL,
-    SHOP,
-    TAP_COMMAND,
-    element,
-    sent_inputs,
-)
 from tests.fake_device import (
     El,
     FakeAndroid,
@@ -27,6 +19,15 @@ from uidrive import Device
 from uiprobe._clishared import EXIT_CODES
 from uiprobe.errors import AdbError, ElementNotVisibleError, UiprobeError
 from uiprobe.model import Bounds, Element
+
+from .helpers import (
+    LONG_COMMAND,
+    SERIAL,
+    SHOP,
+    TAP_COMMAND,
+    element,
+    sent_inputs,
+)
 
 INPUT_REQUEST = re.compile(r"^shell:input\b")
 

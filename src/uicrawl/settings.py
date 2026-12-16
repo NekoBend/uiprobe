@@ -186,6 +186,8 @@ modification time is not detected there.
 from __future__ import annotations
 
 import os
+import re
+import sys
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path  # noqa: TC003 (Settings.source, resolved at run time)
@@ -1153,6 +1155,10 @@ def _exceptions(
     return tuple(kept), tuple(warnings)
 
 
+# A drive with nothing after it.
+_BARE_DRIVE_RE = re.compile(r"[A-Za-z]:")
+
+
 def _runs_dir(parsed: dict[str, object], reader: _Reader) -> str | None:
     """Read the optional ``runs_dir``: a non-empty path that names a folder."""
     if "runs_dir" not in parsed:
@@ -1169,7 +1175,9 @@ def _runs_dir(parsed: dict[str, object], reader: _Reader) -> str | None:
     value = _without_trailing_separators(value)
     base = _folder_form_base(value)
     if base is not None and value.endswith("."):
-        hint = f"; write {_value_text(base)}" if base else ""
+        # On Windows "C:" is the current folder on that drive, not its root.
+        bare_drive = sys.platform == "win32" and _BARE_DRIVE_RE.fullmatch(base)
+        hint = f"; write {_value_text(base)}" if base and not bare_drive else ""
         raise reader.fail("runs_dir", f'must not end with "/."{hint}')
     return value
 
