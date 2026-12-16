@@ -144,8 +144,10 @@ def _adb_not_found_hint(tool_variable: str | None) -> str:
 class ServerAddress:
     """Where the adb server listens.
 
-    `is_default` is True only for `DEFAULT_SERVER`: it marks an address the
-    user did not choose, which is the only case where uiprobe may start adb.
+    `is_default` marks `DEFAULT_SERVER`, the address of a user who chose none,
+    which is the only case where uiprobe may start adb. A copy with another
+    host or port keeps the mark, so `AdbClient` starts adb only when the whole
+    address equals `DEFAULT_SERVER`.
     """
 
     host: str
@@ -893,15 +895,17 @@ class AdbClient:
 
     Every request uses a new connection. When the server is down, the client
     runs ``adb start-server`` once, but only if `start_server` is True, the
-    address is the default one, and `adb_path` is known. `tool_variable` is
+    address is `DEFAULT_SERVER`, and `adb_path` is known. `tool_variable` is
     the tool's own variable that names adb, if any: the message of a server
     that was not started because adb was not found names it before
     ``ADBWIRE_ADB``.
 
     Raises:
-        ValueError: `adb_path` is not absolute. Such a path would be resolved
-            when adb is run, against PATH or the current directory of that
-            moment; `find_adb` returns an absolute one.
+        ValueError: `adb_path` is not absolute, or on Windows not an ``.exe``
+            file. A relative path would be resolved when adb is run, against
+            PATH or the current directory of that moment, and Windows runs a
+            ``.bat`` or ``.cmd`` file through ``cmd.exe``. What `find_adb`
+            returns is always accepted.
     """
 
     def __init__(
@@ -913,9 +917,13 @@ class AdbClient:
         timeout: float = 10.0,
         tool_variable: str | None = None,
     ) -> None:
-        if adb_path is not None and not Path(adb_path).is_absolute():
-            msg = f"adb_path must be an absolute path, not {str(adb_path)!r}"
-            raise ValueError(msg)
+        if adb_path is not None:
+            # A plain path: the file that is checked is the file that is run.
+            adb_path = Path(adb_path)
+            if not adb_path.is_absolute():
+                msg = f"adb_path must be an absolute path, not {str(adb_path)!r}"
+                raise ValueError(msg)
+            _check_windows_name(adb_path, "adb_path")
         self._address = address
         self._adb_path = adb_path
         self._start_server = start_server
@@ -1227,7 +1235,8 @@ class AdbClient:
         """Return why ``adb start-server`` may not run now, or None if it may."""
         if not self._start_server:
             return "disabled"
-        if not self._address.is_default:
+        if self._address != DEFAULT_SERVER:
+            # Not the `is_default` mark alone (see `ServerAddress`).
             return "address_not_default"
         if start_blocked_by_environment():
             # Not reached through `resolve_server_address`, where a non-empty
