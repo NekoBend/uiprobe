@@ -144,8 +144,10 @@ def _adb_not_found_hint(tool_variable: str | None) -> str:
 class ServerAddress:
     """Where the adb server listens.
 
-    `is_default` is True only for `DEFAULT_SERVER`: it marks an address the
-    user did not choose, which is the only case where uiprobe may start adb.
+    `is_default` marks `DEFAULT_SERVER`, the address of a user who chose none,
+    which is the only case where uiprobe may start adb. A copy with another
+    host or port keeps the mark, so `AdbClient` starts adb only when the whole
+    address equals `DEFAULT_SERVER`.
     """
 
     host: str
@@ -893,7 +895,7 @@ class AdbClient:
 
     Every request uses a new connection. When the server is down, the client
     runs ``adb start-server`` once, but only if `start_server` is True, the
-    address is the default one, and `adb_path` is known. `tool_variable` is
+    address is `DEFAULT_SERVER`, and `adb_path` is known. `tool_variable` is
     the tool's own variable that names adb, if any: the message of a server
     that was not started because adb was not found names it before
     ``ADBWIRE_ADB``.
@@ -1233,7 +1235,8 @@ class AdbClient:
         """Return why ``adb start-server`` may not run now, or None if it may."""
         if not self._start_server:
             return "disabled"
-        if not self._address.is_default:
+        if self._address != DEFAULT_SERVER:
+            # Not the `is_default` mark alone (see `ServerAddress`).
             return "address_not_default"
         if start_blocked_by_environment():
             # Not reached through `resolve_server_address`, where a non-empty
