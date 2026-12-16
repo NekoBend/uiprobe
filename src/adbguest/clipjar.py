@@ -24,9 +24,9 @@ The class, written as the Java it stands for (never compiled):
           new File("/data/local/tmp/uiprobe-clip.jar").delete();
           ByteArrayOutputStream buf = new ByteArrayOutputStream();
           for (int b; (b = System.in.read()) != '\n';) {
-            // The input ended before the line did: the caller gave up or the
-            // connection broke. Leave the clipboard as it is. (The bytecode
-            // jumps to the exit at the end of main, outside this try.)
+            // The input ended before the line did: leave the clipboard as it
+            // is. (The bytecode jumps to the exit at the end of main, outside
+            // this try.)
             if (b < 0) System.exit(1);
             buf.write(b);
           }
