@@ -68,8 +68,10 @@ ROUTE_LIMIT: Final = 60.0
 PASTE_WINDOW: Final = 10.0
 """Seconds from the helper's ``ok`` to the end of the paste key.
 
-The helper clears the clipboard on its own 15 seconds after it set it (a
-fixed value of the pinned jar), so the key must be done well before that.
+A helper that keeps running tries to clear the clipboard on its own about 15
+seconds after it set it (a fixed value of the pinned jar), so the key must be
+done well before that. The timer is no clean-up to rely on: the device can
+stop the helper when the adb connection closes, and the text then stays.
 """
 
 KEY_AFTER_DUMP: Final = 3.0
