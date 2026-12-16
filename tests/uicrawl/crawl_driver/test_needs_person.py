@@ -7,12 +7,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.repin.helpers import listing, pinned
 from uicrawl import Device
 from uicrawl.crawl_driver import STOP_ERROR, STOP_NOT_SENT
 from uicrawl.crawl_driver.person import NOT_STARTED, needs_person
 from uiprobe.errors import DumpError
 
+from ..repin.helpers import listing, pinned
 from .helpers import BACK_POLICY, SHOP, STOP_REASONS, TRANSPORT, run
 
 if TYPE_CHECKING:

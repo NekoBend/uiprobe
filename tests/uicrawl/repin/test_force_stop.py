@@ -4,20 +4,21 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from tests.uicrawl.crawl_driver.helpers import (
+from uicrawl import crawl_driver
+
+from ..crawl_driver.helpers import (
     SHOP,
     TRANSPORT,
     Clock,
     lines,
     run,
 )
-from uicrawl import crawl_driver
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
-from tests.repin.helpers import (
+from .helpers import (
     Waits,
     _covered_after_launch,
     listing,
