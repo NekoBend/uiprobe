@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 
 import pytest
 
@@ -551,19 +552,67 @@ def test_the_footer_of_a_screen_comes_before_the_screen_a_further_press_led_to(
     assert order.index("(pressed again)") < order.index("B1")
 
 
-def test_many_texts_are_placed_and_grouped_quickly():
-    import time
+def steps_of(call):
+    """How many bytecode instructions of tree_texts.py `call` runs: the same on a
+    slow and a fast machine, unlike its time. Work inside C functions does not
+    count."""
+    steps = 0
+    counted = place_texts.__code__.co_filename
+    tool = 4  # an id that Python leaves free for any tool
 
-    rows = [RowSpot(0, (0, 10 * n, 10, 10 * n + 5), n) for n in range(4000)]
+    def count(code, _offset):
+        nonlocal steps
+        steps += code.co_filename == counted
+
+    instruction = sys.monitoring.events.INSTRUCTION
+    sys.monitoring.use_tool_id(tool, "steps_of")
+    try:
+        sys.monitoring.register_callback(tool, instruction, count)
+        sys.monitoring.set_events(tool, instruction)
+        call()
+    finally:
+        sys.monitoring.set_events(tool, 0)
+        sys.monitoring.register_callback(tool, instruction, None)
+        sys.monitoring.free_tool_id(tool)
+    return steps
+
+
+def texts_below_the_rows(count):
+    """Texts of many heights, all below as many rows."""
+    rows = [RowSpot(0, (0, 10 * n, 10, 10 * n + 5), n) for n in range(count)]
     texts = [
-        TextSpot(f"t{n}", 0, (0, 50000 + n, 10, 50004 + n), n) for n in range(4000)
+        TextSpot(f"t{n}", 0, (0, 50000 + n, 10, 50004 + n), n) for n in range(count)
     ]
-    start = time.perf_counter()
+    return rows, texts
+
+
+def texts_on_one_line(count):
+    return [], [TextSpot(f"s{n}", 0, (n, 100, n + 1, 140), n) for n in range(count)]
+
+
+@pytest.mark.parametrize("make", [texts_below_the_rows, texts_on_one_line])
+def test_many_texts_are_placed_and_grouped_without_comparing_all_pairs(make):
+    # Four times the texts take a little over four times the steps; comparing
+    # every text with every row, or with every other text, would take sixteen.
+    small, large = make(200), make(800)
+    few = steps_of(lambda: place_texts(*small))
+    many = steps_of(lambda: place_texts(*large))
+    assert few > 200
+    assert many > 800
+    assert many < 7 * few, (few, many)
+
+
+def test_thousands_of_texts_below_the_rows_come_last_in_order():
+    rows, texts = texts_below_the_rows(4000)
     gaps = place_texts(rows, texts)
-    assert time.perf_counter() - start < 0.5
-    assert sum(len(g) for g in gaps) >= 1
-    same = [TextSpot(f"s{n}", 0, (n, 100, n + 1, 140), n) for n in range(4000)]
-    start = time.perf_counter()
-    lines = place_texts([], same)[0]
-    assert time.perf_counter() - start < 0.5
-    assert len(lines) == 1
+    assert len(gaps) == len(rows) + 1
+    *between, last = gaps
+    assert not any(between)
+    labels = [label for line in last for label in line.text.split(LINE_JOIN)]
+    assert labels == [t.label for t in texts]
+
+
+def test_thousands_of_texts_on_one_line_make_one_line():
+    _, texts = texts_on_one_line(4000)
+    (lines,) = place_texts([], texts)
+    assert [line.text for line in lines] == [LINE_JOIN.join(t.label for t in texts)]
