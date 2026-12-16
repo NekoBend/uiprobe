@@ -1,4 +1,14 @@
-"""`_PinMixin`: the pinned connection, its re-pinning, and the calls through it."""
+"""`_PinMixin`: the pinned connection, its re-pinning, and the calls through it.
+
+What a pin does not see: before each request the adb server's list is checked
+for the pinned number with the pinned serial, but the identity is read again
+only after something happened (a failed request, a number that is gone or
+offline). So when another device took over both the serial and the number, and
+no request failed and no check saw the number missing in between, the next
+request, an input included, goes to that device. A caller that cannot accept
+this reads the identity again right before it sends and compares it with
+`_PinMixin.pinned_identity`.
+"""
 
 from __future__ import annotations
 
@@ -206,9 +216,11 @@ class _PinMixin(_DeviceState):
 
         While a transport is pinned, every request first checks with the adb
         server (``host:devices-l``) that the pinned transport id still lists
-        this serial, so no request goes to a device that a restarted server
-        gave the same number. The instant between that check and the request
-        itself remains. See `_check_listed` for what else holds.
+        this serial, so no request goes to a device with another serial that a
+        restarted server gave the same number. A device that has both the
+        serial and the number is not told apart here (see the module's
+        docstring), and the instant between that check and the request itself
+        remains. See `_check_listed` for what else holds.
         """
         if self._broken is not None:
             raise self._broken_error()
@@ -600,7 +612,10 @@ class _PinMixin(_DeviceState):
         The transport id is the one ``adb devices -l`` reported when the
         `Device` was made. Afterwards each request selects that transport
         (``host:transport-id:N``), not the serial, so a device that later takes
-        the same serial never receives anything: the requests fail instead.
+        the same serial under another number receives nothing but the read of
+        its identity, which tells it apart. (One that takes the same number as
+        well can be missed; see the module's docstring.)
+
         Then the identity is read through that transport and kept
         (`pinned_identity`); `check_pin` compares against it. Calling it again
         keeps the first transport and identity.
@@ -618,11 +633,20 @@ class _PinMixin(_DeviceState):
             AdbError: The identity could not be read, or has no build
                 fingerprint, so the device could not be told apart later;
                 nothing is pinned.
+            DeviceNotFoundError: Another request was made through this device,
+                or this method was called again, while the proof ran. It was
+                refused and it failed the pin (``device_changed``), so every
+                later request is refused too.
         """
         if self._broken is not None:
             raise self._broken_error()
         if self._transport_id is not None:
             return self._transport_id
+        if self._repinning:
+            # The first proof is under way. A second one that ended first
+            # would let requests out before it is done.
+            raise self._fail(self._changed("was asked for during a proof"))
+        self._repinning = True  # every other request is refused from here on
         # The candidate stays local until it is proven; any way out but
         # success is kept as a failed pin (an interrupt included), so no
         # request of this Device goes out afterwards, not even by serial.
@@ -630,27 +654,35 @@ class _PinMixin(_DeviceState):
         try:
             # From here on a server that cannot be reached is a failure, not a
             # reason to start a new one (it would number its transports
-            # anew), and no other request goes out while the first proof runs.
+            # anew).
             self._client.stop_starting_server()
-            self._repinning = True
             transport, found = self._first_proof()
-            self._pinned_identity = found
-            self._transport_id = transport
-            self._proven = self._epoch
+            if self._broken is None:
+                self._pinned_identity = found
+                self._transport_id = transport
+                self._proven = self._epoch
             succeeded = True
         except AdbwireError as error:
-            self._broken = (str(error), dict(error.details))
-            self._epoch += 1
-            raise
-        finally:
-            self._repinning = False
-            if not succeeded and self._broken is None:
-                self._broken = (
-                    f"pinning {self.serial} did not finish",
-                    {"serial": self.serial, "reason": "device_changed"},
-                )
+            if self._broken is None:
+                self._broken = (str(error), dict(error.details))
                 self._epoch += 1
-        return self._transport_id
+                raise
+            # A request made meanwhile failed the pin first: that failure is
+            # the one that is kept (raised below).
+        finally:
+            if not succeeded and self._broken is None:
+                msg = f"pinning {self.serial} did not finish"
+                details = {"serial": self.serial, "reason": "device_changed"}
+                self._fail(DeviceNotFoundError(msg, details=details))
+            # Only now: until the failure is kept, a request would go out by
+            # serial.
+            self._repinning = False
+        if self._broken is not None:
+            # A request made meanwhile (from another thread, say) failed the
+            # pin, whether or not the proof went through: say so now, not at
+            # the next request.
+            raise self._broken_error()
+        return transport
 
     @property
     def pinned_identity(self) -> DeviceIdentity | None:

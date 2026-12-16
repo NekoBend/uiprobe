@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import socket
 from typing import TYPE_CHECKING
 
 import pytest
@@ -107,6 +108,32 @@ def test_a_bracketed_ipv6_value_is_where_the_command_connects(
     assert details["start_skipped"] == "address_not_default"
     assert details["start_attempted"] is False
     assert {target[:2] for target in connections} == {("::1", port)}
+    assert processes == []
+
+
+@pytest.mark.usefixtures("no_default_server")
+def test_a_zone_without_its_interface_is_an_unreachable_server(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    connections: list[tuple[object, ...]],
+    processes: list[list[str]],
+) -> None:
+    # Well formed, but the interface is not there: exit 3, not a usage error.
+    def no_interface(_name: str) -> int:
+        raise OSError("no such device")
+
+    monkeypatch.setattr(socket, "if_nametoindex", no_interface)
+    server = "tcp:[fe80::1%vpn0]:5037"
+    code, payload = run_json(cli.run, capsys, "devices", "--adb-server", server)
+    assert code == 3
+    assert payload["error"]["code"] == "adb_server_unavailable"
+    assert payload["error"]["details"]["address"] == server
+    assert "'vpn0'" in payload["error"]["details"]["reason"]
+    # A zone that cannot name an interface is still a usage error.
+    bad = "tcp:[fe80::1%a!b]:5037"
+    code, payload = run_json(cli.run, capsys, "devices", "--adb-server", bad)
+    assert (code, payload["error"]["code"]) == (2, "usage_error")
+    assert connections == []
     assert processes == []
 
 

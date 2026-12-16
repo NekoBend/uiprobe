@@ -54,6 +54,41 @@ def run_json(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, dict]
     return code, json.loads(capsys.readouterr().out)
 
 
+def test_cli_shows_what_a_failing_adb_printed_only_in_the_json_details(
+    recorder, capsys
+):
+    script, _, down = recorder
+    script.write_text("#!/bin/sh\necho 'cannot open /home/alice/log' >&2\nexit 1\n")
+    code, payload = run_json(capsys, "devices")
+    assert code == 3
+    assert payload["error"]["details"] == {
+        "address": str(down),
+        "start_attempted": True,
+        "reason": "adb start-server exited with status 1",
+        "start_exit_status": 1,
+        "start_output": "cannot open /home/alice/log",
+    }
+    assert "alice" not in payload["error"]["message"]
+    assert cli.run(["devices"]) == 3
+    plain = capsys.readouterr()
+    assert "alice" not in plain.out + plain.err
+    # diagnose shows the code alone, as its report is made to be passed on.
+    message = (
+        "the check could not run (adb_server_unavailable); no more is shown, as"
+        " the error can name the device"
+    )
+    assert cli.run(["diagnose", "tap-window", "--json"]) == 3
+    report = capsys.readouterr()
+    assert json.loads(report.out) == {
+        "schema": "uiprobe.error/1",
+        "error": {"code": "adb_server_unavailable", "message": message},
+    }
+    assert report.err == ""
+    assert cli.run(["diagnose", "tap-window"]) == 3
+    plain = capsys.readouterr()
+    assert (plain.out, plain.err) == ("", f"uiprobe: error: {message}\n")
+
+
 def test_cli_without_the_flag_starts_the_default_server_once(recorder, capsys):
     _, log, _ = recorder
     code, payload = run_json(capsys, "devices")
@@ -168,6 +203,23 @@ def test_a_wrong_uiprobe_adb_is_an_error_even_with_adbwire_adb(
     assert payload["error"]["code"] == "usage_error"
     assert payload["error"]["message"].startswith("UIPROBE_ADB: not an existing file")
     assert not log.exists()
+
+
+def test_an_adb_that_cannot_be_executed_is_a_usage_error(
+    recorder, monkeypatch, capsys, processes
+):
+    script, _, _ = recorder
+    script.chmod(0o644)
+    monkeypatch.setenv("PATH", str(script.parent))
+    for value, reason in (
+        (str(script), f"not an executable file: {script}"),
+        (script.name, f"no executable {script.name!r} on PATH"),
+    ):
+        monkeypatch.setenv("UIPROBE_ADB", value)
+        code, payload = run_json(capsys, "devices")
+        assert (code, payload["error"]["code"]) == (2, "usage_error")
+        assert payload["error"]["message"].startswith(f"UIPROBE_ADB: {reason}")
+    assert processes == []
 
 
 def test_a_set_android_adb_server_address_never_runs_adb(
