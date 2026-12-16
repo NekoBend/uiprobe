@@ -41,20 +41,6 @@ def server(fake_adb: FakeAdbServer) -> FakeAdbServer:
     return fake_adb
 
 
-@pytest.fixture
-def connections(monkeypatch: pytest.MonkeyPatch) -> list[object]:
-    """The address of every connection tried, in order."""
-    tried: list[object] = []
-    real = adb._connect_sliced
-
-    def spy(sock, address, timeout) -> None:
-        tried.append(address)
-        real(sock, address, timeout)
-
-    monkeypatch.setattr(adb, "_connect_sliced", spy)
-    return tried
-
-
 def client_for(server: FakeAdbServer, timeout=2) -> AdbClient:
     host, port = server.address.removeprefix("tcp:").rsplit(":", 1)
     return AdbClient(ServerAddress(host, int(port)), timeout=timeout)
