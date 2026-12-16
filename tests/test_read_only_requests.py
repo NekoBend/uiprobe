@@ -2,10 +2,11 @@
 
 Every request through the pin counts as one that changes the device unless the
 caller marks it read-only (`_shell` and `_shell_text` with ``read_only=True``,
-`_call` with ``changing=False``); a command that starts like an input, an app
-start or stop, or the vibrate script counts as changing even when marked
+`_call` with ``changing=False``); a command that starts like an input or an
+app start or stop counts as changing even when marked
 (tests/adbwire/test_read_only_requests.py, which also checks adbwire's own
-source). `READ_ONLY` lists every place in the tools' source that marks a
+source), and so does the vibrate script on a device with stateset's mixin,
+which declares it. `READ_ONLY` lists every place in the tools' source that marks a
 request read-only, so a new one has to be added here on purpose.
 """
 

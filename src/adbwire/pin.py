@@ -41,38 +41,19 @@ from adbwire.select import (
 )
 from adbwire.state import _DeviceState
 
-# The start of the script: it reads the level as ``getprop`` printed it, and
-# only when ``getprop`` exited with 0 and its output ends in a line feed.
-# ``echo ".$?"`` after the output keeps every trailing line feed (command
-# substitution would drop them) and appends the exit status; the value is
-# used only when it ends in ``$nl.0`` (``$nl``: one line feed, made the same
-# way from ``echo``), and then with that suffix removed. Anything else empties
-# it, so it matches no level pattern. ``getprop``'s error output is
-# discarded: the ``shell:`` service sends it in the same stream as the rest,
-# where a failed read's message would make the reply unreadable. Listed in
-# `_FIXED_FLOOR`.
-_SCRIPT_START: Final = (
-    "nl=$(echo; echo .); nl=${nl%.};"
-    ' sdk=$(getprop ro.build.version.sdk 2>/dev/null; echo ".$?");'
-    ' case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac;'
-    ' case "$sdk" in '
-)
-
-
 # The fixed floor: commands that change the device (inputs, starting and
-# stopping apps, the script of `Device.vibrate`). A shell request through
-# `_shell` or `_shell_text` that starts with one of them never follows a
-# renumbered transport, even when the caller marks it read-only. It is checked
-# at every such request, whatever the class of the device does; a sending
-# mixin adds its own prefixes with `_CHANGING_PREFIXES` (see `_PinMixin`). Any
-# other shell request counts as changing too unless it is marked read-only. A
-# request sent with `_call` directly is classified by its caller alone (its
-# `changing` argument), not by these prefixes.
+# stopping apps). A shell request through `_shell` or `_shell_text` that
+# starts with one of them never follows a renumbered transport, even when the
+# caller marks it read-only. It is checked at every such request, whatever the
+# class of the device does; a sending mixin adds its own prefixes with
+# `_CHANGING_PREFIXES` (see `_PinMixin`). Any other shell request counts as
+# changing too unless it is marked read-only. A request sent with `_call`
+# directly is classified by its caller alone (its `changing` argument), not by
+# these prefixes.
 _FIXED_FLOOR: Final = (
     "input ",
     "monkey ",
     "am ",
-    _SCRIPT_START,
 )
 
 
@@ -776,10 +757,10 @@ class _PinMixin(_DeviceState):
         Every request counts as one that changes the device (it never follows
         a renumbered transport, and its connection is checked once more right
         before it is written) unless the caller marks it `read_only`. A
-        command that starts like an input, an app start or stop, or the
-        vibrate script (`_FIXED_FLOOR`), or with a prefix that a class of the
-        device declares (see `_PinMixin`), counts as changing even when it is
-        marked `read_only`. Both are checked here, at every request, marked or
+        command that starts like an input or an app start or stop
+        (`_FIXED_FLOOR`), or with a prefix that a class of the device declares
+        (see `_PinMixin`), counts as changing even when it is marked
+        `read_only`. Both are checked here, at every request, marked or
         not, so a malformed declaration stops every request.
         """
         # A plain str from here on, classified and sent alike: a str subclass

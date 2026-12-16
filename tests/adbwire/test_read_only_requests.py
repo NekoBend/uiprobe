@@ -2,8 +2,9 @@
 
 Every request through the pin counts as one that changes the device unless the
 caller marks it read-only (`_shell` and `_shell_text` with ``read_only=True``,
-`_call` with ``changing=False``); a command that starts like an input, an app
-start or stop, or the vibrate script counts as changing even when marked.
+`_call` with ``changing=False``); a command that starts like an input or an app
+start or stop counts as changing even when marked. (stateset's vibrate script
+is declared by stateset's own mixin, not by adbwire.)
 adbwire marks no request read-only itself, and the only marks it does not
 write as a literal are the pin's own forwarding of its flags. The tools list
 their own marks in their tests, with the scanners defined here.
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
 # The source of adbwire, and the folder its paths are named from.
 ADBWIRE = Path(adbwire.__file__).parent
 
-# The start of the vibrate script, written out (the fourth entry of the floor).
+# The start of stateset's vibrate script, written out: not in adbwire's floor.
 VIBRATE_START = (
     "nl=$(echo; echo .); nl=${nl%.};"
     ' sdk=$(getprop ro.build.version.sdk 2>/dev/null; echo ".$?");'
@@ -133,7 +134,8 @@ class _Recorder(_PinMixin):
         ("input tap 1 2", True, True),  # the prefix wins over the mark
         ("am force-stop pkg", True, True),
         ("monkey -p pkg 1", True, True),
-        (VIBRATE_START + "x", True, True),  # the vibrate script
+        (VIBRATE_START + "x", True, False),  # stateset's script: a bare pin reads
+        (VIBRATE_START + "x", False, True),
     ],
 )
 def test_shell_text_counts_unmarked_requests_as_changing(
