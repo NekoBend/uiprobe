@@ -262,19 +262,18 @@ class _AppsMixin(_StateSetState):
             msg = f"{package} was force-stopped but not started again: {error}"
             details = {**error.details, "force_stopped": True}
             raise LaunchFailedError(msg, details=details) from None
-        except DeviceNotFoundError as error:
-            if error.details.get("reason") != PIN_NOT_PROVEN:
-                raise
-            msg = (
-                f"{package} was force-stopped, but the start was not sent: the"
-                f" device has to be proven again"
-            )
-            details = {**error.details, "force_stopped": True}
-            raise DeviceNotFoundError(msg, details=details) from None
         except UiprobeError as error:
-            # Any other failure of the read (a transport error, a timeout)
-            # also says that the app was stopped and not started.
-            error.details = {**error.details, "force_stopped": True}
+            details = {**error.details, "force_stopped": True}
+            if error.details.get("reason") == PIN_NOT_PROVEN:
+                msg = (
+                    f"{package} was force-stopped, but the start was not sent: the"
+                    f" device has to be proven again"
+                )
+                raise DeviceNotFoundError(msg, details=details) from None
+            # Any other failure of the read (a pin that failed, a device that is
+            # gone, a transport error, a timeout) also says that the app was
+            # stopped and not started.
+            error.details = details
             raise
 
     def _check_no_failure(self, failed: int) -> None:
@@ -380,13 +379,18 @@ class _AppsMixin(_StateSetState):
         try:
             output = self._shell_text(command, timeout=wait, dispatch=dispatch)
         except DeviceNotFoundError as error:
-            if not force_stopped or error.details.get("reason") != PIN_NOT_PROVEN:
+            # Both are raised before the start is sent.
+            reason = error.details.get("reason")
+            if not force_stopped or reason not in {PIN_NOT_PROVEN, "device_changed"}:
+                raise
+            details = {**error.details, "force_stopped": True}
+            if reason != PIN_NOT_PROVEN:
+                error.details = details
                 raise
             msg = (
                 f"{package} was force-stopped, but the start was not sent: the"
                 f" device has to be proven again"
             )
-            details = {**error.details, "force_stopped": True}
             raise DeviceNotFoundError(msg, details=details) from None
         except AdbError as error:
             if (
