@@ -1117,7 +1117,7 @@ def test_two_devices_without_a_choice_make_no_file(capsys, fake_adb, tmp_path):
     fake_adb.add_device("other-1")
     code, out, err = shoot(capsys, fake_adb, tmp_path / "shot.png")
     assert (code, out) == (4, "")
-    assert "choose one with --serial" in err
+    assert "choose one by its serial, or set ANDROID_SERIAL" in err
     assert list(tmp_path.iterdir()) == []
 
 
