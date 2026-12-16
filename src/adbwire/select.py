@@ -167,7 +167,8 @@ def select_device(
     if len(ready) > 1:
         serials = [c.serial for c in ready]
         raise MultipleDevicesError(
-            f"{len(ready)} devices are connected; choose one with --serial",
+            f"{len(ready)} devices are connected; "
+            "choose one by its serial, or set ANDROID_SERIAL",
             details={"serials": serials},
         )
     if not candidates:

@@ -46,7 +46,6 @@ SOURCE = (
     "adbwire.pin.PIN_WAIT_STOPPED",
     "adbwire.pin.SEND_STOPPED",
     "adbwire.pin._PinMixin",
-    "adbwire.pin._SCRIPT_START",
     "adbwire.pin._monotonic",
     "adbwire.select",
     "adbwire.select.DeviceDetails",

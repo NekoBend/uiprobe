@@ -1,7 +1,7 @@
 """The fixed floor of the pin, with adbwire alone.
 
 A shell request through `_shell` or `_shell_text` whose command starts with an
-entry of the fixed floor of `adbwire.pin` (the four entries below, written
+entry of the fixed floor of `adbwire.pin` (the three entries below, written
 out), or with a prefix that a class of the device's MRO declares in
 `_CHANGING_PREFIXES`, counts as changing even when the caller marks it
 read-only. Both are checked at every request. (A request sent with `_call`
@@ -9,8 +9,8 @@ directly is classified by its caller alone.) The tests use a bare subclass of
 `_PinMixin` and show that nothing can make the floor weaker than the fixed
 one:
 
-* the bare subclass, and `_PinMixin` itself, have exactly the four fixed
-  entries;
+* the bare subclass, and `_PinMixin` itself, have exactly the three fixed
+  entries, and the start of stateset's vibrate script is not among them;
 * a subclass that declares ``()`` keeps what its bases declared; another base
   whose `__init_subclass__` skips ``super()``, a `_floor` in a class body or
   on the instance, and a declaration on the instance change nothing; no code
@@ -47,17 +47,17 @@ if TYPE_CHECKING:
 ADBWIRE = Path(adbwire.__file__).parent
 
 # The fixed floor, written out: it holds for every class, whatever it declares.
-FIXED = (
-    "input ",
-    "monkey ",
-    "am ",
+FIXED = ("input ", "monkey ", "am ")
+# A command for each fixed entry, and one for a prefix declared on top.
+FIXED_COMMANDS = ("input tap 1 2", "monkey -p pkg 1", "am force-stop pkg")
+# The start of stateset's vibrate script, written out. stateset's mixin
+# declares it; adbwire's own floor does not hold it.
+VIBRATE_SCRIPT_START = (
     "nl=$(echo; echo .); nl=${nl%.};"
     ' sdk=$(getprop ro.build.version.sdk 2>/dev/null; echo ".$?");'
     ' case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac;'
-    ' case "$sdk" in ',
+    ' case "$sdk" in '
 )
-# A command for each fixed entry, and one for a prefix declared on top.
-FIXED_COMMANDS = ("input tap 1 2", "monkey -p pkg 1", "am force-stop pkg", FIXED[3])
 EXTRA = "svc power "
 SERIAL = "emulator-5554"
 
@@ -108,16 +108,17 @@ class _OtherMixin:
 # --- 1. the fixed floor holds ---
 
 
-def test_the_fixed_floor_keeps_its_four_entries() -> None:
-    assert _FIXED_FLOOR == (
-        "input ",
-        "monkey ",
-        "am ",
-        "nl=$(echo; echo .); nl=${nl%.};"
-        ' sdk=$(getprop ro.build.version.sdk 2>/dev/null; echo ".$?");'
-        ' case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac;'
-        ' case "$sdk" in ',
-    )
+def test_the_fixed_floor_keeps_its_three_entries() -> None:
+    assert _FIXED_FLOOR == ("input ", "monkey ", "am ")
+
+
+def test_a_bare_pin_does_not_hold_the_vibrate_script() -> None:
+    # The script belongs to stateset, which declares it in its own mixin.
+    assert VIBRATE_SCRIPT_START not in _FIXED_FLOOR
+    assert VIBRATE_SCRIPT_START not in _class_floor(_BarePin)
+    assert VIBRATE_SCRIPT_START not in _class_floor(_PinMixin)
+    device = _recording(_BarePin)()
+    assert flags_of_marked(device, VIBRATE_SCRIPT_START + "x") == [(False, False)]
 
 
 def test_a_bare_pin_has_the_fixed_floor() -> None:
@@ -157,17 +158,17 @@ def test_an_empty_declaration_keeps_the_bases_and_the_fixed_floor() -> None:
     assert _class_floor(BareChild) == FIXED
     assert (
         flags_of_marked(_recording(Child)(), *FIXED_COMMANDS, EXTRA + "off")
-        == [(True, True)] * 5
+        == [(True, True)] * 4
     )
 
 
 def test_a_base_that_skips_the_class_hook_removes_nothing() -> None:
     custom = type("CustomDevice", (_OtherMixin, _BarePin), {})
     with_extra = type("CustomExtraDevice", (_OtherMixin, _BarePin, _Extra), {})
-    assert flags_of_marked(_recording(custom)(), *FIXED_COMMANDS) == [(True, True)] * 4
+    assert flags_of_marked(_recording(custom)(), *FIXED_COMMANDS) == [(True, True)] * 3
     assert flags_of_marked(
         _recording(with_extra)(), *FIXED_COMMANDS, EXTRA + "off", "dumpsys window"
-    ) == [(True, True)] * 5 + [(False, False)]
+    ) == [(True, True)] * 4 + [(False, False)]
 
 
 def test_a_floor_in_a_class_body_or_on_the_instance_does_not_matter() -> None:
@@ -177,7 +178,7 @@ def test_a_floor_in_a_class_body_or_on_the_instance_does_not_matter() -> None:
     device = _recording(Sneaky)()
     vars(device)["_floor"] = ()
     vars(device)["_CHANGING_PREFIXES"] = ()
-    assert flags_of_marked(device, *FIXED_COMMANDS) == [(True, True)] * 4
+    assert flags_of_marked(device, *FIXED_COMMANDS) == [(True, True)] * 3
     extra = _recording(type("ExtraDevice", (_BarePin, _Extra), {}))()
     vars(extra)["_floor"] = ()
     vars(extra)["_CHANGING_PREFIXES"] = ()
@@ -317,7 +318,7 @@ RULE = [
     ("input tap 1 2", True, True),  # the floor wins over the mark
     ("am force-stop pkg", True, True),
     ("monkey -p pkg 1", True, True),
-    (FIXED[3] + "x", True, True),  # the vibrate script
+    (VIBRATE_SCRIPT_START + "x", True, False),  # stateset's script: not here
     ("input", True, False),  # the usage text: no space, a read
     (EXTRA + "off", True, False),  # declared nowhere here
 ]
@@ -375,7 +376,7 @@ def test_a_strict_marked_request_keeps_the_floor() -> None:
     for command in (*FIXED_COMMANDS, EXTRA + "off", "dumpsys window"):
         device._shell_text(command, strict=True, read_only=True)
     calls = device.calls  # ty: ignore[missing-attribute]
-    assert [(c["strict"], c["changing"]) for c in calls] == [(True, True)] * 5 + [
+    assert [(c["strict"], c["changing"]) for c in calls] == [(True, True)] * 4 + [
         (True, False)
     ]
 
@@ -414,6 +415,6 @@ def test_a_str_subclass_is_classified_and_sent_as_a_plain_str() -> None:
     for command in (*FIXED_COMMANDS, EXTRA + "off"):
         device._shell_text(_Odd(command), read_only=True)
         device._shell(_Odd(command), read_only=True)
-    assert device.calls == [(True, True)] * 10
-    assert [type(c) for c in sent] == [str] * 10
+    assert device.calls == [(True, True)] * 8
+    assert [type(c) for c in sent] == [str] * 8
     assert sent == [c for c in (*FIXED_COMMANDS, EXTRA + "off") for _ in range(2)]
