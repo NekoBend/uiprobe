@@ -169,6 +169,21 @@ def test_a_path_of_only_separators_has_no_file_to_name(monkeypatch, path):
     assert refused(path) == f"--config {path}: {ENDING}"
 
 
+@pytest.mark.parametrize("path", ["C:\\", "c:/", "C:\\\\", "C:\\.", "C:/./"])
+def test_a_drive_root_has_no_file_to_name_on_windows(monkeypatch, path):
+    # Without its ending it would be "C:", the current folder on that drive.
+    use_rules(monkeypatch, windows=True)
+    assert refused(path) == f"--config {path}: {ENDING}"
+
+
+def test_a_name_that_looks_like_a_drive_is_a_file_on_posix(monkeypatch):
+    use_rules(monkeypatch, windows=False)
+    assert refused("C:/") == (
+        f"--config C:/: {ENDING}; to use the file,"
+        " give --config PATH, the same path without that ending"
+    )
+
+
 def test_the_refused_path_is_shown_escaped(monkeypatch):
     use_rules(monkeypatch, windows=False)
     assert refused("a\x1bb/") == (

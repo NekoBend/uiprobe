@@ -2442,7 +2442,7 @@ def test_an_activity_that_cannot_be_told_refuses(
     android, fake_adb, capsys, monkeypatch
 ):
     monkeypatch.setattr(Device, "foreground", lambda _self: SHOP)
-    monkeypatch.setattr(Device, "_trusted_component", lambda _self: None)
+    monkeypatch.setattr(Device, "_component_and_focus", lambda _self: (None, None))
     error = refusal(capsys, fake_adb)
     assert error["details"]["reason"] == "activity_unknown"
     sent_nothing(fake_adb, android)
