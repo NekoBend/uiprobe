@@ -72,9 +72,17 @@ def test_an_input_that_ends_before_its_line_exits_without_the_clipboard():
     assert (result.name, ended.name, newline.name) == ("move-result", "if-ltz", "if-eq")
     assert ended.regs == result.regs
     # A line feed, in the register compared with the result, goes on to the text.
+    assert result.regs[0] in newline.regs
     (feed,) = set(newline.regs) - set(result.regs)
     values = [i.lit for i in code.insns if i.addr < read.addr and i.regs == [feed]]
     assert values == [10]
+    # Any other byte is kept, and the next one is read.
+    write = at[newline.addr + newline.width]
+    again = at[write.addr + write.width]
+    assert called(write) == ("Ljava/io/ByteArrayOutputStream;", "write")
+    assert write.regs[1:] == result.regs
+    assert again.name.startswith("goto")
+    assert again.target == read.addr
     onward = [i for i in code.insns if i.addr >= newline.target and called(i)]
     assert called(onward[0]) == ("Ljava/io/ByteArrayOutputStream;", "toString")
 

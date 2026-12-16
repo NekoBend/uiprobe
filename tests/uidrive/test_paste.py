@@ -2674,6 +2674,7 @@ def test_a_swap_before_the_helper_gets_its_text_sends_no_text(fake_adb, capsys):
     assert error_of(out)["details"]["step"] == "set_clip"
     assert JAPANESE.encode() not in b"".join(fake_adb.wire)
     assert android.clipboard == "kept"  # the text never reached the helper
+    assert android.clipboard_log == []
     assert not [i for i in android.inputs if i.kind == "key"]
     assert NEW_BOOT not in out
 
