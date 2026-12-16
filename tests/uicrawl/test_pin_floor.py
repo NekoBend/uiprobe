@@ -100,7 +100,9 @@ def test_every_device_class_has_the_fixed_floor(cls: type[_PinMixin]) -> None:
 
 
 @pytest.mark.parametrize("cls", DEVICE_CLASSES, ids=lambda c: c.__name__)
-def test_today_the_floor_of_every_class_is_the_fixed_one(cls: type[_PinMixin]) -> None:
+def test_today_the_floor_of_every_class_is_the_fixed_one_and_the_vibrate_script(
+    cls: type[_PinMixin],
+) -> None:
     # What the mixins declare overlaps the fixed floor, but for the vibrate
     # script.
     assert _class_floor(cls) == (*FIXED, VIBRATE_SCRIPT_START)

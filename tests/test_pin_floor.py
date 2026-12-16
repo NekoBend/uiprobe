@@ -348,12 +348,13 @@ def test_a_str_subclass_is_classified_and_sent_as_a_plain_str() -> None:
             return send({}, None) if changing else send({})
 
     device = Sending()
-    for command in (*FIXED_COMMANDS, EXTRA + "off"):
+    commands = (*floor_commands(Sending), EXTRA + "off")
+    for command in commands:
         device._shell_text(_Odd(command), read_only=True)
         device._shell(_Odd(command), read_only=True)
-    assert device.calls == [(True, True)] * 8
-    assert [type(c) for c in sent] == [str] * 8
-    assert sent == [c for c in (*FIXED_COMMANDS, EXTRA + "off") for _ in range(2)]
+    assert device.calls == [(True, True)] * (2 * len(commands))
+    assert [type(c) for c in sent] == [str] * (2 * len(commands))
+    assert sent == [c for c in commands for _ in range(2)]
 
 
 # --- 5. every mixin declares what it sends ---
