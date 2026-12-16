@@ -2,8 +2,8 @@
 
 The device is pinned (``pin=True``) to the transport number the fake adb
 server lists. Nothing that changes the device may be written when the pin has
-to be proven again, and a launch that was refused only because the pin has to
-be proven again (``pin_not_proven``) after it stopped the app says so.
+to be proven again or leads to another device, and a launch that was refused
+for one of these after it stopped the app says that it stopped it.
 """
 
 from __future__ import annotations
@@ -268,6 +268,88 @@ def test_a_transport_renumbered_before_a_start_without_restart_claims_no_stop(
     assert info.value.details["reason"] == PIN_NOT_PROVEN
     assert "force_stopped" not in info.value.details
     assert "force-stopped" not in str(info.value)
+    assert _changing(fake_adb) == []
+    assert android.stopped == []
+
+
+# --- another device takes the pinned number ---
+
+
+def _give_away(fake_adb: FakeAdbServer) -> None:
+    """Make the server list another serial under the pinned number."""
+    fake_adb.devices[:] = [
+        {"serial": "emulator-5556", "state": "device", "transport_id": TRANSPORT}
+    ]
+
+
+@pytest.mark.parametrize("moment", ["after the stop", "before the start"])
+def test_another_device_behind_the_pin_after_the_stop_says_force_stopped(
+    device, android, fake_adb, monkeypatch, moment
+):
+    if moment == "after the stop":
+        real = device._force_stop
+
+        def stop(*args: object) -> None:
+            real(*args)
+            _give_away(fake_adb)
+
+        monkeypatch.setattr(device, "_force_stop", stop)
+    else:
+        _after_read(monkeypatch, device, 2, lambda: _give_away(fake_adb))
+    starts = _spy_on_start(monkeypatch, device)
+    with pytest.raises(DeviceNotFoundError) as info:
+        device.launch(SHOP, restart=True)
+    assert info.value.details == {
+        "serial": SERIAL,
+        "reason": "device_changed",
+        "force_stopped": True,
+    }
+    assert len(starts) == (moment == "before the start")
+    assert android.stopped == [SHOP]
+    assert [c.split()[1] for c in _changing(fake_adb)] == ["force-stop"]
+
+
+def test_a_device_that_is_not_pinned_and_gone_after_the_stop_says_force_stopped(
+    android, fake_adb
+):
+    device = Device(adb_server=fake_adb.address)
+
+    def stop_then_leave(command: str) -> bytes:
+        answer = android._shell(command)
+        fake_adb.devices.clear()
+        return answer
+
+    android.override(re.compile(r"^am force-stop "), stop_then_leave)
+    with pytest.raises(DeviceNotFoundError, match="not found") as info:
+        device.launch(SHOP, restart=True)
+    assert info.value.details["force_stopped"] is True
+    assert android.stopped == [SHOP]
+    assert [c.split()[1] for c in _changing(fake_adb)] == ["force-stop"]
+
+
+def test_a_failed_pin_does_not_keep_saying_force_stopped(device, android, fake_adb):
+    def stop_then_give_away(command: str) -> bytes:
+        answer = android._shell(command)
+        _give_away(fake_adb)
+        return answer
+
+    android.override(re.compile(r"^am force-stop "), stop_then_give_away)
+    with pytest.raises(DeviceNotFoundError) as first:
+        device.launch(SHOP, restart=True)
+    assert first.value.details["force_stopped"] is True
+    with pytest.raises(DeviceNotFoundError) as later:
+        device.stop_app(SHOP)
+    assert later.value.details == {"serial": SERIAL, "reason": "device_changed"}
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_another_device_behind_the_pin_before_any_stop_claims_no_stop(
+    device, android, fake_adb, monkeypatch, restart
+):
+    _after_read(monkeypatch, device, 1, lambda: _give_away(fake_adb))
+    with pytest.raises(DeviceNotFoundError) as info:
+        device.launch(SHOP, restart=restart)
+    assert info.value.details == {"serial": SERIAL, "reason": "device_changed"}
     assert _changing(fake_adb) == []
     assert android.stopped == []
 

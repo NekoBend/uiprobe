@@ -24,6 +24,7 @@ from stateset import clipboard as stateset_clipboard
 from tests.adbwire.fake_adb_server import Reset
 from tests.fake_device import El, FakeAndroid, Screen
 from uidrive import Device
+from uidrive.clipboard import PasteInterrupted
 from uiprobe.errors import (
     DeviceNotFoundError,
     ElementNotFoundError,
@@ -428,6 +429,59 @@ def test_a_device_renumbered_right_before_the_key_gets_no_key(
     assert is_cleanup(cleanup)
 
 
+@pytest.mark.parametrize(
+    "focus",
+    [("Overlay", OTHER), ("Dialog", SHOP)],
+    ids=["another app", "another window of the app"],
+)
+def test_a_window_that_takes_the_focus_at_the_last_read_gets_no_key(
+    device, android, fake_adb, focus
+):
+    # The activity in that read is still the right one; the window is not.
+    def take_focus() -> None:
+        android.focus_window = focus
+
+    at_the_last_read(android, take_focus)
+    error = paste_error(device)
+    assert type(error) is ElementNotFoundError
+    assert error.message == (
+        "the focused field is not the one that was checked; the paste key was not sent"
+    )
+    assert error.details["reason"] == "focus_changed"
+    assert error.details["step"] == "paste"
+    assert_no_key(fake_adb, android)
+
+
+@pytest.mark.parametrize(
+    "focus",
+    [
+        pytest.param(lambda _line: b"mCurrentFocus=null", id="no window"),
+        pytest.param(
+            lambda line: line.replace(b" u0 ", b" u10 "), id="of another Android user"
+        ),
+    ],
+)
+def test_a_last_read_that_tells_another_focus_sends_no_key(
+    device, android, fake_adb, focus
+):
+    reads = []
+
+    def answer(command: str) -> bytes | Reset:
+        reads.append(command)
+        text = android._shell(command)
+        if len(reads) == 3:
+            return re.sub(rb"mCurrentFocus=.*", lambda found: focus(found[0]), text)
+        return text
+
+    android.dump_hooks[2] = lambda: android.override(
+        re.compile(r"^dumpsys window$"), answer
+    )
+    error = paste_error(device)
+    assert type(error) is ElementNotFoundError
+    assert error.details["reason"] == "focus_changed"
+    assert_no_key(fake_adb, android)
+
+
 def test_a_number_given_to_another_device_gets_no_key_and_no_clean_up(
     device, android, fake_adb
 ):
@@ -671,6 +725,41 @@ def test_the_clean_up_is_not_sent_when_the_connection_changes_under_it(
     assert result == (False, SHOP)  # pasted, and the file may still be there
     assert not [r for r in fake_adb.requests if is_cleanup(r)]
     assert DEVICE_JAR in android._files
+
+
+# --- Ctrl+C while the clean-up waits for the helper ---
+
+
+def interrupt_reads(monkeypatch, *which: int) -> None:
+    """Press Ctrl+C during these reads of the helper's output (1 is the first)."""
+    real = adb.ExecStream.read_line
+    reads = []
+
+    def read_line(self, timeout=None):
+        reads.append(timeout)
+        if len(reads) in which:
+            raise KeyboardInterrupt
+        return real(self, timeout)
+
+    monkeypatch.setattr(adb.ExecStream, "read_line", read_line)
+
+
+@pytest.mark.parametrize("interrupted", [(2,), (1, 2)], ids=["once", "twice"])
+def test_ctrl_c_in_the_clean_up_still_removes_the_helpers_file(
+    device, android, fake_adb, monkeypatch, interrupted
+):
+    # Once: the paste was refused before the key, and Ctrl+C comes while the
+    # helper is asked to clear. Twice: the first one stopped the paste itself.
+    android.helper_keeps_jar = True
+    android.dump_hooks[2] = lambda: other_activity(android)
+    interrupt_reads(monkeypatch, *interrupted)
+    with pytest.raises(PasteInterrupted) as caught:
+        device.paste_text(TEXT, package=SHOP)
+    assert "jar_may_remain" not in caught.value.details
+    assert caught.value.details["clip_may_hold_text"] is True  # no "cleared" seen
+    assert [r for r in fake_adb.requests if is_cleanup(r)] == fake_adb.requests[-1:]
+    assert DEVICE_JAR not in android._files
+    assert android.inputs == []
 
 
 # --- the device's answer to the key, and the field after it ---

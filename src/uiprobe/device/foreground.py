@@ -276,7 +276,15 @@ class _ForegroundMixin(_ReadState):
         )
 
     def _trusted_component(self) -> tuple[str, str] | None:
-        """Return the focused component from the trusted source, or None.
+        """Return the focused component from the trusted source, or None
+        (see `_component_and_focus`)."""
+        return self._component_and_focus()[0]
+
+    def _component_and_focus(
+        self,
+    ) -> tuple[tuple[str, str] | None, tuple[str, str, str] | None]:
+        """Return the focused component from the trusted source, or None, and
+        the window with focus in that same ``dumpsys window``, or None.
 
         ``dumpsys window`` is read first; only when it says nothing is
         ``dumpsys activity activities`` read. A source that speaks but cannot
@@ -287,23 +295,30 @@ class _ForegroundMixin(_ReadState):
         comes from the activity dump's ``topResumedActivity`` and
         ``ResumedActivity`` alone, which must both be there and agree (see
         `_read_resumed_of_several`). Device errors propagate.
+
+        The window is the ``(hash, title, user)`` of its ``mCurrentFocus``
+        (see `focused_window`). With it a caller can tell that the focus moved
+        since its own read of the window, without reading again.
         """
         text = self._shell("dumpsys window", read_only=True)
         lines = _dump_lines(text)
-        if self._note_dump(lines):
+        several = self._note_dump(lines)
+        focus = _window_focus(text, lines, several=several)
+        if several:
             self._other_display = _names_other_display(lines)
             if not _display_zero_focused(lines):
-                return None
-            return _read_resumed_of_several(
+                return None, focus
+            resumed = _read_resumed_of_several(
                 self._shell("dumpsys activity activities", read_only=True)
             )
+            return resumed, focus
         found = _read_source(text, _FOCUSED_APP_SOURCE)
         if found is _ABSENT:
             found = _read_source(
                 self._shell("dumpsys activity activities", read_only=True),
                 _RESUMED_SOURCE,
             )
-        return found if isinstance(found, tuple) else None
+        return (found if isinstance(found, tuple) else None), focus
 
     def _focused_component(self, package: str) -> tuple[str, str] | None:
         """Return the focused component, only when it belongs to `package`.

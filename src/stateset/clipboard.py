@@ -65,6 +65,16 @@ CLIP_MAY_REMAIN: Final = (
 MAX_HELPER_NOISE: Final = 20
 """Lines the helper may print besides its own words before it is given up on."""
 
+# The lines the clean-up command prints (`_cleanup_command`): how each starts,
+# and the three that together say that everything is gone.
+_CLEANUP_MARKERS: Final = (
+    "uiprobe-rm:",
+    "uiprobe-jar:",
+    "uiprobe-oat:",
+    "uiprobe-identity:",
+)
+_ALL_GONE: Final = frozenset({"uiprobe-rm:0", "uiprobe-jar:gone", "uiprobe-oat:gone"})
+
 _CLEAR_BYTE: Final = b"x"
 _HELPER_ERROR: Final = re.compile(r"error: ([A-Za-z0-9_.$]{1,200})")
 
@@ -337,9 +347,10 @@ class _ClipboardSetMixin(_StateSetState):
         route is refused up front when no boot id can be read) and runs
         ``rm -f`` only when they are equal. It prints only fixed markers, so
         no identifier comes back. The request goes through the pin check and
-        the last check on its connection. When anything fails or does not
-        match, nothing was removed and the answer is False (the jar may
-        remain).
+        the last check on its connection. The answer is True only when the
+        output holds the three markers that say everything is gone and no
+        marker that says otherwise; other lines are ignored. In every other
+        case, a failure included, it is False (the jar may remain).
         """
         command = self._cleanup_command()
         if command is None:
@@ -348,12 +359,9 @@ class _ClipboardSetMixin(_StateSetState):
             output = self._cleanup_shell(command)
         except UiprobeError:
             return False
-        lines = {line.removesuffix("\r") for line in output.split("\n")}
-        return (
-            "uiprobe-rm:0" in lines
-            and "uiprobe-jar:gone" in lines
-            and "uiprobe-oat:gone" in lines
-        )
+        lines = (line.removesuffix("\r") for line in output.split("\n"))
+        markers = {line for line in lines if line.startswith(_CLEANUP_MARKERS)}
+        return markers == _ALL_GONE
 
     def _cleanup_command(self) -> str | None:
         """The one command that proves the device and removes the jar.
@@ -361,9 +369,10 @@ class _ClipboardSetMixin(_StateSetState):
         None when the pinned identity has no boot id (the route does not start
         then, so this is only a guard). The boot id is the pinned device's own
         value, quoted for the shell; it is in the command line only, which is
-        never printed. The command prints ``uiprobe-rm:STATUS`` and
-        ``uiprobe-jar:gone`` or ``:present``, or ``uiprobe-identity:mismatch``,
-        and nothing else of its own.
+        never printed. The command prints ``uiprobe-rm:STATUS``,
+        ``uiprobe-jar:gone`` or ``:present`` and ``uiprobe-oat:gone`` or
+        ``:present``, or ``uiprobe-identity:mismatch``, and nothing else of its
+        own.
         """
         pinned = self.pinned_identity
         if pinned is None or not pinned.boot_id:
