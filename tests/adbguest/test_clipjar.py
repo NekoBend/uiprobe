@@ -15,7 +15,7 @@ from .dex_check import DexError, check_jar, load_jar
 
 # The pinned hash again, written out here on purpose: changing the helper has
 # to change this line and `clipjar.JAR_SHA256` together, in one change.
-TRIED_ON_EMULATORS = "3da7d77e720e15348efb71b529a09938a98a8c9da2a6d2099e166c4edf1ce7a6"
+TRIED_ON_EMULATORS = "1b0ebd2892e8ec5cd49226c1ed30ffa776cb9bcc605f8d7a207c3c7f1432be0f"
 
 
 def test_the_build_is_the_pinned_jar_byte_for_byte():
@@ -52,6 +52,38 @@ def test_the_independent_checker_accepts_the_build():
     dex = check_jar(clipjar.build_jar())
     assert clipjar.DEVICE_JAR in dex.strings  # the path the helper deletes
     assert "Luiprobe/ClipHelper;" in dex.types
+
+
+def test_an_input_that_ends_before_its_line_exits_without_the_clipboard():
+    # Read back from the built jar. The helper reads its text up to a newline;
+    # when the input ends first, it must do nothing but exit with status 1.
+    dex = check_jar(clipjar.build_jar())
+    (code,) = [c for m, _, c in dex.methods_of if dex.methods[m][1] == "main"]
+    at = {insn.addr: insn for insn in code.insns}
+
+    def called(insn):
+        return dex.methods[insn.index][:2] if insn.name.startswith("invoke") else None
+
+    # The one read of the input, and the two branches on what it returned.
+    (read,) = [i for i in code.insns if called(i) == ("Ljava/io/InputStream;", "read")]
+    result = at[read.addr + read.width]
+    ended = at[result.addr + result.width]
+    newline = at[ended.addr + ended.width]
+    assert (result.name, ended.name, newline.name) == ("move-result", "if-ltz", "if-eq")
+    assert ended.regs == result.regs
+    # A line feed, in the register compared with the result, goes on to the text.
+    (feed,) = set(newline.regs) - set(result.regs)
+    values = [i.lit for i in code.insns if i.addr < read.addr and i.regs == [feed]]
+    assert values == [10]
+    onward = [i for i in code.insns if i.addr >= newline.target and called(i)]
+    assert called(onward[0]) == ("Ljava/io/ByteArrayOutputStream;", "toString")
+
+    status = at[ended.target]
+    leave = at[status.addr + status.width]
+    assert status.name.startswith("const/")
+    assert status.lit == 1
+    assert called(leave) == ("Ljava/lang/System;", "exit")
+    assert leave.regs == status.regs
 
 
 def test_the_checker_rejects_a_changed_helper():
