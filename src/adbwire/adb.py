@@ -18,6 +18,10 @@ import socket
 import subprocess
 import sys
 import time
+
+# Imported at run time, not only for type checking, so that
+# typing.get_type_hints() resolves the annotations of the public API.
+from collections.abc import Callable, Mapping  # noqa: TC003
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, NamedTuple
@@ -34,7 +38,7 @@ from adbwire.errors import (
 from adbwire.failure import _escaped
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Mapping
+    from collections.abc import Generator
 
 __all__ = [
     "ADB_VARIABLE",
@@ -545,6 +549,9 @@ def _parse_hex4(raw: bytes) -> int | None:
     return int(raw, 16) if _HEX4.fullmatch(raw) else None
 
 
+# Seconds up to which a timeout is plainly one that every system accepts.
+_PLAIN_TIMEOUT: Final = 1_000_000
+
 WAIT_SLICE: Final = 0.25
 """Longest single blocking wait on the adb socket, in seconds.
 
@@ -722,6 +729,16 @@ def _read_length_prefixed(sock: socket.socket, request: str) -> bytes:
     return _read_exact(sock, length, request)
 
 
+def _encode_request(request: str) -> bytes:
+    """Return the bytes of `request`, or raise `ValueError` when it cannot be
+    sent: it is too long, or not all of it can be written as UTF-8."""
+    payload = request.encode("utf-8")
+    if len(payload) > 0xFFFF:
+        msg = "request is too long for the adb protocol"
+        raise ValueError(msg)
+    return payload
+
+
 def _send_request(sock: socket.socket, request: str) -> str | None:
     """Send `request` and read the status.
 
@@ -731,10 +748,7 @@ def _send_request(sock: socket.socket, request: str) -> str | None:
     Raises:
         AdbError: The status is unknown or the exchange broke.
     """
-    payload = request.encode("utf-8")
-    if len(payload) > 0xFFFF:
-        msg = "request is too long for the adb protocol"
-        raise ValueError(msg)
+    payload = _encode_request(request)
     try:
         sock.sendall(f"{len(payload):04x}".encode("ascii") + payload)
     except OSError as exc:
@@ -1020,6 +1034,12 @@ class AdbClient:
         `_before_send` are as for `shell`.
         """
         service = f"exec:{command}"
+        if timeout is not None:
+            # Added to a clock reading by `ExecStream.read_line`, for which 0
+            # and less are a time that is already over.
+            seconds = 0.0 + timeout
+            if not seconds <= 0:
+                self._check_timeout(seconds)
         sock = self._open_service(serial, service, transport_id, _before_send)
         return ExecStream(sock, service, self._timeout if timeout is None else timeout)
 
@@ -1059,14 +1079,16 @@ class AdbClient:
             )
             raise ValueError(msg)
         spec = f"{remote_path},{mode:d}".encode()
+        # Built before connecting: data or a time of a wrong type sends nothing.
+        frames = [b"SEND" + len(spec).to_bytes(4, "little") + spec]
+        for start in range(0, len(data), SYNC_CHUNK):
+            piece = data[start : start + SYNC_CHUNK]
+            frames.append(b"DATA" + len(piece).to_bytes(4, "little") + piece)
+        frames.append(b"DONE" + (mtime & 0xFFFFFFFF).to_bytes(4, "little"))
+        content = b"".join(frames)
         with self._open_service(serial, request, transport_id, _before_send) as sock:
-            frames = [b"SEND" + len(spec).to_bytes(4, "little") + spec]
-            for start in range(0, len(data), SYNC_CHUNK):
-                piece = data[start : start + SYNC_CHUNK]
-                frames.append(b"DATA" + len(piece).to_bytes(4, "little") + piece)
-            frames.append(b"DONE" + (mtime & 0xFFFFFFFF).to_bytes(4, "little"))
             try:
-                sock.sendall(b"".join(frames))
+                sock.sendall(content)
             except OSError as exc:
                 msg = f"sending to the adb server failed: {exc}"
                 raise AdbError(msg, details={"request": request}) from exc
@@ -1119,6 +1141,8 @@ class AdbClient:
         The caller closes it. Nothing is left open when this raises.
         """
         selector = self._transport_selector(serial, transport_id)
+        _encode_request(selector)
+        _encode_request(service)
         sock = self._connect()
         try:
             message = _send_request(sock, selector)
@@ -1144,7 +1168,13 @@ class AdbClient:
         *,
         no_start: bool = False,
     ) -> bytes:
+        # A wrong argument is refused before the server is contacted: an error
+        # after the request would look as if nothing had been sent.
         selector = self._transport_selector(serial, transport_id)
+        _encode_request(selector)
+        _encode_request(service)
+        if read_timeout is not None:
+            self._check_timeout(read_timeout)
         with self._connect(no_start=no_start) as sock:
             message = _send_request(sock, selector)
             if message is not None:
@@ -1157,6 +1187,26 @@ class AdbClient:
             if read_timeout is not None:
                 sock.settimeout(read_timeout)
             return _read_to_eof(sock, service)
+
+    def _check_timeout(self, timeout: float) -> None:
+        """Raise what ``settimeout(timeout)`` raises, without a connection.
+
+        `TypeError` for what is not a number, `ValueError` for a negative
+        number or NaN, `OverflowError` for infinity and what is too large for
+        the system. `AdbServerUnavailableError` when there is no socket to try
+        it on: going on unchecked could send a request and fail after it.
+        """
+        # Exactly these types: a subclass may compare as it likes.
+        plain = type(timeout) is int or type(timeout) is float
+        if plain and 0 <= timeout <= _PLAIN_TIMEOUT:
+            return
+        try:
+            sock = _new_socket(socket.AF_INET)
+        except OSError as exc:
+            reason = f"cannot connect to the adb server: {exc}"
+            raise self._unavailable(reason, None) from exc
+        with sock:
+            sock.settimeout(timeout)
 
     def _open(self) -> socket.socket:
         # Connect to the literal address with the matching family. Unlike
@@ -1184,6 +1234,10 @@ class AdbClient:
 
     def _connect(self, *, no_start: bool = False) -> socket.socket:
         """Connect to the server, starting it first when allowed."""
+        # As `_connect_sliced` uses it: added to a clock reading (which refuses
+        # None), then given to the socket.
+        _ = 0.0 + self._timeout
+        self._check_timeout(self._timeout)
         try:
             return self._open()
         except OSError as exc:
