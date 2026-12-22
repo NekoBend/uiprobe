@@ -832,7 +832,11 @@ def test_a_descriptor_given_to_open_is_not_a_path(tmp_path, blocked_attempts):
 def test_a_write_open_is_judged_where_the_event_says():
     # Calls the check directly, with the arguments of the audit event.
     check = conftest._check_open_event
-    root = Path(tempfile.gettempdir())
+    # A temporary root next to the repository (never created). The system temp
+    # folder will not do: it holds the repository when the copy lies under it.
+    root = PROJECT.parent / f"{PROJECT.name}-temp-root"
+    assert not root.is_relative_to(PROJECT)
+    assert not PROJECT.is_relative_to(root)
     victim = str(VICTIM)
     with pytest.raises(FileModificationBlockedError):
         check((victim, "w", 0), root)
