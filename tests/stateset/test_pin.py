@@ -13,17 +13,18 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from adbwire.errors import InputFailedError
+from adbwire.errors import AdbError, InputFailedError
 from adbwire.pin import SEND_STOPPED
 from adbwire.select import IDENTITY_COMMAND, PIN_NOT_PROVEN
 from stateset import Device, vibrate
+from tests.adbwire.fake_adb_server import Reset
 from tests.fake_device import RESOLVE_INFO, El, FakeAndroid, Screen
 from uiprobe.errors import DeviceNotFoundError, LaunchFailedError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from tests.adbwire.fake_adb_server import FakeAdbServer
+    from tests.adbwire.fake_adb_server import FakeAdbServer, Reply
 
 SERIAL = "emulator-5554"
 TRANSPORT = 7
@@ -355,6 +356,43 @@ def test_another_device_behind_the_pin_before_any_stop_claims_no_stop(
 
 
 # --- a renumbered transport ---
+
+
+@pytest.mark.parametrize(
+    ("timeout", "in_front"),
+    [(10, True), (0, False)],
+    ids=["app_in_front", "app_behind_on_the_last_read"],
+)
+@pytest.mark.parametrize(
+    "failure", [Reset(), b"not an identity\n"], ids=["connection", "unreadable"]
+)
+def test_a_failed_identity_read_after_the_start_ends_the_launch(
+    device, android, fake_adb, monkeypatch, failure, timeout, in_front
+):
+    # The transport is renumbered after the start. The foreground read proves
+    # the device again on its second try, but a request has failed by then: the
+    # launch neither reports success nor says that another app is in front.
+    android.launch_in_front = in_front
+    reads: list[str] = []
+    real = device._start
+
+    def identity(command: str) -> Reply:
+        reads.append(command)
+        return failure if len(reads) == 1 else android._shell(command)
+
+    def start(*args: object, **kwargs: object) -> object:
+        result = real(*args, **kwargs)
+        _list_as(fake_adb, RENUMBERED)
+        android.override(re.compile(re.escape(IDENTITY_COMMAND)), identity)
+        return result
+
+    monkeypatch.setattr(device, "_start", start)
+    with pytest.raises(AdbError) as info:
+        device.launch(SHOP, timeout=timeout)
+    assert info.value.details["reason"] == "launch_interrupted"
+    assert len(reads) == 2
+    assert device.transport_id == RENUMBERED
+    assert [c.split()[1] for c in _changing(fake_adb)] == ["start"]
 
 
 def test_stop_app_writes_nothing_to_a_renumbered_transport(device, android, fake_adb):

@@ -10,13 +10,13 @@ import pytest
 from adbwire import pin as device_pin
 from adbwire import state as device_state
 from stateset import Device
-from tests.device.launch.helpers import (
+from tests.fake_device import FakeAndroid
+from tests.stateset.launch.helpers import (
     MISSING,
     SCREENS,
     SERIAL,
     Clock,
 )
-from tests.fake_device import FakeAndroid
 
 if TYPE_CHECKING:
     from tests.adbwire.fake_adb_server import FakeAdbServer

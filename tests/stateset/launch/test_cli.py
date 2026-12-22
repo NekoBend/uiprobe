@@ -10,7 +10,8 @@ import pytest
 
 from stateset import Device, cli
 from tests.adbwire.fake_adb_server import FakeAdbServer
-from tests.device.launch.helpers import (
+from tests.fake_device import FakeAndroid
+from tests.stateset.launch.helpers import (
     MARK,
     MISSING,
     RESOLVE,
@@ -23,7 +24,6 @@ from tests.device.launch.helpers import (
     no_monkey,
     sent,
 )
-from tests.fake_device import FakeAndroid
 from uiprobe.errors import AdbError
 
 

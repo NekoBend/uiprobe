@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from tests.device.launch.helpers import (
+from tests.stateset.launch.helpers import (
     RESOLVE,
     SHOP,
     STOP,

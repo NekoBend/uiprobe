@@ -8,7 +8,8 @@ import re
 import pytest
 
 from stateset import Device
-from tests.device.launch.helpers import (
+from tests.fake_device import El, FakeAndroid, Screen
+from tests.stateset.launch.helpers import (
     DATA,
     MARK,
     MISSING,
@@ -23,7 +24,6 @@ from tests.device.launch.helpers import (
     no_monkey,
     sent,
 )
-from tests.fake_device import El, FakeAndroid, Screen
 from uiprobe._clishared import EXIT_CODES
 from uiprobe.errors import LaunchFailedError
 

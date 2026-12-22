@@ -46,7 +46,7 @@ START = f"{START_PREFIX}{SHOP}/.Main; echo uiprobe-exit:$?"
 STOP = f"am force-stop --user current {SHOP}; echo uiprobe-exit:$?"
 
 
-DATA = Path(__file__).parents[2] / "data" / "launch"
+DATA = Path(__file__).parents[1] / "data" / "launch"
 
 
 OK_36 = (
@@ -71,7 +71,7 @@ SCREENS = (
 
 
 def capture(name: str, *, marker: bool | None = None) -> bytes:
-    """The output in tests/data/launch/`name` without its ``#`` header.
+    """The output in tests/stateset/data/launch/`name` without its ``#`` header.
 
     `marker` False drops a last ``uiprobe-exit:`` line (the capture's own
     suffix, which uiprobe does not send with resolve-activity); True appends
