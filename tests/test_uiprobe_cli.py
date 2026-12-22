@@ -2,7 +2,7 @@
 
 Each case runs one command line as ``uiprobe`` on a fresh fake adb server and
 device, in a fresh working folder, and returns what the other parity tests
-compare (tests/test_stateset_cli.py, tests/uidrive/test_uidrive_cli.py,
+compare (tests/stateset/test_stateset_cli.py, tests/uidrive/test_uidrive_cli.py,
 tests/test_uicrawl_cli.py): stdout, stderr, the exit code, the commands, the
 whole request log (transport selection included), the bytes on the wire, the
 files pushed, the inputs the device took and every file the command wrote in
