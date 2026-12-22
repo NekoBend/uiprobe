@@ -1005,6 +1005,8 @@ class FakeAndroid:
         if fault == "noisy":
             stream.send(b"WARNING: linker: something\r\nsecond line\n")
         line = stream.read_line()
+        if stream.eof:
+            return  # the input ended before the line did: the clipboard stays
         text_hook = self.text_hook
         if text_hook is not None:
             text_hook()  # something happens as the text arrives
