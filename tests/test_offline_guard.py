@@ -1,118 +1,88 @@
 """Static checks: the code talks only to local adb and only creates new files.
 
 The code is src/uiprobe, src/adbwire, src/adbguest, src/stateset, src/uidrive and
-src/uicrawl, held to the same rules.
+src/uicrawl, held to the same rules. The checks are in
+tests/adbwire/offline_rules.py, whose docstring says what is flagged and how to
+approve an import or allow a call. This file holds the table of the six
+packages (`RULES`), applies the checks to every source file, and tests the
+checks themselves.
 
 Network and process rules: no network library anywhere, `socket` and
 `subprocess` only in adbwire/adb.py, and `subprocess` also in uicrawl/desktop.py
 (the desktop notification), no import by name, no process started through `os`.
 
-Rules for files (an allowlist, not a denylist):
+Rules for files:
 
-uiprobe's code (src/uiprobe) must never delete, rename, truncate or overwrite
-a file. It creates files in three places only, each through the call sites
-listed in ALLOWED_CALLS. settings.py creates the settings file through its
-create-only `open(path, 'x', encoding='utf-8', newline='\\n')` (an existing
-file is an error) and has one read-only `os.open(path, _READ_FLAGS)` (see
+uiprobe's code (src/uiprobe) must never delete, rename, truncate or overwrite a
+file. It creates files in three places only, each through the call sites listed
+in ALLOWED_CALLS. settings.py creates the settings file through its create-only
+`open(path, 'x', encoding='utf-8', newline='\\n')` (an existing file is an
+error); the one read-only open of a path is in its reader, settingsfile.py (see
 below). runlog.py creates files and folders through four calls, each with
 exactly one call site there: `os.mkdir(path, 0o700)` (a new folder only its
-owner can open; no `exist_ok`, no parents),
-`open(path, 'x', encoding='utf-8', newline='\\n')` and `open(path, 'xb')`
-(create-only: an existing file is an error), and `handle.write(data)` (the
-write into a file that was just created). pngfile.py (the screenshot file)
-has only two of them, `open(path, 'xb')` and `handle.write(data)`, each with
-exactly one call site there. htmlfile.py (the page of `uiprobe tree --html`)
-has the other two, the create-only text `open(path, 'x', encoding='utf-8',
-newline='\\n')` and `handle.write(data)`, each with exactly one call site
-there. Each
-allowance holds only in its own file: a changed call, or an allowed call in a
-file whose entry does not list it, is flagged. Instead of listing what is
-dangerous after the fact, this check flags every REFERENCE (a call, but also
-`writer = open`, `opener=open`, `getattr(os, "replace")`) to a name that can
-open or change a file, and every import of a module that is not on the
-APPROVED_IMPORTS list. What stays is allowed only through ALLOWED_CALLS below.
+owner can open; no `exist_ok`, no parents), `open(path, 'x', encoding='utf-8',
+newline='\\n')` and `open(path, 'xb')` (create-only: an existing file is an
+error), and `handle.write(data)` (the write into a file that was just created).
+pngfile.py (the screenshot file) has only two of them, `open(path, 'xb')` and
+`handle.write(data)`, each with exactly one call site there. htmlfile.py (the
+page of `uiprobe tree --html`) has the other two, the create-only text
+`open(path, 'x', encoding='utf-8', newline='\\n')` and `handle.write(data)`,
+each with exactly one call site there. Each allowance holds only in its own
+file: a changed call, or an allowed call in a file whose entry does not list
+it, is flagged. An entry covers exactly one call site: a second identical call
+is flagged, and `test_each_allowed_call_has_exactly_one_site` fails. A stale
+entry (one that no longer matches any call) fails
+`test_allowed_calls_are_used`.
 
-What is flagged (see `file_changes`):
-  * the builtin `open`, and the names in FLAGGED_NAMES (`io.open`,
-    `os.open`, `os.remove`, `os.replace`, `os.ftruncate`, ...), through any
-    `import x as y` or `from x import y` alias;
-  * the `Path` and writer methods in PATH_METHODS, matched by name on any
-    receiver (a false positive on an unrelated method is accepted and goes
-    into ALLOWED_CALLS), and `copy` when it is given an argument (`dict.copy()`
-    passes, `path.copy(target)` does not);
-  * any import (``import x``, ``from x import y``, any submodule) of a module
-    that is not in APPROVED_IMPORTS, stdlib or not; relative imports and
-    ``uiprobe`` itself are fine (see below);
-  * a bare use of `os`, `io`, `builtins`, ... as a value (`x = os`,
-    `f(os)`, `from os import *`), `__import__`, `eval`, `exec`, `globals`;
-  * `getattr`/`setattr`/`delattr`/`__import__`/`import_module` calls with a
-    string that names one of the above (or, for getattr, a name that is not
-    a literal).
-
-How to approve a module: add its full dotted name to APPROVED_IMPORTS with a
-reason that says why it cannot write a file except through the names flagged
-here (FLAGGED_NAMES, PATH_METHODS). Approve only a module you have read about:
-the writers in NEVER_APPROVE (shutil, tempfile, cProfile, pstats, wave, zipfile,
-...) write files through ordinary-looking calls such as ``dump_stats(path)``
-and must stay out. A submodule needs its own entry
-(``xml.etree.ElementTree``); ``from x import y`` needs ``x``, and ``x.y`` as
-well when ``y`` is a submodule. Add a regression vector to
-`test_file_changes_are_found` or `test_a_never_approved_import_is_flagged`.
-
-How to allow a call site: add an entry to ALLOWED_CALLS, keyed by the path
-relative to src (`uiprobe/_clishared.py`, `uicrawl/runlog.py`), holding the
-call exactly as `ast.unparse` prints it (so quotes, spacing and argument
-order must match; an alias, an extra argument or other flags no longer match). The entry
-exempts only that call's function reference; its arguments are checked as
-usual. An entry covers exactly one call site: a second identical call is
-flagged, and `test_each_allowed_call_has_exactly_one_site` fails.
 The settings reader has one read-only call, `os.open(path, _READ_FLAGS)`, in
 uidrive/settingsfile.py only. It is allowed because its flags cannot write:
 the flags are passed through the module constant `_READ_FLAGS`, whose
-definition is checked by AST (`read_flags_problems`: only O_RDONLY,
-O_NONBLOCK, O_CLOEXEC, O_NOCTTY, O_BINARY and O_NOINHERIT, combined with `|`,
-assigned directly or under a
-`sys.platform` branch) and whose runtime value is checked to hold
-none of O_WRONLY, O_RDWR, O_CREAT, O_TRUNC, O_APPEND, O_EXCL and O_TEMPORARY.
-A future file-creating call must create and never replace, for example:
-    "store.py": {"os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 384)"}
-(or `open(path, "x")`), and the same change must show up in review. A stale
-entry (one that no longer matches any call) fails `test_allowed_calls_are_used`.
+definition is checked by AST (`read_flags_problems`) and whose runtime value is
+checked to hold none of O_WRONLY, O_RDWR, O_CREAT, O_TRUNC, O_APPEND, O_EXCL and
+O_TEMPORARY. In the reader and in settings.py, `os` and `sys` may be bound only
+by the top-level `import os` and `import sys` (`unapproved_bindings`).
 
-Routes to a module's globals (`__globals__`, `__dict__`, `f_globals`, `f_locals`, the
-builtin `vars` and `locals`, `sys.modules`, any attribute named `__setattr__`
-or `__delattr__`, and `getattr`/`setattr`/`delattr` called with a
-literal "__globals__", "__dict__" or "f_globals") are flagged in every file
-under src/uiprobe (`namespace_routes`), because they could rebind the constant.
-Every file is also checked for a store, augmented store or delete whose target
-is an attribute of an imported module name (`os.O_NONBLOCK = ...`,
-`os.O_NONBLOCK |= ...`, `del os.x`, `sys.platform = ...`;
-`module_attribute_changes`). In the reader (settingsfile.py) and in settings.py,
-`os` and `sys` may be bound only by
-the top-level `import os` and `import sys` (`unapproved_bindings`): a class,
-def, import alias, assignment, parameter, loop or with target, except name,
-match capture or global/nonlocal of those names is flagged.
+After approving a module, add a regression vector to
+`test_file_changes_are_found` or `test_a_never_approved_import_is_flagged`.
 
-Scope: the guard is a review aid. It catches mistakes and the routes listed
-here; it is not a defense against deliberate evasion, whether written out or
-built at runtime. Known limits include routes through re-exported modules (for
-example os.path.os or subprocess.os), reflection, and names or keys built at
-runtime; review covers those. (`io._io.open` is caught: `open` is matched by
-name.) `sys.modules["os"].remove` and
-`os.__dict__["remove"]` are flagged now (`namespace_routes`). The runtime guard
-in conftest.py judges deletes, renames and truncates, and also blocks
-write-mode opens inside the repository.
+Scope: the guard is a review aid, not a defense against deliberate evasion.
+Known limits include routes through re-exported modules (for example os.path.os
+or subprocess.os), reflection, and names or keys built at runtime; review covers
+those. The runtime guard in conftest.py judges deletes, renames and truncates,
+and also blocks write-mode opens inside the repository.
 """
 
 from __future__ import annotations
 
 import ast
-import importlib.util
 import os
 import tomllib
+from dataclasses import fields, replace
 from pathlib import Path
 
 import pytest
+
+from tests.adbwire import offline_rules
+from tests.adbwire.offline_rules import (
+    FORBIDDEN_MODULES,
+    NEVER_APPROVE,
+    READ_FLAG_NAMES,
+    RESTRICTED_MODULES,
+    WRITE_FLAG_NAMES,
+    Rules,
+    banned_imports,
+    dynamic_imports,
+    foreign_bindings,
+    imported_modules,
+    is_under,
+    module_attribute_changes,
+    namespace_routes,
+    process_starters,
+    read_flags_problems,
+    source_problems,
+    table_problems,
+    unapproved_bindings,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE_DIR = ROOT / "src" / "uiprobe"
@@ -129,151 +99,14 @@ UIDRIVE_DIR = ROOT / "src" / "uidrive"
 UICRAWL_DIR = ROOT / "src" / "uicrawl"
 # The settings file reader, the one place with a read-only open of a path.
 READER = UIDRIVE_DIR / "settingsfile.py"
-SOURCES = sorted(
-    [
-        *SOURCE_DIR.rglob("*.py"),
-        *ADBWIRE_DIR.rglob("*.py"),
-        *ADBGUEST_DIR.rglob("*.py"),
-        *STATESET_DIR.rglob("*.py"),
-        *UIDRIVE_DIR.rglob("*.py"),
-        *UICRAWL_DIR.rglob("*.py"),
-    ]
-)
-
-
-def source_id(path):
-    """Return a test id that tells the packages apart."""
-    return path.relative_to(ROOT / "src").as_posix()
-
-
-def allowlist_key(path):
-    """Return the key of `path` in ALLOWED_CALLS: its path under src.
-
-    Every package is keyed the same way (``uiprobe/_clishared.py``,
-    ``uicrawl/runlog.py``), so a file of one package cannot take the
-    allowance of a file of the same name in another, or in a folder below it.
-    """
-    return path.relative_to(ROOT / "src").as_posix()
-
-
-def key_path(key):
-    """Return the file that the key `key` of ALLOWED_CALLS names."""
-    return ROOT / "src" / key
-
-
-# A module is forbidden when its dotted name equals an entry or lies under it.
-FORBIDDEN_MODULES = frozenset(
-    {
-        "http",
-        "urllib",
-        "ftplib",
-        "smtplib",
-        "poplib",
-        "imaplib",
-        "nntplib",
-        "telnetlib",
-        "xmlrpc",
-        "ssl",
-        "_ssl",
-        "socketserver",
-        "webbrowser",
-        "asyncio",
-        "requests",
-        "httpx",
-        "aiohttp",
-        "urllib3",
-        "logging.handlers",  # HTTPHandler and SysLogHandler open sockets
-        "multiprocessing",  # connections, managers, process pools
-        "concurrent.futures.process",
-        "pty",
-        "ctypes",  # could call anything
-        "importlib",  # could import any of the above by name
-        "runpy",
-        "pickle",  # loading one runs code
-    }
-)
-ADB_ONLY_MODULES = frozenset({"socket", "_socket", "subprocess"})
 ADB_MODULE = ADBWIRE_DIR / "adb.py"
 # desktop.py starts the desktop notification tool: `subprocess`, not `socket`.
 DESKTOP_MODULE = "desktop.py"  # in src/uicrawl
 DESKTOP_ALLOWED = ["subprocess"]
 
-DYNAMIC_IMPORTS = frozenset({"__import__", "import_module"})
-# `os` functions that start a process or replace this one.
-PROCESS_FUNCTIONS = frozenset({"system", "popen", "startfile", "fork", "forkpty"})
-PROCESS_PREFIXES = ("exec", "spawn", "posix_spawn")
-
-
-def imported_modules(source: str) -> set[str]:
-    """Return the dotted name of every module the source imports.
-
-    ``from a import b`` counts both ``a`` and ``a.b``, since ``b`` may be a
-    submodule.
-    """
-    modules: set[str] = set()
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            modules.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            modules.add(node.module)
-            modules.update(f"{node.module}.{alias.name}" for alias in node.names)
-    return modules
-
-
-def is_under(module: str, banned: frozenset[str]) -> bool:
-    """Return True when `module` is, or is inside, one of the `banned` modules."""
-    parts = module.split(".")
-    return any(".".join(parts[:i]) in banned for i in range(1, len(parts) + 1))
-
-
-def banned_imports(source: str, banned: frozenset[str]) -> list[str]:
-    return sorted(m for m in imported_modules(source) if is_under(m, banned))
-
-
-def _is_process_function(name: str) -> bool:
-    return name in PROCESS_FUNCTIONS or name.startswith(PROCESS_PREFIXES)
-
-
-def dynamic_imports(source: str) -> list[int]:
-    """Return the lines that import by name, such as ``__import__(...)``."""
-    lines = []
-    for node in ast.walk(ast.parse(source)):
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        name = func.id if isinstance(func, ast.Name) else None
-        if isinstance(func, ast.Attribute):
-            name = func.attr
-        if name in DYNAMIC_IMPORTS:
-            lines.append(node.lineno)
-    return lines
-
-
-def _starts_process(node: ast.Attribute | ast.ImportFrom) -> bool:
-    if isinstance(node, ast.Attribute):
-        return (
-            isinstance(node.value, ast.Name)
-            and node.value.id == "os"
-            and _is_process_function(node.attr)
-        )
-    return node.module == "os" and any(
-        _is_process_function(alias.name) for alias in node.names
-    )
-
-
-def process_starters(source: str) -> list[int]:
-    """Return the lines that use an ``os`` function that starts a process."""
-    tree = ast.parse(source)
-    return [
-        node.lineno
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Attribute | ast.ImportFrom) and _starts_process(node)
-    ]
-
-
-# The only modules src/uiprobe may import (relative imports and `uiprobe.*`
-# aside): full dotted name -> why it cannot write a file except through names
-# this check already flags. Anything else is flagged, whatever it is.
+# The only modules the packages may import (relative imports and their own
+# modules aside): full dotted name -> why it cannot write a file except through
+# names this check already flags. Anything else is flagged, whatever it is.
 APPROVED_IMPORTS: dict[str, str] = {
     "__future__": "compiler flags only",
     "html": "html.escape() returns a string; the module has no file access",
@@ -310,137 +143,11 @@ APPROVED_IMPORTS: dict[str, str] = {
     "unicodedata": "character tables",
     "xml.etree.ElementTree": "parses text; write() and write_c14n() are flagged",
 }
-# Never approve these: why each one writes or deletes files through calls this
-# check cannot tell from reading (a path or a name goes in, a file comes out).
-NEVER_APPROVE: dict[str, str] = {
-    "shutil": "copies, moves and deletes trees",
-    "tempfile": "creates and removes files and directories",
-    "zipfile": "writes and extracts archives",
-    "tarfile": "writes and extracts archives",
-    "gzip": "GzipFile writes a file by name",
-    "bz2": "BZ2File writes a file by name",
-    "lzma": "LZMAFile writes a file by name",
-    "logging": "file handlers",
-    "mmap": "writes through a mapping",
-    "fileinput": "in-place editing",
-    "dbm": "opens a database file for writing",
-    "shelve": "opens a database file for writing",
-    "sqlite3": "creates and writes database files",
-    "cProfile": "Profile().dump_stats(path) writes a file",
-    "profile": "dump_stats(path) writes a file",
-    "pstats": "Stats().dump_stats(path) writes a file",
-    "wave": "open(path, 'wb') writes a file",
-    "aifc": "open(path, 'wb') writes a file",
-    "sunau": "open(path, 'wb') writes a file",
-    "pickle": "dump writes to a stream; loading runs code",
-    "marshal": "dump writes to a stream",
-    "csv": "writers write to streams, often a file opened elsewhere",
-    "configparser": "ConfigParser.write(fp) writes to streams",
-    "plistlib": "dump(value, fp) writes to streams",
-    "trace": "writes coverage files",
-    "py_compile": "compile() writes a .pyc",
-    "compileall": "writes .pyc files",
-    "zipapp": "creates archives",
-    "posix": "os under its other name",
-    "nt": "os under its other name",
-    "_io": "io under its other name",
-}
-# Modules whose attributes open or change files: using the module itself as a
-# value would hide the attribute access from this check.
-FILE_ACCESS_MODULES = frozenset(
-    {"os", "io", "builtins", "codecs", "posix", "nt", "_io", "argparse"}
-)
-FLAGGED_NAMES = frozenset(
-    {
-        "open",  # the builtin
-        "builtins.open",
-        "codecs.open",
-        "io.open",
-        "io.FileIO",
-        "io.open_code",
-        "pathlib.Path.open",
-        "pathlib.Path.replace",
-        "os.open",
-        "os.fdopen",
-        "os.remove",
-        "os.unlink",
-        "os.rename",
-        "os.renames",
-        "os.replace",
-        "os.rmdir",
-        "os.removedirs",
-        "os.truncate",
-        "os.ftruncate",
-        "os.link",
-        "os.symlink",
-        "os.mkfifo",
-        "os.mknod",
-        "os.chmod",
-        "os.chown",
-        "os.utime",
-        "os.mkdir",
-        "os.makedirs",
-        "os.lchmod",
-        "os.lchown",
-        "os.fchmod",
-        "os.fchown",
-        "os.posix_fallocate",
-        "os.copy_file_range",
-        "os.write",
-        "os.writev",
-        "os.pwrite",
-        "os.pwritev",
-        "os.eventfd_write",
-        "os.sendfile",
-        "os.splice",
-        "os.setxattr",
-        "os.removexattr",
-        "os.chflags",
-        "os.lchflags",
-        "argparse.FileType",  # opens (and truncates) the file it is given
-    }
-)
-# Matched by name on any receiver: the type of the receiver is not known here.
-PATH_METHODS = frozenset(
-    {
-        "open",
-        "write_text",
-        "write_bytes",
-        "touch",
-        "unlink",
-        "rename",
-        "replace",
-        "rmdir",
-        "mkdir",
-        "symlink_to",
-        "hardlink_to",
-        "link_to",
-        "chmod",
-        "lchmod",
-        "move",
-        "move_into",
-        "copy_into",  # Python 3.14: overwrites an existing target
-        "write",  # file objects and ElementTree.write
-        "writelines",
-        "write_c14n",  # ElementTree.write_c14n
-        "truncate",  # file objects and streams: `stream.seek(0); stream.truncate(0)`
-    }
-)
-# Flagged only when called with an argument or used as a value: `dict.copy()`
-# takes none, `Path.copy(target)` (Python 3.14) overwrites `target`.
-ARGUMENT_METHODS = frozenset({"copy"})
-# Names that reach the above by a string or hide a module, never needed here.
-DYNAMIC_NAMES = frozenset({"__import__", "__builtins__", "eval", "exec", "globals"})
-STRING_LOOKUPS = frozenset(
-    {"getattr", "setattr", "delattr", "__import__", "import_module", "__getattribute__"}
-)
-_FLAGGED_LEAVES = frozenset(name.rsplit(".", 1)[-1] for name in FLAGGED_NAMES)
 
-# ast.unparse prints the literal 0o700 as 448.
-RUNLOG_MKDIR = "os.mkdir(path, 448)"
-RUNLOG_OPEN_TEXT = "open(path, 'x', encoding='utf-8', newline='\\n')"
-RUNLOG_OPEN_BINARY = "open(path, 'xb')"
-RUNLOG_WRITE = "handle.write(data)"
+RUNLOG_MKDIR = offline_rules.MAKE_FOLDER
+RUNLOG_OPEN_TEXT = offline_rules.CREATE_TEXT
+RUNLOG_OPEN_BINARY = offline_rules.CREATE_BINARY
+RUNLOG_WRITE = offline_rules.WRITE_DATA
 RUNLOG_CALLS = (RUNLOG_MKDIR, RUNLOG_OPEN_TEXT, RUNLOG_OPEN_BINARY, RUNLOG_WRITE)
 # The screenshot file: one create-only binary open and the one write after it.
 PNGFILE_CALLS = (RUNLOG_OPEN_BINARY, RUNLOG_WRITE)
@@ -485,132 +192,44 @@ ALLOWED_CALLS: dict[str, frozenset[str]] = {
     "uicrawl/htmlfile.py": frozenset(HTMLFILE_CALLS),
 }
 
-
-def _import_aliases(tree: ast.AST) -> dict[str, str]:
-    """Map every name an import binds to the qualified name it stands for."""
-    aliases: dict[str, str] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.asname:
-                    aliases[alias.asname] = alias.name
-                else:  # `import os.path` binds `os`
-                    top = alias.name.split(".", 1)[0]
-                    aliases[top] = top
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            for alias in node.names:
-                aliases[alias.asname or alias.name] = f"{node.module}.{alias.name}"
-    return aliases
-
-
-def _qualified(node: ast.AST, aliases: dict[str, str]) -> str | None:
-    """Return the dotted name of a name or attribute chain, aliases resolved."""
-    if isinstance(node, ast.Name):
-        return aliases.get(node.id, node.id)
-    if isinstance(node, ast.Attribute):
-        base = _qualified(node.value, aliases)
-        return None if base is None else f"{base}.{node.attr}"
-    return None
-
-
-def _is_own_module(name: str) -> bool:
-    return name in (
-        "uiprobe",
-        "adbwire",
-        "adbguest",
-        "stateset",
-        "uidrive",
-        "uicrawl",
-    ) or name.startswith(
-        ("uiprobe.", "adbwire.", "adbguest.", "stateset.", "uidrive.", "uicrawl.")
-    )
-
-
-def _is_submodule(name: str) -> bool:
-    """Return True when `name` (``pkg.x``) is a module, not an attribute of pkg.
-
-    Only asked after ``pkg`` is approved, so importing it here runs approved
-    code only.
-    """
-    try:
-        return importlib.util.find_spec(name) is not None
-    except (ImportError, ValueError, AttributeError):
-        return False
-
-
-def _unapproved_module(name: str) -> bool:
-    return not _is_own_module(name) and name not in APPROVED_IMPORTS
-
-
-def _flagged_import(node: ast.Import | ast.ImportFrom) -> bool:
-    if isinstance(node, ast.Import):
-        return any(_unapproved_module(alias.name) for alias in node.names)
-    if node.level or not node.module:
-        return False  # a relative import names uiprobe's own modules
-    module = node.module
-    if _unapproved_module(module):
-        return True
-    return any(
-        f"{module}.{alias.name}" in FLAGGED_NAMES
-        or (alias.name == "*" and module in FILE_ACCESS_MODULES)
-        or (
-            not _is_own_module(module)
-            and _unapproved_module(f"{module}.{alias.name}")
-            and _is_submodule(f"{module}.{alias.name}")
-        )
-        for alias in node.names
-    )
-
-
-def _names_something_flagged(text: str) -> bool:
-    parts = set(text.split("."))
-    return bool(
-        parts & (frozenset(NEVER_APPROVE) | FILE_ACCESS_MODULES | _FLAGGED_LEAVES)
-        or parts & PATH_METHODS
-    )
-
-
-def _is_flagged_string_lookup(call: ast.Call) -> bool:
-    func = call.func
-    name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
-    if name not in STRING_LOOKUPS:
-        return False
-    arguments = [*call.args, *(k.value for k in call.keywords)]
-    if name in {"getattr", "setattr", "delattr"}:
-        attribute = call.args[1] if len(call.args) > 1 else None
-        if not (
-            isinstance(attribute, ast.Constant) and isinstance(attribute.value, str)
-        ):
-            return True  # a computed name cannot be shown to be harmless
-    return any(
-        isinstance(a, ast.Constant)
-        and isinstance(a.value, str)
-        and _names_something_flagged(a.value)
-        for a in arguments
-    )
-
-
-def _allowed_functions(tree: ast.AST, filename: str, allowed: dict) -> set[ast.AST]:
-    """Return the function nodes of the calls listed in `allowed` for `filename`."""
-    calls = allowed.get(filename, frozenset())
-    exempt: set[ast.AST] = set()
-    seen: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            text = ast.unparse(node)
-            # Each allowed call is one site: a second identical call is flagged.
-            if text in calls and text not in seen:
-                seen.add(text)
-                exempt.add(node.func)
-    return exempt
-
-
-def _used_with_argument(node: ast.Attribute, parents: dict) -> bool:
-    """Return False only for a call of the method that passes no argument."""
-    parent = parents.get(node)
-    if isinstance(parent, ast.Call) and parent.func is node:
-        return bool(parent.args or parent.keywords)
-    return True
+RULES = Rules(
+    src=ROOT / "src",
+    packages=("uiprobe", "adbwire", "adbguest", "stateset", "uidrive", "uicrawl"),
+    approved_imports=APPROVED_IMPORTS,
+    allowed_calls=ALLOWED_CALLS,
+    restricted_imports={
+        "adbwire/adb.py": ("socket", "subprocess"),
+        "uicrawl/desktop.py": ("subprocess",),
+    },
+    # adbwire/adb.py sets a field of a frozen dataclass in `__post_init__` with
+    # `object.__setattr__`.
+    namespace_uses={"adbwire/adb.py": ("__setattr__",)},
+    read_flags={"uidrive/settingsfile.py": "_READ_FLAGS"},
+    plain_os_sys=frozenset({"uidrive/settingsfile.py", "uicrawl/settings.py"}),
+    write_handles={
+        "uiprobe/pngfile.py": ("save_png", RUNLOG_OPEN_BINARY),
+        "uicrawl/htmlfile.py": ("save_html", RUNLOG_OPEN_TEXT),
+    },
+    explained_calls={
+        "uiprobe/device/reads.py": {
+            "datetime.now(UTC).astimezone().replace(microsecond=0)": "a date, no file"
+        },
+        "uiprobe/model.py": {
+            "raw.replace(b'\\x00', b'')": "bytes, no file",
+            "getattr(element, field)": "reads one of three text fields of an element",
+        },
+        "uicrawl/runlog.py": {
+            RUNLOG_WRITE: (
+                "one helper writes to the handle that it is given; its callers open"
+                " that handle with the two create-only helpers of the file"
+            ),
+        },
+    },
+)
+SOURCES = RULES.sources()
+source_id = RULES.key  # a test id that tells the packages apart
+allowlist_key = RULES.key
+key_path = RULES.path
 
 
 def file_changes(
@@ -618,46 +237,21 @@ def file_changes(
     filename: str = "",
     allowed: dict[str, frozenset[str]] | None = None,
 ) -> list[int]:
-    """Return the lines that can open, create-over, delete or change a file.
+    """Apply `offline_rules.file_changes` with this table, or with `allowed`."""
+    rules = RULES if allowed is None else replace(RULES, allowed_calls=allowed)
+    return offline_rules.file_changes(source, rules, filename)
 
-    Everything that is not reading or `ALLOWED_CALLS` is flagged: see the
-    module docstring for the rules. `filename` selects the allowlist entries.
-    """
-    allowed = ALLOWED_CALLS if allowed is None else allowed
-    tree = ast.parse(source)
-    aliases = _import_aliases(tree)
-    parents = {
-        child: parent
-        for parent in ast.walk(tree)
-        for child in ast.iter_child_nodes(parent)
-    }
-    exempt = _allowed_functions(tree, filename, allowed)
-    lines: set[int] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import | ast.ImportFrom):
-            if _flagged_import(node):
-                lines.add(node.lineno)
-        elif isinstance(node, ast.Call):
-            if node.func not in exempt and _is_flagged_string_lookup(node):
-                lines.add(node.lineno)
-        elif isinstance(node, ast.Name | ast.Attribute) and node not in exempt:
-            qualified = _qualified(node, aliases)
-            is_method = isinstance(node, ast.Attribute) and (
-                node.attr in PATH_METHODS
-                or (
-                    node.attr in ARGUMENT_METHODS and _used_with_argument(node, parents)
-                )
-            )
-            if qualified in FLAGGED_NAMES or is_method:
-                lines.add(node.lineno)
-            elif isinstance(node, ast.Name):
-                parent = parents.get(node)
-                is_base = isinstance(parent, ast.Attribute) and parent.value is node
-                if node.id in DYNAMIC_NAMES or (
-                    qualified in FILE_ACCESS_MODULES and not is_base
-                ):
-                    lines.add(node.lineno)
-    return sorted(lines)
+
+def allowed_call_counts(source: str, filename: str) -> dict[str, int]:
+    """Apply `offline_rules.allowed_call_counts` with this table."""
+    return offline_rules.allowed_call_counts(source, RULES, filename)
+
+
+def write_handle_problems(
+    source: str, saver: str = "save_png", opener: str = RUNLOG_OPEN_BINARY
+) -> list[str]:
+    """Apply `offline_rules.write_handle_problems`, to pngfile.py by default."""
+    return offline_rules.write_handle_problems(source, saver, opener)
 
 
 def test_sources_were_found():
@@ -680,7 +274,7 @@ def test_no_network_libraries(path):
 
 @pytest.mark.parametrize("path", SOURCES, ids=source_id)
 def test_socket_and_subprocess_only_in_adb(path):
-    found = banned_imports(path.read_text(encoding="utf-8"), ADB_ONLY_MODULES)
+    found = banned_imports(path.read_text(encoding="utf-8"), RESTRICTED_MODULES)
     if path == UICRAWL_DIR / DESKTOP_MODULE:
         assert found == DESKTOP_ALLOWED, f"{path.name} imports {found}"
     elif path != ADB_MODULE:
@@ -737,15 +331,6 @@ def test_allowed_calls_are_used():
         assert calls <= present, f"{name}: unused allowlist entries {calls - present}"
 
 
-def allowed_call_counts(source: str, filename: str) -> dict[str, int]:
-    """Return how many call sites match each allowlist entry of `filename`."""
-    calls = ALLOWED_CALLS.get(filename, frozenset())
-    texts = [
-        ast.unparse(n) for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Call)
-    ]
-    return {call: texts.count(call) for call in sorted(calls)}
-
-
 @pytest.mark.parametrize("name", sorted(ALLOWED_CALLS))
 def test_each_allowed_call_has_exactly_one_site(name):
     source = key_path(name).read_text(encoding="utf-8")
@@ -786,7 +371,7 @@ def test_every_import_of_the_sources_is_approved():
     imported: set[str] = set()
     for path in SOURCES:
         imported |= imported_modules(path.read_text(encoding="utf-8"))
-    own = {name for name in imported if _is_own_module(name)}
+    own = {name for name in imported if RULES.is_own(name)}
     assert imported - own >= set(APPROVED_IMPORTS), (
         f"approved but not imported: {set(APPROVED_IMPORTS) - imported}"
     )
@@ -884,7 +469,7 @@ def test_allowed_imports_are_not_flagged(source):
     "source", ["import _socket", "from _socket import socket", "import socket.x"]
 )
 def test_adb_only_imports_are_found(source):
-    assert banned_imports(source, ADB_ONLY_MODULES)
+    assert banned_imports(source, RESTRICTED_MODULES)
 
 
 @pytest.mark.parametrize(
@@ -1197,276 +782,6 @@ def test_ordinary_code_is_not_flagged(source):
 
 # The settings reader's read-only open and the flags it passes.
 READ_ONLY_OPEN = "os.open(path, _READ_FLAGS)"
-READ_FLAG_NAMES = frozenset(
-    {"O_RDONLY", "O_NONBLOCK", "O_CLOEXEC", "O_NOCTTY", "O_BINARY", "O_NOINHERIT"}
-)
-WRITE_FLAG_NAMES = (
-    "O_WRONLY",
-    "O_RDWR",
-    "O_CREAT",
-    "O_TRUNC",
-    "O_APPEND",
-    "O_EXCL",
-    "O_TEMPORARY",
-)
-
-
-def _flag_expression_problem(node: ast.expr) -> str | None:
-    """Return why `node` is not `os.O_A | os.O_B ...` of read-only names."""
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
-        return _flag_expression_problem(node.left) or _flag_expression_problem(
-            node.right
-        )
-    if (
-        isinstance(node, ast.Attribute)
-        and isinstance(node.value, ast.Name)
-        and node.value.id == "os"
-        and node.attr in READ_FLAG_NAMES
-    ):
-        return None
-    return f"not a read-only os flag combined with |: {ast.unparse(node)}"
-
-
-def _is_platform_test(node: ast.expr) -> bool:
-    """Return True for a comparison of `sys.platform` with a string."""
-    return (
-        isinstance(node, ast.Compare)
-        and ast.unparse(node.left) == "sys.platform"
-        and all(isinstance(c, ast.Constant) for c in node.comparators)
-    )
-
-
-def _foreign_bindings(tree: ast.AST, name: str) -> list[str]:
-    """Return every binding of `name` that is not a Name store or a read.
-
-    Parameters, import aliases, except/match captures, def and class names,
-    global and nonlocal declarations, attribute stores (`module.NAME = ...`),
-    and the name as a string (`setattr(module, "NAME", ...)`) all change or
-    shadow the constant without an `ast.Name` store.
-    """
-    found: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.arg) and node.arg == name:
-            found.append("parameter")
-        elif isinstance(node, ast.alias) and name in (node.asname, node.name):
-            found.append("import alias")
-        elif isinstance(node, ast.ExceptHandler) and node.name == name:
-            found.append("except-as")
-        elif isinstance(node, ast.MatchAs | ast.MatchStar) and node.name == name:
-            found.append("match capture")
-        elif isinstance(node, ast.MatchMapping) and node.rest == name:
-            found.append("match mapping rest")
-        elif (
-            isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
-            and node.name == name
-        ):
-            found.append("def or class name")
-        elif isinstance(node, ast.Global | ast.Nonlocal) and name in node.names:
-            found.append("global or nonlocal")
-        elif isinstance(node, ast.Attribute) and node.attr == name:
-            found.append("attribute access")
-        elif isinstance(node, ast.keyword) and node.arg == name:
-            found.append("keyword argument")
-        elif isinstance(node, ast.Constant) and node.value == name:
-            found.append("name as a string")
-    return found
-
-
-def namespace_routes(source: str) -> list[str]:
-    """Return the routes to a module's globals found in `source`.
-
-    Flags any attribute named `__globals__`, `__dict__`, `f_globals`,
-    `f_locals`, `__setattr__` or `__delattr__`, any call of the builtin `vars`
-    or `locals`, a `getattr`, `setattr` or `delattr` call with a
-    literal "__globals__", "__dict__" or "f_globals" argument, and any use of
-    `sys.modules` (attribute, subscript or `from sys import modules`).
-    """
-    found: list[str] = []
-    tree = ast.parse(source)
-    aliases = _import_aliases(tree)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute):
-            if node.attr in NAMESPACE_ATTRIBUTES:
-                found.append(node.attr)
-            elif node.attr == "modules" and "sys" in {
-                ast.unparse(node.value),
-                _qualified(node.value, aliases),
-            }:
-                found.append("sys.modules")
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            if node.func.id in {"vars", "locals"}:
-                found.append(node.func.id)
-            elif node.func.id in {"getattr", "setattr", "delattr"}:
-                found.extend(
-                    f"{node.func.id} {arg.value}"
-                    for arg in [*node.args, *(k.value for k in node.keywords)]
-                    if isinstance(arg, ast.Constant)
-                    and arg.value in NAMESPACE_ATTRIBUTES
-                )
-        elif isinstance(node, ast.ImportFrom) and node.module == "sys":
-            found.extend("sys.modules" for a in node.names if a.name == "modules")
-    return found
-
-
-NAMESPACE_ATTRIBUTES = frozenset(
-    {"__globals__", "__dict__", "f_globals", "f_locals", "__setattr__", "__delattr__"}
-)
-
-
-def _imported_names(tree: ast.AST) -> set[str]:
-    """Return every name bound by an import or from-import, in any scope."""
-    names: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names.update(a.asname or a.name.split(".")[0] for a in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            names.update(a.asname or a.name for a in node.names if a.name != "*")
-    return names
-
-
-def module_attribute_changes(source: str) -> list[int]:
-    """Return the lines that store to or delete an attribute of an imported name.
-
-    `os.X = ...`, `os.X |= ...`, `del os.X`, `os.path.X = ...`, and the same as
-    a for, with or tuple target. Any Attribute whose context is Store or Del and
-    whose chain of attributes starts at a name bound by an import is flagged.
-    """
-    tree = ast.parse(source)
-    imported = _imported_names(tree)
-    lines: set[int] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and not isinstance(node.ctx, ast.Load):
-            root = node.value
-            while isinstance(root, ast.Attribute):
-                root = root.value
-            if isinstance(root, ast.Name) and root.id in imported:
-                lines.add(node.lineno)
-    return sorted(lines)
-
-
-def _binding_kind(node: ast.AST, names: frozenset[str]) -> str | None:
-    """Return how `node` binds or declares one of `names`, or None."""
-    if isinstance(node, ast.arg) and node.arg in names:
-        return "parameter"
-    if isinstance(node, ast.ExceptHandler | ast.MatchAs | ast.MatchStar) and (
-        node.name in names
-    ):
-        return "except name or match capture"
-    if isinstance(node, ast.MatchMapping) and node.rest in names:
-        return "match mapping rest"
-    if isinstance(
-        node,
-        ast.FunctionDef
-        | ast.AsyncFunctionDef
-        | ast.ClassDef
-        | ast.TypeVar
-        | ast.ParamSpec
-        | ast.TypeVarTuple,
-    ) and (node.name in names):
-        return "def, class or type parameter name"
-    if isinstance(node, ast.Global | ast.Nonlocal) and names & set(node.names):
-        return "global or nonlocal"
-    return None
-
-
-def unapproved_bindings(source: str, names: frozenset[str] = frozenset({"os", "sys"})):
-    """Return every binding of `names` except the top-level plain imports.
-
-    Only a top-level `import os` / `import sys` (one name, no alias) is
-    approved. Everything else that binds or declares the name is returned:
-    imports and aliases anywhere else, assignments, for, with, walrus and
-    comprehension targets, parameters, except names, match captures, def, class
-    and type-parameter names, `del`, and global/nonlocal declarations.
-    """
-    tree = ast.parse(source)
-    approved = {
-        id(stmt)
-        for stmt in tree.body
-        if isinstance(stmt, ast.Import)
-        and len(stmt.names) == 1
-        and stmt.names[0].asname is None
-        and stmt.names[0].name in names
-    }
-    found: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import) and id(node) not in approved:
-            found.extend(
-                f"import {a.name}"
-                for a in node.names
-                if (a.asname or a.name.split(".")[0]) in names
-            )
-        elif isinstance(node, ast.ImportFrom):
-            found.extend(
-                f"from import {a.name}"
-                for a in node.names
-                if (a.asname or a.name) in names
-            )
-        elif isinstance(node, ast.Name) and node.id in names:
-            if not isinstance(node.ctx, ast.Load):
-                found.append(f"name {type(node.ctx).__name__.lower()}")
-        else:
-            kind = _binding_kind(node, names)
-            if kind:
-                found.append(kind)
-    return found
-
-
-def read_flags_problems(source: str, name: str = "_READ_FLAGS") -> list[str]:
-    """Return what is wrong with the definition of the constant `name`.
-
-    Every binding of `name` must be a plain assignment of read-only flags at
-    module level or directly inside `if sys.platform ...` branches. At least
-    one definition must exist.
-    """
-    tree = ast.parse(source)
-    problems: list[str] = []
-    definitions = 0
-
-    def visit(body: list[ast.stmt]) -> None:
-        nonlocal definitions
-        for statement in body:
-            if isinstance(statement, ast.If):
-                # Other branches are not entered: a binding inside one is
-                # caught by the count of all bindings below.
-                if _is_platform_test(statement.test):
-                    visit(statement.body)
-                    visit(statement.orelse)
-                continue
-            target, value = None, None
-            if isinstance(statement, ast.Assign) and len(statement.targets) == 1:
-                target, value = statement.targets[0], statement.value
-            elif isinstance(statement, ast.AnnAssign):
-                target, value = statement.target, statement.value
-            if isinstance(target, ast.Name) and target.id == name:
-                if value is None:
-                    continue  # a bare annotation binds nothing
-                definitions += 1
-                if problem := _flag_expression_problem(value):
-                    problems.append(problem)
-
-    visit(tree.body)
-    # Any binding of the name found by a full walk must be one that was visited.
-    stores = [
-        n
-        for n in ast.walk(tree)
-        if isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Store)
-    ]
-    bare = sum(
-        isinstance(n, ast.AnnAssign)
-        and n.value is None
-        and ast.unparse(n.target) == name
-        for n in ast.walk(tree)
-    )
-    if len(stores) != definitions + bare:
-        problems.append("the name is bound in a way that is not a plain assignment")
-    problems.extend(
-        f"bound or reached another way: {kind}"
-        for kind in _foreign_bindings(tree, name)
-        # `global NAME` is the one way a function may rebind it: flagged too.
-    )
-    if definitions == 0:
-        problems.append("no definition")
-    return problems
 
 
 GOOD_FLAGS = (
@@ -1593,7 +908,7 @@ def test_no_other_source_file_touches_the_read_flags():
         tree = ast.parse(path.read_text(encoding="utf-8"))
         names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
         assert "_READ_FLAGS" not in names, path
-        assert not _foreign_bindings(tree, "_READ_FLAGS"), path
+        assert not foreign_bindings(tree, "_READ_FLAGS"), path
 
 
 def test_the_read_only_open_is_accepted_only_in_the_reader():
@@ -1925,80 +1240,6 @@ def test_each_pngfile_call_has_exactly_one_call_site():
     assert ALLOWED_CALLS["uiprobe/pngfile.py"] == frozenset(PNGFILE_CALLS)
 
 
-_NESTED_SCOPES = (
-    ast.FunctionDef,
-    ast.AsyncFunctionDef,
-    ast.ClassDef,
-    ast.Lambda,
-    ast.GeneratorExp,
-    ast.ListComp,
-    ast.SetComp,
-    ast.DictComp,
-)
-
-
-def _own_scope(node: ast.AST):
-    """Yield the nodes below `node` that run in its own scope, in order.
-
-    Nested defs, classes, lambdas, comprehensions and generator expressions are
-    not entered: their bodies may run later, or never.
-    """
-    for child in ast.iter_child_nodes(node):
-        yield child
-        if not isinstance(child, _NESTED_SCOPES):
-            yield from _own_scope(child)
-
-
-def write_handle_problems(
-    source: str, saver: str = "save_png", opener: str = RUNLOG_OPEN_BINARY
-) -> list[str]:
-    """Why the one write in `source` may not go to the file `saver` creates.
-
-    The write must sit in `saver`'s own scope, inside `with handle:`, where
-    `handle` is bound exactly once in the module: by the create-only `opener`
-    in `saver`. Any other binding of `handle` anywhere (a parameter, a match
-    capture, an except name, `with ... as handle`, `del`, ...) is a problem.
-    """
-    tree = ast.parse(source)
-    problems = []
-    functions = [n for n in tree.body if isinstance(n, ast.FunctionDef)]
-    save = next((f for f in functions if f.name == saver), None)
-    if save is None:
-        return [f"no {saver}"]
-    all_writes = [
-        n
-        for n in ast.walk(tree)
-        if isinstance(n, ast.Call) and ast.unparse(n) == RUNLOG_WRITE
-    ]
-    blocks = [
-        n
-        for n in _own_scope(save)
-        if isinstance(n, ast.With)
-        and len(n.items) == 1
-        and ast.unparse(n.items[0]) == "handle"
-    ]
-    guarded = [
-        n
-        for block in blocks
-        for n in _own_scope(block)
-        if isinstance(n, ast.Call) and ast.unparse(n) == RUNLOG_WRITE
-    ]
-    if len(all_writes) != 1 or len(guarded) != 1:
-        problems.append("the write is not the one inside `with handle:` in save_png")
-    opens = [
-        n
-        for n in _own_scope(save)
-        if isinstance(n, ast.Assign)
-        and [ast.unparse(t) for t in n.targets] == ["handle"]
-        and ast.unparse(n.value) == opener
-    ]
-    if unapproved_bindings(source, frozenset({"handle"})) != ["name store"] or (
-        len(opens) != 1
-    ):
-        problems.append("handle is not bound only by the create-only open")
-    return problems
-
-
 def test_the_pngfile_write_goes_to_the_file_it_created():
     source = SOURCE_DIR.joinpath("pngfile.py").read_text(encoding="utf-8")
     assert write_handle_problems(source) == []
@@ -2158,3 +1399,418 @@ def test_an_htmlfile_call_is_accepted_only_in_its_files(call):
     for other in ("cli.py", "device.py", "sub/htmlfile.py", "other.py"):
         assert file_changes(source, other)
     assert file_changes(source)
+
+
+# --- the checks as a package's own table applies them ---
+
+
+def test_the_combined_check_passes_for_every_source():
+    for path in SOURCES:
+        key = RULES.key(path)
+        assert source_problems(path.read_text(encoding="utf-8"), RULES, key) == [], key
+    assert table_problems(RULES) == []
+
+
+@pytest.mark.parametrize(
+    ("line", "problem"),
+    [
+        ("import ssl", "imports forbidden modules"),
+        ("import socket", "of socket and subprocess"),
+        ("import_module('x')", "imports by name"),
+        ("os.system('x')", "starts a process"),
+        ("open(path, 'w')", "can open or change files"),
+        ("vars(m)", "reaches module globals"),
+        ("os.x = 1", "changes attributes of modules"),
+    ],
+)
+def test_the_combined_check_reports_each_kind(line, problem):
+    found = source_problems(f"import os\n{line}\n", RULES, "uiprobe/other.py")
+    assert any(problem in text for text in found), found
+
+
+def test_a_file_must_use_exactly_what_its_table_entry_says():
+    assert source_problems("x = 1\n", RULES, "uicrawl/desktop.py")
+    assert not source_problems("import subprocess\n", RULES, "uicrawl/desktop.py")
+    assert source_problems("import socket\n", RULES, "uicrawl/desktop.py")
+    assert source_problems("from subprocess import run\n", RULES, "uicrawl/desktop.py")
+
+
+def test_a_wrong_table_is_reported(tmp_path):
+    package = tmp_path / "pkg"
+    package.mkdir()
+    call = offline_rules.CREATE_BINARY
+    (package / "a.py").write_text(f"import re\n{call}\n", encoding="utf-8")
+    rules = Rules(
+        src=tmp_path,
+        packages=("pkg",),
+        approved_imports={"re": "regular expressions"},
+        allowed_calls={"pkg/a.py": frozenset({call})},
+    )
+    assert table_problems(rules) == []
+    (package / "b.py").write_text(f"{call}\n{call}\nprint(1)\n", encoding="utf-8")
+
+    def problems(**changes) -> str:
+        return "\n".join(table_problems(replace(rules, **changes)))
+
+    calls = rules.allowed_calls
+    twice = {**calls, "pkg/b.py": frozenset({call})}
+    assert "has 2 call sites" in problems(allowed_calls=twice)
+    stale = {"pkg/a.py": frozenset({call, "open(path, 'x')"})}
+    assert "has 0 call sites" in problems(allowed_calls=stale)
+    harmless = {**calls, "pkg/b.py": frozenset({"print(1)"})}
+    clean = "print(1)\n"
+    (package / "b.py").write_text(clean, encoding="utf-8")
+    assert "needs no entry" in problems(allowed_calls=harmless)
+    for table in ("allowed_calls", "restricted_imports", "namespace_uses"):
+        assert "pkg/gone.py names no source" in problems(**{table: {"pkg/gone.py": ()}})
+    gone = {"pkg/gone.py": "_FLAGS"}
+    assert "pkg/gone.py names no source" in problems(read_flags=gone)
+    gone = {"pkg/gone.py": {call: "a reason"}}
+    assert "pkg/gone.py names no source" in problems(explained_calls=gone)
+    gone = {"pkg/gone.py": ("save", call)}
+    assert "pkg/gone.py names no source" in problems(write_handles=gone)
+    gone = frozenset({"pkg/gone.py"})
+    assert "pkg/gone.py names no source" in problems(plain_os_sys=gone)
+    approved = rules.approved_imports
+    assert "without a reason" in problems(approved_imports={"re": " "})
+    assert "not imported" in problems(approved_imports={**approved, "json": "x"})
+    assert "must not be approved" in problems(
+        approved_imports={**approved, "shutil": "x"}
+    )
+    with pytest.raises(ValueError, match="no source found for gone"):
+        table_problems(replace(rules, packages=("pkg", "gone")))
+
+
+@pytest.mark.parametrize("name", sorted(BYPASS_VECTORS))
+def test_the_combined_checks_flag_each_route_to_the_read_flags(name):
+    source = READER.read_text(encoding="utf-8")
+    anchor, text = BYPASS_VECTORS[name]
+    where = BYPASS_ANCHORS[anchor]
+    changed = source.replace(where, text + where)
+    key = RULES.key(READER)
+    counts = allowed_call_counts(changed, key)
+    assert source_problems(changed, RULES, key) or counts[READ_ONLY_OPEN] != 1
+
+
+READ_FLAGS_SOURCE = "import os\n_READ_FLAGS = os.O_RDONLY\nos.open(path, _READ_FLAGS)\n"
+READ_FLAGS_RULES = Rules(
+    src=Path("src"),
+    packages=("pkg",),
+    approved_imports={"os": "a reason"},
+    allowed_calls={"pkg/a.py": frozenset({"os.open(path, _READ_FLAGS)"})},
+    read_flags={"pkg/a.py": "_READ_FLAGS"},
+)
+
+
+def test_the_combined_check_holds_a_file_to_its_read_flags_entry():
+    source = READ_FLAGS_SOURCE
+    assert source_problems(source, READ_FLAGS_RULES, "pkg/a.py") == []
+    for wrong in (
+        source.replace("os.O_RDONLY", "os.O_RDONLY | os.O_RDWR"),
+        source + "_READ_FLAGS |= os.O_RDWR\n",
+        source + "def f(_READ_FLAGS): ...\n",
+        source + "def f(sys): ...\n",
+        source + "def f(os): ...\n",
+    ):
+        assert source_problems(wrong, READ_FLAGS_RULES, "pkg/a.py"), wrong
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "from pkg.a import _READ_FLAGS",
+        "a._READ_FLAGS = 1",
+        "print(_READ_FLAGS)",
+        "_READ_FLAGS = 1",
+        "f(_READ_FLAGS=1)",
+        "setitem(a, '_READ_FLAGS', 1)",
+    ],
+)
+def test_the_combined_check_keeps_other_files_off_the_read_flags(line):
+    problem = "touches _READ_FLAGS, the flags constant of another file"
+    assert problem in source_problems(line, READ_FLAGS_RULES, "pkg/b.py")
+    without = replace(READ_FLAGS_RULES, read_flags={})
+    assert problem not in source_problems(line, without, "pkg/b.py")
+
+
+def test_the_combined_check_holds_a_file_to_plain_imports_of_os_and_sys():
+    rules = Rules(
+        Path("src"), ("pkg",), {"os": "x"}, plain_os_sys=frozenset({"pkg/a.py"})
+    )
+    source = "import os\ndef f(sys): ...\n"
+    assert source_problems(source, rules, "pkg/a.py") == [
+        "binds one of ['os', 'sys']: parameter"
+    ]
+    assert source_problems(source, rules, "pkg/b.py") == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [MOVED_WRITE, REBOUND_HANDLE, WRITE_AFTER_WITH, MATCH_CAPTURE, GENERATOR_WRITE],
+)
+def test_the_combined_check_holds_a_file_to_its_write_handle(source):
+    key = "uiprobe/pngfile.py"
+    assert source_problems(source, RULES, key)
+    assert not source_problems(source, replace(RULES, write_handles={}), key)
+
+
+def _table_problems_of(tmp_path, source: str, **table) -> str:
+    """Return the problems of a table for the one file pkg/a.py."""
+    package = tmp_path / "pkg"
+    package.mkdir(exist_ok=True)
+    (package / "a.py").write_text(source, encoding="utf-8")
+    rules = Rules(tmp_path, ("pkg",), {"os": "x"}, **table)
+    return "\n".join(table_problems(rules))
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        offline_rules.MAKE_FOLDER,
+        offline_rules.CREATE_TEXT,
+        offline_rules.CREATE_BINARY,
+        offline_rules.DISCARD_OUTPUT,
+    ],
+)
+def test_a_call_that_is_safe_as_it_stands_needs_no_reason(tmp_path, call):
+    key, source = "pkg/a.py", f"import os\n{call}\n"
+    table = {"allowed_calls": {key: frozenset({call})}}
+    assert _table_problems_of(tmp_path, source, **table) == ""
+    table["explained_calls"] = {key: {call: "a reason"}}
+    assert "safe without a reason" in _table_problems_of(tmp_path, source, **table)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "open(path, 'w')",
+        "open(path, mode='xb')",
+        "open(path, 'xb', opener=opener)",
+        "open(output, 'w')",
+        "open(os.devnull, 'wb', opener=opener)",
+        "path.open('xb', size)",
+        "path.write_text(data)",
+        "io.FileIO(path, 'w')",
+        "handle.write(data)",
+        "out.writelines(lines)",
+        "os.pwritev(fd, [data], 0)",
+        "os.open(path, os.O_RDONLY)",
+        "os.open(path, _READ_FLAGS)",
+        "os.open(path, None)",
+        "os.open(path, _READ_FLAGS | os.O_NOFOLLOW)",
+        "os.open(os.devnull, get_flags())",
+        "_os.open(path, _os.O_RDONLY)",
+    ],
+)
+def test_any_other_allowed_call_needs_a_written_reason(tmp_path, call):
+    key, source = "pkg/a.py", f"import os\n{call}\n"
+    table = {"allowed_calls": {key: frozenset({call})}}
+    missing = f"pkg/a.py: {call!r} needs a reason in explained_calls"
+    assert _table_problems_of(tmp_path, source, **table) == missing
+    for reason, problem in ((" ", missing), ("a reason", "")):
+        table["explained_calls"] = {key: {call: reason}}
+        assert _table_problems_of(tmp_path, source, **table) == problem
+    del table["allowed_calls"]
+    assert "is not allowed" in _table_problems_of(tmp_path, source, **table)
+
+
+def test_the_open_with_a_flags_constant_is_safe_only_with_its_entry(tmp_path):
+    key, source = "pkg/a.py", READ_FLAGS_SOURCE
+    table = {"allowed_calls": {key: frozenset({READ_ONLY_OPEN})}}
+    entry = {"read_flags": {key: "_READ_FLAGS"}}
+    assert _table_problems_of(tmp_path, source, **table, **entry) == ""
+    other = {"read_flags": {key: "_OTHER"}}
+    found = _table_problems_of(tmp_path, source, **table, **other)
+    assert f"{READ_ONLY_OPEN!r} needs a reason" in found
+    assert "read_flags needs the allowed call os.open(path, _OTHER)" in found
+
+
+def test_further_calls_beside_a_checked_write_need_a_reason(tmp_path):
+    key, opener = "pkg/a.py", RUNLOG_OPEN_BINARY
+    saver = (
+        "import os\ndef save(path, data):\n    handle = open(path, 'xb')\n"
+        "    with handle:\n        handle.write(data)\n"
+    )
+    created = {"write_handles": {key: ("save", opener)}}
+
+    def problems(source: str, *calls: str, **table) -> str:
+        table = {"allowed_calls": {key: frozenset(calls)}, **created, **table}
+        return _table_problems_of(tmp_path, source, **table)
+
+    assert problems(saver, opener, RUNLOG_WRITE) == ""
+    for extra in (
+        "out.writelines(lines)",
+        "os.pwrite(fd, data, 0)",
+        "os.writev(fd, [data])",
+        RUNLOG_MKDIR,
+    ):
+        source = f"{saver}{extra}\n"
+        found = problems(source, opener, RUNLOG_WRITE, extra)
+        assert found == f"pkg/a.py: {extra!r} needs a reason in explained_calls"
+        reason = {"explained_calls": {key: {extra: "a reason"}}}
+        assert problems(source, opener, RUNLOG_WRITE, extra, **reason) == ""
+    assert "write_handles needs ['handle.write(data)']" in problems(saver, opener)
+    assert f"write_handles needs [{opener!r}]" in problems(saver, RUNLOG_WRITE)
+    for wrong in ("open(path, 'wb')", "open(path, 'xb', opener=opener)"):
+        source = saver.replace(opener, wrong)
+        entry = {"write_handles": {key: ("save", wrong)}}
+        found = problems(source, wrong, RUNLOG_WRITE, **entry)
+        assert found == f"pkg/a.py: the opener {wrong} may replace a file"
+
+
+@pytest.mark.parametrize(
+    ("call", "line"),
+    [
+        (RUNLOG_MKDIR, "import errno as os"),
+        (RUNLOG_MKDIR, "def f(os): ..."),
+        (RUNLOG_OPEN_BINARY, "from base import replace_file as open"),
+        (RUNLOG_OPEN_BINARY, "def f(open): ..."),
+        (RUNLOG_OPEN_BINARY, "from base import *"),
+        (RUNLOG_MKDIR, "from .storage import *"),
+    ],
+)
+def test_the_names_in_an_allowed_call_keep_their_meaning(call, line):
+    rules = replace(
+        READ_FLAGS_RULES,
+        read_flags={},
+        siblings=("base",),
+        approved_imports={"os": "x", "errno": "x"},
+        allowed_calls={"pkg/a.py": frozenset({call})},
+    )
+    source = f"import os\n{call}\n"
+    assert source_problems(source, rules, "pkg/a.py") == []
+    found = source_problems(f"{source}{line}\n", rules, "pkg/a.py")
+    assert any(text.startswith("binds one of") for text in found), found
+
+
+def test_a_star_import_may_bind_the_open_of_a_checked_writer(tmp_path):
+    """The sibling module exports an `open` that replaces files."""
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "storage.py").write_text(
+        "def open(path, mode):\n    return path\n", encoding="utf-8"
+    )
+    saver = (
+        "def save(path, data):\n    handle = open(path, 'xb')\n"
+        "    with handle:\n        handle.write(data)\n"
+    )
+    key = "pkg/a.py"
+    rules = Rules(
+        tmp_path,
+        ("pkg",),
+        {},
+        allowed_calls={key: frozenset({RUNLOG_OPEN_BINARY, RUNLOG_WRITE})},
+        write_handles={key: ("save", RUNLOG_OPEN_BINARY)},
+    )
+    assert source_problems(saver, rules, key) == []
+    found = source_problems(f"from .storage import *\n{saver}", rules, key)
+    assert "binds one of ['open']: from import *" in found
+    # A file that has no name to protect may use one.
+    assert source_problems("from .storage import *\n", rules, "pkg/b.py") == []
+
+
+def test_only_a_name_in_an_allowed_call_is_protected():
+    """A method named `open`, or the word in a string, changes no builtin."""
+    calls = frozenset({offline_rules.DISCARD_OUTPUT, "x.replace('open', '')"})
+    rules = replace(READ_FLAGS_RULES, read_flags={}, allowed_calls={"pkg/a.py": calls})
+    source = "import os\n" + "".join(f"{call}\n" for call in sorted(calls))
+    method = "class C:\n    def open(self): ...\n"
+    assert source_problems(source + method, rules, "pkg/a.py") == []
+
+
+def test_a_table_can_keep_its_files_off_the_flags_of_a_sibling():
+    rules = Rules(Path("src"), ("pkg",), {}, siblings=("base",))
+    source = "from base.reader import _READ_FLAGS\n"
+    assert source_problems(source, rules, "pkg/a.py") == []
+    listed = replace(rules, sibling_flags=frozenset({"_READ_FLAGS"}))
+    assert source_problems(source, listed, "pkg/a.py") == [
+        "touches _READ_FLAGS, the flags constant of another file"
+    ]
+    with pytest.raises(ValueError, match="are flags constants of siblings too"):
+        replace(listed, read_flags={"pkg/a.py": "_READ_FLAGS"})
+    twice = {"pkg/a.py": "_READ_FLAGS", "pkg/b.py": "_READ_FLAGS"}
+    with pytest.raises(ValueError, match="have a constant of one name"):
+        replace(rules, read_flags=twice)
+
+
+def test_the_optional_entries_of_a_table_are_given_by_name():
+    by_position = [f.name for f in fields(Rules) if not f.kw_only]
+    assert by_position == ["src", "packages", "approved_imports"]
+
+
+@pytest.mark.parametrize(
+    ("packages", "siblings", "problem"),
+    [
+        ((), (), "at least one package"),
+        ("pkg", (), "not one string"),
+        (("pkg",), "other", "not one string"),
+        (("pkg", "pkg"), (), "pkg is named more than once"),
+        (("pkg",), ("pkg",), "pkg is named more than once"),
+        (("pkg",), ("other", "other"), "other is named more than once"),
+        (("",), (), "not a plain top-level package name"),
+        (("pkg.sub",), (), "not a plain top-level package name"),
+        (("pkg/sub",), (), "not a plain top-level package name"),
+        (("..",), (), "not a plain top-level package name"),
+        (("class",), (), "not a plain top-level package name"),
+        (("pkg",), ("other.sub",), "not a plain top-level package name"),
+        (("aifc",), (), "aifc is a module that must not"),  # never approved
+        (("pkg",), ("logging",), "logging is a module that must not"),
+        (("pkg",), ("requests",), "requests is a module that must not"),  # forbidden
+        (("pkg",), ("subprocess",), "subprocess is a module that must not"),
+        (("pkg",), ("turtle",), "turtle is a module that must not"),  # stdlib
+    ],
+)
+def test_a_table_with_wrong_package_names_is_refused(packages, siblings, problem):
+    with pytest.raises(ValueError, match=problem):
+        Rules(Path("src"), packages, {}, siblings=siblings)
+
+
+def test_an_own_or_sibling_module_must_not_be_approved(tmp_path):
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "a.py").write_text("import pkg.b\nimport other.c\n", encoding="utf-8")
+    rules = Rules(tmp_path, ("pkg",), {}, siblings=("other",))
+    assert table_problems(rules) == []
+    for name in ("pkg.b", "other.c"):
+        wrong = replace(rules, approved_imports={name: "a reason"})
+        assert table_problems(wrong) == [
+            f"{name} is an own module and needs no approval"
+        ]
+
+
+def test_a_package_of_its_own_is_held_to_its_table(tmp_path):
+    """One made-up package, `pkg`, built on a sibling, `base`."""
+    call = offline_rules.CREATE_BINARY
+    (tmp_path / "pkg" / "sub").mkdir(parents=True)
+    (tmp_path / "pkg" / "store.py").write_text(
+        f"import json\nfrom base.errors import E\n{call}\n", encoding="utf-8"
+    )
+    (tmp_path / "pkg" / "sub" / "store.py").write_text("x = 1\n", encoding="utf-8")
+    rules = Rules(
+        src=tmp_path,
+        packages=("pkg",),
+        approved_imports={"json": "a reason"},
+        allowed_calls={"pkg/store.py": frozenset({call})},
+        siblings=("base",),
+    )
+    keys = [rules.key(path) for path in rules.sources()]
+    assert keys == ["pkg/store.py", "pkg/sub/store.py"]
+    for key in keys:
+        source = rules.path(key).read_text(encoding="utf-8")
+        assert source_problems(source, rules, key) == []
+    assert table_problems(rules) == []
+    # Its own modules and the sibling's pass; a name that only starts alike and
+    # a package that is not in the table do not.
+    for module in ("pkg", "pkg.sub", "base", "base.errors"):
+        assert source_problems(f"import {module}\n", rules, "pkg/a.py") == [], module
+        assert source_problems(f"from {module} import x\n", rules, "pkg/a.py") == []
+    for module in ("pkg2", "pkgs.sub", "basement", "base_errors", "uiprobe"):
+        for source in (f"import {module}\n", f"from {module} import x\n"):
+            assert source_problems(source, rules, "pkg/a.py") == [
+                "can open or change files at lines [1]"
+            ], source
+    # The allowance holds only in its file, and there for one call.
+    assert source_problems(f"{call}\n", rules, "pkg/store.py") == []
+    assert source_problems(f"{call}\n{call}\n", rules, "pkg/store.py")
+    for key in ("pkg/sub/store.py", "pkg/other.py", "base/store.py", "store.py"):
+        assert source_problems(f"{call}\n", rules, key), key
