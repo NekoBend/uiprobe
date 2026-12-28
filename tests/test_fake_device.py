@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import re
 import socket
+import threading
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from adbguest.clipjar import DEVICE_JAR
+from adbguest.clipjar import DEVICE_JAR, pinned_jar
 from tests.fake_device import (
     BLACK_PNG,
     LAUNCHER_CATEGORY,
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
 
 SERIAL = "emulator-5554"
 SHOP = "com.example.shop"
+JAPANESE = "日本語テスト"
 TRICKY = 'Tom & <Jerry> "x"\nnext'
 RESOLVE = f"cmd package resolve-activity --brief -c {LAUNCHER_CATEGORY} "
 MARK = "; echo uiprobe-exit:$?"
@@ -1180,3 +1182,43 @@ def test_the_fake_adb_server_listens_with_a_large_backlog() -> None:
     from tests.adbwire.fake_adb_server import _Server
 
     assert _Server.request_queue_size >= 128
+
+
+def test_a_helper_whose_connection_closes_leaves_the_text(fake_adb, monkeypatch):
+    # This is why uiprobe keeps the connection open until the helper said
+    # "cleared".
+    from adbwire.adb import AdbClient, ServerAddress
+
+    ended = threading.Event()
+    real = FakeAndroid._clip_helper
+
+    def helper(self, stream) -> None:
+        real(self, stream)
+        ended.set()
+
+    # Before the device is made: it hands the method to the server then.
+    monkeypatch.setattr(FakeAndroid, "_clip_helper", helper)
+    android = FakeAndroid(fake_adb, SERIAL, SCREENS, start="main", clipboard=True)
+    host, port = fake_adb.address.removeprefix("tcp:").rsplit(":", 1)
+    client = AdbClient(ServerAddress(host, int(port)), timeout=2)
+    client.push(SERIAL, DEVICE_JAR, pinned_jar())
+    stream = client.open_exec(SERIAL, HELPER)
+    stream.send(JAPANESE.encode() + b"\n")
+    assert stream.read_line() == b"ok"
+    stream.close()  # the whole connection
+    assert ended.wait(5)
+    assert android.clipboard == JAPANESE
+    assert android.clipboard_log == ["set"]
+
+
+@device_options(clipboard=True)
+def test_the_clipboard_helper_replaces_malformed_utf_8(android, fake_adb):
+    from adbwire.adb import AdbClient, ServerAddress
+
+    host, port = fake_adb.address.removeprefix("tcp:").rsplit(":", 1)
+    client = AdbClient(ServerAddress(host, int(port)), timeout=2)
+    client.push(SERIAL, DEVICE_JAR, pinned_jar())
+    with client.open_exec(SERIAL, HELPER) as stream:
+        stream.send(b"ab\xffcd\n")  # 0xFF never occurs in UTF-8
+        assert stream.read_line() == b"ok"
+        assert android.clipboard == "ab\ufffdcd"

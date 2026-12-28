@@ -11,7 +11,6 @@ import io
 import json
 import re
 import sys
-import threading
 from dataclasses import replace
 from pathlib import Path
 
@@ -1510,17 +1509,29 @@ def test_the_removal_is_checked_on_its_connection_right_before_it_is_sent(
         fake_adb, SERIAL, form(query()), start="main", clipboard=True, transport_id=7
     )
     device = DeviceClass(adb_server=fake_adb.address)
-    seen = []
+    checked = []
     real = DeviceClass._dispatch_guard
 
     def guard(self, epoch, dispatch):
-        seen.append(epoch)
-        return real(self, epoch, dispatch)
+        check = real(self, epoch, dispatch)
+
+        def run() -> None:
+            checked.append(len(fake_adb.requests))
+            check()
+
+        return run
 
     monkeypatch.setattr(DeviceClass, "_dispatch_guard", guard)
     device.paste_text(JAPANESE, package=SHOP)
-    # the push, the helper, the key, and the clean-up command
-    assert len(seen) == 4
+    requests = fake_adb.requests
+    # Each check runs when the device is selected, right before the request.
+    assert [requests[at - 1] for at in checked] == ["host:transport-id:7"] * 4
+    assert [requests[at] for at in checked] == [
+        "sync:",
+        f"exec:{HELPER}",
+        "shell:input keyevent KEYCODE_PASTE; echo uiprobe-exit:$?",
+        f"shell:{CLEANUP}",
+    ]
 
 
 # interrupts
@@ -3371,11 +3382,14 @@ def test_the_crawl_code_does_not_know_the_clipboard_route():
 
 
 def test_a_strict_device_without_the_clipboard_refuses_the_route(fake_adb, capsys):
-    android = FakeAndroid(fake_adb, SERIAL, form(query()), start="main")
-    code, _, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
-    assert code != 0
+    android = FakeAndroid(fake_adb, SERIAL, form(query()), start="main", transport_id=7)
+    code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
+    assert code == 10
+    assert error_of(out)["details"]["step"] == "push"
+    assert fake_adb.unexpected == [f"sync: (for {SERIAL})", f"shell:{CLEANUP}"]
     assert android.helper_starts == 0
-    fake_adb.unexpected.clear()  # the strict fake noted the refused request
+    assert android.inputs == []
+    fake_adb.unexpected.clear()  # these two refusals are the point of the test
 
 
 def test_every_error_of_the_route_is_a_uiprobe_error_without_the_text(
@@ -3400,22 +3414,3 @@ def test_the_help_says_plainly_that_the_clipboard_is_lost(capsys):
     assert "--package PACKAGE" in help_text
     assert "--text-stdin" in help_text
     assert "process list and shell history" in help_text
-
-
-def test_a_helper_whose_input_ended_clears_before_a_later_paste(android, fake_adb):
-    # What API 36 did in the trial: this is why uiprobe keeps the input open
-    # until after the paste key (the happy path's log is set, paste, cleared).
-    from adbwire.adb import AdbClient, ServerAddress
-
-    host, port = fake_adb.address.removeprefix("tcp:").rsplit(":", 1)
-    client = AdbClient(ServerAddress(host, int(port)), timeout=2)
-    client.push(SERIAL, DEVICE_JAR, pinned_jar())
-    stream = client.open_exec(SERIAL, HELPER)
-    stream.send(JAPANESE.encode() + b"\n")
-    assert stream.read_line() == b"ok"
-    stream.close()  # the input ends
-    for _ in range(100):
-        if "cleared" in android.clipboard_log:
-            break
-        threading.Event().wait(0.02)
-    assert android.clipboard_log == ["set", "cleared"]
