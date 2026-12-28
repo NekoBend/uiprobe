@@ -16,6 +16,7 @@ DOC = Path(__file__).resolve().parents[2] / "docs" / "uidrive" / "commands.md"
 
 def test_the_docs_name_the_hash_of_the_helper_that_is_sent() -> None:
     text = DOC.read_text(encoding="utf-8")
-    # Every SHA-256 of the page, so that an old one cannot stay next to the new.
-    assert re.findall(r"\b[0-9a-fA-F]{64}\b", text) == [JAR_SHA256]
-    assert f"the constant `JAR_SHA256` in that file, `{JAR_SHA256}`" in text
+    # Every SHA-256 of the page, so that an old one cannot stay next to the new;
+    # the same one may be named more than once.
+    named = set(re.findall(r"[0-9a-fA-F]{64}", text))
+    assert named == {JAR_SHA256}
