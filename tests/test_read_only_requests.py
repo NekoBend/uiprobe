@@ -15,7 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import uiprobe
-from tests.adbwire.test_read_only_requests import computed_marks, read_only_sites
+from tests.adbwire.request_checks import computed_marks, read_only_sites
 
 SOURCE_DIR = Path(uiprobe.__file__).parent
 SRC = SOURCE_DIR.parent  # src/uiprobe, src/stateset, src/uidrive and src/uicrawl
