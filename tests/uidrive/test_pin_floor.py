@@ -132,7 +132,7 @@ def _writes(node: ast.AST, name: str) -> bool:
         return isinstance(node.ctx, ast.Store | ast.Del) and _is_constant(
             node.slice, name
         )
-    if isinstance(node, ast.AugAssign):  # ``vars(x) |= {name: v}``
+    if isinstance(node, ast.AugAssign):  # ``x.__dict__ |= {name: v}``
         return _is_namespace(node.target) and _has_key(node.value, name)
     return isinstance(node, ast.Call) and _call_writes(node, name)
 

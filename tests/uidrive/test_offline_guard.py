@@ -1,19 +1,21 @@
 """The offline rules for src/uidrive alone: its table, and the checks.
 
 uidrive opens no socket, starts no process and writes no file; it reaches the
-device only through the packages it is built on. Its one file access is the
-settings file, opened read-only. The rules themselves are in
-tests/adbwire/offline_rules.py.
+device only through the packages it is built on. It opens a file in one place,
+the reader of the settings file, and read-only. The shared rules are in
+tests/adbwire/offline_rules.py; `local_problems` adds two of uidrive's own: no
+other way to read a file, and no other name for `os`, by which the shared
+rules would not know its calls.
 """
 
 from __future__ import annotations
 
+import ast
 import os
 from pathlib import Path
 
 import pytest
 
-import uidrive
 from tests.adbwire.offline_rules import (
     WRITE_FLAG_NAMES,
     Rules,
@@ -23,9 +25,15 @@ from tests.adbwire.offline_rules import (
 from uidrive import settingsfile
 
 SETTINGS_FILE = "uidrive/settingsfile.py"
+# The source next to these tests, not a package that is installed.
+ROOT = next(
+    path
+    for path in Path(__file__).resolve().parents
+    if (path / "pyproject.toml").is_file()
+)
 
 RULES = Rules(
-    src=Path(uidrive.__file__).parent.parent,
+    src=ROOT / "src",
     packages=("uidrive",),
     siblings=("adbguest", "adbwire", "stateset", "uiprobe"),
     # Module -> why it cannot write a file except through a flagged name.
@@ -52,6 +60,21 @@ RULES = Rules(
 )
 
 
+def local_problems(source: str) -> list[str]:
+    """Return what breaks the two rules that hold for uidrive only."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Attribute) and node.attr in {"read_text", "read_bytes"}:
+            found.append(f"line {node.lineno}: {node.attr} reads a file")
+        elif isinstance(node, ast.Import):
+            found += [
+                f"line {node.lineno}: os is imported as {alias.asname}"
+                for alias in node.names
+                if alias.name.split(".")[0] == "os" and alias.asname not in {None, "os"}
+            ]
+    return found
+
+
 def test_every_source_file_is_checked() -> None:
     keys = {RULES.key(path) for path in RULES.sources()}
     assert len(keys) > 10
@@ -62,6 +85,7 @@ def test_every_source_file_is_checked() -> None:
 def test_the_source_keeps_the_rules(path: Path) -> None:
     source = path.read_text(encoding="utf-8")
     assert source_problems(source, RULES, RULES.key(path)) == []
+    assert local_problems(source) == []
 
 
 def test_the_table_holds_nothing_spare() -> None:
@@ -69,23 +93,45 @@ def test_the_table_holds_nothing_spare() -> None:
 
 
 @pytest.mark.parametrize(
-    "added",
+    ("added", "problem"),
     [
-        "import socket",
-        "import subprocess",
-        "import urllib.request",
-        "import uicrawl",
-        "def f(path):\n    path.write_text('x')",
-        "def f(path):\n    return open(path, 'w')",
-        "def f(path):\n    return os.open(path, os.O_WRONLY)",
-        "def f():\n    os.system('adb devices')",
-        "_READ_FLAGS = os.O_WRONLY",
+        ("import socket", "of socket and subprocess"),
+        ("import subprocess", "of socket and subprocess"),
+        ("import urllib.request", "imports forbidden modules"),
+        # A module that is not in the table may open files.
+        ("import uicrawl", "can open or change files"),
+        ("def f(path):\n    path.write_text('x')", "can open or change files"),
+        ("def f(path):\n    return open(path, 'w')", "can open or change files"),
+        ("def f(p):\n    return os.open(p, os.O_WRONLY)", "can open or change files"),
+        ("def f():\n    os.system('adb devices')", "starts a process"),
+        ("_READ_FLAGS = os.O_WRONLY", "_READ_FLAGS"),
     ],
 )
-def test_a_forbidden_line_in_the_settings_reader_is_found(added: str) -> None:
+def test_a_forbidden_line_in_the_settings_reader_is_found(
+    added: str, problem: str
+) -> None:
     path = RULES.src / SETTINGS_FILE
     source = path.read_text(encoding="utf-8")
-    assert source_problems(f"{source}\n\n{added}\n", RULES, SETTINGS_FILE) != []
+    found = source_problems(f"{source}\n\n{added}\n", RULES, SETTINGS_FILE)
+    assert any(problem in text for text in found), found
+
+
+@pytest.mark.parametrize(
+    ("added", "problem"),
+    [
+        ("def f(path):\n    return path.read_text()", "read_text reads a file"),
+        ("def f(path):\n    return Path(path).read_bytes()", "read_bytes reads a file"),
+        ("def f(path):\n    read = path.read_text", "read_text reads a file"),
+        ("import os as _os\n_os.popen('x')", "os is imported as _os"),
+        ("def f():\n    import os.path as p", "os is imported as p"),
+    ],
+)
+def test_the_local_rules_find_each_form(added: str, problem: str) -> None:
+    source = (RULES.src / "uidrive/cli/commands.py").read_text(encoding="utf-8")
+    assert local_problems(source) == []
+    found = local_problems(f"{source}\n\n{added}\n")
+    assert len(found) == 1
+    assert found[0].endswith(problem)
 
 
 def test_the_read_flags_cannot_write_at_runtime() -> None:

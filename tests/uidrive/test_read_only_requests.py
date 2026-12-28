@@ -47,7 +47,7 @@ def arguments(call: ast.Call) -> list[tuple[str | None, ast.expr]]:
 
 def marks(source: str) -> tuple[list[str], list[str]]:
     """Return the enclosing function of each request that `source` marks
-    read-only, and of each mark that is not, or may not be, a literal."""
+    read-only, and of each mark that is not, or may not be, a boolean literal."""
     marked: list[str] = []
     computed: list[str] = []
     tree = ast.parse(source)
@@ -82,10 +82,11 @@ def marks(source: str) -> tuple[list[str], list[str]]:
                         computed.append(function)
                 elif name not in MARKS:
                     continue
-                elif not (
-                    isinstance(value, ast.Constant) and isinstance(value.value, bool)
+                elif not isinstance(value, ast.Constant) or (
+                    request and not isinstance(value.value, bool)
                 ):
-                    # Another literal, such as 1, would count by its truth value.
+                    # In a request another literal, such as 1, would count by its
+                    # truth value.
                     computed.append(function)
                 elif request and value.value is MARKS[name]:
                     marked.append(function)
@@ -116,6 +117,11 @@ def test_every_read_only_request_is_listed() -> None:
 
 def test_no_mark_is_computed() -> None:
     assert package_marks()[1] == set()
+
+
+def test_a_literal_in_another_call_is_no_mark() -> None:
+    source = "def f(parser):\n    parser.set_defaults(read_only=None)\n"
+    assert marks(source) == ([], [])
 
 
 def test_the_checker_sees_marked_and_computed_requests() -> None:
