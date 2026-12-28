@@ -301,9 +301,15 @@ def test_an_unmarked_request_counts_as_changing_by_default() -> None:
 def test_a_strict_marked_request_keeps_the_floor() -> None:
     # `strict` asks for a proven pin on a read too; it changes nothing else.
     device = _recording(type("ExtraDevice", (uidrive.Device, _Extra), {}))()
-    for command in ("dumpsys window", "input tap 1 2", EXTRA + "off"):
+    device._shell_text("dumpsys window", read_only=True, strict=True)
+    assert device.calls == [(True, False)]
+    device.calls.clear()
+    # The fixed floor (two of its entries are declared by no class here), and
+    # the prefix that a class declares.
+    changing = ("input tap 1 2", "monkey -p pkg 1", "am force-stop pkg", EXTRA + "off")
+    for command in changing:
         device._shell_text(command, read_only=True, strict=True)
-    assert device.calls == [(True, False), (True, True), (True, True)]
+    assert device.calls == [(True, True)] * len(changing)
 
 
 def test_a_declaration_or_a_floor_on_the_instance_does_not_matter() -> None:

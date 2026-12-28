@@ -62,6 +62,16 @@ def marks(source: str) -> tuple[list[str], list[str]]:
             and id(node) not in called
         ):
             computed.append(function)  # taken without a call: used under another name
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
+            and any(
+                isinstance(arg, ast.Constant) and arg.value in REQUESTS
+                for arg in node.args[1:2]
+            )
+        ):
+            computed.append(function)  # the same, by its name
         if isinstance(node, ast.Call):
             request = (
                 isinstance(node.func, ast.Attribute) and node.func.attr in REQUESTS
@@ -137,8 +147,11 @@ def test_the_checker_looks_into_unpacked_arguments(
         assert marks(source) == expected, request
 
 
-def test_the_checker_sees_a_request_method_under_another_name() -> None:
-    source = (
-        "def f(self):\n    send = self._shell_text\n    send('a', read_only=True)\n"
-    )
+@pytest.mark.parametrize("request_name", sorted(REQUESTS))
+@pytest.mark.parametrize("taken", ["self.{}", "getattr(self, '{}', None)"])
+def test_the_checker_sees_a_request_method_under_another_name(
+    taken: str, request_name: str
+) -> None:
+    send = taken.format(request_name)
+    source = f"def f(self):\n    send = {send}\n    send('a', read_only=True)\n"
     assert marks(source) == ([], ["f"])
