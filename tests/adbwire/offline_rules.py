@@ -85,7 +85,9 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import sys
 from dataclasses import dataclass, field, replace
+from keyword import iskeyword
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -119,6 +121,27 @@ class Rules:
     # Other top-level packages held to these rules by a check of their own;
     # importing them needs no approval.
     siblings: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Refuse names that would make the checks read or refuse too little."""
+        if isinstance(self.packages, str) or isinstance(self.siblings, str):
+            msg = "packages and siblings are tuples of names, not one string"
+            raise ValueError(msg)
+        if not self.packages:
+            msg = "a table needs at least one package to check"
+            raise ValueError(msg)
+        names = [*self.packages, *self.siblings]
+        for name in names:
+            if names.count(name) > 1:
+                msg = f"{name} is named more than once in packages and siblings"
+                raise ValueError(msg)
+            if not name.isidentifier() or iskeyword(name):
+                msg = f"{name!r} is not a plain top-level package name"
+                raise ValueError(msg)
+            # An own module needs no approval, so none may hide one of these.
+            if name in _FOREIGN_NAMES or name in sys.stdlib_module_names:
+                msg = f"{name} is a module that must not count as an own package"
+                raise ValueError(msg)
 
     def sources(self) -> list[Path]:
         """Return every source file; a package without any is an error."""
@@ -286,6 +309,8 @@ NEVER_APPROVE: dict[str, str] = {
     "nt": "os under its other name",
     "_io": "io under its other name",
 }
+# Names that no package or sibling may have, the standard library aside.
+_FOREIGN_NAMES = FORBIDDEN_MODULES | RESTRICTED_MODULES | frozenset(NEVER_APPROVE)
 # Modules whose attributes open or change files: using the module itself as a
 # value would hide the attribute access from this check.
 FILE_ACCESS_MODULES = frozenset(
@@ -940,6 +965,8 @@ def _approval_problems(rules: Rules, imported: set[str]) -> list[str]:
             problems.append(f"{name} is approved without a reason")
         if is_under(name, frozenset(NEVER_APPROVE)):
             problems.append(f"{name} must not be approved")
+        if rules.is_own(name):
+            problems.append(f"{name} is an own module and needs no approval")
         if name not in imported:
             problems.append(f"{name} is approved but not imported")
     return problems
@@ -950,7 +977,8 @@ def table_problems(rules: Rules) -> list[str]:
 
     Each key must name a source file, each allowed call must have exactly one
     call site and be flagged without its entry, and each approved import must
-    have a reason, be used, and not be a writer of NEVER_APPROVE.
+    have a reason, be used, and be neither an own module nor a writer of
+    NEVER_APPROVE.
     """
     texts = {rules.key(p): p.read_text(encoding="utf-8") for p in rules.sources()}
     keys = {*rules.allowed_calls, *rules.restricted_imports, *rules.namespace_uses}

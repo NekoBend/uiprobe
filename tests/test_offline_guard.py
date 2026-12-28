@@ -462,6 +462,46 @@ def test_a_wrong_table_is_reported(tmp_path):
         table_problems(replace(rules, packages=("pkg", "gone")))
 
 
+@pytest.mark.parametrize(
+    ("packages", "siblings", "problem"),
+    [
+        ((), (), "at least one package"),
+        ("pkg", (), "not one string"),
+        (("pkg",), "other", "not one string"),
+        (("pkg", "pkg"), (), "pkg is named more than once"),
+        (("pkg",), ("pkg",), "pkg is named more than once"),
+        (("pkg",), ("other", "other"), "other is named more than once"),
+        (("",), (), "not a plain top-level package name"),
+        (("pkg.sub",), (), "not a plain top-level package name"),
+        (("pkg/sub",), (), "not a plain top-level package name"),
+        (("..",), (), "not a plain top-level package name"),
+        (("class",), (), "not a plain top-level package name"),
+        (("pkg",), ("other.sub",), "not a plain top-level package name"),
+        (("aifc",), (), "aifc is a module that must not"),  # never approved
+        (("pkg",), ("logging",), "logging is a module that must not"),
+        (("pkg",), ("requests",), "requests is a module that must not"),  # forbidden
+        (("pkg",), ("subprocess",), "subprocess is a module that must not"),
+        (("pkg",), ("turtle",), "turtle is a module that must not"),  # stdlib
+    ],
+)
+def test_a_table_with_wrong_package_names_is_refused(packages, siblings, problem):
+    with pytest.raises(ValueError, match=problem):
+        Rules(Path("src"), packages, {}, siblings=siblings)
+
+
+def test_an_own_or_sibling_module_must_not_be_approved(tmp_path):
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "a.py").write_text("import pkg.b\nimport other.c\n", encoding="utf-8")
+    rules = Rules(tmp_path, ("pkg",), {}, siblings=("other",))
+    assert table_problems(rules) == []
+    for name in ("pkg.b", "other.c"):
+        wrong = replace(rules, approved_imports={name: "a reason"})
+        assert table_problems(wrong) == [
+            f"{name} is an own module and needs no approval"
+        ]
+
+
 # --- the checks themselves ---
 
 
