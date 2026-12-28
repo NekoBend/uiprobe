@@ -360,17 +360,29 @@ def lower_tests() -> list[Path]:
     return sorted(path for folder in LOWER_TESTS for path in folder.rglob("*.py"))
 
 
-@functools.cache
+def scanned_paths() -> list[Path]:
+    """Every source file and test."""
+    return [*SRC.rglob("*.py"), *(ROOT / "tests").rglob("*.py")]
+
+
 def scan(
     *probes: names_reader.File,
-) -> tuple[list[names_reader.File], Uses, Counter[tuple[str, str]]]:
+) -> tuple[Uses, Counter[tuple[str, str]], frozenset[str]]:
     """Every source file and test, with `probes`, read once together (a name
-    imported across the groups below is then followed): the files, their
-    uidrive uses and their calls that may import uidrive by a string."""
-    paths = [*SRC.rglob("*.py"), *(ROOT / "tests").rglob("*.py")]
-    files = names_reader.files_of(paths, *probes)
-    uses = names_reader.read_files(UIDRIVE, files)
-    return files, uses, names_reader.string_imports(files, "uidrive")
+    imported across the groups below is then followed): their uidrive uses,
+    their calls that may import uidrive by a string, and the files that import
+    the version tests' tables. The parsed files are not kept."""
+    files = names_reader.files_of(scanned_paths(), *probes)
+    return (
+        names_reader.read_files(UIDRIVE, files),
+        names_reader.string_imports(files, "uidrive"),
+        frozenset(f.name for f in files if names_reader.takes_version_tables(f)),
+    )
+
+
+@functools.cache
+def scan_of_the_checkout() -> tuple[Uses, Counter[tuple[str, str]], frozenset[str]]:
+    return scan()
 
 
 def group(probes: tuple[names_reader.File, ...], *, below: bool) -> set[str]:
@@ -383,16 +395,19 @@ def group(probes: tuple[names_reader.File, ...], *, below: bool) -> set[str]:
 
 
 def users_uses(*probes: names_reader.File) -> Uses:
-    return scan(*probes)[1].only(group(probes, below=False))
+    uses = scan(*probes)[0] if probes else scan_of_the_checkout()[0]
+    return uses.only(group(probes, below=False))
 
 
 def uses_below(*probes: names_reader.File) -> Uses:
-    return scan(*probes)[1].only(group(probes, below=True))
+    uses = scan(*probes)[0] if probes else scan_of_the_checkout()[0]
+    return uses.only(group(probes, below=True))
 
 
 def string_imports_in(*, below: bool) -> dict[tuple[str, str], int]:
     files = group((), below=below)
-    return {p: n for p, n in scan()[2].items() if p[0] in files}
+    found = scan_of_the_checkout()[1]
+    return {p: n for p, n in found.items() if p[0] in files}
 
 
 def counts(sites: Sites) -> dict[tuple[str, str], int]:
@@ -470,6 +485,23 @@ def test_no_test_below_uidrive_uses_it() -> None:
     assert mentions == set(MENTIONS)
 
 
+# Left out of both groups on purpose, with tests/uidrive (uidrive's own tests): the
+# source of uidrive itself and of the packages below it (tests/test_layers.py).
+SOURCE_LEFT_OUT = ("adbguest", "adbwire", "stateset", "uidrive", "uiprobe")
+
+
+def test_the_two_groups_and_what_is_left_out_cover_every_file() -> None:
+    users, below = group((), below=False), group((), below=True)
+    folders = [ROOT / "tests" / "uidrive", *(SRC / name for name in SOURCE_LEFT_OUT)]
+    left_out = {
+        p.relative_to(ROOT).as_posix() for f in folders for p in f.rglob("*.py")
+    }
+    every = {p.relative_to(ROOT).as_posix() for p in scanned_paths()}
+    assert not users & below
+    assert not left_out & (users | below)
+    assert users | below | left_out == every
+
+
 def test_the_imports_by_a_string_are_exactly_the_listed_ones() -> None:
     assert string_imports_in(below=False) == counts(USER_STRING_IMPORTS)
 
@@ -539,15 +571,32 @@ def probe(name: str, source: str) -> names_reader.File:
 
 
 def test_the_tables_of_the_version_tests_are_imported_only_where_listed() -> None:
-    found = {f.name for f in scan()[0] if names_reader.takes_version_tables(f)}
-    assert found == set(names_reader.VERSION_TABLE_USERS)
+    assert scan_of_the_checkout()[2] == set(names_reader.VERSION_TABLE_USERS)
+    version = names_reader.files_of([VERSION_TESTS])[0]
+    imported = names_reader.imported_test_modules(version)
+    assert imported == set(names_reader.VERSION_TEST_IMPORTS)
     for source in (
         "from tests.test_version import PROGRAMS as zed",
         "from .test_version import PACKAGES",
         "from tests import test_version",
         "import tests.test_version",
+        "from tests.test_uidrive_names_used import PROGRAMS",
     ):
         assert names_reader.takes_version_tables(probe("tests/test_zed.py", source))
+    for source in (
+        "from tests.family import PROGRAMS",
+        "from tests.test_packages import PACKAGES",
+    ):
+        assert not names_reader.takes_version_tables(probe("tests/test_zed.py", source))
+    body = """\
+from . import zed_a
+def test():
+    import tests.zed_b, os
+    from tests import zed_c
+    importlib.import_module("tests.zed_d")
+"""
+    found = names_reader.imported_test_modules(probe("tests/test_zed.py", body))
+    assert found == {"tests.zed_a", "tests.zed_b", "tests.zed_c", "tests.zed_d"}
 
 
 def test_an_alias_imported_across_the_two_groups_is_followed() -> None:

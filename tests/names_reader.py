@@ -1468,14 +1468,17 @@ def string_imports(files: list[File], package: str) -> Counter[tuple[str, str]]:
 
 def mentioned_names(source: str) -> set[str]:
     """Every name that `source` may read as an attribute of some object: each
-    attribute, and each string that is a plain identifier (as getattr, setattr
-    and patches take them)."""
+    attribute, and the first part of each string that is an identifier or
+    identifiers joined by dots (as getattr, setattr, patches and attrgetter
+    take them)."""
     found: set[str] = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Attribute):
             found.add(node.attr)
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            found |= {node.value} if node.value.isidentifier() else set()
+            parts = node.value.split(".")
+            if all(part.isidentifier() for part in parts):
+                found.add(parts[0])
     return found
 
 
@@ -1487,11 +1490,41 @@ VERSION_TABLE_USERS = {
 }
 
 
+# The test modules that tests/test_version.py imports, with why each is handed
+# no package of the tables: what such a module reads from one is not seen. It
+# imports none so far.
+VERSION_TEST_IMPORTS: dict[str, str] = {}
+
+
+def imported_test_modules(file: File) -> set[str]:
+    """The modules of the tests that `file` imports, wherever the import
+    stands: by a statement, or by a string that may name one."""
+    reader = _Reader([file], Target("", frozenset(), frozenset()), read=False)
+    found: set[str] = set()
+    for node in ast.walk(file.tree):
+        if isinstance(node, ast.Import):
+            found |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            source = node.module or ""
+            if node.level:
+                source = resolve_relative(file.package, node.level, node.module)
+            if source == "tests":
+                found |= {f"tests.{alias.name}" for alias in node.names}
+            else:
+                found.add(source)
+        elif _dynamic_import(node):
+            assert isinstance(node, ast.Call)
+            found |= _imported_by_name(reader, file, node)
+    return {name for name in found if may_be_in(name, "tests")}
+
+
 def takes_version_tables(file: File) -> bool:
-    """Whether `file` imports PROGRAMS or PACKAGES from a test module (the
-    one that defines them, or one that imports them), or tests.test_version
-    itself."""
+    """Whether `file` imports PROGRAMS or PACKAGES from tests.test_version or
+    from a module of VERSION_TABLE_USERS (which import them on), or
+    tests.test_version itself."""
     module = "tests.test_version"
+    sources = {module}
+    sources |= {p.removesuffix(".py").replace("/", ".") for p in VERSION_TABLE_USERS}
     for node in ast.walk(file.tree):
         if isinstance(node, ast.Import):
             if any(alias.name == module for alias in node.names):
@@ -1502,11 +1535,8 @@ def takes_version_tables(file: File) -> bool:
                 source = resolve_relative(file.package, node.level, node.module)
             for alias in node.names:
                 if f"{source}.{alias.name}" == module or (
-                    source.split(".")[0] == "tests"
-                    and alias.name in {"PROGRAMS", "PACKAGES"}
+                    source in sources and alias.name in {"PROGRAMS", "PACKAGES", "*"}
                 ):
-                    return True
-                if source == module and alias.name == "*":
                     return True
     return False
 
