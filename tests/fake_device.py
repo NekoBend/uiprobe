@@ -980,7 +980,7 @@ class FakeAndroid:
             self._files[path] = data
             self.pushed.append((path, mode, data))
 
-    def _clip_helper(self, stream: Stream) -> None:  # noqa: PLR0911 - one return per fault
+    def _clip_helper(self, stream: Stream) -> None:  # noqa: PLR0911, PLR0912 - one branch per fault
         """The helper as the device runs it: text in, ok, wait, clear, cleared."""
         hook = self.helper_hook
         if hook is not None:
@@ -1022,13 +1022,18 @@ class FakeAndroid:
             stream.send(b"error: com.example.WeirdException\n")
             return
         with self._lock:
-            self.clipboard = (line or b"").decode("utf-8")
+            # A device's Java decoder puts U+FFFD for malformed UTF-8 and goes on.
+            self.clipboard = (line or b"").decode("utf-8", errors="replace")
             self.clipboard_log.append("set")
         if fault == "silent":
             stream.wait_byte(timeout)
             return
         stream.send(b"ok\n")
         stream.wait_byte(timeout)
+        if stream.eof:
+            # Seen on API 24, 36 and 37 emulators: when the adb connection closes
+            # after "ok", the helper is stopped at once and the text stays.
+            return
         if fault == "error_at_clear":
             stream.send(b"error: java.lang.SecurityException\n")
             return
