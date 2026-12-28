@@ -1,4 +1,7 @@
-"""Static checks of a package's source: no network, and only new files.
+"""Static checks of a package's source: network, processes and files.
+
+They check which files import network and process modules, and that files are
+only created, never replaced. What a package talks to is said in its own tests.
 
 The rules are the same for every package; what differs per package is a table,
 one `Rules`: its folders, the modules it may import, the file calls it may
@@ -536,10 +539,10 @@ def _qualified(node: ast.AST, aliases: dict[str, str]) -> str | None:
 
 
 def _is_submodule(name: str) -> bool:
-    """Return True when `name` (``pkg.x``) is a module, not an attribute of pkg.
+    """Return True when `name` (``pkg.x``) is a module.
 
-    Only asked after ``pkg`` is approved, so importing it here runs approved
-    code only.
+    ``pkg`` may have an attribute of the same name as well (``unittest.main``).
+    Asking imports ``pkg`` and all that it needs, so ask only when it is approved.
     """
     try:
         return importlib.util.find_spec(name) is not None
@@ -551,21 +554,22 @@ def _is_no_module(name: str) -> bool:
     """Return True when `name` (``pkg.x``) is known to be no module, like a class.
 
     A name that is not found is not known: another Python version or system may
-    have it as a module. Like `_is_submodule`, this imports ``pkg``.
+    have it as a module. Like `_is_submodule`, this imports ``pkg``, but it does
+    not ask its ``__getattr__``, which may import more.
     """
     if _is_submodule(name):
         return False
     package, _, member = name.rpartition(".")
-    # `sys` stands for a missing attribute: a module, so not known to be none.
-    found = getattr(sys.modules.get(package), member, sys)
-    return not isinstance(found, ModuleType)
+    module = sys.modules.get(package)
+    names = vars(module) if module else {}
+    return member in names and not isinstance(names[member], ModuleType)
 
 
 def _approval_problem(name: str, rules: Rules) -> str:
     """Return why the approval of `name` does not count, or an empty string."""
     if not rules.approved_imports[name].strip():
         return f"{name} is approved without a reason"
-    if is_under(name, frozenset(NEVER_APPROVE)):
+    if is_under(name, FORBIDDEN_MODULES | frozenset(NEVER_APPROVE)):
         return f"{name} must not be approved"
     if rules.is_own(name):
         return f"{name} is an own module and needs no approval"
@@ -1157,7 +1161,8 @@ def table_problems(rules: Rules) -> list[str]:
     Each key must name a source file. Each allowed call must have exactly one
     call site and be flagged without its entry, and have a text that is safe or
     a reason in `explained_calls`. Each approved import must have a
-    reason, be used, and be neither an own module nor a writer of NEVER_APPROVE.
+    reason, be used, and be no own module and none of NEVER_APPROVE or
+    FORBIDDEN_MODULES.
     """
     texts = {rules.key(p): p.read_text(encoding="utf-8") for p in rules.sources()}
     keys = {

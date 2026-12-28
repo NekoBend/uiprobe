@@ -60,6 +60,7 @@ from __future__ import annotations
 
 import ast
 import os
+import sys
 import tomllib
 from dataclasses import fields, replace
 from pathlib import Path
@@ -1814,7 +1815,7 @@ def _set_import_traps(tmp_path, monkeypatch) -> None:
     """Put packages on the path that raise as soon as anything imports them."""
     monkeypatch.setitem(NEVER_APPROVE, "never", "made up")
     monkeypatch.syspath_prepend(tmp_path)
-    for name in ("pkg", "base", "never", "other"):
+    for name in ("pkg", "base", "never", "requests", "other"):
         (tmp_path / name).mkdir()
         (tmp_path / name / "__init__.py").write_text(
             f"raise RuntimeError('{name} was imported')\n", encoding="utf-8"
@@ -1827,6 +1828,7 @@ def _set_import_traps(tmp_path, monkeypatch) -> None:
         ("pkg", {"pkg": "x"}, ["pkg is an own", "pkg.child is an own"]),
         ("base", {"base": "x"}, ["base is an own", "base.child is an own"]),
         ("never", {"never": "x"}, ["never must not", "never.child must not"]),
+        ("requests", {"requests": "x"}, ["requests must", "requests.child must"]),
         ("other", {"other": " "}, ["other is approved without a reason"]),
         ("other", {}, []),  # the import itself is flagged in the source
     ],
@@ -1841,20 +1843,56 @@ def test_a_wrong_approval_never_runs_the_code_of_a_package(
     assert len(found) == len(problems)
     for text, start in zip(found, problems, strict=True):
         assert text.startswith(start)
-    # Nor is a name with a problem of its own looked up in a sound package.
+
+
+def test_a_blank_approval_is_not_looked_up_in_an_approved_package(
+    tmp_path, monkeypatch
+):
+    _set_import_traps(tmp_path, monkeypatch)
     blank = {"other": "a reason", "other.child": " "}
     found = _approvals_of(tmp_path, "from other import child\n", blank)
     assert found == ["other.child is approved without a reason"]
-    # The trap works: a sound approval of the package is looked up.
+
+
+def test_a_sound_approval_is_looked_up_and_springs_the_trap(tmp_path, monkeypatch):
+    _set_import_traps(tmp_path, monkeypatch)
+    source = "from other import child\n"
     sound = {"other": "a reason", "other.child": "a reason"}
     with pytest.raises(RuntimeError, match="other was imported"):
-        _approvals_of(tmp_path, "from other import child\n", sound)
+        _approvals_of(tmp_path, source, sound)
+    rules = Rules(tmp_path, ("pkg",), {"other": "a reason"})
+    with pytest.raises(RuntimeError, match="other was imported"):
+        source_problems(source, rules, "pkg/a.py")
+    key, source = "pkg/a.py", f"{source}{RUNLOG_OPEN_BINARY}\n"
+    (tmp_path / key).write_text(source, encoding="utf-8")
+    with pytest.raises(RuntimeError, match="other was imported"):
+        table_problems(
+            replace(rules, allowed_calls={key: frozenset({RUNLOG_OPEN_BINARY})})
+        )
+
+
+def test_the_getattr_of_a_module_is_not_run(tmp_path, monkeypatch):
+    """A lazy package imports more when it is asked for a name."""
+    monkeypatch.syspath_prepend(tmp_path)
+    (tmp_path / "lazy_made_up").mkdir()
+    (tmp_path / "lazy_made_up" / "__init__.py").write_text(
+        "class Here: ...\ndef __getattr__(name):\n    raise RuntimeError(name)\n",
+        encoding="utf-8",
+    )
+    source = "from lazy_made_up import Here, Later\n"
+    names = ("lazy_made_up", "lazy_made_up.Here", "lazy_made_up.Later")
+    try:
+        found = _approvals_of(tmp_path, source, dict.fromkeys(names, "a reason"))
+    finally:
+        sys.modules.pop("lazy_made_up", None)
+    assert found == ["lazy_made_up.Here is approved but not imported as a module"]
 
 
 @pytest.mark.parametrize(
     ("package", "reason", "flagged"),
     [
         ("never", "a reason", True),
+        ("requests", "a reason", True),
         ("other", " ", True),
         ("other", None, True),
         ("pkg", "a reason", False),
@@ -1876,16 +1914,10 @@ def test_an_import_with_a_wrong_approval_is_flagged_and_not_looked_up(
         siblings=("base",),
     )
     problem = ["can open or change files at lines [1]"] if flagged else []
+    if package == "requests":
+        problem.insert(0, "imports forbidden modules: ['requests', 'requests.child']")
     assert source_problems(source, rules, key) == problem
     table_problems(rules)  # looks at the calls of the same file, and must not raise
-    # The trap works in both.
-    sound = replace(rules, approved_imports={"other": "a reason"})
-    source = source.replace(package, "other")
-    (tmp_path / "pkg" / "a.py").write_text(source, encoding="utf-8")
-    with pytest.raises(RuntimeError, match="other was imported"):
-        source_problems(source, sound, key)
-    with pytest.raises(RuntimeError, match="other was imported"):
-        table_problems(sound)
 
 
 def test_the_files_held_to_the_plain_imports_are_these():
