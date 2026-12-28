@@ -1,7 +1,8 @@
 """Static checks of a package's source: network, processes and files.
 
-They check which files import network and process modules, and that files are
-only created, never replaced. What a package talks to is said in its own tests.
+They check which files import network and process modules, and flag every call
+that could open or change a file and is not allowed in the package's table. What
+a package talks to is said in its own tests.
 
 The rules are the same for every package; what differs per package is a table,
 one `Rules`: its folders, the modules it may import, the file calls it may
@@ -554,8 +555,9 @@ def _is_no_module(name: str) -> bool:
     """Return True when `name` (``pkg.x``) is known to be no module, like a class.
 
     A name that is not found is not known: another Python version or system may
-    have it as a module. Like `_is_submodule`, this imports ``pkg``, but it does
-    not ask its ``__getattr__``, which may import more.
+    have it as a module. Like `_is_submodule`, this imports ``pkg``. The name is
+    then read from what ``pkg`` holds, not through its ``__getattr__``, which may
+    import more.
     """
     if _is_submodule(name):
         return False
