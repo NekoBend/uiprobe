@@ -82,7 +82,10 @@ def marks(source: str) -> tuple[list[str], list[str]]:
                         computed.append(function)
                 elif name not in MARKS:
                     continue
-                elif not isinstance(value, ast.Constant):
+                elif not (
+                    isinstance(value, ast.Constant) and isinstance(value.value, bool)
+                ):
+                    # Another literal, such as 1, would count by its truth value.
                     computed.append(function)
                 elif request and value.value is MARKS[name]:
                     marked.append(function)
@@ -132,6 +135,8 @@ def test_the_checker_sees_marked_and_computed_requests() -> None:
         ('{"read_only": flag}', ([], ["f"])),
         ('{"read_only": True}', (["f"], [])),
         ('{"changing": False}', (["f"], [])),
+        ('{"read_only": 1}', ([], ["f"])),
+        ('{"read_only": "False"}', ([], ["f"])),
         ('{"timeout": 1}', ([], [])),
         ("{**options}", ([], ["f"])),
         ("{name: True}", ([], ["f"])),
