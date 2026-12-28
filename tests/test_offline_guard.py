@@ -9,7 +9,8 @@ checks themselves.
 
 Network and process rules: no network library anywhere, `socket` and
 `subprocess` only in adbwire/adb.py, and `subprocess` also in uicrawl/desktop.py
-(the desktop notification), no import by name, no process started through `os`.
+(the desktop notification), no import by name, no process started through `os`,
+and no import that gives `os` another name.
 
 Rules for files:
 
@@ -1427,6 +1428,50 @@ def test_the_combined_check_passes_for_every_source():
 def test_the_combined_check_reports_each_kind(line, problem):
     found = source_problems(f"import os\n{line}\n", RULES, "uiprobe/other.py")
     assert any(problem in text for text in found), found
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import os as _os\n_os.popen(command)\n",
+        "import os as _os\n_os.startfile(path)\n",
+        "import os as _os\n_os.system(command)\n",
+        "import os as _os\n",
+        "import json, os as _os\n",
+        "from pathlib import os as _os\n",
+    ],
+)
+def test_another_name_for_os_is_a_problem_of_its_own(source):
+    problem = "gives os another name at lines"
+    key = "uiprobe/other.py"
+    assert source_problems(source, RULES, key) == [f"{problem} [1]"]
+    inside = "def f():\n" + "".join(f"    {x}\n" for x in source.splitlines())
+    assert source_problems(inside, RULES, key) == [f"{problem} [2]"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import os\nos.getpid()\n",
+        "import os.path\nos.path.join('a')\n",
+        "from os import fspath\nfspath('a')\n",
+        "from os import fspath as name\n",
+        "def f():\n    import os\n",
+    ],
+)
+def test_the_plain_imports_of_os_are_no_problem(source):
+    approved = {**APPROVED_IMPORTS, "os.path": "path names"}
+    rules = replace(RULES, approved_imports=approved)
+    assert source_problems(source, rules, "uiprobe/other.py") == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["import posix\n", "import nt as x\n", "import os\nx = os\n", "f = [os]\n"],
+)
+def test_other_ways_to_another_name_for_os_are_flagged_already(source):
+    found = source_problems(source, RULES, "uiprobe/other.py")
+    assert any("can open or change files" in text for text in found), found
 
 
 def test_a_file_must_use_exactly_what_its_table_entry_says():

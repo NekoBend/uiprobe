@@ -23,8 +23,9 @@ call also pins those lists, as the table itself may grow.
 Network and process rules: no network library anywhere (FORBIDDEN_MODULES),
 `socket` and `subprocess` only in the files of `Rules.restricted_imports`, no
 import by name, no process started through `os`. The last one knows `os` by that
-name only: `import os as operating_system` and then `operating_system.system(x)`
-is not found.
+name only, so an import that gives it another (`import os as x`) is a problem of
+its own, used or not (`os_aliases`). Its other names `posix` and `nt` are in
+NEVER_APPROVE, and `x = os` is flagged as a bare use of `os` (see below).
 
 Rules for files (an allowlist, not a denylist): instead of listing what is
 dangerous after the fact, `file_changes` flags every REFERENCE (a call, but
@@ -296,6 +297,17 @@ def is_under(module: str, banned: frozenset[str]) -> bool:
 
 def banned_imports(source: str, banned: frozenset[str]) -> list[str]:
     return sorted(m for m in imported_modules(source) if is_under(m, banned))
+
+
+def os_aliases(source: str) -> list[int]:
+    """Return the lines of the imports that give `os` another name."""
+    return [
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.alias)
+        and node.name == "os"
+        and node.asname not in {None, "os"}
+    ]
 
 
 def _is_process_function(name: str) -> bool:
@@ -1019,6 +1031,8 @@ def source_problems(source: str, rules: Rules, filename: str) -> list[str]:
         problems.append(f"imports by name at lines {lines}")
     if lines := process_starters(source):
         problems.append(f"starts a process through os at lines {lines}")
+    if lines := os_aliases(source):
+        problems.append(f"gives os another name at lines {lines}")
     if lines := file_changes(source, rules, filename):
         problems.append(f"can open or change files at lines {lines}")
     routes = namespace_routes(source)
