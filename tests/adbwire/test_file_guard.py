@@ -13,7 +13,7 @@ import re
 import shutil
 import sys
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING
 
 import pytest
@@ -829,12 +829,42 @@ def test_a_descriptor_given_to_open_is_not_a_path(tmp_path, blocked_attempts):
     assert not blocked_attempts
 
 
+def _temp_root_apart_from[P: PurePath](project: P) -> P:
+    """A folder that neither holds `project` nor lies in it: next to it, or,
+    for a project at the root of a drive or a share (which has nothing next to
+    it), on another drive."""
+    if project.parent != project:
+        return project.parent / f"{project.name}-temp-root"
+    drive = "Y:" if project.drive.upper() == "Z:" else "Z:"
+    return type(project)(f"{drive}/", "guard-temp-root")
+
+
+@pytest.mark.parametrize(
+    "project",
+    [
+        PureWindowsPath("C:/work/project"),
+        PureWindowsPath("D:/"),
+        PureWindowsPath("Z:/"),
+        PureWindowsPath("z:/"),
+        PureWindowsPath("//server/share/"),
+        PureWindowsPath("//server/share/project"),
+        PurePosixPath("/work/project"),
+        PurePosixPath("/project"),
+    ],
+    ids=str,
+)
+def test_the_temporary_root_is_apart_from_the_repository(project):
+    root = _temp_root_apart_from(project)
+    assert not root.is_relative_to(project)
+    assert not project.is_relative_to(root)
+
+
 def test_a_write_open_is_judged_where_the_event_says():
     # Calls the check directly, with the arguments of the audit event.
     check = conftest._check_open_event
-    # A temporary root next to the repository (never created). The system temp
+    # A temporary root apart from the repository (never created). The system temp
     # folder will not do: it holds the repository when the copy lies under it.
-    root = PROJECT.parent / f"{PROJECT.name}-temp-root"
+    root = _temp_root_apart_from(PROJECT)
     assert not root.is_relative_to(PROJECT)
     assert not PROJECT.is_relative_to(root)
     victim = str(VICTIM)
