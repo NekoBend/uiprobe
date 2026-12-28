@@ -60,6 +60,7 @@ import socket
 import struct
 import sys
 import tempfile
+import tomllib
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -150,16 +151,43 @@ _FILE_PATH_EVENTS = frozenset({"os.remove", "os.rmdir", "shutil.rmtree", "os.tru
 _DIR_FD_EVENTS = frozenset({"os.remove", "os.rmdir", "shutil.rmtree"})
 
 
+def _package_name(pyproject: Path) -> str:
+    """Return the folder under ``src`` that the project in `pyproject` has.
+
+    It is ``[project] name`` with ``-`` turned into ``_``, and it must be a
+    plain (ASCII) identifier, so it cannot lead out of ``src``.
+    """
+    try:
+        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        msg = f"{pyproject}: cannot be read as TOML: {error}"
+        raise RuntimeError(msg) from error
+    project = data.get("project")
+    if not isinstance(project, dict):
+        msg = f"{pyproject}: no [project] table"
+        raise RuntimeError(msg)
+    name = project.get("name")
+    if not isinstance(name, str):
+        msg = f"{pyproject}: [project] has no name that is a string"
+        raise RuntimeError(msg)
+    package = name.replace("-", "_")
+    if not (package.isascii() and package.isidentifier()):
+        msg = f"{pyproject}: the project name {name!r} names no package"
+        raise RuntimeError(msg)
+    return package
+
+
 def _project_root(conftest: Path) -> Path:
     """Return the repository of `conftest`, from the two layouts it is used in.
 
     * ``tests/adbwire/conftest.py`` (the tools' repository): two folders up;
     * ``tests/conftest.py`` (adbwire's own repository): one folder up.
 
-    The root must hold ``pyproject.toml`` and ``src/adbwire/adb.py``, and no
-    folder between it and `conftest` may hold a ``pyproject.toml``. Anything
-    else raises when this module is imported: the file guard never judges
-    against a guessed folder, and nothing above the root is looked at.
+    The root must hold a ``pyproject.toml`` whose ``[project]`` table has a
+    ``name``, and ``src/<name>/__init__.py`` (``-`` in the name read as
+    ``_``); no folder between it and `conftest` may hold a ``pyproject.toml``.
+    Anything else raises when this module is imported: the file guard never
+    judges against a guessed folder, and nothing above the root is looked at.
     Symlinked test or source folders are not a supported layout.
     """
     path = conftest.resolve()
@@ -175,10 +203,14 @@ def _project_root(conftest: Path) -> Path:
     if root is None:
         msg = f"{path}: not tests/adbwire/conftest.py or tests/conftest.py"
         raise RuntimeError(msg)
-    for marker in ("pyproject.toml", "src/adbwire/adb.py"):
-        if not (root / marker).is_file():
-            msg = f"{root}: no {marker}, so it is not the repository of {path}"
-            raise RuntimeError(msg)
+    pyproject = root / "pyproject.toml"
+    if not pyproject.is_file():
+        msg = f"{root}: no pyproject.toml, so it is not the repository of {path}"
+        raise RuntimeError(msg)
+    marker = f"src/{_package_name(pyproject)}/__init__.py"
+    if not (root / marker).is_file():
+        msg = f"{root}: no {marker}, so it is not the repository of {path}"
+        raise RuntimeError(msg)
     for between in path.parents:
         if between == root:
             break
