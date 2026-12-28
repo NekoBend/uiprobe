@@ -88,7 +88,8 @@ def _is_constant(node: ast.expr | None, value: str) -> bool:
 
 def _call_writes(node: ast.Call, name: str) -> bool:
     """Whether the call stores or deletes `name`: ``setattr``, ``delattr``,
-    ``__setattr__``, ``__delattr__``, or ``update`` of a namespace."""
+    ``__setattr__``, ``__delattr__``, or ``update`` or ``setdefault`` of a
+    namespace."""
     function = node.func
     if isinstance(function, ast.Name):
         return function.id in {"setattr", "delattr"} and any(
@@ -99,7 +100,14 @@ def _call_writes(node: ast.Call, name: str) -> bool:
     if function.attr in {"__setattr__", "__delattr__"}:
         # ``object.__setattr__(x, name, v)`` or ``x.__setattr__(name, v)``.
         return any(_is_constant(arg, name) for arg in node.args[:2])
-    if function.attr != "update" or not _is_namespace(function.value):
+    return _is_namespace(function.value) and _update_writes(node, function.attr, name)
+
+
+def _update_writes(node: ast.Call, method: str, name: str) -> bool:
+    """Whether a call of `method` of a namespace dict stores `name`."""
+    if method == "setdefault":
+        return any(_is_constant(arg, name) for arg in node.args[:1])
+    if method != "update":
         return False
     return any(keyword.arg == name for keyword in node.keywords) or any(
         _is_constant(key, name)
@@ -110,7 +118,10 @@ def _call_writes(node: ast.Call, name: str) -> bool:
 
 
 def _writes(node: ast.AST, name: str) -> bool:
-    """Whether `node` itself stores or deletes `name`."""
+    """Whether `node` itself stores or deletes `name`; a function of that name
+    counts, since a cached property stores what it returns."""
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+        return node.name == name
     if isinstance(node, ast.Name | ast.Attribute):
         written = node.id if isinstance(node, ast.Name) else node.attr
         return written == name and isinstance(node.ctx, ast.Store | ast.Del)
@@ -182,7 +193,11 @@ def test_no_floor_is_stored() -> None:
             "class A:\n    def f(self):\n        self._floor = ()\n_floor = 1",
             ["f", "<module>"],
         ),
+        ("def f(self):\n    self.__dict__.setdefault('_floor', ())", ["f"]),
+        ("def f(self):\n    vars(self).setdefault('_floor', ())", ["f"]),
+        ("class A:\n    @cached_property\n    def _floor(self):\n        ...", ["A"]),
         ("class A:\n    _floor: tuple[str, ...]", []),
+        ("def f(self):\n    vars(self).setdefault('other', '_floor')", []),
         ("def f(self):\n    self._floor: tuple[str, ...]", []),
         ("def f(self):\n    return self._floor", []),
         ("def f(self):\n    return getattr(self, '_floor')", []),
@@ -274,6 +289,21 @@ def test_the_rule_holds_on_the_device(
     device = _recording(uidrive.Device)()
     device._shell_text(command, read_only=read_only)
     assert device.calls == [(changing, changing)]
+
+
+def test_an_unmarked_request_counts_as_changing_by_default() -> None:
+    device = _recording(uidrive.Device)()
+    device._shell_text("dumpsys window")
+    device._shell("dumpsys window")
+    assert device.calls == [(True, True)] * 2
+
+
+def test_a_strict_marked_request_keeps_the_floor() -> None:
+    # `strict` asks for a proven pin on a read too; it changes nothing else.
+    device = _recording(type("ExtraDevice", (uidrive.Device, _Extra), {}))()
+    for command in ("dumpsys window", "input tap 1 2", EXTRA + "off"):
+        device._shell_text(command, read_only=True, strict=True)
+    assert device.calls == [(True, False), (True, True), (True, True)]
 
 
 def test_a_declaration_or_a_floor_on_the_instance_does_not_matter() -> None:

@@ -1,6 +1,6 @@
 """The exit codes of the errors that the uidrive command line reports.
 
-Every error class of the public API of uidrive is raised from a command
+Every subclass of `UiprobeError` that uidrive offers is raised from a command
 handler and reported through `uidrive.cli.run`, as text and as JSON, with its
 code and number, both written out here. Every other subclass of `UiprobeError`
 that uidrive and the packages it uses define, the private ones included, has

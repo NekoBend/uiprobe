@@ -5,8 +5,8 @@ caller marks it read-only (`_shell` and `_shell_text` with ``read_only=True``,
 `_call` with ``changing=False``). `READ_ONLY` lists every place in
 src/uidrive that marks a request read-only, so a new one has to be added here
 on purpose, and no mark is computed. A request that unpacks a literal
-dict is read like its keywords; any other unpacking could hide a mark, so it
-counts as computed.
+dict is read like its keywords; any other unpacking, and a request method that
+is taken without being called, could hide a mark, so both count as computed.
 """
 
 from __future__ import annotations
@@ -50,10 +50,18 @@ def marks(source: str) -> tuple[list[str], list[str]]:
     read-only, and of each mark that is not, or may not be, a literal."""
     marked: list[str] = []
     computed: list[str] = []
+    tree = ast.parse(source)
+    called = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
 
     def visit(node: ast.AST, function: str) -> None:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             function = node.name
+        if (
+            isinstance(node, ast.Attribute)
+            and node.attr in REQUESTS
+            and id(node) not in called
+        ):
+            computed.append(function)  # taken without a call: used under another name
         if isinstance(node, ast.Call):
             request = (
                 isinstance(node.func, ast.Attribute) and node.func.attr in REQUESTS
@@ -71,7 +79,7 @@ def marks(source: str) -> tuple[list[str], list[str]]:
         for child in ast.iter_child_nodes(node):
             visit(child, function)
 
-    visit(ast.parse(source), "<module>")
+    visit(tree, "<module>")
     return marked, computed
 
 
@@ -127,3 +135,10 @@ def test_the_checker_looks_into_unpacked_arguments(
     for request in ("_shell", "_shell_text", "_call"):
         source = f"def f(self):\n    self.{request}('a', **{unpacked})\n"
         assert marks(source) == expected, request
+
+
+def test_the_checker_sees_a_request_method_under_another_name() -> None:
+    source = (
+        "def f(self):\n    send = self._shell_text\n    send('a', read_only=True)\n"
+    )
+    assert marks(source) == ([], ["f"])
