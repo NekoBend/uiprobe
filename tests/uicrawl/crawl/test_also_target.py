@@ -138,7 +138,7 @@ def test_a_permission_package_screen_stays_off_target_even_when_listed():
     policy = Policy(also_target=(PERMISSION,))
     eng = started(policy=policy)
     # never the app's own: no tap and no BACK, the app is relaunched, as
-    # without the list (the guard of `judge` is tested in tests/guards)
+    # without the list (the guard of `judge` is tested in ../guards)
     assert isinstance(eng.next(seen(permission, fg=PERMISSION)), Relaunch)
     assert not eng.records.skipped
     back = Policy(also_target=(PERMISSION,), back_on_other_screens=True)

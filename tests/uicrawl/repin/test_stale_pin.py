@@ -43,6 +43,14 @@ from .helpers import (
     through,
 )
 
+# What `am start -W` prints on API 36 when SHOP's main activity came to the front.
+STARTED = (
+    "Starting: Intent { act=android.intent.action.MAIN"
+    f" cat=[android.intent.category.LAUNCHER] cmp={SHOP}/.Main }}\n"
+    f"Status: ok\nLaunchState: COLD\nActivity: {SHOP}/.Main\nTotalTime: 5\n"
+    "WaitTime: 6\nComplete\nuiprobe-exit:0\n"
+)
+
 # --- an input that meets a stale pin, and stop() that reads the device ---
 
 
@@ -439,12 +447,10 @@ def test_a_failed_identity_read_on_the_last_poll_still_ends_the_launch(
     # The read at the deadline proves the device again after a failed
     # identity read and finds another app in front: launch_interrupted, not
     # not_in_front (on which a crawl would go on to a relaunch).
-    from tests.stateset.launch.helpers import OK_36
-
     device = pinned(fake_adb)
     Waits(device, [])
-    reply = OK_36.replace("{activity}", f"{SHOP}/.Main").encode()
-    android.override(re.compile(r"^am start"), reply)  # the app stays behind
+    # the app stays behind
+    android.override(re.compile(r"^am start"), STARTED.encode())
     reads = _identity_fails_once_after(
         monkeypatch, fake_adb, android, device, "_start", 1, b"not an identity\n"
     )
