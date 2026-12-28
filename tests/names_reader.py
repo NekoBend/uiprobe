@@ -76,6 +76,8 @@ from __future__ import annotations
 
 import ast
 import importlib
+import re
+import string
 import types
 from collections import Counter
 from dataclasses import dataclass, field
@@ -1466,16 +1468,35 @@ def string_imports(files: list[File], package: str) -> Counter[tuple[str, str]]:
     return found
 
 
+def _format_attributes(text: str) -> set[str]:
+    """The attributes that `text`, used as a format string, reads: those of
+    each replacement field, also of one inside a format spec. What stands in
+    square brackets is an item. A text that is no format string reads none."""
+    try:
+        parsed = list(string.Formatter().parse(text))
+    except ValueError:
+        return set()
+    found: set[str] = set()
+    for _, field_name, spec, _ in parsed:
+        if field_name is not None:
+            found |= set(re.sub(r"\[[^\]]*\]", "", field_name).split(".")[1:])
+        if spec:
+            found |= _format_attributes(spec)
+    return found - {""}
+
+
 def mentioned_names(source: str) -> set[str]:
     """Every name that `source` may read as an attribute of some object: each
-    attribute, and the first part of each string that is an identifier or
+    attribute, the first part of each string that is an identifier or
     identifiers joined by dots (as getattr, setattr, patches and attrgetter
-    take them)."""
+    take them), and the attributes of each string's replacement fields (as
+    format takes them)."""
     found: set[str] = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Attribute):
             found.add(node.attr)
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            found |= _format_attributes(node.value)
             parts = node.value.split(".")
             if all(part.isidentifier() for part in parts):
                 found.add(parts[0])
@@ -1498,7 +1519,9 @@ VERSION_TEST_IMPORTS: dict[str, str] = {}
 
 def imported_test_modules(file: File) -> set[str]:
     """The modules of the tests that `file` imports, wherever the import
-    stands: by a statement, or by a string that may name one."""
+    stands: by a statement, or by a string that may name one. A name imported
+    from a module is that module's child where the checkout has one by that
+    name, and else stands for the module itself."""
     reader = _Reader([file], Target("", frozenset(), frozenset()), read=False)
     found: set[str] = set()
     for node in ast.walk(file.tree):
@@ -1508,10 +1531,13 @@ def imported_test_modules(file: File) -> set[str]:
             source = node.module or ""
             if node.level:
                 source = resolve_relative(file.package, node.level, node.module)
-            if source == "tests":
-                found |= {f"tests.{alias.name}" for alias in node.names}
-            else:
-                found.add(source)
+            for alias in node.names:
+                child = f"{source}.{alias.name}"
+                place = ROOT.joinpath(*child.split("."))
+                is_module = alias.name != "*" and (
+                    place.is_dir() or place.with_suffix(".py").is_file()
+                )
+                found.add(child if is_module else source)
         elif _dynamic_import(node):
             assert isinstance(node, ast.Call)
             found |= _imported_by_name(reader, file, node)

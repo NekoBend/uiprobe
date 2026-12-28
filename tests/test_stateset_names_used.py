@@ -586,6 +586,13 @@ def test_spec(zpkg, zrun):
 for zi, (zname, (zpkg, _)) in enumerate(PROGRAMS.items()):
     assert zpkg.__spec__
 """,
+        """\
+for zpkg, _ in PROGRAMS.values():
+    assert attrgetter("__spec__.name")(zpkg)
+""",
+        # In two pieces: written whole, this file would mention the field.
+        'for zpkg, _ in PROGRAMS.values():\n    assert "{0.' + "__spec__"
+        '.name}".format(zpkg)\n',
     ],
 )
 def test_another_attribute_of_the_programs_is_seen(body) -> None:
@@ -618,14 +625,24 @@ def test_the_tables_of_the_version_tests_are_imported_only_where_listed() -> Non
     ):
         assert not names_reader.takes_version_tables(probe("tests/test_zed.py", source))
     body = """\
-from . import zed_a
+from . import test_version
 def test():
-    import tests.zed_b, os
-    from tests import zed_c
-    importlib.import_module("tests.zed_d")
+    import tests.zed_a, os
+    from tests import family
+    importlib.import_module("tests.zed_b")
+from tests.adbwire import conftest, fake_adb_server, nothing_there
+from tests.uidrive import *
 """
-    found = names_reader.imported_test_modules(probe("tests/test_zed.py", body))
-    assert found == {"tests.zed_a", "tests.zed_b", "tests.zed_c", "tests.zed_d"}
+    assert names_reader.imported_test_modules(probe("tests/test_zed.py", body)) == {
+        "tests.test_version",
+        "tests.zed_a",
+        "tests.family",
+        "tests.zed_b",
+        "tests.adbwire.conftest",
+        "tests.adbwire.fake_adb_server",
+        "tests.adbwire",
+        "tests.uidrive",
+    }
 
 
 def test_an_alias_imported_across_the_two_groups_is_followed() -> None:
@@ -673,5 +690,7 @@ def test_the_names_a_source_mentions() -> None:
 a.b.c = 1
 getattr(x, "d"), attrgetter("e.f")(x), "stateset.cli"
 "not one", "g.", ".h", "i/j.py", b"k", 2
+"{0.l.m[n.o].p!r:{q.r}} {s} {0[t]}", "{u.v", "w} {x.y}"
 """
-    assert names_reader.mentioned_names(source) == {"b", "c", "d", "e", "stateset"}
+    found = names_reader.mentioned_names(source)
+    assert found == {"b", "c", "d", "e", "stateset", "l", "m", "p", "r"}
