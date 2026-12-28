@@ -99,22 +99,44 @@ def test_the_table_holds_nothing_spare():
     assert table_problems(RULES) == []
 
 
+def test_only_these_files_have_an_exception():
+    # Written out a second time: a wider table has to change this test as well.
+    assert RULES.restricted_imports == {"uicrawl/desktop.py": ("subprocess",)}
+    create_text = r"open(path, 'x', encoding='utf-8', newline='\n')"
+    assert RULES.allowed_calls == {
+        "uicrawl/settings.py": {create_text},
+        "uicrawl/runlog.py": {
+            "os.mkdir(path, 448)",  # 0o700
+            create_text,
+            "open(path, 'xb')",
+            "handle.write(data)",
+        },
+        "uicrawl/htmlfile.py": {create_text, "handle.write(data)"},
+    }
+
+
+NETWORK = "imports forbidden modules"
+RESTRICTED = "of socket and subprocess"
+FILES = "can open or change files"
+
+
 @pytest.mark.parametrize(
-    ("name", "planted"),
+    ("name", "planted", "problem"),
     [
-        ("uicrawl/crawl/engine.py", "import socket"),
-        ("uicrawl/crawl/engine.py", "import ssl"),
-        ("uicrawl/crawl/engine.py", "import subprocess"),
-        ("uicrawl/crawl/engine.py", 'open("x", "x")'),
-        ("uicrawl/desktop.py", "import socket"),
-        ("uicrawl/desktop.py", 'Path("x").write_text("")'),
-        ("uicrawl/htmlfile.py", 'os.replace("a", "b")'),
-        ("uicrawl/runlog.py", 'os.remove("x")'),
-        ("uicrawl/settings.py", 'open("x", "w")'),
-        ("uicrawl/settings.py", "import errno as os"),
-        ("uicrawl/settings.py", "_READ_FLAGS = 0"),
+        ("uicrawl/crawl/engine.py", "import socket", RESTRICTED),
+        ("uicrawl/crawl/engine.py", "import ssl", NETWORK),
+        ("uicrawl/crawl/engine.py", "import subprocess", RESTRICTED),
+        ("uicrawl/crawl/engine.py", 'open("x", "x")', FILES),
+        ("uicrawl/desktop.py", "import socket", RESTRICTED),
+        ("uicrawl/desktop.py", 'Path("x").write_text("")', FILES),
+        ("uicrawl/htmlfile.py", 'os.replace("a", "b")', FILES),
+        ("uicrawl/runlog.py", 'os.remove("x")', FILES),
+        ("uicrawl/settings.py", 'open("x", "w")', FILES),
+        ("uicrawl/settings.py", "import errno as os", "binds one of"),
+        ("uicrawl/settings.py", "_READ_FLAGS = 0", "touches _READ_FLAGS"),
     ],
 )
-def test_a_planted_line_is_found(name, planted):
+def test_a_planted_line_is_found(name, planted, problem):
     source = RULES.path(name).read_text(encoding="utf-8")
-    assert source_problems(f"{source}\n{planted}\n", RULES, name) != []
+    found = source_problems(f"{source}\n{planted}\n", RULES, name)
+    assert any(problem in text for text in found), found

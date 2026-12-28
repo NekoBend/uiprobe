@@ -43,7 +43,8 @@ from .helpers import (
     through,
 )
 
-# What `am start -W` prints on API 36 when SHOP's main activity came to the front.
+# The whole reply to a start of SHOP's main activity on API 36: what `am start -W`
+# prints when the activity came to the front, then the exit marker of the shell line.
 STARTED = (
     "Starting: Intent { act=android.intent.action.MAIN"
     f" cat=[android.intent.category.LAUNCHER] cmp={SHOP}/.Main }}\n"
