@@ -66,7 +66,9 @@ path (``importlib``, code run in a subprocess), a path given to monkeypatch
 unpacked from a container (``monkeypatch.setattr(*target, value)``), and the
 members of a class (``_PinMixin._shell_text``). `imports_of` works out what
 each file imports, by statement and by a string, for tests that pick their
-files by what they import.
+files by what they import, and `string_imports` counts the calls that import
+by a string. `table_attributes` works out what one source reads from the
+values of its tables of modules, which the reader does not follow.
 """
 
 from __future__ import annotations
@@ -1429,6 +1431,181 @@ def _imported_by_name(reader: _Reader, file: File, call: ast.Call) -> set[str]:
 def module_imports(paths: list[Path]) -> dict[tuple[str, str], set[str]]:
     """`imports_of` the files at `paths`."""
     return imports_of(_files(paths))
+
+
+def may_be_in(name: str, package: str) -> bool:
+    """Whether an imported `name` (as `imports_of` gives it) is, or may be, in
+    `package`: a string not worked out whose known start may begin it."""
+    known = name.split(UNKNOWN)[0]
+    if UNKNOWN in name:
+        return package.startswith(known) or known.startswith(package)
+    return name.split(".")[0] == package
+
+
+def files_of(paths: list[Path], *others: File) -> list[File]:
+    """The files at `paths`, with `others`, to be read together."""
+    return [*_files(paths), *others]
+
+
+def string_imports(files: list[File], package: str) -> Counter[tuple[str, str]]:
+    """The calls that import by a string that is, or may be, in `package`,
+    counted by (file, enclosing scope). `imports_of` gives the names of a
+    whole file, so one more such call would not show there."""
+    reader = _Reader(files, Target("", frozenset(), frozenset()), read=False)
+    found: Counter[tuple[str, str]] = Counter()
+    for file in files:
+        assert file.binder is not None
+        for node in ast.walk(file.tree):
+            if not _dynamic_import(node):
+                continue
+            assert isinstance(node, ast.Call)
+            imported = _imported_by_name(reader, file, node)
+            if any(may_be_in(name, package) for name in imported):
+                found[file.name, file.binder.scope_of[node].qualname] += 1
+    return found
+
+
+# Calls that are handed a table, or its keys, and read no attribute of a value.
+_TABLE_FUNCTIONS = frozenset(
+    {"enumerate", "len", "list", "reversed", "set", "sorted", "tuple"}
+)
+
+
+class _TableValues:
+    """What in one tree is a table of modules or comes out of one. A table is
+    a ``dict`` or a ``seq``; ``items`` are pairs whose second part is a
+    value; a ``value`` is an element of a table or a part of one. Names are
+    taken for the whole tree, not by scope."""
+
+    def __init__(self, tree: ast.Module, tables: dict[str, str]) -> None:
+        self.kinds = dict(tables)
+        nodes = list(ast.walk(tree))
+        before: dict[str, str] = {}
+        while before != self.kinds:
+            before = dict(self.kinds)
+            for node in nodes:
+                self._bind(node)
+
+    def kind(self, node: ast.AST) -> str | None:
+        kind = None
+        if isinstance(node, ast.Name):
+            kind = self.kinds.get(node.id)
+        elif isinstance(node, ast.Subscript):
+            kind = "value" if self.kind(node.value) else None
+        elif isinstance(node, ast.NamedExpr):
+            kind = self.kind(node.value)
+        elif isinstance(node, ast.Call):
+            kind = self._call_kind(node)
+        return kind
+
+    def _call_kind(self, node: ast.Call) -> str | None:
+        function = node.func
+        if isinstance(function, ast.Attribute):
+            if self.kind(function.value) != "dict":
+                return None
+            made = {"items": "items", "values": "seq", "get": "value"}
+            return made.get(function.attr)
+        if not (isinstance(function, ast.Name) and node.args):
+            return None
+        kind = self.kind(node.args[0])
+        if function.id == "enumerate":
+            return "items" if kind in {"seq", "value"} else None
+        if function.id not in _TABLE_FUNCTIONS - {"len"}:
+            return None
+        return None if kind == "dict" else kind  # the keys of a dict
+
+    def _take(self, target: ast.AST, kind: str | None) -> None:
+        """`target` gets one element of something of `kind`."""
+        if kind == "items":
+            if not isinstance(target, ast.Tuple | ast.List):
+                self._name(target, "value")
+                return
+            for part in target.elts[1:]:
+                self._name(part, "value")
+        elif kind in {"seq", "value"}:
+            self._name(target, "value")
+
+    def _name(self, target: ast.AST, kind: str) -> None:
+        for node in ast.walk(target):
+            if isinstance(node, ast.Name):
+                self.kinds.setdefault(node.id, kind)
+
+    def _bind(self, node: ast.AST) -> None:
+        if isinstance(node, ast.For | ast.AsyncFor | ast.comprehension):
+            self._take(node.target, self.kind(node.iter))
+        elif isinstance(node, ast.Assign):
+            kind = self.kind(node.value)
+            for target in node.targets:
+                if kind is not None:
+                    self._name(target, kind)
+        elif isinstance(node, ast.Call):
+            names = _parametrize_name(node)
+            if names is None:
+                return
+            kind = self.kind(node.args[1])
+            if kind in {"seq", "value"}:
+                self.kinds.setdefault(names, "value")
+            for keyword in node.keywords:
+                if keyword.arg == "ids" and isinstance(keyword.value, ast.Lambda):
+                    for argument in _all_arguments(keyword.value.args):
+                        if kind in {"seq", "value"}:
+                            self.kinds.setdefault(argument.arg, "value")
+
+
+def table_attributes(source: str, tables: dict[str, str]) -> set[str]:
+    """The attributes that `source` reads, writes or patches on the values of
+    its `tables` (name: ``dict`` or ``seq``): on an element of one, or on a
+    loop or parameter name that gets one. A use that may read any attribute (a
+    value handed to another call, returned or kept in a container, or an
+    attribute named by no literal) gives `UNKNOWN`."""
+    tree = ast.parse(source)
+    values = _TableValues(tree, tables)
+    parents = {
+        child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)
+    }
+    found: set[str] = set()
+    for node, parent in parents.items():
+        if not isinstance(node, ast.expr) or isinstance(
+            getattr(node, "ctx", None), ast.Store
+        ):
+            continue
+        kind = values.kind(node)
+        if kind is None:
+            continue
+        if isinstance(parent, ast.Attribute):
+            if kind == "value":
+                found.add(parent.attr)
+            elif parent.attr not in {"items", "keys", "values", "get"}:
+                found.add(UNKNOWN)
+        elif isinstance(parent, ast.Call) and node is not parent.func:
+            function = parent.func
+            name = (
+                function.attr
+                if isinstance(function, ast.Attribute)
+                else function.id
+                if isinstance(function, ast.Name)
+                else None
+            )
+            if name in _ATTRIBUTE_FUNCTIONS and node is parent.args[0]:
+                attribute = _literal(parent.args[1]) if len(parent.args) > 1 else None
+                found.add(attribute or UNKNOWN)
+            elif name not in _TABLE_FUNCTIONS and name != "parametrize":
+                found.add(UNKNOWN)
+        elif not (
+            isinstance(
+                parent,
+                ast.Call
+                | ast.Subscript
+                | ast.For
+                | ast.AsyncFor
+                | ast.comprehension
+                | ast.Assign
+                | ast.NamedExpr,
+            )
+            or (isinstance(parent, ast.Compare) and kind != "value")
+        ):
+            found.add(UNKNOWN)
+    return found
 
 
 def not_promised(
