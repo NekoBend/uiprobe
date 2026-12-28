@@ -57,7 +57,7 @@ from __future__ import annotations
 import ast
 import os
 import tomllib
-from dataclasses import replace
+from dataclasses import fields, replace
 from pathlib import Path
 
 import pytest
@@ -1593,6 +1593,11 @@ def test_a_write_needs_an_entry_that_says_where_its_handle_comes_from(tmp_path):
     assert problems(**calls, **unchecked) == ""
     assert need in problems(**calls, **created, **unchecked)
     assert "gives no reason" in problems(**calls, unchecked_writes={key: " "})
+    only = "write_handles checks only handle.write(data)"
+    for extra in ("out.writelines(lines)", "out.write(data)"):
+        both = {"allowed_calls": {key: calls["allowed_calls"][key] | {extra}}}
+        assert only in problems(**both, **created), extra
+        assert only not in problems(**both, **unchecked), extra
     wrong = {"write_handles": {key: ("save", "open(path, 'w')")}}
     assert "is no allowed call" in problems(**calls, **wrong)
     source = "import os\nopen(path, 'xb')\n"
@@ -1602,6 +1607,77 @@ def test_a_write_needs_an_entry_that_says_where_its_handle_comes_from(tmp_path):
     assert "needs 0 entry" in problems(**calls, **unchecked)
     source = "import os\nout.writelines(lines)\n"
     assert need in problems(allowed_calls={key: frozenset({"out.writelines(lines)"})})
+
+
+REPLACES = "may write to a file that exists"
+
+
+@pytest.mark.parametrize(
+    ("call", "problem"),
+    [
+        ("open(path)", ""),
+        ("open(path, 'rb')", ""),
+        ("open(path, 'x')", ""),
+        ("open(path, mode='xb')", ""),
+        ("open(os.devnull, 'w')", ""),
+        ("open(path, 'w')", REPLACES),
+        ("open(path, 'ab')", REPLACES),
+        ("open(path, 'r+')", REPLACES),
+        ("open(path, mode='w')", REPLACES),
+        ("open(path, mode)", "has a mode that is no literal"),
+        ("open(*given)", "has arguments that cannot be read"),
+        ("open(path, **given)", "has arguments that cannot be read"),
+        ("io.open(path, 'xb')", ""),
+        ("io.open(path, 'wb')", REPLACES),
+        ("path.open()", ""),
+        ("path.open('xb', size)", ""),  # the second argument is no flag
+        ("path.open('w')", REPLACES),
+        ("Path(name).open('w')", REPLACES),
+        ("path.open(mode)", "has a mode that is no literal"),
+        ("os.open(path, os.O_RDONLY | os.O_CLOEXEC)", ""),
+        ("os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 384)", ""),
+        ("os.open(path, os.O_WRONLY)", REPLACES),
+        ("os.open(path, os.O_RDWR)", REPLACES),
+        ("os.open(path, os.O_WRONLY | os.O_CREAT)", REPLACES),
+        ("os.open(path, os.O_RDONLY | os.O_TRUNC)", REPLACES),
+        ("os.open(path, flags=os.O_APPEND)", REPLACES),
+        ("os.open(path, 577)", "has flags that cannot be read"),
+        ("os.open(path, self.flags)", "has flags that cannot be read"),
+        ("_os.open(path, _os.O_RDONLY)", ""),  # an alias is no constant
+        ("_os.open(path, _os.O_WRONLY)", REPLACES),
+    ],
+)
+def test_an_allowed_open_must_read_or_create(tmp_path, call, problem):
+    source = f"import os\nimport os as _os\n{call}\n"
+    table = {"allowed_calls": {"pkg/a.py": frozenset({call})}}
+    found = _table_problems_of(tmp_path, source, **table)
+    assert found == (f"pkg/a.py: {call!r} {problem}" if problem else "")
+
+
+def test_the_flags_of_an_aliased_os_need_a_read_flags_entry(tmp_path):
+    for call in ("_os.open(path, _FLAGS)", "_os.open(path, _FLAGS | _os.O_RDWR)"):
+        source = f"import os\nimport os as _os\n_FLAGS = os.O_RDONLY\n{call}\n"
+        table = {"allowed_calls": {"pkg/a.py": frozenset({call})}}
+        found = _table_problems_of(tmp_path, source, **table)
+        assert "the flags _FLAGS of an allowed open need a read_flags entry" in found
+        entry = {**table, "read_flags": {"pkg/a.py": "_FLAGS"}}
+        found = _table_problems_of(tmp_path, source, **entry)
+        assert (REPLACES in found) == ("O_RDWR" in call)
+
+
+def test_a_table_can_keep_its_files_off_the_flags_of_a_sibling():
+    rules = Rules(Path("src"), ("pkg",), {}, siblings=("base",))
+    source = "from base.reader import _READ_FLAGS\n"
+    assert source_problems(source, rules, "pkg/a.py") == []
+    listed = replace(rules, sibling_flags=frozenset({"_READ_FLAGS"}))
+    assert source_problems(source, listed, "pkg/a.py") == [
+        "touches _READ_FLAGS, the flags constant of another file"
+    ]
+
+
+def test_the_optional_entries_of_a_table_are_given_by_name():
+    by_position = [f.name for f in fields(Rules) if not f.kw_only]
+    assert by_position == ["src", "packages", "approved_imports"]
 
 
 @pytest.mark.parametrize(
