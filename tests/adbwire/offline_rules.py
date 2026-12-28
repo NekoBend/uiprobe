@@ -22,7 +22,9 @@ call also pins those lists, as the table itself may grow.
 
 Network and process rules: no network library anywhere (FORBIDDEN_MODULES),
 `socket` and `subprocess` only in the files of `Rules.restricted_imports`, no
-import by name, no process started through `os`.
+import by name, no process started through `os`. The last one knows `os` by that
+name only: `import os as operating_system` and then `operating_system.system(x)`
+is not found.
 
 Rules for files (an allowlist, not a denylist): instead of listing what is
 dangerous after the fact, `file_changes` flags every REFERENCE (a call, but
@@ -124,7 +126,7 @@ from keyword import iskeyword
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterable, Iterator, Mapping
     from pathlib import Path
 
 
@@ -190,6 +192,13 @@ class Rules:
             if name in _FOREIGN_NAMES or name in sys.stdlib_module_names:
                 msg = f"{name} is a module that must not count as an own package"
                 raise ValueError(msg)
+        for key, calls in self.allowed_calls.items():
+            for call in calls:
+                try:
+                    ast.parse(call)
+                except SyntaxError as error:
+                    msg = f"{key}: the allowed call {call!r} is not Python: {error}"
+                    raise ValueError(msg) from error
         flags = list(self.read_flags.values())
         if len(set(flags)) < len(flags):
             msg = f"two files in read_flags have a constant of one name: {flags}"
@@ -262,11 +271,11 @@ PROCESS_FUNCTIONS = frozenset({"system", "popen", "startfile", "fork", "forkpty"
 PROCESS_PREFIXES = ("exec", "spawn", "posix_spawn")
 
 
-def imported_modules(source: str) -> set[str]:
+def imported_modules(source: str, *, members: bool = True) -> set[str]:
     """Return the dotted name of every module the source imports.
 
-    ``from a import b`` counts both ``a`` and ``a.b``, since ``b`` may be a
-    submodule.
+    ``from a import b`` counts both ``a`` and, unless `members` is False,
+    ``a.b``, since ``b`` may be a submodule.
     """
     modules: set[str] = set()
     for node in ast.walk(ast.parse(source)):
@@ -274,7 +283,8 @@ def imported_modules(source: str) -> set[str]:
             modules.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             modules.add(node.module)
-            modules.update(f"{node.module}.{alias.name}" for alias in node.names)
+            if members:
+                modules.update(f"{node.module}.{alias.name}" for alias in node.names)
     return modules
 
 
@@ -681,7 +691,7 @@ def foreign_bindings(tree: ast.AST, name: str) -> list[str]:
     Parameters, import aliases, except/match captures, def and class names,
     global and nonlocal declarations, attribute stores (`module.NAME = ...`),
     and the name as a string (`setattr(module, "NAME", ...)`) all change or
-    shadow the constant without an `ast.Name` store.
+    shadow the constant without an `ast.Name` store. So may any star import.
     """
     found: list[str] = []
     for node in ast.walk(tree):
@@ -689,6 +699,8 @@ def foreign_bindings(tree: ast.AST, name: str) -> list[str]:
             found.append("parameter")
         elif isinstance(node, ast.alias) and name in (node.asname, node.name):
             found.append("import alias")
+        elif isinstance(node, ast.alias) and node.name == "*":
+            found.append("star import")
         elif isinstance(node, ast.ExceptHandler) and node.name == name:
             found.append("except-as")
         elif isinstance(node, ast.MatchAs | ast.MatchStar) and node.name == name:
@@ -1075,9 +1087,14 @@ def _call_problems(rules: Rules, key: str, source: str) -> list[str]:
     return problems
 
 
-def _approval_problems(rules: Rules, imported: set[str]) -> list[str]:
+def _approval_problems(rules: Rules, sources: Iterable[str]) -> list[str]:
     """Return what is wrong with the approved imports."""
     problems = []
+    named: set[str] = set()
+    members: set[str] = set()
+    for source in sources:
+        named |= imported_modules(source, members=False)
+        members |= imported_modules(source)
     for name, reason in rules.approved_imports.items():
         if not reason.strip():
             problems.append(f"{name} is approved without a reason")
@@ -1085,8 +1102,14 @@ def _approval_problems(rules: Rules, imported: set[str]) -> list[str]:
             problems.append(f"{name} must not be approved")
         if rules.is_own(name):
             problems.append(f"{name} is an own module and needs no approval")
-        if name not in imported:
-            problems.append(f"{name} is approved but not imported")
+        # `from a import b` needs an approval of `a.b` only if that is a module.
+        package = name.rpartition(".")[0]
+        if name not in named and not (
+            name in members
+            and package in rules.approved_imports
+            and _is_submodule(name)
+        ):
+            problems.append(f"{name} is approved but not imported as a module")
     return problems
 
 
@@ -1109,9 +1132,7 @@ def table_problems(rules: Rules) -> list[str]:
         *rules.explained_calls,
     }
     problems = [f"{key} names no source file" for key in sorted(keys - set(texts))]
-    imported: set[str] = set()
     for key, source in texts.items():
         problems += _call_problems(rules, key, source)
         problems += _entry_problems(rules, key)
-        imported |= imported_modules(source)
-    return problems + _approval_problems(rules, imported)
+    return problems + _approval_problems(rules, texts.values())

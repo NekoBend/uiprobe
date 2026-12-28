@@ -13,9 +13,10 @@ Network and process rules: no network library anywhere, `socket` and
 
 Rules for files:
 
-uiprobe's code (src/uiprobe) must never delete, rename, truncate or overwrite a
-file. It creates files in three places only, each through the call sites listed
-in ALLOWED_CALLS. settings.py creates the settings file through its create-only
+The packages must never delete, rename, truncate or overwrite a file. Four
+modules create files, three in src/uicrawl (settings.py, runlog.py, htmlfile.py)
+and one in src/uiprobe (pngfile.py), each through the call sites listed in
+ALLOWED_CALLS. settings.py creates the settings file through its create-only
 `open(path, 'x', encoding='utf-8', newline='\\n')` (an existing file is an
 error); the one read-only open of a path is in its reader, settingsfile.py (see
 below). runlog.py creates files and folders through four calls, each with
@@ -1684,7 +1685,7 @@ def test_the_names_in_an_allowed_call_keep_their_meaning(call, line):
 
 
 def test_a_star_import_may_bind_the_open_of_a_checked_writer(tmp_path):
-    """The sibling module exports an `open` that replaces files."""
+    """The sibling module exports an `open` that shadows the builtin."""
     package = tmp_path / "pkg"
     package.mkdir()
     (package / "storage.py").write_text(
@@ -1707,6 +1708,47 @@ def test_a_star_import_may_bind_the_open_of_a_checked_writer(tmp_path):
     assert "binds one of ['open']: from import *" in found
     # A file that has no name to protect may use one.
     assert source_problems("from .storage import *\n", rules, "pkg/b.py") == []
+
+
+def test_a_star_import_may_bind_the_flags_constant_of_another_file():
+    source = "from .reader import *\n"
+    problem = "touches READ_FLAGS, the flags constant of another file"
+    rules = Rules(Path("src"), ("pkg",), {})
+    assert source_problems(source, rules, "pkg/__init__.py") == []
+    own = replace(rules, read_flags={"pkg/reader.py": "READ_FLAGS"})
+    assert problem in source_problems(source, own, "pkg/__init__.py")
+    sibling = replace(rules, sibling_flags=frozenset({"READ_FLAGS"}))
+    assert problem in source_problems(source, sibling, "pkg/__init__.py")
+
+
+def test_an_allowed_call_that_is_no_python_is_refused_by_name():
+    calls = {"pkg/a.py": frozenset({"open(path, 'x', newline='\n')"})}
+    with pytest.raises(ValueError, match=r"pkg/a\.py: the allowed call .*newline"):
+        Rules(Path("src"), ("pkg",), {}, allowed_calls=calls)
+
+
+def test_only_a_module_counts_as_a_used_approval(tmp_path):
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "a.py").write_text(
+        "from pathlib import Path\nfrom concurrent import futures\n"
+        "import madeup.sub\nfrom elsewhere import thing\n",
+        encoding="utf-8",
+    )
+    # A module that is not installed here (or not on this system) counts too.
+    names = ("pathlib", "concurrent", "concurrent.futures", "madeup.sub", "elsewhere")
+    rules = Rules(tmp_path, ("pkg",), dict.fromkeys(names, "a reason"))
+    assert table_problems(rules) == []
+    for name in ("pathlib.Path", "elsewhere.thing", "json"):
+        spare = {**rules.approved_imports, name: "a reason"}
+        assert table_problems(replace(rules, approved_imports=spare)) == [
+            f"{name} is approved but not imported as a module"
+        ]
+
+
+def test_the_files_held_to_the_plain_imports_are_these():
+    expected = {"uidrive/settingsfile.py", "uicrawl/settings.py"}
+    assert expected == RULES.plain_os_sys
 
 
 def test_only_a_name_in_an_allowed_call_is_protected():
