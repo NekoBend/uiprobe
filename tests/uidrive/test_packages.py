@@ -23,7 +23,7 @@ from .cold_import import cold_modules
 
 PACKAGES = ("uiprobe", "adbwire", "adbguest", "stateset", "uidrive")
 
-# The errors of uiprobe's API: every device read can raise them.
+# The errors that uiprobe's API offers, all offered by uidrive too.
 READ_ERRORS = (
     "AdbError",
     "AdbServerUnavailableError",

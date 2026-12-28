@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 import stateset.cli
 import uidrive.cli
 import uiprobe.cli
+from uiprobe._clishared import _Program
 
 if TYPE_CHECKING:
     import pytest
@@ -109,4 +110,6 @@ def test_two_runs_that_overlap_each_print_their_own_name(
 def test_uidrive_names_itself(capsys: pytest.CaptureFixture[str]) -> None:
     assert uidrive.cli.run(["nosuch"]) == 2
     assert capsys.readouterr().err.startswith("uidrive: error: ")
-    assert uidrive.cli._program().name == "uidrive"
+    program = uidrive.cli._program()
+    assert isinstance(program, _Program)
+    assert program.name == "uidrive"
