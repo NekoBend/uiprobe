@@ -2,8 +2,8 @@
 (two fixed shapes), where it puts the press point, and that it changes nothing
 when the setting is off.
 
-The screens are invented (`tests/switch_row_screens.py`); only their shape
-copies what device dumps showed.
+The screens are invented (`switch_row_screens.py`, one folder up); only their
+shape copies what device dumps showed.
 """
 
 from __future__ import annotations

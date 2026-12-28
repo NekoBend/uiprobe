@@ -526,7 +526,7 @@ def _old_file(version: int) -> str:
     return text
 
 
-# Every defaults version: the files kept under tests/data and the current one.
+# Every defaults version: the files kept under data/ and the current one.
 VERSIONS = list(range(1, DEFAULTS_VERSION + 1))
 
 

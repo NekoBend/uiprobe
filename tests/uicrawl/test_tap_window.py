@@ -11,7 +11,6 @@ import pytest
 
 from adbwire.failure import EXIT_MARKER
 from tests.fake_device import FakeAndroid
-from tests.test_inputwindows import DISPLAY1
 from uicrawl import Device
 from uicrawl.crawl import Limits
 from uicrawl.guards import Policy
@@ -36,6 +35,18 @@ if TYPE_CHECKING:
 
 BROWSE = (160, 220)  # the point the first tap of the fixture presses
 OVERLAY = "com.example.chathead"
+# The window list of a second display, as `dumpsys input` prints it.
+DISPLAY1 = (
+    "  Display: 1\n"
+    "    logicalSize=100x100\n"
+    "        transform (ROT_0) (IDENTITY)\n"
+    "    Windows:\n"
+    "      0: name=abc Other, id=5, displayId=1, inputConfig=0x0, alpha=1,"
+    " frame=[0,0][100,100], globalScale=1, applicationInfo.name=,"
+    " applicationInfo.token=<null>, touchableRegion=[0,0][100,100], ownerPid=1,"
+    " ownerUid=10999, dispatchingTimeout=5000ms\n"
+    "      transform (ROT_0) (IDENTITY)\n"
+)
 
 
 @pytest.fixture(params=[24, 31, 36], ids=["api24", "api31", "api36"])
