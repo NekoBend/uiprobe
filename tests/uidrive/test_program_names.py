@@ -93,14 +93,14 @@ def test_two_runs_that_overlap_each_print_their_own_name(
     try:
         assert inside.wait(10)
         # While stateset is in the middle of its run, the others report.
-        codes["uiprobe"] = uiprobe.cli.run(["tap"])
+        codes["uiprobe"] = uiprobe.cli.run(["bad"])
         codes["uidrive"] = uidrive.cli.run(["bad"])
     finally:
         go_on.set()
         thread.join(10)
     assert codes == {"stateset": 2, "uiprobe": 2, "uidrive": 2}
     lines = capsys.readouterr().err.splitlines()
-    assert lines[0] == 'uiprobe: error: "uiprobe tap" moved to "uidrive tap"'
+    assert lines[0].startswith("uiprobe: error: ")
     assert lines[1].startswith("uidrive: error: argument COMMAND: invalid choice")
     assert lines[2] == "stateset: error: bad value"
     assert len(lines) == 3

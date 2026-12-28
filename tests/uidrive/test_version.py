@@ -23,9 +23,18 @@ ROOT = next(
 )
 
 
-def project() -> dict:
+def pyproject() -> dict:
     with (ROOT / "pyproject.toml").open("rb") as handle:
-        return tomllib.load(handle)["project"]
+        return tomllib.load(handle)
+
+
+def project() -> dict:
+    return pyproject()["project"]
+
+
+def test_the_package_is_built() -> None:
+    names = pyproject()["tool"]["uv"]["build-backend"]["module-name"]
+    assert "uidrive" in ([names] if isinstance(names, str) else names)
 
 
 def test_the_version_matches_pyproject() -> None:

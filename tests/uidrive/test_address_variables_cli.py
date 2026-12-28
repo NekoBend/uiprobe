@@ -15,6 +15,8 @@ import uidrive.cli
 from adbwire import adb
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from tests.adbwire.fake_adb_server import FakeAdbServer
 
 
@@ -47,7 +49,10 @@ def test_every_command_connects_where_the_variable_says(
     capsys: pytest.CaptureFixture[str],
     connections: list[tuple[object, ...]],
     processes: list[list[str]],
+    tmp_path: Path,
 ) -> None:
+    # `key` reads ./uiprobe.toml: run where there is none.
+    monkeypatch.chdir(tmp_path)
     # The fake adb server listens on 127.0.0.1 only, so on another loopback
     # address its port refuses: what counts is where the command tried.
     port = fake_adb.port

@@ -6,7 +6,7 @@ src/uidrive imports only the standard library, uidrive, `adbwire`, `adbguest`,
 `uiprobe._clishared`, the parts every command line shares. Every import counts:
 at run time, inside a function, and for type checking only; relative imports
 are resolved first. So no module imports uicrawl or the command line of
-another tool.
+another tool, and no module outside `uidrive.cli` imports uidrive's own.
 
 Every module can be imported first, in a cold import (every package
 unloaded); the modules outside `uidrive.cli` also load with every command
@@ -45,6 +45,7 @@ SRC_DIR = UIDRIVE_DIR.parent
 # The folders of the packages of which only some modules may be imported, to
 # tell a module from a name taken from a module.
 PACKAGE_DIRS = {
+    "uidrive": UIDRIVE_DIR,
     "uiprobe": Path(uiprobe.__file__).parent,
     "stateset": Path(stateset.__file__).parent,
 }
@@ -128,7 +129,8 @@ def problems(source: str, name: str, *, package: bool) -> list[str]:
     bad = []
     for target in sorted(imported_modules(source, name, package=package)):
         top = target.split(".")[0]
-        if target == "stateset.cli" or target.startswith("stateset.cli."):
+        others = target == "stateset.cli" or target.startswith("stateset.cli.")
+        if others or (is_cli_module(target) and not is_cli_module(name)):
             bad.append(target)
         elif top in sys.stdlib_module_names or top in ALLOWED_PACKAGES:
             continue
@@ -207,6 +209,22 @@ def test_the_checker_passes_each_allowed_import(source: str) -> None:
     assert not problems(source, "uidrive.input", package=False), source
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f():\n    from uidrive.cli.parser import PROGRAM",
+        "if TYPE_CHECKING:\n    from .cli.commands import _cmd_key",
+        "from . import cli",
+    ],
+)
+def test_only_the_command_line_imports_uidrives_command_line(source: str) -> None:
+    assert problems(source, "uidrive.input", package=False), source
+    assert not problems(source, "uidrive.cli", package=False), source
+    absolute = source.replace("from .cli", "from uidrive.cli")
+    absolute = absolute.replace("from . import", "from uidrive import")
+    assert not problems(absolute, "uidrive.cli.commands", package=False), absolute
+
+
 def test_only_the_command_line_may_import_the_shared_part() -> None:
     for source in (
         "from uiprobe._clishared import _emit",
@@ -259,6 +277,40 @@ INPUT_METHODS = frozenset(
 )
 
 
+# The read methods of `uiprobe.Device` that uidrive's device offers today;
+# uiprobe may add more.
+READ_DEVICE_METHODS = frozenset(
+    {
+        "api_level",
+        "can_repin",
+        "check_pin",
+        "diagnose_tap_window",
+        "display_for_image",
+        "dump",
+        "focused_window",
+        "foreground",
+        "home_package",
+        "identity",
+        "info",
+        "is_emulator",
+        "keyboard_shown",
+        "launcher_activity",
+        "package_uid",
+        "pin_epoch",
+        "pin_transport",
+        "pin_watch",
+        "pinned_identity",
+        "reconnects",
+        "repins",
+        "screenshot",
+        "serial",
+        "set_pin_watch",
+        "transport_id",
+        "window_at",
+    }
+)
+
+
 def vars_of(cls: type, name: str) -> object:
     """Return the attribute `name` as stored in the class that defines it."""
     return next(vars(c)[name] for c in cls.__mro__ if name in vars(c))
@@ -272,7 +324,7 @@ def test_the_device_is_the_read_device_plus_the_input_mixins() -> None:
     device = uidrive.Device
     assert device.__bases__ == (_ReadDevice, _InputMixin, _ClipboardMixin)
     read = public(_ReadDevice)
-    assert {"dump", "foreground", "screenshot"} <= read
+    assert public(device) >= READ_DEVICE_METHODS
     assert not read & INPUT_METHODS
     assert public(device) == read | INPUT_METHODS
     for name in INPUT_METHODS:

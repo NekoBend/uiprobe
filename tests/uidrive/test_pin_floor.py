@@ -6,15 +6,17 @@ declares in `_CHANGING_PREFIXES`, counts as changing even when the caller
 marks it read-only. The two input mixins declare ``input ``, only in their
 class bodies, and every request that the input methods send unmarked starts
 with what the sending mixin declares, so a new command that a mixin forgets to
-declare fails here.
+declare fails here. A prefix that another class of the device declares counts
+too, whatever its other bases and the instance do.
 """
 
 from __future__ import annotations
 
 import ast
 import sys
+from collections import Counter
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 import pytest
 
@@ -32,6 +34,16 @@ UIDRIVE_DIR = Path(uidrive.__file__).parent
 FIXED = ("input ", "monkey ", "am ")
 DECLARED = {_InputMixin: ("input ",), _ClipboardMixin: ("input ",)}
 
+# A prefix that neither the fixed floor nor the input mixins hold.
+EXTRA = "svc power "
+# The start of stateset's vibrate script, which uidrive's device does not
+# declare.
+VIBRATE_SCRIPT_START = (
+    "nl=$(echo; echo .); nl=${nl%.};"
+    ' sdk=$(getprop ro.build.version.sdk 2>/dev/null; echo ".$?");'
+    ' case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac;'
+    ' case "$sdk" in '
+)
 SERIAL = "emulator-5554"
 SHOP = "com.example.shop"
 
@@ -59,26 +71,54 @@ def test_the_mixins_declare_that_they_send_input() -> None:
     assert declaring == {_PinMixin, *DECLARED}
 
 
+def _is_namespace(node: ast.expr) -> bool:
+    """Whether `node` is ``x.__dict__`` or ``vars(x)``."""
+    if isinstance(node, ast.Attribute):
+        return node.attr == "__dict__"
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "vars"
+    )
+
+
+def _is_constant(node: ast.expr | None, value: str) -> bool:
+    return isinstance(node, ast.Constant) and node.value == value
+
+
+def _call_writes(node: ast.Call, name: str) -> bool:
+    """Whether the call stores or deletes `name`: ``setattr``, ``delattr``,
+    ``__setattr__``, ``__delattr__``, or ``update`` of a namespace."""
+    function = node.func
+    if isinstance(function, ast.Name):
+        return function.id in {"setattr", "delattr"} and any(
+            _is_constant(arg, name) for arg in node.args[1:2]
+        )
+    if not isinstance(function, ast.Attribute):
+        return False
+    if function.attr in {"__setattr__", "__delattr__"}:
+        # ``object.__setattr__(x, name, v)`` or ``x.__setattr__(name, v)``.
+        return any(_is_constant(arg, name) for arg in node.args[:2])
+    if function.attr != "update" or not _is_namespace(function.value):
+        return False
+    return any(keyword.arg == name for keyword in node.keywords) or any(
+        _is_constant(key, name)
+        for arg in node.args
+        if isinstance(arg, ast.Dict)
+        for key in arg.keys
+    )
+
+
 def _writes(node: ast.AST, name: str) -> bool:
     """Whether `node` itself stores or deletes `name`."""
     if isinstance(node, ast.Name | ast.Attribute):
         written = node.id if isinstance(node, ast.Name) else node.attr
         return written == name and isinstance(node.ctx, ast.Store | ast.Del)
     if isinstance(node, ast.Subscript):
-        key = node.slice
-        return (
-            isinstance(node.ctx, ast.Store | ast.Del)
-            and isinstance(key, ast.Constant)
-            and key.value == name
+        return isinstance(node.ctx, ast.Store | ast.Del) and _is_constant(
+            node.slice, name
         )
-    return (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id in {"setattr", "delattr"}
-        and len(node.args) >= 2
-        and isinstance(node.args[1], ast.Constant)
-        and node.args[1].value == name
-    )
+    return isinstance(node, ast.Call) and _call_writes(node, name)
 
 
 def writes(source: str, name: str) -> list[str]:
@@ -87,6 +127,8 @@ def writes(source: str, name: str) -> list[str]:
     found: list[str] = []
 
     def visit(node: ast.AST, scope: str) -> None:
+        if isinstance(node, ast.AnnAssign) and node.value is None:
+            return  # a bare annotation stores nothing
         if _writes(node, name):
             found.append(scope)
         if isinstance(node, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
@@ -121,18 +163,38 @@ def test_no_floor_is_stored() -> None:
 
 
 @pytest.mark.parametrize(
-    "source",
+    ("source", "scopes"),
     [
-        "_floor = ()",
-        "class A:\n    _floor: tuple = ()",
-        "def f(self):\n    self._floor = ()",
-        "def f(self):\n    del self._floor",
-        "def f(self):\n    setattr(self, '_floor', ())",
-        "def f(self):\n    vars(self)['_floor'] = ()",
+        ("_floor = ()", ["<module>"]),
+        ("class A:\n    _floor: tuple = ()", ["A"]),
+        ("def f(self):\n    self._floor = ()", ["f"]),
+        ("def f(self):\n    del self._floor", ["f"]),
+        ("def f(self):\n    setattr(self, '_floor', ())", ["f"]),
+        ("def f(self):\n    delattr(self, '_floor')", ["f"]),
+        ("def f(self):\n    object.__setattr__(self, '_floor', ())", ["f"]),
+        ("def f(self):\n    self.__setattr__('_floor', ())", ["f"]),
+        ("def f(self):\n    vars(self)['_floor'] = ()", ["f"]),
+        ("def f(self):\n    self.__dict__.update(_floor=())", ["f"]),
+        ("def f(self):\n    vars(self).update(_floor=())", ["f"]),
+        ("def f(self):\n    vars(self).update({'_floor': ()})", ["f"]),
+        ("def f(self):\n    self.__dict__.update({'_floor': ()})", ["f"]),
+        (
+            "class A:\n    def f(self):\n        self._floor = ()\n_floor = 1",
+            ["f", "<module>"],
+        ),
+        ("class A:\n    _floor: tuple[str, ...]", []),
+        ("def f(self):\n    self._floor: tuple[str, ...]", []),
+        ("def f(self):\n    return self._floor", []),
+        ("def f(self):\n    return getattr(self, '_floor')", []),
+        ("def f(self):\n    object.__setattr__(self, 'other', '_floor_')", []),
+        ("def f(self):\n    vars(self).update(other=1)", []),
+        ("def f(table):\n    table.update({'_floor': ()})", []),
     ],
 )
-def test_the_write_checker_sees_each_form(source: str) -> None:
-    assert writes(source, "_floor"), source
+def test_the_write_checker_finds_exactly_the_writes(
+    source: str, scopes: list[str]
+) -> None:
+    assert writes(source, "_floor") == scopes
 
 
 def test_the_device_has_the_fixed_floor_and_nothing_more() -> None:
@@ -160,6 +222,70 @@ def test_a_marked_read_stays_a_read() -> None:
     device._shell_text("input", read_only=True)
     device._shell("dumpsys window displays", read_only=True)
     assert device.calls == [(False, False)] * 2
+
+
+class _Extra:
+    """A sending mixin that declares a prefix of its own."""
+
+    _CHANGING_PREFIXES: ClassVar[tuple[str, ...]] = (EXTRA,)
+
+
+class _OtherBase:
+    """Another base whose class hook skips ``super()`` and which sets a floor."""
+
+    _floor = ()
+
+    def __init_subclass__(cls) -> None:
+        pass
+
+
+@pytest.mark.parametrize(
+    "bases",
+    [(uidrive.Device, _Extra), (_OtherBase, uidrive.Device, _Extra)],
+    ids=["device", "hook-skipped"],
+)
+def test_a_declared_prefix_counts_on_the_device(bases: tuple[type, ...]) -> None:
+    device = _recording(type("ExtraDevice", bases, {}))()
+    for command in (EXTRA + "off", "svc", "input tap 1 2", "dumpsys window"):
+        device._shell_text(command, read_only=True)
+    assert device.calls == [(True, True), (False, False), (True, True), (False, False)]
+
+
+# (command, marked read-only, counts as changing)
+RULE = [
+    ("dumpsys window", True, False),
+    ("dumpsys window", False, True),  # unmarked: counts as changing
+    ("rm -f /data/local/tmp/x", False, True),
+    ("svc", False, True),
+    ("input", False, True),
+    ("input tap 1 2", True, True),  # the floor wins over the mark
+    ("am force-stop pkg", True, True),
+    ("monkey -p pkg 1", True, True),
+    (VIBRATE_SCRIPT_START + "x", True, False),
+    ("input", True, False),  # the usage text: no space, a read
+    (EXTRA + "off", True, False),  # declared by no class of the device
+]
+
+
+@pytest.mark.parametrize(("command", "read_only", "changing"), RULE)
+def test_the_rule_holds_on_the_device(
+    command: str, *, read_only: bool, changing: bool
+) -> None:
+    device = _recording(uidrive.Device)()
+    device._shell_text(command, read_only=read_only)
+    assert device.calls == [(changing, changing)]
+
+
+def test_a_declaration_or_a_floor_on_the_instance_does_not_matter() -> None:
+    declaring = _recording(type("ExtraDevice", (uidrive.Device, _Extra), {}))()
+    vars(declaring)["_floor"] = ()
+    vars(declaring)["_CHANGING_PREFIXES"] = ()
+    declaring._shell_text(EXTRA + "off", read_only=True)
+    assert declaring.calls == [(True, True)]
+    plain = _recording(uidrive.Device)()
+    vars(plain)["_CHANGING_PREFIXES"] = (EXTRA,)
+    plain._shell_text(EXTRA + "off", read_only=True)
+    assert plain.calls == [(False, False)]
 
 
 def _screens() -> tuple[Screen, ...]:
@@ -242,7 +368,18 @@ def test_every_unmarked_request_starts_with_what_its_mixin_declares(
     # Tap, long press, swipe, two scrolls, key, text and wheel; the paste key.
     assert len(sending[_InputMixin]) == 8
     assert len(sending[_ClipboardMixin]) == 1
-    # The same commands reached the device.
-    received = [c for _, kind, c in fake_adb.commands if kind == "shell"]
-    for commands in sending.values():
-        assert set(commands) <= set(received)
+    # Every input command reached the device, as often as it was sent.
+    received = Counter(
+        command
+        for _, kind, command in fake_adb.commands
+        if kind == "shell" and command.startswith("input ")
+    )
+    assert received == Counter(c for commands in sending.values() for c in commands)
+
+    def senders(part: str) -> list[type]:
+        return [owner for owner, command, _ in records if part in command]
+
+    assert senders("KEYCODE_PASTE") == [_ClipboardMixin]
+    assert senders("KEYCODE_BACK") == [_InputMixin]
+    # The read of the display size by scroll_display is recorded as a read.
+    assert (_InputMixin, "dumpsys window displays", True) in records

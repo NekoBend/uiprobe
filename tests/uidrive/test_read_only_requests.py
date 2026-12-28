@@ -4,13 +4,17 @@ Every request through the pin counts as one that changes the device unless the
 caller marks it read-only (`_shell` and `_shell_text` with ``read_only=True``,
 `_call` with ``changing=False``). `READ_ONLY` lists every place in
 src/uidrive that marks a request read-only, so a new one has to be added here
-on purpose, and no mark is computed.
+on purpose, and no mark is computed. A request that unpacks a literal
+dict is read like its keywords; any other unpacking could hide a mark, so it
+counts as computed.
 """
 
 from __future__ import annotations
 
 import ast
 from pathlib import Path
+
+import pytest
 
 import uidrive
 
@@ -26,9 +30,24 @@ REQUESTS = frozenset({"_shell", "_shell_text", "_call"})
 MARKS = {"read_only": True, "changing": False}
 
 
+def arguments(call: ast.Call) -> list[tuple[str | None, ast.expr]]:
+    """Return the keyword arguments of `call`, a literal dict unpacked with
+    ``**`` taken apart. The name is None where it cannot be told."""
+    found: list[tuple[str | None, ast.expr]] = []
+    for keyword in call.keywords:
+        value = keyword.value
+        if keyword.arg is None and isinstance(value, ast.Dict):
+            for key, item in zip(value.keys, value.values, strict=True):
+                literal = isinstance(key, ast.Constant) and isinstance(key.value, str)
+                found.append((key.value if literal else None, item))
+        else:
+            found.append((keyword.arg, value))
+    return found
+
+
 def marks(source: str) -> tuple[list[str], list[str]]:
     """Return the enclosing function of each request that `source` marks
-    read-only, and of each mark that is not written out as a literal."""
+    read-only, and of each mark that is not, or may not be, a literal."""
     marked: list[str] = []
     computed: list[str] = []
 
@@ -39,12 +58,15 @@ def marks(source: str) -> tuple[list[str], list[str]]:
             request = (
                 isinstance(node.func, ast.Attribute) and node.func.attr in REQUESTS
             )
-            for keyword in node.keywords:
-                if keyword.arg not in MARKS:
+            for name, value in arguments(node):
+                if name is None:
+                    if request:
+                        computed.append(function)
+                elif name not in MARKS:
                     continue
-                if not isinstance(keyword.value, ast.Constant):
+                elif not isinstance(value, ast.Constant):
                     computed.append(function)
-                elif request and keyword.value.value is MARKS[keyword.arg]:
+                elif request and value.value is MARKS[name]:
                     marked.append(function)
         for child in ast.iter_child_nodes(node):
             visit(child, function)
@@ -84,3 +106,24 @@ def test_the_checker_sees_marked_and_computed_requests() -> None:
         "    self._shell_text('c', read_only=flag)\n"
     )
     assert marks(source) == (["f", "f"], ["f"])
+
+
+@pytest.mark.parametrize(
+    ("unpacked", "expected"),
+    [
+        ('{"read_only": flag}', ([], ["f"])),
+        ('{"read_only": True}', (["f"], [])),
+        ('{"changing": False}', (["f"], [])),
+        ('{"timeout": 1}', ([], [])),
+        ("{**options}", ([], ["f"])),
+        ("{name: True}", ([], ["f"])),
+        ("dict(changing=False)", ([], ["f"])),
+        ("options", ([], ["f"])),
+    ],
+)
+def test_the_checker_looks_into_unpacked_arguments(
+    unpacked: str, expected: tuple[list[str], list[str]]
+) -> None:
+    for request in ("_shell", "_shell_text", "_call"):
+        source = f"def f(self):\n    self.{request}('a', **{unpacked})\n"
+        assert marks(source) == expected, request

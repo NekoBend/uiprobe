@@ -1,9 +1,10 @@
 """The exception classes that uidrive defines itself.
 
 None of them is a `UiprobeError`, so none has an error code: the command line
-reports the two bad values and the bad settings file as usage errors, and a
-paste cut by Ctrl+C as an interrupt. `uidrive.InputFailedError` is adbwire's
-class, not one of `uiprobe.errors`.
+reports a text that cannot be typed and a bad settings file as usage errors,
+and a paste cut by Ctrl+C as an interrupt. `DisplaySizeUnknownError` is caught
+by `swipe --direction`, which then dumps the screen. `uidrive.InputFailedError`
+is adbwire's class, not one of `uiprobe.errors`.
 """
 
 from __future__ import annotations
@@ -62,3 +63,5 @@ def test_input_failed_is_the_class_of_adbwire() -> None:
     assert issubclass(InputFailedError, errors.UiprobeError)
     assert InputFailedError.code == "input_failed"
     assert not hasattr(errors, "InputFailedError")
+    assert not hasattr(InputFailedError, "exit_code")
+    assert not hasattr(InputFailedError, "to_dict")
