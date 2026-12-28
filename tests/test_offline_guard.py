@@ -1841,6 +1841,10 @@ def test_a_wrong_approval_never_runs_the_code_of_a_package(
     assert len(found) == len(problems)
     for text, start in zip(found, problems, strict=True):
         assert text.startswith(start)
+    # Nor is a name with a problem of its own looked up in a sound package.
+    blank = {"other": "a reason", "other.child": " "}
+    found = _approvals_of(tmp_path, "from other import child\n", blank)
+    assert found == ["other.child is approved without a reason"]
     # The trap works: a sound approval of the package is looked up.
     sound = {"other": "a reason", "other.child": "a reason"}
     with pytest.raises(RuntimeError, match="other was imported"):
