@@ -21,8 +21,9 @@ from __future__ import annotations
 import ast
 import functools
 import re
-from collections import Counter
 from typing import TYPE_CHECKING
+
+import pytest
 
 from tests import names_reader
 from tests.names_reader import ROOT, SRC, Escapes, Uses
@@ -31,6 +32,7 @@ from tests.test_version import PROGRAMS
 from tests.uidrive.test_promised_names import SOURCE, TESTS
 
 if TYPE_CHECKING:
+    from collections import Counter
     from pathlib import Path
 
 # (file, enclosing scope): how many calls there import by a string that may
@@ -46,20 +48,25 @@ UIDRIVE = names_reader.target("uidrive")
 VERSION_TESTS = ROOT / "tests" / "test_version.py"
 
 
-def _uidrive_of_the_programs(source: str | None = None) -> tuple[str, ...]:
-    """What the tests of tests/test_version.py (or of `source`) read from the
-    uidrive package held in PROGRAMS and PACKAGES: its attributes."""
-    if source is None:
-        source = VERSION_TESTS.read_text(encoding="utf-8")
-    attributes = names_reader.table_attributes(
-        source, {"PROGRAMS": "dict", "PACKAGES": "seq"}
-    )
+# Names that the files below mention and that uidrive has too, but that are no use
+# of it, with why. None so far.
+NOT_A_USE: dict[str, str] = {}
+
+
+def _uidrive_of_the_programs(*sources: str) -> tuple[str, ...]:
+    """What may be read from the uidrive package held in PROGRAMS and PACKAGES:
+    every name of it that tests/test_version.py, the files that import those
+    tables (and `sources`) mention, on whatever object."""
+    paths = [VERSION_TESTS, *(ROOT / p for p in names_reader.VERSION_TABLE_USERS)]
+    texts = [*(p.read_text(encoding="utf-8") for p in paths), *sources]
+    mentioned = set().union(*map(names_reader.mentioned_names, texts))
+    package = PROGRAMS["uidrive"][0]
     return tuple(
         sorted(
-            f"{package.__name__}.{attribute}"
-            for package, _ in PROGRAMS.values()
-            if package.__name__ == "uidrive"
-            for attribute in attributes
+            f"uidrive.{name}"
+            for name in mentioned.difference(NOT_A_USE)
+            # A submodule is an attribute only once something imported it.
+            if hasattr(package, name) or f"uidrive.{name}" in UIDRIVE.modules
         )
     )
 
@@ -81,11 +88,6 @@ def read(source: str, **others: str) -> Uses:
     """Read the uidrive uses of one piece of source (file ``<test>``, module
     ``probe``), with other modules given by name."""
     return names_reader.read(UIDRIVE, source, **others)
-
-
-def names_used(paths: list[Path]) -> Uses:
-    """Each uidrive name the files use, with the files, and the escapes."""
-    return names_reader.names_used(UIDRIVE, paths)
 
 
 def users_files() -> list[Path]:
@@ -124,7 +126,7 @@ def old_names_paths() -> set[str]:
 
 
 def test_every_uidrive_name_used_is_promised() -> None:
-    used = names_used(users_files()).names
+    used = users_uses().names
     missing = {
         name: sorted(files) for name, files in used.items() if name not in PROMISED
     }
@@ -139,7 +141,7 @@ def test_every_uidrive_name_used_is_promised() -> None:
 
 
 def test_the_escapes_are_exactly_the_listed_ones() -> None:
-    escapes = names_used(users_files()).escapes
+    escapes = users_uses().escapes
     listed = {place: count for place, (count, _, _) in ESCAPES.items()}
     assert dict(escapes) == listed
     for place, (_, reached, work_out) in ESCAPES.items():
@@ -258,7 +260,7 @@ USER_STRING_IMPORTS: Sites = {
         "test_the_resolver_tells_a_missing_name_from_a_missing_module",
     ): (
         1,
-        "uidrive.input, a module that is gone",
+        "uidrive.input, the resolver's example of a module that exists",
     ),
     ("tests/test_packages.py", "test_all_packages_load_in_several_orders"): (
         1,
@@ -358,36 +360,39 @@ def lower_tests() -> list[Path]:
     return sorted(path for folder in LOWER_TESTS for path in folder.rglob("*.py"))
 
 
-def read_below(*probes: names_reader.File) -> tuple[list[names_reader.File], set[str]]:
-    """Every source file and test, with `probes`, to be read together (a name
-    imported from outside the folders below is then followed), and the names
-    of the files below uidrive: those of LOWER_TESTS and of `probes`."""
+@functools.cache
+def scan(
+    *probes: names_reader.File,
+) -> tuple[list[names_reader.File], Uses, Counter[tuple[str, str]]]:
+    """Every source file and test, with `probes`, read once together (a name
+    imported across the groups below is then followed): the files, their
+    uidrive uses and their calls that may import uidrive by a string."""
     paths = [*SRC.rglob("*.py"), *(ROOT / "tests").rglob("*.py")]
-    below = {path.relative_to(ROOT).as_posix() for path in lower_tests()}
-    below |= {probe.name for probe in probes}
-    return names_reader.files_of(paths, *probes), below
+    files = names_reader.files_of(paths, *probes)
+    uses = names_reader.read_files(UIDRIVE, files)
+    return files, uses, names_reader.string_imports(files, "uidrive")
 
 
-@functools.cache
+def group(probes: tuple[names_reader.File, ...], *, below: bool) -> set[str]:
+    """The names of the files below uidrive, or of those that use it, with the
+    probes that belong there by their folder."""
+    folders = tuple(f"{f.relative_to(ROOT).as_posix()}/" for f in LOWER_TESTS)
+    paths = lower_tests() if below else users_files()
+    found = {path.relative_to(ROOT).as_posix() for path in paths}
+    return found | {p.name for p in probes if p.name.startswith(folders) == below}
+
+
+def users_uses(*probes: names_reader.File) -> Uses:
+    return scan(*probes)[1].only(group(probes, below=False))
+
+
 def uses_below(*probes: names_reader.File) -> Uses:
-    """The uidrive uses of the files below uidrive."""
-    files, below = read_below(*probes)
-    return names_reader.read_files(UIDRIVE, files).only(below)
+    return scan(*probes)[1].only(group(probes, below=True))
 
 
-@functools.cache
-def string_imports_below(*probes: names_reader.File) -> Counter[tuple[str, str]]:
-    """The calls below uidrive that may import it by a string."""
-    files, below = read_below(*probes)
-    found = names_reader.string_imports(files, "uidrive")
-    return Counter({p: n for p, n in found.items() if p[0] in below})
-
-
-@functools.cache
-def string_imports_of_the_users() -> Counter[tuple[str, str]]:
-    """The calls in users_files() that may import uidrive by a string."""
-    files = names_reader.files_of(users_files())
-    return names_reader.string_imports(files, "uidrive")
+def string_imports_in(*, below: bool) -> dict[tuple[str, str], int]:
+    files = group((), below=below)
+    return {p: n for p, n in scan()[2].items() if p[0] in files}
 
 
 def counts(sites: Sites) -> dict[tuple[str, str], int]:
@@ -447,7 +452,7 @@ def test_no_test_below_uidrive_uses_it() -> None:
     }
     assert {m: n for m, n in found.items() if n != [names_reader.UNKNOWN]} == {}
     # Each call that may import it by a string, counted by where it is.
-    assert dict(string_imports_below()) == counts(BELOW_STRING_IMPORTS)
+    assert string_imports_in(below=True) == counts(BELOW_STRING_IMPORTS)
     # Monkeypatch's dotted strings and attribute reads of a uidrive module.
     uses = uses_below()
     assert uses.names == {}
@@ -466,7 +471,7 @@ def test_no_test_below_uidrive_uses_it() -> None:
 
 
 def test_the_imports_by_a_string_are_exactly_the_listed_ones() -> None:
-    assert dict(string_imports_of_the_users()) == counts(USER_STRING_IMPORTS)
+    assert string_imports_in(below=False) == counts(USER_STRING_IMPORTS)
 
 
 def string_imports_with(path: str, anchor: str, added: str) -> dict[str, int]:
@@ -508,24 +513,51 @@ def test_one_more_blocked_import_below_is_counted() -> None:
     assert found[scope] == counts(BELOW_STRING_IMPORTS)[path, scope] + 1
 
 
-def test_another_attribute_of_the_programs_is_seen() -> None:
-    source = VERSION_TESTS.read_text(encoding="utf-8")
-    anchor = '        assert scripts[name] == f"{package.__name__}.cli:main"\n'
-    assert source.count(anchor) == 1
-    added = "        assert package.__spec__.name == name\n"
-    reached = _uidrive_of_the_programs(source.replace(anchor, anchor + added))
-    assert "uidrive.__spec__" in reached
+@pytest.mark.parametrize(
+    "body",
+    [
+        """\
+@pytest.mark.parametrize(("zpkg", "zrun"), PROGRAMS.values())
+def test_spec(zpkg, zrun):
+    assert zpkg.__spec__.name == zpkg.__name__
+""",
+        """\
+for zi, (zname, (zpkg, _)) in enumerate(PROGRAMS.items()):
+    assert zpkg.__spec__
+""",
+    ],
+)
+def test_another_attribute_of_the_programs_is_seen(body) -> None:
+    assert "uidrive.__spec__" in _uidrive_of_the_programs(body)
     assert "uidrive.__spec__" not in PROMISED
 
 
-def test_an_alias_imported_from_a_test_above_is_followed() -> None:
-    probe = names_reader.File(
+def probe(name: str, source: str) -> names_reader.File:
+    module = name.removesuffix(".py").replace("/", ".")
+    package = module.rpartition(".")[0]
+    return names_reader.File(name, module, package, ast.parse(source))
+
+
+def test_the_tables_of_the_version_tests_are_imported_only_where_listed() -> None:
+    found = {f.name for f in scan()[0] if names_reader.takes_version_tables(f)}
+    assert found == set(names_reader.VERSION_TABLE_USERS)
+    for source in (
+        "from tests.test_version import PROGRAMS as zed",
+        "from .test_version import PACKAGES",
+        "from tests import test_version",
+        "import tests.test_version",
+    ):
+        assert names_reader.takes_version_tables(probe("tests/test_zed.py", source))
+
+
+def test_an_alias_imported_across_the_two_groups_is_followed() -> None:
+    lower = probe(
         "tests/stateset/probe_alias.py",
-        "tests.stateset.probe_alias",
-        "tests.stateset",
-        ast.parse(
-            "from tests.test_version import uidrive_cli\n"
-            "assert cli.PROGRAM != uidrive_cli.PROGRAM\n"
-        ),
+        "from tests.test_version import uidrive_cli as zcli\nassert zcli.PROGRAM\n",
     )
-    assert "uidrive.cli.PROGRAM" in uses_below(probe).names
+    assert "uidrive.cli.PROGRAM" in uses_below(lower).names
+    user = probe(
+        "tests/test_zed_alias.py",
+        "from tests.uidrive.test_paste import cli as zcli\nassert zcli.PROGRAM\n",
+    )
+    assert "uidrive.cli.PROGRAM" in users_uses(user).names

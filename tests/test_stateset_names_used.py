@@ -21,8 +21,9 @@ from __future__ import annotations
 import ast
 import functools
 import re
-from collections import Counter
 from typing import TYPE_CHECKING
+
+import pytest
 
 from tests import names_reader
 from tests.names_reader import ROOT, SRC, Escapes, Uses
@@ -32,6 +33,7 @@ from tests.test_old_names import BASE, NOT_API, OLD_NAMES, is_gone
 from tests.test_version import PROGRAMS
 
 if TYPE_CHECKING:
+    from collections import Counter
     from pathlib import Path
 
 # (file, enclosing scope): how many calls there import by a string that may
@@ -58,20 +60,25 @@ def _launch_re_exports() -> tuple[str, ...]:
     return tuple(sorted(f"stateset.launch.{name}" for name in LAUNCH_RE_EXPORTS))
 
 
-def _stateset_of_the_programs(source: str | None = None) -> tuple[str, ...]:
-    """What the tests of tests/test_version.py (or of `source`) read from the
-    stateset package held in PROGRAMS and PACKAGES: its attributes."""
-    if source is None:
-        source = VERSION_TESTS.read_text(encoding="utf-8")
-    attributes = names_reader.table_attributes(
-        source, {"PROGRAMS": "dict", "PACKAGES": "seq"}
-    )
+# Names that the files below mention and that stateset has too, but that are no use
+# of it, with why. None so far.
+NOT_A_USE: dict[str, str] = {}
+
+
+def _stateset_of_the_programs(*sources: str) -> tuple[str, ...]:
+    """What may be read from the stateset package held in PROGRAMS and PACKAGES:
+    every name of it that tests/test_version.py, the files that import those
+    tables (and `sources`) mention, on whatever object."""
+    paths = [VERSION_TESTS, *(ROOT / p for p in names_reader.VERSION_TABLE_USERS)]
+    texts = [*(p.read_text(encoding="utf-8") for p in paths), *sources]
+    mentioned = set().union(*map(names_reader.mentioned_names, texts))
+    package = PROGRAMS["stateset"][0]
     return tuple(
         sorted(
-            f"{package.__name__}.{attribute}"
-            for package, _ in PROGRAMS.values()
-            if package.__name__ == "stateset"
-            for attribute in attributes
+            f"stateset.{name}"
+            for name in mentioned.difference(NOT_A_USE)
+            # A submodule is an attribute only once something imported it.
+            if hasattr(package, name) or f"stateset.{name}" in STATESET.modules
         )
     )
 
@@ -120,11 +127,6 @@ def read(source: str, **others: str) -> Uses:
     return names_reader.read(STATESET, source, **others)
 
 
-def names_used(paths: list[Path]) -> Uses:
-    """Each stateset name the files use, with the files, and the escapes."""
-    return names_reader.names_used(STATESET, paths)
-
-
 def users_files() -> list[Path]:
     """The source of the packages on stateset and every test outside
     tests/stateset, tests/adbwire and tests/adbguest."""
@@ -161,7 +163,7 @@ def old_names_paths() -> set[str]:
 
 
 def test_every_stateset_name_used_is_promised() -> None:
-    used = names_used(users_files()).names
+    used = users_uses().names
     missing = {
         name: sorted(files) for name, files in used.items() if name not in PROMISED
     }
@@ -176,7 +178,7 @@ def test_every_stateset_name_used_is_promised() -> None:
 
 
 def test_the_escapes_are_exactly_the_listed_ones() -> None:
-    escapes = names_used(users_files()).escapes
+    escapes = users_uses().escapes
     listed = {place: count for place, (count, _, _) in ESCAPES.items()}
     assert dict(escapes) == listed
     for place, (_, reached, work_out) in ESCAPES.items():
@@ -387,36 +389,39 @@ def lower_tests() -> list[Path]:
     return sorted(path for folder in LOWER_TESTS for path in folder.rglob("*.py"))
 
 
-def read_below(*probes: names_reader.File) -> tuple[list[names_reader.File], set[str]]:
-    """Every source file and test, with `probes`, to be read together (a name
-    imported from outside the folders below is then followed), and the names
-    of the files below stateset: those of LOWER_TESTS and of `probes`."""
+@functools.cache
+def scan(
+    *probes: names_reader.File,
+) -> tuple[list[names_reader.File], Uses, Counter[tuple[str, str]]]:
+    """Every source file and test, with `probes`, read once together (a name
+    imported across the groups below is then followed): the files, their
+    stateset uses and their calls that may import stateset by a string."""
     paths = [*SRC.rglob("*.py"), *(ROOT / "tests").rglob("*.py")]
-    below = {path.relative_to(ROOT).as_posix() for path in lower_tests()}
-    below |= {probe.name for probe in probes}
-    return names_reader.files_of(paths, *probes), below
+    files = names_reader.files_of(paths, *probes)
+    uses = names_reader.read_files(STATESET, files)
+    return files, uses, names_reader.string_imports(files, "stateset")
 
 
-@functools.cache
+def group(probes: tuple[names_reader.File, ...], *, below: bool) -> set[str]:
+    """The names of the files below stateset, or of those that use it, with the
+    probes that belong there by their folder."""
+    folders = tuple(f"{f.relative_to(ROOT).as_posix()}/" for f in LOWER_TESTS)
+    paths = lower_tests() if below else users_files()
+    found = {path.relative_to(ROOT).as_posix() for path in paths}
+    return found | {p.name for p in probes if p.name.startswith(folders) == below}
+
+
+def users_uses(*probes: names_reader.File) -> Uses:
+    return scan(*probes)[1].only(group(probes, below=False))
+
+
 def uses_below(*probes: names_reader.File) -> Uses:
-    """The stateset uses of the files below stateset."""
-    files, below = read_below(*probes)
-    return names_reader.read_files(STATESET, files).only(below)
+    return scan(*probes)[1].only(group(probes, below=True))
 
 
-@functools.cache
-def string_imports_below(*probes: names_reader.File) -> Counter[tuple[str, str]]:
-    """The calls below stateset that may import it by a string."""
-    files, below = read_below(*probes)
-    found = names_reader.string_imports(files, "stateset")
-    return Counter({p: n for p, n in found.items() if p[0] in below})
-
-
-@functools.cache
-def string_imports_of_the_users() -> Counter[tuple[str, str]]:
-    """The calls in users_files() that may import stateset by a string."""
-    files = names_reader.files_of(users_files())
-    return names_reader.string_imports(files, "stateset")
+def string_imports_in(*, below: bool) -> dict[tuple[str, str], int]:
+    files = group((), below=below)
+    return {p: n for p, n in scan()[2].items() if p[0] in files}
 
 
 def counts(sites: Sites) -> dict[tuple[str, str], int]:
@@ -476,7 +481,7 @@ def test_no_test_below_stateset_uses_it() -> None:
     }
     assert {m: n for m, n in found.items() if n != [names_reader.UNKNOWN]} == {}
     # Each call that may import it by a string, counted by where it is.
-    assert dict(string_imports_below()) == counts(BELOW_STRING_IMPORTS)
+    assert string_imports_in(below=True) == counts(BELOW_STRING_IMPORTS)
     # Monkeypatch's dotted strings and attribute reads of a stateset module.
     uses = uses_below()
     assert uses.names == {}
@@ -495,7 +500,7 @@ def test_no_test_below_stateset_uses_it() -> None:
 
 
 def test_the_imports_by_a_string_are_exactly_the_listed_ones() -> None:
-    assert dict(string_imports_of_the_users()) == counts(USER_STRING_IMPORTS)
+    assert string_imports_in(below=False) == counts(USER_STRING_IMPORTS)
 
 
 def string_imports_with(path: str, anchor: str, added: str) -> dict[str, int]:
@@ -537,27 +542,55 @@ def test_one_more_blocked_import_below_is_counted() -> None:
     assert found[scope] == counts(BELOW_STRING_IMPORTS)[path, scope] + 1
 
 
-def test_another_attribute_of_the_programs_is_seen() -> None:
-    source = VERSION_TESTS.read_text(encoding="utf-8")
-    anchor = '        assert scripts[name] == f"{package.__name__}.cli:main"\n'
-    assert source.count(anchor) == 1
-    added = "        assert package.__spec__.name == name\n"
-    reached = _stateset_of_the_programs(source.replace(anchor, anchor + added))
-    assert "stateset.__spec__" in reached
+@pytest.mark.parametrize(
+    "body",
+    [
+        """\
+@pytest.mark.parametrize(("zpkg", "zrun"), PROGRAMS.values())
+def test_spec(zpkg, zrun):
+    assert zpkg.__spec__.name == zpkg.__name__
+""",
+        """\
+for zi, (zname, (zpkg, _)) in enumerate(PROGRAMS.items()):
+    assert zpkg.__spec__
+""",
+    ],
+)
+def test_another_attribute_of_the_programs_is_seen(body) -> None:
+    assert "stateset.__spec__" in _stateset_of_the_programs(body)
     assert "stateset.__spec__" not in PROMISED
 
 
-def test_an_alias_imported_from_a_test_above_is_followed() -> None:
-    probe = names_reader.File(
+def probe(name: str, source: str) -> names_reader.File:
+    module = name.removesuffix(".py").replace("/", ".")
+    package = module.rpartition(".")[0]
+    return names_reader.File(name, module, package, ast.parse(source))
+
+
+def test_the_tables_of_the_version_tests_are_imported_only_where_listed() -> None:
+    found = {f.name for f in scan()[0] if names_reader.takes_version_tables(f)}
+    assert found == set(names_reader.VERSION_TABLE_USERS)
+    for source in (
+        "from tests.test_version import PROGRAMS as zed",
+        "from .test_version import PACKAGES",
+        "from tests import test_version",
+        "import tests.test_version",
+    ):
+        assert names_reader.takes_version_tables(probe("tests/test_zed.py", source))
+
+
+def test_an_alias_imported_across_the_two_groups_is_followed() -> None:
+    lower = probe(
         "tests/adbwire/probe_alias.py",
-        "tests.adbwire.probe_alias",
-        "tests.adbwire",
-        ast.parse(
-            "from tests.test_version import stateset_cli\n"
-            "assert cli.PROGRAM != stateset_cli.PROGRAM\n"
-        ),
+        "from tests.test_version import stateset_cli as zcli\nassert zcli.PROGRAM\n",
     )
-    assert "stateset.cli.PROGRAM" in uses_below(probe).names
+    assert "stateset.cli.PROGRAM" in uses_below(lower).names
+    user = probe(
+        "tests/test_zed_alias.py",
+        "from tests.stateset.test_stateset_cli import cli as zcli\n"
+        "assert zcli.PROGRAM\n",
+    )
+    assert "stateset.cli.PROGRAM" in users_uses(user).names
 
 
 def test_each_call_that_imports_by_a_string_is_counted_where_it_is() -> None:
@@ -584,41 +617,3 @@ class Test:
         ("<test>", "test"): 2,
         ("<test>", "Test.test"): 1,
     }
-
-
-def attributes(body: str) -> set[str]:
-    """What `body` reads from the values of PROGRAMS and PACKAGES."""
-    tables = "PACKAGES = (a, b)\nPROGRAMS = {'a': (a, a.run)}\n"
-    return names_reader.table_attributes(
-        tables + body, {"PROGRAMS": "dict", "PACKAGES": "seq"}
-    )
-
-
-def test_each_read_of_a_value_of_a_table_is_seen() -> None:
-    assert attributes("""\
-for name, (package, run) in PROGRAMS.items():
-    package.one, run(["--version"]), name.upper()
-for package, _ in PROGRAMS.values():
-    getattr(package, "two")
-for name in sorted(PROGRAMS):
-    name.lower()
-    monkeypatch.setattr(PROGRAMS[name][0], "three", None)
-kept = PROGRAMS["a"]
-kept[0].four
-[p.five for p in PACKAGES]
-
-@pytest.mark.parametrize("package", PACKAGES, ids=lambda each: each.six)
-def test(package):
-    package.seven
-""") == {"one", "two", "three", "four", "five", "six", "seven"}
-
-
-def test_a_value_of_a_table_that_cannot_be_followed_is_unknown() -> None:
-    for body in (
-        "for package in PACKAGES:\n    vars(package)\n",
-        "for package in PACKAGES:\n    getattr(package, name)\n",
-        "def first():\n    return PACKAGES[0]\n",
-        "kept = [package for package in PACKAGES]\n",
-        "check(PROGRAMS)\n",
-    ):
-        assert names_reader.UNKNOWN in attributes(body), body
