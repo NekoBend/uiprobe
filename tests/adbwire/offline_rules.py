@@ -61,10 +61,16 @@ as `ast.unparse` prints it (so quotes, spacing and argument order must match;
 an alias, an extra argument or other flags no longer match). The entry exempts
 only that call's function reference; its arguments are checked as usual. An
 entry covers exactly one call site in exactly one file: a second identical
-call is flagged. An allowed open must read, or create and never replace:
-`table_problems` refuses one whose mode or `os.open` flags write without
-exclusive creation ('x', or O_CREAT with O_EXCL) or cannot be read from the
-call. Only the null device may be opened for writing.
+call is flagged.
+
+`table_problems` does not judge what a call does. It accepts the few texts that
+are safe as they stand: MAKE_FOLDER, CREATE_TEXT and CREATE_BINARY create and
+never replace, DISCARD_OUTPUT opens the null device, and two more are safe with
+an entry that has them checked (`Rules.read_flags`, `Rules.write_handles`). Any
+other text needs a written reason in `Rules.explained_calls`, whatever it does:
+`path.write_text(data)`, `io.FileIO(path, 'w')` and `os.fdopen(fd, 'w')` are
+flagged like every call, and once explained nothing more is checked. Nor is what
+`path` holds: `open` also takes the number of an open descriptor.
 
 A read-only `os.open` may take its flags from a module constant; its
 definition is checked by `read_flags_problems` (only READ_FLAG_NAMES, combined
@@ -82,11 +88,10 @@ constant adds:
             assert not module._READ_FLAGS & getattr(os, name, 0), name
         assert os.O_RDONLY == 0  # so no access-mode bit is set
 
-An allowed write says nothing about where its handle comes from.
-`Rules.write_handles` names the function that must create the file and write to
-it (`write_handle_problems`); WRITE_DATA is then the one write that the file
-may be allowed. A file whose writes do not have that shape is listed in
-`Rules.unchecked_writes` with the reason; review covers it.
+WRITE_DATA says nothing about where its handle comes from. `Rules.write_handles`
+names the function that must create the file and write to it
+(`write_handle_problems`); any other call of that file needs a reason. In a file
+without that entry WRITE_DATA itself needs one.
 
 Routes to a module's globals (`__globals__`, `__dict__`, `f_globals`,
 `f_locals`, the builtin `vars` and `locals`, `sys.modules`, any attribute named
@@ -96,7 +101,8 @@ they could rebind such a constant. So is a store, augmented store or delete
 whose target is an attribute of an imported module name (`os.O_NONBLOCK = ...`,
 `del os.x`, `sys.platform = ...`; `module_attribute_changes`). In the files of
 `Rules.read_flags` and `Rules.plain_os_sys`, `os` and `sys` may be bound only by
-the top-level `import os` and `import sys` (`unapproved_bindings`).
+the top-level `import os` and `import sys` (`unapproved_bindings`), and in a file
+with an allowed call that names `os` or `open`, that name keeps its meaning too.
 
 Scope: these checks are a review aid. They catch mistakes and the routes listed
 here; they are not a defense against deliberate evasion, whether written out or
@@ -112,6 +118,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import re
 import sys
 from dataclasses import KW_ONLY, dataclass, field, replace
 from keyword import iskeyword
@@ -155,10 +162,11 @@ class Rules:
     # Keys of the files that may bind `os` and `sys` only by the plain imports.
     plain_os_sys: frozenset[str] = frozenset()
     # Key -> the function that creates the file and writes to it, and the
-    # allowed call that creates it, as `write_handle_problems` takes them.
+    # call that creates it (CREATE_TEXT or CREATE_BINARY).
     write_handles: Mapping[str, tuple[str, str]] = field(default_factory=dict)
-    # Key -> why the handle of that file's allowed write is not checked.
-    unchecked_writes: Mapping[str, str] = field(default_factory=dict)
+    # Key -> allowed call -> why it is harmless, for each call whose text is not
+    # known to be safe.
+    explained_calls: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     # Other top-level packages held to these rules by a check of their own;
     # importing them needs no approval.
     siblings: tuple[str, ...] = ()
@@ -183,6 +191,9 @@ class Rules:
             if name in _FOREIGN_NAMES or name in sys.stdlib_module_names:
                 msg = f"{name} is a module that must not count as an own package"
                 raise ValueError(msg)
+        if both := self.sibling_flags & set(self.read_flags.values()):
+            msg = f"{sorted(both)} in read_flags are flags constants of siblings too"
+            raise ValueError(msg)
 
     def sources(self) -> list[Path]:
         """Return every source file; a package without any is an error."""
@@ -450,6 +461,8 @@ MAKE_FOLDER = "os.mkdir(path, 448)"
 CREATE_TEXT = "open(path, 'x', encoding='utf-8', newline='\\n')"
 CREATE_BINARY = "open(path, 'xb')"
 WRITE_DATA = "handle.write(data)"
+# Opens the null device, which keeps nothing.
+DISCARD_OUTPUT = "os.open(os.devnull, os.O_WRONLY)"
 
 READ_FLAG_NAMES = frozenset(
     {"O_RDONLY", "O_NONBLOCK", "O_CLOEXEC", "O_NOCTTY", "O_BINARY", "O_NOINHERIT"}
@@ -999,121 +1012,45 @@ def source_problems(source: str, rules: Rules, filename: str) -> list[str]:
     if lines := module_attribute_changes(source):
         problems.append(f"changes attributes of modules at lines {lines}")
     problems += _flags_problems(source, rules, filename)
+    calls = " ".join(rules.allowed_calls.get(filename, ()))
+    names = {name for name in ("os", "open") if re.search(rf"\b{name}\b", calls)}
     if filename in rules.plain_os_sys or filename in rules.read_flags:
-        problems += [f"binds os or sys: {x}" for x in unapproved_bindings(source)]
+        names |= {"os", "sys"}
+    problems += [
+        f"binds one of {sorted(names)}: {kind}"
+        for kind in unapproved_bindings(source, frozenset(names))
+    ]
     if filename in rules.write_handles:
         problems += write_handle_problems(source, *rules.write_handles[filename])
     return problems
 
 
-def _or_parts(node: ast.expr) -> list[ast.expr]:
-    """Return the parts of `a | b | c`, or the expression itself."""
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
-        return [*_or_parts(node.left), *_or_parts(node.right)]
-    return [node]
-
-
-def _check_flags(flags: ast.expr, aliases: dict[str, str]) -> tuple[set[str], str]:
-    """Return the constants in the flags of an `os.open`, and what is wrong."""
-    constants: set[str] = set()
-    literal: set[str] = set()
-    problem = ""
-    for part in _or_parts(flags):
-        name = _qualified(part, aliases) or ""
-        if name.startswith("os.O_"):
-            literal.add(name.removeprefix("os."))
-        elif isinstance(part, ast.Name):
-            constants.add(part.id)
-        else:
-            problem = "has flags that cannot be read"
-    if literal & set(WRITE_FLAG_NAMES) and not {"O_CREAT", "O_EXCL"} <= literal:
-        problem = "may write to a file that exists"
-    return constants, problem
-
-
-def _check_mode(mode: ast.expr) -> str:
-    """Return what is wrong with the mode of an `open`."""
-    if not (isinstance(mode, ast.Constant) and isinstance(mode.value, str)):
-        return "has a mode that is no literal"
-    if "x" not in mode.value and set(mode.value) & set("wa+"):
-        return "may write to a file that exists"
-    return ""
-
-
-def _check_open(call: str, aliases: dict[str, str]) -> tuple[set[str], str]:
-    """Check the allowed `call`, if it opens a file.
-
-    Return the constants that the flags of an `os.open` come from, and why the
-    call may do more than read or create.
-    """
-    node = ast.parse(call, mode="eval").body
-    if not isinstance(node, ast.Call):
-        return set(), ""
-    # A method of an unnamed object (`Path(x).open`) gets no name before the dot.
-    name = _qualified(node.func, aliases) or f".{getattr(node.func, 'attr', '')}"
-    if name.rsplit(".", 1)[-1] != "open":
-        return set(), ""
-    unpacked = [a for a in node.args if isinstance(a, ast.Starred)]
-    if unpacked or any(k.arg is None for k in node.keywords):
-        return set(), "has arguments that cannot be read"
-    # `open(path, mode)` and `os.open(path, flags)`, but `path.open(mode)`.
-    at = int(name in FLAGGED_NAMES)
-    word = "flags" if name == "os.open" else "mode"
-    given = [
-        *node.args[at : at + 1],
-        *(k.value for k in node.keywords if k.arg == word),
-    ]
-    paths = [_qualified(a, aliases) for a in node.args[:at]]
-    if not given or paths == ["os.devnull"]:
-        return set(), ""
-    if word == "flags":
-        return _check_flags(given[0], aliases)
-    return set(), _check_mode(given[0])
-
-
-def _is_write(call: str) -> bool:
-    """Return True when the allowed call `call` writes to an object."""
-    node = ast.parse(call, mode="eval").body
-    return (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr in {"write", "writelines"}
-    )
-
-
-def _entry_problems(rules: Rules, key: str, source: str) -> list[str]:
-    """Return which entries the allowed calls of `key` lack or do not need."""
-    problems = []
+def _entry_problems(rules: Rules, key: str) -> list[str]:
+    """Return what the allowed calls of `key` lack, by their text alone."""
     calls = rules.allowed_calls.get(key, frozenset())
-    aliases = _import_aliases(ast.parse(source))
-    needed: set[str] = set()
-    for call in sorted(calls):
-        names, problem = _check_open(call, aliases)
-        needed |= names
-        if problem:
-            problems.append(f"{key}: {call!r} {problem}")
-    entry = {rules.read_flags[key]} if key in rules.read_flags else set()
-    problems.extend(
-        f"{key}: the flags {name} of an allowed open need a read_flags entry"
-        for name in sorted(needed - entry)
-    )
-    problems.extend(
-        f"{key}: no allowed open takes the read_flags {name}"
-        for name in sorted(entry - needed)
-    )
-    writes = {call for call in calls if _is_write(call)}
-    entries = (key in rules.write_handles) + (key in rules.unchecked_writes)
-    if entries != bool(writes):
-        problems.append(
-            f"{key}: needs {int(bool(writes))} entry in write_handles or"
-            f" unchecked_writes for its allowed calls, has {entries}"
-        )
-    if key in rules.write_handles and writes != {WRITE_DATA}:
-        problems.append(f"{key}: write_handles checks only {WRITE_DATA}")
-    if key in rules.write_handles and rules.write_handles[key][1] not in calls:
-        problems.append(f"{key}: the opener of write_handles is no allowed call")
-    if not rules.unchecked_writes.get(key, "a reason").strip():
-        problems.append(f"{key}: unchecked_writes gives no reason")
+    reasons = rules.explained_calls.get(key, {})
+    flags = rules.read_flags.get(key)
+    flags_open = f"os.open(path, {flags})"
+    safe = {MAKE_FOLDER, CREATE_TEXT, CREATE_BINARY, DISCARD_OUTPUT, flags_open}
+    problems = []
+    if flags is not None and flags_open not in calls:
+        problems.append(f"{key}: read_flags needs the allowed call {flags_open}")
+    if key in rules.write_handles:
+        opener = rules.write_handles[key][1]
+        safe = {opener, WRITE_DATA}
+        if opener not in {CREATE_TEXT, CREATE_BINARY}:
+            problems.append(f"{key}: the opener {opener} may replace a file")
+        if not safe <= calls:
+            problems.append(f"{key}: write_handles needs {sorted(safe - calls)}")
+    problems += [
+        f"{key}: {call!r} needs a reason in explained_calls"
+        for call in sorted(calls - safe)
+        if not reasons.get(call, "").strip()
+    ]
+    problems += [
+        f"{key}: the explained {call!r} is not allowed, or safe without a reason"
+        for call in sorted(set(reasons) - (calls - safe))
+    ]
     return problems
 
 
@@ -1149,10 +1086,8 @@ def table_problems(rules: Rules) -> list[str]:
     """Return what is wrong with the table itself, read against the sources.
 
     Each key must name a source file. Each allowed call must have exactly one
-    call site and be flagged without its entry. One that opens a file must read
-    or create without replacing; one that opens with flags from a name needs an
-    entry in `read_flags`, and one that writes needs one in `write_handles` or,
-    with a reason, in `unchecked_writes`. Each approved import must have a
+    call site and be flagged without its entry, and have a text that is safe or
+    a reason in `explained_calls`. Each approved import must have a
     reason, be used, and be neither an own module nor a writer of NEVER_APPROVE.
     """
     texts = {rules.key(p): p.read_text(encoding="utf-8") for p in rules.sources()}
@@ -1163,12 +1098,12 @@ def table_problems(rules: Rules) -> list[str]:
         *rules.read_flags,
         *rules.plain_os_sys,
         *rules.write_handles,
-        *rules.unchecked_writes,
+        *rules.explained_calls,
     }
     problems = [f"{key} names no source file" for key in sorted(keys - set(texts))]
     imported: set[str] = set()
     for key, source in texts.items():
         problems += _call_problems(rules, key, source)
-        problems += _entry_problems(rules, key, source)
+        problems += _entry_problems(rules, key)
         imported |= imported_modules(source)
     return problems + _approval_problems(rules, imported)

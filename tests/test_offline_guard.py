@@ -210,11 +210,20 @@ RULES = Rules(
         "uiprobe/pngfile.py": ("save_png", RUNLOG_OPEN_BINARY),
         "uicrawl/htmlfile.py": ("save_html", RUNLOG_OPEN_TEXT),
     },
-    unchecked_writes={
-        "uicrawl/runlog.py": (
-            "one helper writes to the handle that it is given; its callers open"
-            " that handle with the two create-only helpers of the file"
-        ),
+    explained_calls={
+        "uiprobe/device/reads.py": {
+            "datetime.now(UTC).astimezone().replace(microsecond=0)": "a date, no file"
+        },
+        "uiprobe/model.py": {
+            "raw.replace(b'\\x00', b'')": "bytes, no file",
+            "getattr(element, field)": "reads one of three text fields of an element",
+        },
+        "uicrawl/runlog.py": {
+            RUNLOG_WRITE: (
+                "one helper writes to the handle that it is given; its callers open"
+                " that handle with the two create-only helpers of the file"
+            ),
+        },
     },
 )
 SOURCES = RULES.sources()
@@ -1429,7 +1438,7 @@ def test_a_file_must_use_exactly_what_its_table_entry_says():
 def test_a_wrong_table_is_reported(tmp_path):
     package = tmp_path / "pkg"
     package.mkdir()
-    call = "open(path, 'x')"
+    call = offline_rules.CREATE_BINARY
     (package / "a.py").write_text(f"import re\n{call}\n", encoding="utf-8")
     rules = Rules(
         src=tmp_path,
@@ -1446,7 +1455,7 @@ def test_a_wrong_table_is_reported(tmp_path):
     calls = rules.allowed_calls
     twice = {**calls, "pkg/b.py": frozenset({call})}
     assert "has 2 call sites" in problems(allowed_calls=twice)
-    stale = {"pkg/a.py": frozenset({call, "open(path, 'xb')"})}
+    stale = {"pkg/a.py": frozenset({call, "open(path, 'x')"})}
     assert "has 0 call sites" in problems(allowed_calls=stale)
     harmless = {**calls, "pkg/b.py": frozenset({"print(1)"})}
     clean = "print(1)\n"
@@ -1454,9 +1463,10 @@ def test_a_wrong_table_is_reported(tmp_path):
     assert "needs no entry" in problems(allowed_calls=harmless)
     for table in ("allowed_calls", "restricted_imports", "namespace_uses"):
         assert "pkg/gone.py names no source" in problems(**{table: {"pkg/gone.py": ()}})
-    for table in ("read_flags", "unchecked_writes"):
-        gone = {"pkg/gone.py": "_FLAGS"}
-        assert "pkg/gone.py names no source" in problems(**{table: gone})
+    gone = {"pkg/gone.py": "_FLAGS"}
+    assert "pkg/gone.py names no source" in problems(read_flags=gone)
+    gone = {"pkg/gone.py": {call: "a reason"}}
+    assert "pkg/gone.py names no source" in problems(explained_calls=gone)
     gone = {"pkg/gone.py": ("save", call)}
     assert "pkg/gone.py names no source" in problems(write_handles=gone)
     gone = frozenset({"pkg/gone.py"})
@@ -1528,7 +1538,9 @@ def test_the_combined_check_holds_a_file_to_plain_imports_of_os_and_sys():
         Path("src"), ("pkg",), {"os": "x"}, plain_os_sys=frozenset({"pkg/a.py"})
     )
     source = "import os\ndef f(sys): ...\n"
-    assert source_problems(source, rules, "pkg/a.py") == ["binds os or sys: parameter"]
+    assert source_problems(source, rules, "pkg/a.py") == [
+        "binds one of ['os', 'sys']: parameter"
+    ]
     assert source_problems(source, rules, "pkg/b.py") == []
 
 
@@ -1551,118 +1563,120 @@ def _table_problems_of(tmp_path, source: str, **table) -> str:
     return "\n".join(table_problems(rules))
 
 
-def test_an_open_with_flags_from_a_name_needs_a_read_flags_entry(tmp_path):
-    key = "pkg/a.py"
-    for call in (
-        "os.open(path, _READ_FLAGS)",
-        "os.open(path, _READ_FLAGS | os.O_NOFOLLOW)",
-        "os.open(path, flags=_READ_FLAGS)",
-        "os.open(path, _READ_FLAGS, dir_fd=folder)",
-    ):
-        source = f"import os\n_READ_FLAGS = os.O_RDONLY\n{call}\n"
-        table = {"allowed_calls": {key: frozenset({call})}}
-        need = "the flags _READ_FLAGS of an allowed open need a read_flags entry"
-        assert need in _table_problems_of(tmp_path, source, **table), call
-        other = {**table, "read_flags": {key: "_OTHER"}}
-        found = _table_problems_of(tmp_path, source, **other)
-        assert need in found
-        assert "no allowed open takes the read_flags _OTHER" in found
-        entry = {**table, "read_flags": {key: "_READ_FLAGS"}}
-        assert _table_problems_of(tmp_path, source, **entry) == ""
-    call = "os.open(os.devnull, os.O_WRONLY)"
+@pytest.mark.parametrize(
+    "call",
+    [
+        offline_rules.MAKE_FOLDER,
+        offline_rules.CREATE_TEXT,
+        offline_rules.CREATE_BINARY,
+        offline_rules.DISCARD_OUTPUT,
+    ],
+)
+def test_a_call_that_is_safe_as_it_stands_needs_no_reason(tmp_path, call):
+    key, source = "pkg/a.py", f"import os\n{call}\n"
     table = {"allowed_calls": {key: frozenset({call})}}
-    assert _table_problems_of(tmp_path, f"import os\n{call}\n", **table) == ""
-
-
-def test_a_write_needs_an_entry_that_says_where_its_handle_comes_from(tmp_path):
-    key, opener = "pkg/a.py", "open(path, 'xb')"
-    source = (
-        "import os\ndef save(path, data):\n    handle = open(path, 'xb')\n"
-        "    with handle:\n        handle.write(data)\n"
-    )
-    calls = {"allowed_calls": {key: frozenset({opener, "handle.write(data)"})}}
-    need = "needs 1 entry in write_handles or unchecked_writes"
-    created = {"write_handles": {key: ("save", opener)}}
-    unchecked = {"unchecked_writes": {key: "a reason"}}
-
-    def problems(**table) -> str:
-        return _table_problems_of(tmp_path, source, **table)
-
-    assert need in problems(**calls)
-    assert problems(**calls, **created) == ""
-    assert problems(**calls, **unchecked) == ""
-    assert need in problems(**calls, **created, **unchecked)
-    assert "gives no reason" in problems(**calls, unchecked_writes={key: " "})
-    only = "write_handles checks only handle.write(data)"
-    for extra in ("out.writelines(lines)", "out.write(data)"):
-        both = {"allowed_calls": {key: calls["allowed_calls"][key] | {extra}}}
-        assert only in problems(**both, **created), extra
-        assert only not in problems(**both, **unchecked), extra
-    wrong = {"write_handles": {key: ("save", "open(path, 'w')")}}
-    assert "is no allowed call" in problems(**calls, **wrong)
-    source = "import os\nopen(path, 'xb')\n"
-    calls = {"allowed_calls": {key: frozenset({opener})}}
-    assert problems(**calls) == ""
-    assert "needs 0 entry" in problems(**calls, **created)
-    assert "needs 0 entry" in problems(**calls, **unchecked)
-    source = "import os\nout.writelines(lines)\n"
-    assert need in problems(allowed_calls={key: frozenset({"out.writelines(lines)"})})
-
-
-REPLACES = "may write to a file that exists"
+    assert _table_problems_of(tmp_path, source, **table) == ""
+    table["explained_calls"] = {key: {call: "a reason"}}
+    assert "safe without a reason" in _table_problems_of(tmp_path, source, **table)
 
 
 @pytest.mark.parametrize(
-    ("call", "problem"),
+    "call",
     [
-        ("open(path)", ""),
-        ("open(path, 'rb')", ""),
-        ("open(path, 'x')", ""),
-        ("open(path, mode='xb')", ""),
-        ("open(os.devnull, 'w')", ""),
-        ("open(path, 'w')", REPLACES),
-        ("open(path, 'ab')", REPLACES),
-        ("open(path, 'r+')", REPLACES),
-        ("open(path, mode='w')", REPLACES),
-        ("open(path, mode)", "has a mode that is no literal"),
-        ("open(*given)", "has arguments that cannot be read"),
-        ("open(path, **given)", "has arguments that cannot be read"),
-        ("io.open(path, 'xb')", ""),
-        ("io.open(path, 'wb')", REPLACES),
-        ("path.open()", ""),
-        ("path.open('xb', size)", ""),  # the second argument is no flag
-        ("path.open('w')", REPLACES),
-        ("Path(name).open('w')", REPLACES),
-        ("path.open(mode)", "has a mode that is no literal"),
-        ("os.open(path, os.O_RDONLY | os.O_CLOEXEC)", ""),
-        ("os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 384)", ""),
-        ("os.open(path, os.O_WRONLY)", REPLACES),
-        ("os.open(path, os.O_RDWR)", REPLACES),
-        ("os.open(path, os.O_WRONLY | os.O_CREAT)", REPLACES),
-        ("os.open(path, os.O_RDONLY | os.O_TRUNC)", REPLACES),
-        ("os.open(path, flags=os.O_APPEND)", REPLACES),
-        ("os.open(path, 577)", "has flags that cannot be read"),
-        ("os.open(path, self.flags)", "has flags that cannot be read"),
-        ("_os.open(path, _os.O_RDONLY)", ""),  # an alias is no constant
-        ("_os.open(path, _os.O_WRONLY)", REPLACES),
+        "open(path, 'w')",
+        "open(path, mode='xb')",
+        "open(path, 'xb', opener=opener)",
+        "open(output, 'w')",
+        "open(os.devnull, 'wb', opener=opener)",
+        "path.open('xb', size)",
+        "path.write_text(data)",
+        "io.FileIO(path, 'w')",
+        "handle.write(data)",
+        "out.writelines(lines)",
+        "os.pwritev(fd, [data], 0)",
+        "os.open(path, os.O_RDONLY)",
+        "os.open(path, _READ_FLAGS)",
+        "os.open(path, _READ_FLAGS | os.O_NOFOLLOW)",
+        "os.open(os.devnull, get_flags())",
+        "_os.open(path, _os.O_RDONLY)",
     ],
 )
-def test_an_allowed_open_must_read_or_create(tmp_path, call, problem):
-    source = f"import os\nimport os as _os\n{call}\n"
-    table = {"allowed_calls": {"pkg/a.py": frozenset({call})}}
-    found = _table_problems_of(tmp_path, source, **table)
-    assert found == (f"pkg/a.py: {call!r} {problem}" if problem else "")
+def test_any_other_allowed_call_needs_a_written_reason(tmp_path, call):
+    key, source = "pkg/a.py", f"import os\n{call}\n"
+    table = {"allowed_calls": {key: frozenset({call})}}
+    missing = f"pkg/a.py: {call!r} needs a reason in explained_calls"
+    assert _table_problems_of(tmp_path, source, **table) == missing
+    for reason, problem in ((" ", missing), ("a reason", "")):
+        table["explained_calls"] = {key: {call: reason}}
+        assert _table_problems_of(tmp_path, source, **table) == problem
+    del table["allowed_calls"]
+    assert "is not allowed" in _table_problems_of(tmp_path, source, **table)
 
 
-def test_the_flags_of_an_aliased_os_need_a_read_flags_entry(tmp_path):
-    for call in ("_os.open(path, _FLAGS)", "_os.open(path, _FLAGS | _os.O_RDWR)"):
-        source = f"import os\nimport os as _os\n_FLAGS = os.O_RDONLY\n{call}\n"
-        table = {"allowed_calls": {"pkg/a.py": frozenset({call})}}
-        found = _table_problems_of(tmp_path, source, **table)
-        assert "the flags _FLAGS of an allowed open need a read_flags entry" in found
-        entry = {**table, "read_flags": {"pkg/a.py": "_FLAGS"}}
-        found = _table_problems_of(tmp_path, source, **entry)
-        assert (REPLACES in found) == ("O_RDWR" in call)
+def test_the_open_with_a_flags_constant_is_safe_only_with_its_entry(tmp_path):
+    key, source = "pkg/a.py", READ_FLAGS_SOURCE
+    table = {"allowed_calls": {key: frozenset({READ_ONLY_OPEN})}}
+    entry = {"read_flags": {key: "_READ_FLAGS"}}
+    assert _table_problems_of(tmp_path, source, **table, **entry) == ""
+    other = {"read_flags": {key: "_OTHER"}}
+    found = _table_problems_of(tmp_path, source, **table, **other)
+    assert f"{READ_ONLY_OPEN!r} needs a reason" in found
+    assert "read_flags needs the allowed call os.open(path, _OTHER)" in found
+
+
+def test_a_file_whose_write_is_checked_may_hold_no_other_call(tmp_path):
+    key, opener = "pkg/a.py", RUNLOG_OPEN_BINARY
+    saver = (
+        "import os\ndef save(path, data):\n    handle = open(path, 'xb')\n"
+        "    with handle:\n        handle.write(data)\n"
+    )
+    created = {"write_handles": {key: ("save", opener)}}
+
+    def problems(source: str, *calls: str, **table) -> str:
+        table = {"allowed_calls": {key: frozenset(calls)}, **created, **table}
+        return _table_problems_of(tmp_path, source, **table)
+
+    assert problems(saver, opener, RUNLOG_WRITE) == ""
+    for extra in (
+        "out.writelines(lines)",
+        "os.pwrite(fd, data, 0)",
+        "os.writev(fd, [data])",
+        RUNLOG_MKDIR,
+    ):
+        source = f"{saver}{extra}\n"
+        found = problems(source, opener, RUNLOG_WRITE, extra)
+        assert found == f"pkg/a.py: {extra!r} needs a reason in explained_calls"
+        reason = {"explained_calls": {key: {extra: "a reason"}}}
+        assert problems(source, opener, RUNLOG_WRITE, extra, **reason) == ""
+    assert "write_handles needs ['handle.write(data)']" in problems(saver, opener)
+    for wrong in ("open(path, 'wb')", "open(path, 'xb', opener=opener)"):
+        source = saver.replace(opener, wrong)
+        entry = {"write_handles": {key: ("save", wrong)}}
+        found = problems(source, wrong, RUNLOG_WRITE, **entry)
+        assert found == f"pkg/a.py: the opener {wrong} may replace a file"
+
+
+@pytest.mark.parametrize(
+    ("call", "line"),
+    [
+        (RUNLOG_MKDIR, "import errno as os"),
+        (RUNLOG_MKDIR, "def f(os): ..."),
+        (RUNLOG_OPEN_BINARY, "from base import replace_file as open"),
+        (RUNLOG_OPEN_BINARY, "def f(open): ..."),
+    ],
+)
+def test_the_names_in_an_allowed_call_keep_their_meaning(call, line):
+    rules = replace(
+        READ_FLAGS_RULES,
+        read_flags={},
+        siblings=("base",),
+        approved_imports={"os": "x", "errno": "x"},
+        allowed_calls={"pkg/a.py": frozenset({call})},
+    )
+    source = f"import os\n{call}\n"
+    assert source_problems(source, rules, "pkg/a.py") == []
+    found = source_problems(f"{source}{line}\n", rules, "pkg/a.py")
+    assert any(text.startswith("binds one of") for text in found), found
 
 
 def test_a_table_can_keep_its_files_off_the_flags_of_a_sibling():
@@ -1673,6 +1687,8 @@ def test_a_table_can_keep_its_files_off_the_flags_of_a_sibling():
     assert source_problems(source, listed, "pkg/a.py") == [
         "touches _READ_FLAGS, the flags constant of another file"
     ]
+    with pytest.raises(ValueError, match="are flags constants of siblings too"):
+        replace(listed, read_flags={"pkg/a.py": "_READ_FLAGS"})
 
 
 def test_the_optional_entries_of_a_table_are_given_by_name():
@@ -1722,7 +1738,7 @@ def test_an_own_or_sibling_module_must_not_be_approved(tmp_path):
 
 def test_a_package_of_its_own_is_held_to_its_table(tmp_path):
     """One made-up package, `pkg`, built on a sibling, `base`."""
-    call = "open(path, 'x')"
+    call = offline_rules.CREATE_BINARY
     (tmp_path / "pkg" / "sub").mkdir(parents=True)
     (tmp_path / "pkg" / "store.py").write_text(
         f"import json\nfrom base.errors import E\n{call}\n", encoding="utf-8"
