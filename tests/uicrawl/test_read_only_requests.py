@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import uicrawl
-from tests.adbwire.test_read_only_requests import computed_marks, read_only_sites
+from tests.adbwire.request_checks import computed_marks, read_only_sites
 
 SRC = Path(uicrawl.__file__).parent.parent
 
