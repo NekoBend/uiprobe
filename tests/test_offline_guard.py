@@ -1744,6 +1744,11 @@ def test_only_a_module_counts_as_a_used_approval(tmp_path):
         assert table_problems(replace(rules, approved_imports=spare)) == [
             f"{name} is approved but not imported as a module"
         ]
+    # Whether it is a module is not asked while its package is not approved.
+    alone = replace(rules, approved_imports={"concurrent.futures": "a reason"})
+    assert table_problems(alone) == [
+        "concurrent.futures is approved but not imported as a module"
+    ]
 
 
 def test_the_files_held_to_the_plain_imports_are_these():

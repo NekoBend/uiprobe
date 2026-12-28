@@ -1102,7 +1102,8 @@ def _approval_problems(rules: Rules, sources: Iterable[str]) -> list[str]:
             problems.append(f"{name} must not be approved")
         if rules.is_own(name):
             problems.append(f"{name} is an own module and needs no approval")
-        # `from a import b` needs an approval of `a.b` only if that is a module.
+        # `from a import b` needs an approval of `a.b` only if that is a module;
+        # asking imports `a`, so `a` must be approved.
         package = name.rpartition(".")[0]
         if name not in named and not (
             name in members
