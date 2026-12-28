@@ -2,7 +2,7 @@
 (`uicrawl.crawl.rowpart`): the six ways an earlier attempt missed a change
 (A to F), the fail-closed stop, and the setting off.
 
-Screens are invented (`tests/switch_row_screens.py`).
+Screens are invented (`switch_row_screens.py`, one folder up).
 """
 
 from __future__ import annotations
