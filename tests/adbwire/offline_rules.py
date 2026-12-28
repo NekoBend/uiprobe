@@ -13,6 +13,11 @@ rule. A package's own test file holds its table and applies the checks:
     def test_the_table_holds_nothing_spare():
         assert table_problems(RULES) == []
 
+These two apply every check below; the optional entries of the table switch on
+those that only some files need (`read_flags`, `plain_os_sys`, `write_handles`).
+What they cannot see stays with the package: the value of a flags constant at
+run time (see below), and that the project declares no dependencies.
+
 Network and process rules: no network library anywhere (FORBIDDEN_MODULES),
 `socket` and `subprocess` only in the files of `Rules.restricted_imports`, no
 import by name, no process started through `os`.
@@ -59,7 +64,22 @@ example `open(path, 'x')`.
 
 A read-only `os.open` may take its flags from a module constant; its
 definition is checked by `read_flags_problems` (only READ_FLAG_NAMES, combined
-with `|`, assigned directly or under a `sys.platform` branch).
+with `|`, assigned directly or under a `sys.platform` branch). `Rules.read_flags`
+names the file and its constant, and no other source file may touch that name.
+The value at run time cannot be read from the source, so a package with such a
+constant adds:
+
+    def test_the_read_flags_cannot_write_at_runtime():
+        from package import module
+
+        for name in WRITE_FLAG_NAMES:
+            assert not module._READ_FLAGS & getattr(os, name, 0), name
+        assert os.O_RDONLY == 0  # so no access-mode bit is set
+
+An allowed write says nothing about where its handle comes from.
+`Rules.write_handles` names the function that must create the file and write to
+it (`write_handle_problems`). A file whose writes do not have that shape is
+listed in `Rules.unchecked_writes` with the reason; review covers it.
 
 Routes to a module's globals (`__globals__`, `__dict__`, `f_globals`,
 `f_locals`, the builtin `vars` and `locals`, `sys.modules`, any attribute named
@@ -67,9 +87,9 @@ Routes to a module's globals (`__globals__`, `__dict__`, `f_globals`,
 one of those names as a literal) are flagged (`namespace_routes`), because
 they could rebind such a constant. So is a store, augmented store or delete
 whose target is an attribute of an imported module name (`os.O_NONBLOCK = ...`,
-`del os.x`, `sys.platform = ...`; `module_attribute_changes`). In a file where
-it matters, `unapproved_bindings` finds each binding of `os` and `sys` other
-than the top-level `import os` and `import sys`.
+`del os.x`, `sys.platform = ...`; `module_attribute_changes`). In the files of
+`Rules.read_flags` and `Rules.plain_os_sys`, `os` and `sys` may be bound only by
+the top-level `import os` and `import sys` (`unapproved_bindings`).
 
 Scope: these checks are a review aid. They catch mistakes and the routes listed
 here; they are not a defense against deliberate evasion, whether written out or
@@ -118,6 +138,17 @@ class Rules:
     restricted_imports: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     # Key -> exactly what `namespace_routes` finds in that file.
     namespace_uses: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # Key -> the constant that holds the read-only flags of that file's
+    # `os.open(path, NAME)`. Its definition is checked, no other file may touch
+    # the name, and the file is held to `plain_os_sys` as well.
+    read_flags: Mapping[str, str] = field(default_factory=dict)
+    # Keys of the files that may bind `os` and `sys` only by the plain imports.
+    plain_os_sys: frozenset[str] = frozenset()
+    # Key -> the function that creates the file and writes to it, and the
+    # allowed call that creates it, as `write_handle_problems` takes them.
+    write_handles: Mapping[str, tuple[str, str]] = field(default_factory=dict)
+    # Key -> why the handle of that file's allowed write is not checked.
+    unchecked_writes: Mapping[str, str] = field(default_factory=dict)
     # Other top-level packages held to these rules by a check of their own;
     # importing them needs no approval.
     siblings: tuple[str, ...] = ()
@@ -920,6 +951,22 @@ def write_handle_problems(source: str, saver: str, opener: str) -> list[str]:
     return problems
 
 
+def _flags_problems(source: str, rules: Rules, filename: str) -> list[str]:
+    """Return what `source` does to the flags constants of `rules.read_flags`."""
+    problems = []
+    own = rules.read_flags.get(filename)
+    if own is not None:
+        problems += [f"{own}: {text}" for text in read_flags_problems(source, own)]
+    tree = ast.parse(source)
+    names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    problems.extend(
+        f"touches {name}, the flags constant of another file"
+        for name in sorted(set(rules.read_flags.values()) - {own})
+        if name in names or foreign_bindings(tree, name)
+    )
+    return problems
+
+
 def source_problems(source: str, rules: Rules, filename: str) -> list[str]:
     """Return every rule that `source` breaks as the file with key `filename`."""
     problems = []
@@ -941,6 +988,71 @@ def source_problems(source: str, rules: Rules, filename: str) -> list[str]:
         problems.append(f"reaches module globals by {routes}, not {expected}")
     if lines := module_attribute_changes(source):
         problems.append(f"changes attributes of modules at lines {lines}")
+    problems += _flags_problems(source, rules, filename)
+    if filename in rules.plain_os_sys or filename in rules.read_flags:
+        problems += [f"binds os or sys: {x}" for x in unapproved_bindings(source)]
+    if filename in rules.write_handles:
+        problems += write_handle_problems(source, *rules.write_handles[filename])
+    return problems
+
+
+def _flag_names(call: str) -> set[str]:
+    """Return the names in the flags of the allowed call `call`.
+
+    Empty for anything but an `open` of a module or object that takes its flags
+    from a name: `os.open(path, NAME)`, but not `os.open(path, os.O_RDONLY)`.
+    """
+    node = ast.parse(call, mode="eval").body
+    if not (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "open"
+    ):
+        return set()
+    flags = [
+        *node.args[1:2],
+        *(a for a in node.args if isinstance(a, ast.Starred)),
+        *(k.value for k in node.keywords if k.arg in {"flags", None}),
+    ]
+    names = {n.id for f in flags for n in ast.walk(f) if isinstance(n, ast.Name)}
+    return names - {"os"}
+
+
+def _is_write(call: str) -> bool:
+    """Return True when the allowed call `call` writes to an object."""
+    node = ast.parse(call, mode="eval").body
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in {"write", "writelines"}
+    )
+
+
+def _entry_problems(rules: Rules, key: str) -> list[str]:
+    """Return which entries the allowed calls of `key` lack or do not need."""
+    problems = []
+    calls = rules.allowed_calls.get(key, frozenset())
+    needed = {name for call in calls for name in _flag_names(call)}
+    entry = {rules.read_flags[key]} if key in rules.read_flags else set()
+    problems.extend(
+        f"{key}: the flags {name} of an allowed open need a read_flags entry"
+        for name in sorted(needed - entry)
+    )
+    problems.extend(
+        f"{key}: no allowed open takes the read_flags {name}"
+        for name in sorted(entry - needed)
+    )
+    writes = any(_is_write(call) for call in calls)
+    entries = (key in rules.write_handles) + (key in rules.unchecked_writes)
+    if entries != writes:
+        problems.append(
+            f"{key}: needs {int(writes)} entry in write_handles or"
+            f" unchecked_writes for its allowed calls, has {entries}"
+        )
+    if key in rules.write_handles and rules.write_handles[key][1] not in calls:
+        problems.append(f"{key}: the opener of write_handles is no allowed call")
+    if not rules.unchecked_writes.get(key, "a reason").strip():
+        problems.append(f"{key}: unchecked_writes gives no reason")
     return problems
 
 
@@ -975,16 +1087,27 @@ def _approval_problems(rules: Rules, imported: set[str]) -> list[str]:
 def table_problems(rules: Rules) -> list[str]:
     """Return what is wrong with the table itself, read against the sources.
 
-    Each key must name a source file, each allowed call must have exactly one
-    call site and be flagged without its entry, and each approved import must
+    Each key must name a source file. Each allowed call must have exactly one
+    call site and be flagged without its entry; one that opens with flags from
+    a name needs an entry in `read_flags`, and one that writes needs one in
+    `write_handles` or, with a reason, in `unchecked_writes`. Each approved import must
     have a reason, be used, and be neither an own module nor a writer of
     NEVER_APPROVE.
     """
     texts = {rules.key(p): p.read_text(encoding="utf-8") for p in rules.sources()}
-    keys = {*rules.allowed_calls, *rules.restricted_imports, *rules.namespace_uses}
+    keys = {
+        *rules.allowed_calls,
+        *rules.restricted_imports,
+        *rules.namespace_uses,
+        *rules.read_flags,
+        *rules.plain_os_sys,
+        *rules.write_handles,
+        *rules.unchecked_writes,
+    }
     problems = [f"{key} names no source file" for key in sorted(keys - set(texts))]
     imported: set[str] = set()
     for key, source in texts.items():
         problems += _call_problems(rules, key, source)
+        problems += _entry_problems(rules, key)
         imported |= imported_modules(source)
     return problems + _approval_problems(rules, imported)

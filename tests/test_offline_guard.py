@@ -13,27 +13,26 @@ Network and process rules: no network library anywhere, `socket` and
 
 Rules for files:
 
-uiprobe's code (src/uiprobe) must never delete, rename, truncate or overwrite
-a file. It creates files in three places only, each through the call sites
-listed in ALLOWED_CALLS. settings.py creates the settings file through its
-create-only `open(path, 'x', encoding='utf-8', newline='\\n')` (an existing
-file is an error) and has one read-only `os.open(path, _READ_FLAGS)` (see
+uiprobe's code (src/uiprobe) must never delete, rename, truncate or overwrite a
+file. It creates files in three places only, each through the call sites listed
+in ALLOWED_CALLS. settings.py creates the settings file through its create-only
+`open(path, 'x', encoding='utf-8', newline='\\n')` (an existing file is an
+error); the one read-only open of a path is in its reader, settingsfile.py (see
 below). runlog.py creates files and folders through four calls, each with
 exactly one call site there: `os.mkdir(path, 0o700)` (a new folder only its
-owner can open; no `exist_ok`, no parents),
-`open(path, 'x', encoding='utf-8', newline='\\n')` and `open(path, 'xb')`
-(create-only: an existing file is an error), and `handle.write(data)` (the
-write into a file that was just created). pngfile.py (the screenshot file)
-has only two of them, `open(path, 'xb')` and `handle.write(data)`, each with
-exactly one call site there. htmlfile.py (the page of `uiprobe tree --html`)
-has the other two, the create-only text `open(path, 'x', encoding='utf-8',
-newline='\\n')` and `handle.write(data)`, each with exactly one call site
-there. Each
-allowance holds only in its own file: a changed call, or an allowed call in a
-file whose entry does not list it, is flagged. An entry covers exactly one call
-site: a second identical call is flagged, and
-`test_each_allowed_call_has_exactly_one_site` fails. A stale entry (one that no
-longer matches any call) fails `test_allowed_calls_are_used`.
+owner can open; no `exist_ok`, no parents), `open(path, 'x', encoding='utf-8',
+newline='\\n')` and `open(path, 'xb')` (create-only: an existing file is an
+error), and `handle.write(data)` (the write into a file that was just created).
+pngfile.py (the screenshot file) has only two of them, `open(path, 'xb')` and
+`handle.write(data)`, each with exactly one call site there. htmlfile.py (the
+page of `uiprobe tree --html`) has the other two, the create-only text
+`open(path, 'x', encoding='utf-8', newline='\\n')` and `handle.write(data)`,
+each with exactly one call site there. Each allowance holds only in its own
+file: a changed call, or an allowed call in a file whose entry does not list
+it, is flagged. An entry covers exactly one call site: a second identical call
+is flagged, and `test_each_allowed_call_has_exactly_one_site` fails. A stale
+entry (one that no longer matches any call) fails
+`test_allowed_calls_are_used`.
 
 The settings reader has one read-only call, `os.open(path, _READ_FLAGS)`, in
 uidrive/settingsfile.py only. It is allowed because its flags cannot write:
@@ -205,6 +204,18 @@ RULES = Rules(
     # adbwire/adb.py sets a field of a frozen dataclass in `__post_init__` with
     # `object.__setattr__`.
     namespace_uses={"adbwire/adb.py": ("__setattr__",)},
+    read_flags={"uidrive/settingsfile.py": "_READ_FLAGS"},
+    plain_os_sys=frozenset({"uidrive/settingsfile.py", "uicrawl/settings.py"}),
+    write_handles={
+        "uiprobe/pngfile.py": ("save_png", RUNLOG_OPEN_BINARY),
+        "uicrawl/htmlfile.py": ("save_html", RUNLOG_OPEN_TEXT),
+    },
+    unchecked_writes={
+        "uicrawl/runlog.py": (
+            "one helper writes to the handle that it is given; its callers open"
+            " that handle with the two create-only helpers of the file"
+        ),
+    },
 )
 SOURCES = RULES.sources()
 source_id = RULES.key  # a test id that tells the packages apart
@@ -388,118 +399,6 @@ def test_relative_and_own_imports_are_not_flagged():
 def test_project_has_no_runtime_dependencies():
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert data["project"]["dependencies"] == []
-
-
-# --- the checks as a package's own table applies them ---
-
-
-def test_the_combined_check_passes_for_every_source():
-    for path in SOURCES:
-        key = RULES.key(path)
-        assert source_problems(path.read_text(encoding="utf-8"), RULES, key) == [], key
-    assert table_problems(RULES) == []
-
-
-@pytest.mark.parametrize(
-    ("line", "problem"),
-    [
-        ("import ssl", "imports forbidden modules"),
-        ("import socket", "of socket and subprocess"),
-        ("import_module('x')", "imports by name"),
-        ("os.system('x')", "starts a process"),
-        ("open(path, 'w')", "can open or change files"),
-        ("vars(m)", "reaches module globals"),
-        ("os.x = 1", "changes attributes of modules"),
-    ],
-)
-def test_the_combined_check_reports_each_kind(line, problem):
-    found = source_problems(f"import os\n{line}\n", RULES, "uiprobe/other.py")
-    assert any(problem in text for text in found), found
-
-
-def test_a_file_must_use_exactly_what_its_table_entry_says():
-    assert source_problems("x = 1\n", RULES, "uicrawl/desktop.py")
-    assert not source_problems("import subprocess\n", RULES, "uicrawl/desktop.py")
-    assert source_problems("import socket\n", RULES, "uicrawl/desktop.py")
-    assert source_problems("from subprocess import run\n", RULES, "uicrawl/desktop.py")
-
-
-def test_a_wrong_table_is_reported(tmp_path):
-    package = tmp_path / "pkg"
-    package.mkdir()
-    call = "open(path, 'x')"
-    (package / "a.py").write_text(f"import re\n{call}\n", encoding="utf-8")
-    rules = Rules(
-        src=tmp_path,
-        packages=("pkg",),
-        approved_imports={"re": "regular expressions"},
-        allowed_calls={"pkg/a.py": frozenset({call})},
-    )
-    assert table_problems(rules) == []
-    (package / "b.py").write_text(f"{call}\n{call}\nprint(1)\n", encoding="utf-8")
-
-    def problems(**changes) -> str:
-        return "\n".join(table_problems(replace(rules, **changes)))
-
-    calls = rules.allowed_calls
-    twice = {**calls, "pkg/b.py": frozenset({call})}
-    assert "has 2 call sites" in problems(allowed_calls=twice)
-    stale = {"pkg/a.py": frozenset({call, "open(path, 'xb')"})}
-    assert "has 0 call sites" in problems(allowed_calls=stale)
-    harmless = {**calls, "pkg/b.py": frozenset({"print(1)"})}
-    clean = "print(1)\n"
-    (package / "b.py").write_text(clean, encoding="utf-8")
-    assert "needs no entry" in problems(allowed_calls=harmless)
-    for table in ("allowed_calls", "restricted_imports", "namespace_uses"):
-        assert "pkg/gone.py names no source" in problems(**{table: {"pkg/gone.py": ()}})
-    approved = rules.approved_imports
-    assert "without a reason" in problems(approved_imports={"re": " "})
-    assert "not imported" in problems(approved_imports={**approved, "json": "x"})
-    assert "must not be approved" in problems(
-        approved_imports={**approved, "shutil": "x"}
-    )
-    with pytest.raises(ValueError, match="no source found for gone"):
-        table_problems(replace(rules, packages=("pkg", "gone")))
-
-
-@pytest.mark.parametrize(
-    ("packages", "siblings", "problem"),
-    [
-        ((), (), "at least one package"),
-        ("pkg", (), "not one string"),
-        (("pkg",), "other", "not one string"),
-        (("pkg", "pkg"), (), "pkg is named more than once"),
-        (("pkg",), ("pkg",), "pkg is named more than once"),
-        (("pkg",), ("other", "other"), "other is named more than once"),
-        (("",), (), "not a plain top-level package name"),
-        (("pkg.sub",), (), "not a plain top-level package name"),
-        (("pkg/sub",), (), "not a plain top-level package name"),
-        (("..",), (), "not a plain top-level package name"),
-        (("class",), (), "not a plain top-level package name"),
-        (("pkg",), ("other.sub",), "not a plain top-level package name"),
-        (("aifc",), (), "aifc is a module that must not"),  # never approved
-        (("pkg",), ("logging",), "logging is a module that must not"),
-        (("pkg",), ("requests",), "requests is a module that must not"),  # forbidden
-        (("pkg",), ("subprocess",), "subprocess is a module that must not"),
-        (("pkg",), ("turtle",), "turtle is a module that must not"),  # stdlib
-    ],
-)
-def test_a_table_with_wrong_package_names_is_refused(packages, siblings, problem):
-    with pytest.raises(ValueError, match=problem):
-        Rules(Path("src"), packages, {}, siblings=siblings)
-
-
-def test_an_own_or_sibling_module_must_not_be_approved(tmp_path):
-    package = tmp_path / "pkg"
-    package.mkdir()
-    (package / "a.py").write_text("import pkg.b\nimport other.c\n", encoding="utf-8")
-    rules = Rules(tmp_path, ("pkg",), {}, siblings=("other",))
-    assert table_problems(rules) == []
-    for name in ("pkg.b", "other.c"):
-        wrong = replace(rules, approved_imports={name: "a reason"})
-        assert table_problems(wrong) == [
-            f"{name} is an own module and needs no approval"
-        ]
 
 
 # --- the checks themselves ---
@@ -1491,3 +1390,255 @@ def test_an_htmlfile_call_is_accepted_only_in_its_files(call):
     for other in ("cli.py", "device.py", "sub/htmlfile.py", "other.py"):
         assert file_changes(source, other)
     assert file_changes(source)
+
+
+# --- the checks as a package's own table applies them ---
+
+
+def test_the_combined_check_passes_for_every_source():
+    for path in SOURCES:
+        key = RULES.key(path)
+        assert source_problems(path.read_text(encoding="utf-8"), RULES, key) == [], key
+    assert table_problems(RULES) == []
+
+
+@pytest.mark.parametrize(
+    ("line", "problem"),
+    [
+        ("import ssl", "imports forbidden modules"),
+        ("import socket", "of socket and subprocess"),
+        ("import_module('x')", "imports by name"),
+        ("os.system('x')", "starts a process"),
+        ("open(path, 'w')", "can open or change files"),
+        ("vars(m)", "reaches module globals"),
+        ("os.x = 1", "changes attributes of modules"),
+    ],
+)
+def test_the_combined_check_reports_each_kind(line, problem):
+    found = source_problems(f"import os\n{line}\n", RULES, "uiprobe/other.py")
+    assert any(problem in text for text in found), found
+
+
+def test_a_file_must_use_exactly_what_its_table_entry_says():
+    assert source_problems("x = 1\n", RULES, "uicrawl/desktop.py")
+    assert not source_problems("import subprocess\n", RULES, "uicrawl/desktop.py")
+    assert source_problems("import socket\n", RULES, "uicrawl/desktop.py")
+    assert source_problems("from subprocess import run\n", RULES, "uicrawl/desktop.py")
+
+
+def test_a_wrong_table_is_reported(tmp_path):
+    package = tmp_path / "pkg"
+    package.mkdir()
+    call = "open(path, 'x')"
+    (package / "a.py").write_text(f"import re\n{call}\n", encoding="utf-8")
+    rules = Rules(
+        src=tmp_path,
+        packages=("pkg",),
+        approved_imports={"re": "regular expressions"},
+        allowed_calls={"pkg/a.py": frozenset({call})},
+    )
+    assert table_problems(rules) == []
+    (package / "b.py").write_text(f"{call}\n{call}\nprint(1)\n", encoding="utf-8")
+
+    def problems(**changes) -> str:
+        return "\n".join(table_problems(replace(rules, **changes)))
+
+    calls = rules.allowed_calls
+    twice = {**calls, "pkg/b.py": frozenset({call})}
+    assert "has 2 call sites" in problems(allowed_calls=twice)
+    stale = {"pkg/a.py": frozenset({call, "open(path, 'xb')"})}
+    assert "has 0 call sites" in problems(allowed_calls=stale)
+    harmless = {**calls, "pkg/b.py": frozenset({"print(1)"})}
+    clean = "print(1)\n"
+    (package / "b.py").write_text(clean, encoding="utf-8")
+    assert "needs no entry" in problems(allowed_calls=harmless)
+    for table in ("allowed_calls", "restricted_imports", "namespace_uses"):
+        assert "pkg/gone.py names no source" in problems(**{table: {"pkg/gone.py": ()}})
+    for table in ("read_flags", "unchecked_writes"):
+        gone = {"pkg/gone.py": "_FLAGS"}
+        assert "pkg/gone.py names no source" in problems(**{table: gone})
+    gone = {"pkg/gone.py": ("save", call)}
+    assert "pkg/gone.py names no source" in problems(write_handles=gone)
+    gone = frozenset({"pkg/gone.py"})
+    assert "pkg/gone.py names no source" in problems(plain_os_sys=gone)
+    approved = rules.approved_imports
+    assert "without a reason" in problems(approved_imports={"re": " "})
+    assert "not imported" in problems(approved_imports={**approved, "json": "x"})
+    assert "must not be approved" in problems(
+        approved_imports={**approved, "shutil": "x"}
+    )
+    with pytest.raises(ValueError, match="no source found for gone"):
+        table_problems(replace(rules, packages=("pkg", "gone")))
+
+
+@pytest.mark.parametrize("name", sorted(BYPASS_VECTORS))
+def test_the_combined_checks_flag_each_route_to_the_read_flags(name):
+    source = READER.read_text(encoding="utf-8")
+    anchor, text = BYPASS_VECTORS[name]
+    where = BYPASS_ANCHORS[anchor]
+    changed = source.replace(where, text + where)
+    key = RULES.key(READER)
+    counts = allowed_call_counts(changed, key)
+    assert source_problems(changed, RULES, key) or counts[READ_ONLY_OPEN] != 1
+
+
+READ_FLAGS_SOURCE = "import os\n_READ_FLAGS = os.O_RDONLY\nos.open(path, _READ_FLAGS)\n"
+READ_FLAGS_RULES = Rules(
+    src=Path("src"),
+    packages=("pkg",),
+    approved_imports={"os": "a reason"},
+    allowed_calls={"pkg/a.py": frozenset({"os.open(path, _READ_FLAGS)"})},
+    read_flags={"pkg/a.py": "_READ_FLAGS"},
+)
+
+
+def test_the_combined_check_holds_a_file_to_its_read_flags_entry():
+    source = READ_FLAGS_SOURCE
+    assert source_problems(source, READ_FLAGS_RULES, "pkg/a.py") == []
+    for wrong in (
+        source.replace("os.O_RDONLY", "os.O_RDONLY | os.O_RDWR"),
+        source + "_READ_FLAGS |= os.O_RDWR\n",
+        source + "def f(_READ_FLAGS): ...\n",
+        source + "def f(sys): ...\n",
+        source + "def f(os): ...\n",
+    ):
+        assert source_problems(wrong, READ_FLAGS_RULES, "pkg/a.py"), wrong
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "from pkg.a import _READ_FLAGS",
+        "a._READ_FLAGS = 1",
+        "print(_READ_FLAGS)",
+        "_READ_FLAGS = 1",
+        "f(_READ_FLAGS=1)",
+        "setitem(a, '_READ_FLAGS', 1)",
+    ],
+)
+def test_the_combined_check_keeps_other_files_off_the_read_flags(line):
+    problem = "touches _READ_FLAGS, the flags constant of another file"
+    assert problem in source_problems(line, READ_FLAGS_RULES, "pkg/b.py")
+    without = replace(READ_FLAGS_RULES, read_flags={})
+    assert problem not in source_problems(line, without, "pkg/b.py")
+
+
+def test_the_combined_check_holds_a_file_to_plain_imports_of_os_and_sys():
+    rules = Rules(
+        Path("src"), ("pkg",), {"os": "x"}, plain_os_sys=frozenset({"pkg/a.py"})
+    )
+    source = "import os\ndef f(sys): ...\n"
+    assert source_problems(source, rules, "pkg/a.py") == ["binds os or sys: parameter"]
+    assert source_problems(source, rules, "pkg/b.py") == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [MOVED_WRITE, REBOUND_HANDLE, WRITE_AFTER_WITH, MATCH_CAPTURE, GENERATOR_WRITE],
+)
+def test_the_combined_check_holds_a_file_to_its_write_handle(source):
+    key = "uiprobe/pngfile.py"
+    assert source_problems(source, RULES, key)
+    assert not source_problems(source, replace(RULES, write_handles={}), key)
+
+
+def _table_problems_of(tmp_path, source: str, **table) -> str:
+    """Return the problems of a table for the one file pkg/a.py."""
+    package = tmp_path / "pkg"
+    package.mkdir(exist_ok=True)
+    (package / "a.py").write_text(source, encoding="utf-8")
+    rules = Rules(tmp_path, ("pkg",), {"os": "x"}, **table)
+    return "\n".join(table_problems(rules))
+
+
+def test_an_open_with_flags_from_a_name_needs_a_read_flags_entry(tmp_path):
+    key = "pkg/a.py"
+    for call in (
+        "os.open(path, _READ_FLAGS)",
+        "os.open(path, _READ_FLAGS | os.O_NOFOLLOW)",
+        "os.open(path, flags=_READ_FLAGS)",
+        "os.open(path, _READ_FLAGS, dir_fd=folder)",
+    ):
+        source = f"import os\n_READ_FLAGS = os.O_RDONLY\n{call}\n"
+        table = {"allowed_calls": {key: frozenset({call})}}
+        need = "the flags _READ_FLAGS of an allowed open need a read_flags entry"
+        assert need in _table_problems_of(tmp_path, source, **table), call
+        other = {**table, "read_flags": {key: "_OTHER"}}
+        found = _table_problems_of(tmp_path, source, **other)
+        assert need in found
+        assert "no allowed open takes the read_flags _OTHER" in found
+        entry = {**table, "read_flags": {key: "_READ_FLAGS"}}
+        assert _table_problems_of(tmp_path, source, **entry) == ""
+    call = "os.open(os.devnull, os.O_WRONLY)"
+    table = {"allowed_calls": {key: frozenset({call})}}
+    assert _table_problems_of(tmp_path, f"import os\n{call}\n", **table) == ""
+
+
+def test_a_write_needs_an_entry_that_says_where_its_handle_comes_from(tmp_path):
+    key, opener = "pkg/a.py", "open(path, 'xb')"
+    source = (
+        "import os\ndef save(path, data):\n    handle = open(path, 'xb')\n"
+        "    with handle:\n        handle.write(data)\n"
+    )
+    calls = {"allowed_calls": {key: frozenset({opener, "handle.write(data)"})}}
+    need = "needs 1 entry in write_handles or unchecked_writes"
+    created = {"write_handles": {key: ("save", opener)}}
+    unchecked = {"unchecked_writes": {key: "a reason"}}
+
+    def problems(**table) -> str:
+        return _table_problems_of(tmp_path, source, **table)
+
+    assert need in problems(**calls)
+    assert problems(**calls, **created) == ""
+    assert problems(**calls, **unchecked) == ""
+    assert need in problems(**calls, **created, **unchecked)
+    assert "gives no reason" in problems(**calls, unchecked_writes={key: " "})
+    wrong = {"write_handles": {key: ("save", "open(path, 'w')")}}
+    assert "is no allowed call" in problems(**calls, **wrong)
+    source = "import os\nopen(path, 'xb')\n"
+    calls = {"allowed_calls": {key: frozenset({opener})}}
+    assert problems(**calls) == ""
+    assert "needs 0 entry" in problems(**calls, **created)
+    assert "needs 0 entry" in problems(**calls, **unchecked)
+    source = "import os\nout.writelines(lines)\n"
+    assert need in problems(allowed_calls={key: frozenset({"out.writelines(lines)"})})
+
+
+@pytest.mark.parametrize(
+    ("packages", "siblings", "problem"),
+    [
+        ((), (), "at least one package"),
+        ("pkg", (), "not one string"),
+        (("pkg",), "other", "not one string"),
+        (("pkg", "pkg"), (), "pkg is named more than once"),
+        (("pkg",), ("pkg",), "pkg is named more than once"),
+        (("pkg",), ("other", "other"), "other is named more than once"),
+        (("",), (), "not a plain top-level package name"),
+        (("pkg.sub",), (), "not a plain top-level package name"),
+        (("pkg/sub",), (), "not a plain top-level package name"),
+        (("..",), (), "not a plain top-level package name"),
+        (("class",), (), "not a plain top-level package name"),
+        (("pkg",), ("other.sub",), "not a plain top-level package name"),
+        (("aifc",), (), "aifc is a module that must not"),  # never approved
+        (("pkg",), ("logging",), "logging is a module that must not"),
+        (("pkg",), ("requests",), "requests is a module that must not"),  # forbidden
+        (("pkg",), ("subprocess",), "subprocess is a module that must not"),
+        (("pkg",), ("turtle",), "turtle is a module that must not"),  # stdlib
+    ],
+)
+def test_a_table_with_wrong_package_names_is_refused(packages, siblings, problem):
+    with pytest.raises(ValueError, match=problem):
+        Rules(Path("src"), packages, {}, siblings=siblings)
+
+
+def test_an_own_or_sibling_module_must_not_be_approved(tmp_path):
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "a.py").write_text("import pkg.b\nimport other.c\n", encoding="utf-8")
+    rules = Rules(tmp_path, ("pkg",), {}, siblings=("other",))
+    assert table_problems(rules) == []
+    for name in ("pkg.b", "other.c"):
+        wrong = replace(rules, approved_imports={name: "a reason"})
+        assert table_problems(wrong) == [
+            f"{name} is an own module and needs no approval"
+        ]
