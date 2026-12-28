@@ -3,7 +3,15 @@
 The rules are the same for every package; what differs per package is a table,
 one `Rules`: its folders, the modules it may import, the file calls it may
 make. Each function below reads source text with ast and returns what breaks a
-rule. A package's own test file holds its table and applies the checks.
+rule. A package's own test file holds its table and applies the checks:
+
+    @pytest.mark.parametrize("path", RULES.sources(), ids=RULES.key)
+    def test_the_source_keeps_the_rules(path):
+        source = path.read_text(encoding="utf-8")
+        assert source_problems(source, RULES, RULES.key(path)) == []
+
+    def test_the_table_holds_nothing_spare():
+        assert table_problems(RULES) == []
 
 Network and process rules: no network library anywhere (FORBIDDEN_MODULES),
 `socket` and `subprocess` only in the files of `Rules.restricted_imports`, no
@@ -77,7 +85,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -885,3 +893,70 @@ def write_handle_problems(source: str, saver: str, opener: str) -> list[str]:
     ):
         problems.append("handle is not bound only by the create-only open")
     return problems
+
+
+def source_problems(source: str, rules: Rules, filename: str) -> list[str]:
+    """Return every rule that `source` breaks as the file with key `filename`."""
+    problems = []
+    if found := banned_imports(source, FORBIDDEN_MODULES):
+        problems.append(f"imports forbidden modules: {found}")
+    found = banned_imports(source, RESTRICTED_MODULES)
+    expected = list(rules.restricted_imports.get(filename, ()))
+    if found != expected:
+        problems.append(f"imports {found} of socket and subprocess, not {expected}")
+    if lines := dynamic_imports(source):
+        problems.append(f"imports by name at lines {lines}")
+    if lines := process_starters(source):
+        problems.append(f"starts a process through os at lines {lines}")
+    if lines := file_changes(source, rules, filename):
+        problems.append(f"can open or change files at lines {lines}")
+    routes = namespace_routes(source)
+    expected = list(rules.namespace_uses.get(filename, ()))
+    if routes != expected:
+        problems.append(f"reaches module globals by {routes}, not {expected}")
+    if lines := module_attribute_changes(source):
+        problems.append(f"changes attributes of modules at lines {lines}")
+    return problems
+
+
+def _call_problems(rules: Rules, key: str, source: str) -> list[str]:
+    """Return what is wrong with the allowed calls of the file `key`."""
+    problems = []
+    calls = rules.allowed_calls.get(key, frozenset())
+    for call, count in allowed_call_counts(source, rules, key).items():
+        if count != 1:
+            problems.append(f"{key}: {call!r} has {count} call sites, not one")
+        without = replace(rules, allowed_calls={key: calls - {call}})
+        if not file_changes(source, without, key):
+            problems.append(f"{key}: {call!r} needs no entry")
+    return problems
+
+
+def _approval_problems(rules: Rules, imported: set[str]) -> list[str]:
+    """Return what is wrong with the approved imports."""
+    problems = []
+    for name, reason in rules.approved_imports.items():
+        if not reason.strip():
+            problems.append(f"{name} is approved without a reason")
+        if is_under(name, frozenset(NEVER_APPROVE)):
+            problems.append(f"{name} must not be approved")
+        if name not in imported:
+            problems.append(f"{name} is approved but not imported")
+    return problems
+
+
+def table_problems(rules: Rules) -> list[str]:
+    """Return what is wrong with the table itself, read against the sources.
+
+    Each key must name a source file, each allowed call must have exactly one
+    call site and be flagged without its entry, and each approved import must
+    have a reason, be used, and not be a writer of NEVER_APPROVE.
+    """
+    texts = {rules.key(p): p.read_text(encoding="utf-8") for p in rules.sources()}
+    keys = {*rules.allowed_calls, *rules.restricted_imports, *rules.namespace_uses}
+    problems = [f"{key} names no source file" for key in sorted(keys - set(texts))]
+    imported: set[str] = set()
+    for key, source in texts.items():
+        problems += _call_problems(rules, key, source)
+        imported |= imported_modules(source)
+    return problems + _approval_problems(rules, imported)

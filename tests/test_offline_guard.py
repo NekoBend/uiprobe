@@ -80,6 +80,8 @@ from tests.adbwire.offline_rules import (
     namespace_routes,
     process_starters,
     read_flags_problems,
+    source_problems,
+    table_problems,
     unapproved_bindings,
 )
 
@@ -386,6 +388,78 @@ def test_relative_and_own_imports_are_not_flagged():
 def test_project_has_no_runtime_dependencies():
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert data["project"]["dependencies"] == []
+
+
+# --- the checks as a package's own table applies them ---
+
+
+def test_the_combined_check_passes_for_every_source():
+    for path in SOURCES:
+        key = RULES.key(path)
+        assert source_problems(path.read_text(encoding="utf-8"), RULES, key) == [], key
+    assert table_problems(RULES) == []
+
+
+@pytest.mark.parametrize(
+    ("line", "problem"),
+    [
+        ("import ssl", "imports forbidden modules"),
+        ("import socket", "of socket and subprocess"),
+        ("import_module('x')", "imports by name"),
+        ("os.system('x')", "starts a process"),
+        ("open(path, 'w')", "can open or change files"),
+        ("vars(m)", "reaches module globals"),
+        ("os.x = 1", "changes attributes of modules"),
+    ],
+)
+def test_the_combined_check_reports_each_kind(line, problem):
+    found = source_problems(f"import os\n{line}\n", RULES, "uiprobe/other.py")
+    assert any(problem in text for text in found), found
+
+
+def test_a_file_must_use_exactly_what_its_table_entry_says():
+    assert source_problems("x = 1\n", RULES, "uicrawl/desktop.py")
+    assert not source_problems("import subprocess\n", RULES, "uicrawl/desktop.py")
+    assert source_problems("import socket\n", RULES, "uicrawl/desktop.py")
+    assert source_problems("from subprocess import run\n", RULES, "uicrawl/desktop.py")
+
+
+def test_a_wrong_table_is_reported(tmp_path):
+    package = tmp_path / "pkg"
+    package.mkdir()
+    call = "open(path, 'x')"
+    (package / "a.py").write_text(f"import re\n{call}\n", encoding="utf-8")
+    rules = Rules(
+        src=tmp_path,
+        packages=("pkg",),
+        approved_imports={"re": "regular expressions"},
+        allowed_calls={"pkg/a.py": frozenset({call})},
+    )
+    assert table_problems(rules) == []
+    (package / "b.py").write_text(f"{call}\n{call}\nprint(1)\n", encoding="utf-8")
+
+    def problems(**changes) -> str:
+        return "\n".join(table_problems(replace(rules, **changes)))
+
+    calls = rules.allowed_calls
+    twice = {**calls, "pkg/b.py": frozenset({call})}
+    assert "has 2 call sites" in problems(allowed_calls=twice)
+    stale = {"pkg/a.py": frozenset({call, "open(path, 'xb')"})}
+    assert "has 0 call sites" in problems(allowed_calls=stale)
+    harmless = {**calls, "pkg/b.py": frozenset({"print(1)"})}
+    clean = "print(1)\n"
+    (package / "b.py").write_text(clean, encoding="utf-8")
+    assert "needs no entry" in problems(allowed_calls=harmless)
+    for table in ("allowed_calls", "restricted_imports", "namespace_uses"):
+        assert "pkg/gone.py names no source" in problems(**{table: {"pkg/gone.py": ()}})
+    approved = rules.approved_imports
+    assert "without a reason" in problems(approved_imports={"re": " "})
+    assert "not imported" in problems(approved_imports={**approved, "json": "x"})
+    assert "must not be approved" in problems(
+        approved_imports={**approved, "shutil": "x"}
+    )
+    with pytest.raises(ValueError, match="no source found for gone"):
+        table_problems(replace(rules, packages=("pkg", "gone")))
 
 
 # --- the checks themselves ---
