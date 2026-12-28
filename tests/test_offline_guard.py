@@ -1642,3 +1642,41 @@ def test_an_own_or_sibling_module_must_not_be_approved(tmp_path):
         assert table_problems(wrong) == [
             f"{name} is an own module and needs no approval"
         ]
+
+
+def test_a_package_of_its_own_is_held_to_its_table(tmp_path):
+    """One made-up package, `pkg`, built on a sibling, `base`."""
+    call = "open(path, 'x')"
+    (tmp_path / "pkg" / "sub").mkdir(parents=True)
+    (tmp_path / "pkg" / "store.py").write_text(
+        f"import json\nfrom base.errors import E\n{call}\n", encoding="utf-8"
+    )
+    (tmp_path / "pkg" / "sub" / "store.py").write_text("x = 1\n", encoding="utf-8")
+    rules = Rules(
+        src=tmp_path,
+        packages=("pkg",),
+        approved_imports={"json": "a reason"},
+        allowed_calls={"pkg/store.py": frozenset({call})},
+        siblings=("base",),
+    )
+    keys = [rules.key(path) for path in rules.sources()]
+    assert keys == ["pkg/store.py", "pkg/sub/store.py"]
+    for key in keys:
+        source = rules.path(key).read_text(encoding="utf-8")
+        assert source_problems(source, rules, key) == []
+    assert table_problems(rules) == []
+    # Its own modules and the sibling's pass; a name that only starts alike and
+    # a package that is not in the table do not.
+    for module in ("pkg", "pkg.sub", "base", "base.errors"):
+        assert source_problems(f"import {module}\n", rules, "pkg/a.py") == [], module
+        assert source_problems(f"from {module} import x\n", rules, "pkg/a.py") == []
+    for module in ("pkg2", "pkgs.sub", "basement", "base_errors", "uiprobe"):
+        for source in (f"import {module}\n", f"from {module} import x\n"):
+            assert source_problems(source, rules, "pkg/a.py") == [
+                "can open or change files at lines [1]"
+            ], source
+    # The allowance holds only in its file, and there for one call.
+    assert source_problems(f"{call}\n", rules, "pkg/store.py") == []
+    assert source_problems(f"{call}\n{call}\n", rules, "pkg/store.py")
+    for key in ("pkg/sub/store.py", "pkg/other.py", "base/store.py", "store.py"):
+        assert source_problems(f"{call}\n", rules, key), key
