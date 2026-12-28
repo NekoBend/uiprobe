@@ -1503,35 +1503,57 @@ def test_a_device_replaced_under_the_same_serial_never_gets_the_removal(
 def test_the_removal_is_checked_on_its_connection_right_before_it_is_sent(
     fake_adb, monkeypatch
 ):
+    from adbwire import adb
     from uicrawl import Device as DeviceClass
 
     FakeAndroid(
         fake_adb, SERIAL, form(query()), start="main", clipboard=True, transport_id=7
     )
     device = DeviceClass(adb_server=fake_adb.address)
-    checked = []
-    real = DeviceClass._dispatch_guard
+    # One list in the client's own order. The server's log will not do: it can
+    # lag behind the client, so a check run after the write could still pass.
+    events: list[tuple] = []
+    real_send = adb._send_request
+    real_guard = DeviceClass._dispatch_guard
+
+    def send_request(sock, request):
+        events.append(("write", sock, request))
+        answer = real_send(sock, request)
+        events.append(("answered", sock, request))
+        return answer
 
     def guard(self, epoch, dispatch):
-        check = real(self, epoch, dispatch)
+        check = real_guard(self, epoch, dispatch)
 
         def run() -> None:
-            checked.append(len(fake_adb.requests))
+            events.append(("check",))
             check()
 
         return run
 
+    monkeypatch.setattr(adb, "_send_request", send_request)
     monkeypatch.setattr(DeviceClass, "_dispatch_guard", guard)
     device.paste_text(JAPANESE, package=SHOP)
-    requests = fake_adb.requests
-    # Each check runs when the device is selected, right before the request.
-    assert [requests[at - 1] for at in checked] == ["host:transport-id:7"] * 4
-    assert [requests[at] for at in checked] == [
+    checks = [at for at, event in enumerate(events) if event == ("check",)]
+    # the push, the helper, the key, and the clean-up command
+    assert len(checks) == 4
+    services = [
         "sync:",
         f"exec:{HELPER}",
         "shell:input keyevent KEYCODE_PASTE; echo uiprobe-exit:$?",
         f"shell:{CLEANUP}",
     ]
+    selector = "host:transport-id:7"
+    for at, service in zip(checks, services, strict=True):
+        # The check is given no socket: it is that of the connection just
+        # selected, and the request has to go out on the same one.
+        sock = events[at - 1][1]
+        assert events[at - 2 : at + 2] == [
+            ("write", sock, selector),
+            ("answered", sock, selector),
+            ("check",),
+            ("write", sock, service),
+        ]
 
 
 # interrupts

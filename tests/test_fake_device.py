@@ -1164,6 +1164,7 @@ def test_an_input_that_ends_before_its_line_leaves_the_clipboard(
 @device_options(clipboard=True)
 @pytest.mark.parametrize("text", ["new text", ""])
 def test_a_complete_line_is_set_and_then_cleared(fake_adb, android, text):
+    android.helper_timeout = 60  # so that only the byte can have cleared
     android.clipboard = "kept"
     client = Device(adb_server=fake_adb.address)._client
     client.push(SERIAL, DEVICE_JAR, b"jar")
@@ -1176,6 +1177,19 @@ def test_a_complete_line_is_set_and_then_cleared(fake_adb, android, text):
     assert android.clipboard == ""
     assert android.clipboard_log == ["set", "cleared"]
     assert DEVICE_JAR not in android._files
+
+
+@device_options(clipboard=True)
+def test_a_helper_that_gets_no_byte_clears_after_its_wait(fake_adb, android):
+    android.helper_timeout = 0.05
+    client = Device(adb_server=fake_adb.address)._client
+    client.push(SERIAL, DEVICE_JAR, b"jar")
+    with client.open_exec(SERIAL, HELPER) as stream:
+        stream.send(b"new text\n")
+        assert stream.read_line() == b"ok"
+        assert stream.read_line() == b"cleared"
+    assert android.clipboard == ""
+    assert android.clipboard_log == ["set", "cleared"]
 
 
 def test_the_fake_adb_server_listens_with_a_large_backlog() -> None:
@@ -1199,14 +1213,14 @@ def test_a_helper_whose_connection_closes_leaves_the_text(fake_adb, monkeypatch)
     # Before the device is made: it hands the method to the server then.
     monkeypatch.setattr(FakeAndroid, "_clip_helper", helper)
     android = FakeAndroid(fake_adb, SERIAL, SCREENS, start="main", clipboard=True)
+    android.helper_timeout = 60  # its own clear must not beat the close
     host, port = fake_adb.address.removeprefix("tcp:").rsplit(":", 1)
     client = AdbClient(ServerAddress(host, int(port)), timeout=2)
     client.push(SERIAL, DEVICE_JAR, pinned_jar())
-    stream = client.open_exec(SERIAL, HELPER)
-    stream.send(JAPANESE.encode() + b"\n")
-    assert stream.read_line() == b"ok"
-    stream.close()  # the whole connection
-    assert ended.wait(5)
+    with client.open_exec(SERIAL, HELPER) as stream:
+        stream.send(JAPANESE.encode() + b"\n")
+        assert stream.read_line() == b"ok"
+    assert ended.wait(5)  # the whole connection was closed
     assert android.clipboard == JAPANESE
     assert android.clipboard_log == ["set"]
 
@@ -1214,6 +1228,8 @@ def test_a_helper_whose_connection_closes_leaves_the_text(fake_adb, monkeypatch)
 @device_options(clipboard=True)
 def test_the_clipboard_helper_replaces_malformed_utf_8(android, fake_adb):
     from adbwire.adb import AdbClient, ServerAddress
+
+    android.helper_timeout = 60  # no clear before the clipboard is read
 
     host, port = fake_adb.address.removeprefix("tcp:").rsplit(":", 1)
     client = AdbClient(ServerAddress(host, int(port)), timeout=2)
