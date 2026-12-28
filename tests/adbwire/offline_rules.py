@@ -124,6 +124,7 @@ import importlib.util
 import sys
 from dataclasses import KW_ONLY, dataclass, field, replace
 from keyword import iskeyword
+from types import ModuleType
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -272,11 +273,11 @@ PROCESS_FUNCTIONS = frozenset({"system", "popen", "startfile", "fork", "forkpty"
 PROCESS_PREFIXES = ("exec", "spawn", "posix_spawn")
 
 
-def imported_modules(source: str, *, members: bool = True) -> set[str]:
+def imported_modules(source: str) -> set[str]:
     """Return the dotted name of every module the source imports.
 
-    ``from a import b`` counts both ``a`` and, unless `members` is False,
-    ``a.b``, since ``b`` may be a submodule.
+    ``from a import b`` counts both ``a`` and ``a.b``, since ``b`` may be a
+    submodule.
     """
     modules: set[str] = set()
     for node in ast.walk(ast.parse(source)):
@@ -284,8 +285,7 @@ def imported_modules(source: str, *, members: bool = True) -> set[str]:
             modules.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             modules.add(node.module)
-            if members:
-                modules.update(f"{node.module}.{alias.name}" for alias in node.names)
+            modules.update(f"{node.module}.{alias.name}" for alias in node.names)
     return modules
 
 
@@ -544,6 +544,20 @@ def _is_submodule(name: str) -> bool:
         return importlib.util.find_spec(name) is not None
     except (ImportError, ValueError, AttributeError):
         return False
+
+
+def _is_no_module(name: str) -> bool:
+    """Return True when `name` (``pkg.x``) is known to be no module, like a class.
+
+    A name that is not found is not known: another Python version or system may
+    have it as a module. Like `_is_submodule`, this imports ``pkg``.
+    """
+    if _is_submodule(name):
+        return False
+    package, _, member = name.rpartition(".")
+    # `sys` stands for a missing attribute: a module, so not known to be none.
+    found = getattr(sys.modules.get(package), member, sys)
+    return not isinstance(found, ModuleType)
 
 
 def _unapproved_module(name: str, rules: Rules) -> bool:
@@ -1103,29 +1117,30 @@ def _call_problems(rules: Rules, key: str, source: str) -> list[str]:
 
 def _approval_problems(rules: Rules, sources: Iterable[str]) -> list[str]:
     """Return what is wrong with the approved imports."""
-    problems = []
     named: set[str] = set()
     members: set[str] = set()
-    for source in sources:
-        named |= imported_modules(source, members=False)
-        members |= imported_modules(source)
+    for node in (node for source in sources for node in ast.walk(ast.parse(source))):
+        if isinstance(node, ast.Import):
+            named.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            named.add(node.module)
+            members.update(f"{node.module}.{alias.name}" for alias in node.names)
+    problems = {}
     for name, reason in rules.approved_imports.items():
         if not reason.strip():
-            problems.append(f"{name} is approved without a reason")
-        if is_under(name, frozenset(NEVER_APPROVE)):
-            problems.append(f"{name} must not be approved")
-        if rules.is_own(name):
-            problems.append(f"{name} is an own module and needs no approval")
-        # `from a import b` needs an approval of `a.b` only if that is a module;
-        # asking imports `a`, so `a` must be approved.
-        package = name.rpartition(".")[0]
-        if name not in named and not (
-            name in members
-            and package in rules.approved_imports
-            and _is_submodule(name)
-        ):
-            problems.append(f"{name} is approved but not imported as a module")
-    return problems
+            problems[name] = f"{name} is approved without a reason"
+        elif is_under(name, frozenset(NEVER_APPROVE)):
+            problems[name] = f"{name} must not be approved"
+        elif rules.is_own(name):
+            problems[name] = f"{name} is an own module and needs no approval"
+    # `from a import b` needs an approval of `a.b` only if that is a module.
+    # Asking imports `a`, so only an approved `a` without a problem is asked.
+    sound = set(rules.approved_imports) - set(problems)
+    for name in sorted(sound - named):
+        askable = name in members and name.rpartition(".")[0] in sound
+        if name not in members or (askable and _is_no_module(name)):
+            problems[name] = f"{name} is approved but not imported as a module"
+    return list(problems.values())
 
 
 def table_problems(rules: Rules) -> list[str]:

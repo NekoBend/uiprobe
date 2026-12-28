@@ -1,4 +1,6 @@
-"""Static checks: the code talks only to local adb and only creates new files.
+"""Static checks: the code talks only to adb and only creates new files.
+
+It talks to the configured adb server alone, on localhost by default.
 
 The code is src/uiprobe, src/adbwire, src/adbguest, src/stateset, src/uidrive and
 src/uicrawl, held to the same rules. The checks are in
@@ -1772,28 +1774,73 @@ def test_an_allowed_call_that_is_no_python_is_refused_by_name():
         Rules(Path("src"), ("pkg",), {}, allowed_calls=calls)
 
 
-def test_only_a_module_counts_as_a_used_approval(tmp_path):
+def _approvals_of(tmp_path, source: str, approved: dict[str, str]) -> list[str]:
+    """Return the problems of a table with these approvals for one file."""
     package = tmp_path / "pkg"
-    package.mkdir()
-    (package / "a.py").write_text(
-        "from pathlib import Path\nfrom concurrent import futures\n"
-        "import madeup.sub\nfrom elsewhere import thing\n",
-        encoding="utf-8",
-    )
-    # A module that is not installed here (or not on this system) counts too.
-    names = ("pathlib", "concurrent", "concurrent.futures", "madeup.sub", "elsewhere")
-    rules = Rules(tmp_path, ("pkg",), dict.fromkeys(names, "a reason"))
-    assert table_problems(rules) == []
-    for name in ("pathlib.Path", "elsewhere.thing", "json"):
-        spare = {**rules.approved_imports, name: "a reason"}
-        assert table_problems(replace(rules, approved_imports=spare)) == [
+    package.mkdir(exist_ok=True)
+    (package / "a.py").write_text(source, encoding="utf-8")
+    return table_problems(Rules(tmp_path, ("pkg",), approved, siblings=("base",)))
+
+
+def test_an_approval_of_a_name_that_is_no_module_is_spare(tmp_path):
+    source = "from pathlib import Path\nfrom concurrent import futures\n"
+    names = ("pathlib", "concurrent", "concurrent.futures")
+    approved = dict.fromkeys(names, "a reason")
+    assert _approvals_of(tmp_path, source, approved) == []
+    for name in ("pathlib.Path", "json"):
+        spare = {**approved, name: "a reason"}
+        assert _approvals_of(tmp_path, source, spare) == [
             f"{name} is approved but not imported as a module"
         ]
-    # Whether it is a module is not asked while its package is not approved.
-    alone = replace(rules, approved_imports={"concurrent.futures": "a reason"})
-    assert table_problems(alone) == [
-        "concurrent.futures is approved but not imported as a module"
-    ]
+
+
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [
+        ("import madeup.sub", "madeup.sub"),
+        # Not found here, as on a Python version that lacks the submodule.
+        ("from concurrent import madeup", "concurrent.madeup"),
+        # A class and also a submodule: importing it needs the approval.
+        ("from unittest import main", "unittest.main"),
+    ],
+)
+def test_an_approval_that_may_be_of_a_module_is_not_spare(tmp_path, source, name):
+    approved = dict.fromkeys(("concurrent", "unittest", name), "a reason")
+    source = f"import concurrent, unittest\n{source}\n"
+    assert _approvals_of(tmp_path, source, approved) == []
+
+
+@pytest.mark.parametrize(
+    ("package", "approved", "problems"),
+    [
+        ("pkg", {"pkg": "x"}, ["pkg is an own", "pkg.child is an own"]),
+        ("base", {"base": "x"}, ["base is an own", "base.child is an own"]),
+        ("never", {"never": "x"}, ["never must not", "never.child must not"]),
+        ("other", {"other": " "}, ["other is approved without a reason"]),
+        ("other", {}, []),  # the import itself is flagged in the source
+    ],
+)
+def test_a_wrong_approval_never_runs_the_code_of_a_package(
+    tmp_path, monkeypatch, package, approved, problems
+):
+    """The package on the path raises as soon as anything imports it."""
+    monkeypatch.setitem(NEVER_APPROVE, "never", "made up")
+    monkeypatch.syspath_prepend(tmp_path)
+    for name in ("pkg", "base", "never", "other"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "__init__.py").write_text(
+            f"raise RuntimeError('{name} was imported')\n", encoding="utf-8"
+        )
+    source = f"from {package} import child\n"
+    approved = {**approved, f"{package}.child": "a reason"}
+    found = _approvals_of(tmp_path, source, approved)
+    assert len(found) == len(problems)
+    for text, start in zip(found, problems, strict=True):
+        assert text.startswith(start)
+    # The trap works: a sound approval of the package is looked up.
+    sound = {"other": "a reason", "other.child": "a reason"}
+    with pytest.raises(RuntimeError, match="other was imported"):
+        _approvals_of(tmp_path, "from other import child\n", sound)
 
 
 def test_the_files_held_to_the_plain_imports_are_these():
