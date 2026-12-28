@@ -72,23 +72,22 @@ def marks(source: str) -> tuple[list[str], list[str]]:
             )
         ):
             computed.append(function)  # the same, by its name
-        if isinstance(node, ast.Call):
-            request = (
-                isinstance(node.func, ast.Attribute) and node.func.attr in REQUESTS
-            )
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in REQUESTS
+        ):
             for name, value in arguments(node):
                 if name is None:
-                    if request:
-                        computed.append(function)
+                    computed.append(function)
                 elif name not in MARKS:
                     continue
-                elif not isinstance(value, ast.Constant) or (
-                    request and not isinstance(value.value, bool)
+                elif not (
+                    isinstance(value, ast.Constant) and isinstance(value.value, bool)
                 ):
-                    # In a request another literal, such as 1, would count by its
-                    # truth value.
+                    # Another literal, such as 1, would count by its truth value.
                     computed.append(function)
-                elif request and value.value is MARKS[name]:
+                elif value.value is MARKS[name]:
                     marked.append(function)
         for child in ast.iter_child_nodes(node):
             visit(child, function)
@@ -119,8 +118,9 @@ def test_no_mark_is_computed() -> None:
     assert package_marks()[1] == set()
 
 
-def test_a_literal_in_another_call_is_no_mark() -> None:
-    source = "def f(parser):\n    parser.set_defaults(read_only=None)\n"
+@pytest.mark.parametrize("value", ["None", "True", "default"])
+def test_an_argument_of_another_call_is_no_mark(value: str) -> None:
+    source = f"def f(parser, default):\n    parser.set_defaults(read_only={value})\n"
     assert marks(source) == ([], [])
 
 
