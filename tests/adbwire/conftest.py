@@ -158,7 +158,8 @@ def _package_name(pyproject: Path) -> str:
     plain (ASCII) identifier, so it cannot lead out of ``src``.
     """
     try:
-        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+        with pyproject.open("rb") as handle:  # as bytes: TOML has line-end rules
+            data = tomllib.load(handle)
     except (OSError, ValueError) as error:
         msg = f"{pyproject}: cannot be read as TOML: {error}"
         raise RuntimeError(msg) from error

@@ -218,6 +218,7 @@ def test_a_repository_of_another_name_needs_no_adbwire_source(tmp_path, name):
     [
         (b"[project", "cannot be read as TOML"),
         (b"\xff", "cannot be read as TOML"),
+        (b'[project]\r\r\nname = "uiprobe"\r\r\n', "cannot be read as TOML"),
         (b"", r"no \[project\] table"),
         (b'project = "uiprobe"', r"no \[project\] table"),
         (b"[project]", "no name that is a string"),
@@ -226,6 +227,9 @@ def test_a_repository_of_another_name_needs_no_adbwire_source(tmp_path, name):
         (b'[project]\nname = "../x"', "names no package"),
         (b'[project]\nname = "uiprobe/../uiprobe"', "names no package"),
         (b'[project]\nname = "ui.probe"', "names no package"),
+        (b"[project]\nname = 'C:uiprobe'", "names no package"),
+        (b"[project]\nname = '..\\x'", "names no package"),
+        ('[project]\nname = "uipröbe"'.encode(), "names no package"),
         (b'[project]\nname = "other"', "no src/other/__init__\\.py"),
     ],
 )
