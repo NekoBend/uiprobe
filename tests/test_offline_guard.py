@@ -1596,6 +1596,7 @@ def test_a_call_that_is_safe_as_it_stands_needs_no_reason(tmp_path, call):
         "os.pwritev(fd, [data], 0)",
         "os.open(path, os.O_RDONLY)",
         "os.open(path, _READ_FLAGS)",
+        "os.open(path, None)",
         "os.open(path, _READ_FLAGS | os.O_NOFOLLOW)",
         "os.open(os.devnull, get_flags())",
         "_os.open(path, _os.O_RDONLY)",
@@ -1624,7 +1625,7 @@ def test_the_open_with_a_flags_constant_is_safe_only_with_its_entry(tmp_path):
     assert "read_flags needs the allowed call os.open(path, _OTHER)" in found
 
 
-def test_a_file_whose_write_is_checked_may_hold_no_other_call(tmp_path):
+def test_further_calls_beside_a_checked_write_need_a_reason(tmp_path):
     key, opener = "pkg/a.py", RUNLOG_OPEN_BINARY
     saver = (
         "import os\ndef save(path, data):\n    handle = open(path, 'xb')\n"
@@ -1649,6 +1650,7 @@ def test_a_file_whose_write_is_checked_may_hold_no_other_call(tmp_path):
         reason = {"explained_calls": {key: {extra: "a reason"}}}
         assert problems(source, opener, RUNLOG_WRITE, extra, **reason) == ""
     assert "write_handles needs ['handle.write(data)']" in problems(saver, opener)
+    assert f"write_handles needs [{opener!r}]" in problems(saver, RUNLOG_WRITE)
     for wrong in ("open(path, 'wb')", "open(path, 'xb', opener=opener)"):
         source = saver.replace(opener, wrong)
         entry = {"write_handles": {key: ("save", wrong)}}
@@ -1663,6 +1665,8 @@ def test_a_file_whose_write_is_checked_may_hold_no_other_call(tmp_path):
         (RUNLOG_MKDIR, "def f(os): ..."),
         (RUNLOG_OPEN_BINARY, "from base import replace_file as open"),
         (RUNLOG_OPEN_BINARY, "def f(open): ..."),
+        (RUNLOG_OPEN_BINARY, "from base import *"),
+        (RUNLOG_MKDIR, "from .storage import *"),
     ],
 )
 def test_the_names_in_an_allowed_call_keep_their_meaning(call, line):
@@ -1679,6 +1683,41 @@ def test_the_names_in_an_allowed_call_keep_their_meaning(call, line):
     assert any(text.startswith("binds one of") for text in found), found
 
 
+def test_a_star_import_may_bind_the_open_of_a_checked_writer(tmp_path):
+    """The sibling module exports an `open` that replaces files."""
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "storage.py").write_text(
+        "def open(path, mode):\n    return path\n", encoding="utf-8"
+    )
+    saver = (
+        "def save(path, data):\n    handle = open(path, 'xb')\n"
+        "    with handle:\n        handle.write(data)\n"
+    )
+    key = "pkg/a.py"
+    rules = Rules(
+        tmp_path,
+        ("pkg",),
+        {},
+        allowed_calls={key: frozenset({RUNLOG_OPEN_BINARY, RUNLOG_WRITE})},
+        write_handles={key: ("save", RUNLOG_OPEN_BINARY)},
+    )
+    assert source_problems(saver, rules, key) == []
+    found = source_problems(f"from .storage import *\n{saver}", rules, key)
+    assert "binds one of ['open']: from import *" in found
+    # A file that has no name to protect may use one.
+    assert source_problems("from .storage import *\n", rules, "pkg/b.py") == []
+
+
+def test_only_a_name_in_an_allowed_call_is_protected():
+    """A method named `open`, or the word in a string, changes no builtin."""
+    calls = frozenset({offline_rules.DISCARD_OUTPUT, "x.replace('open', '')"})
+    rules = replace(READ_FLAGS_RULES, read_flags={}, allowed_calls={"pkg/a.py": calls})
+    source = "import os\n" + "".join(f"{call}\n" for call in sorted(calls))
+    method = "class C:\n    def open(self): ...\n"
+    assert source_problems(source + method, rules, "pkg/a.py") == []
+
+
 def test_a_table_can_keep_its_files_off_the_flags_of_a_sibling():
     rules = Rules(Path("src"), ("pkg",), {}, siblings=("base",))
     source = "from base.reader import _READ_FLAGS\n"
@@ -1689,6 +1728,9 @@ def test_a_table_can_keep_its_files_off_the_flags_of_a_sibling():
     ]
     with pytest.raises(ValueError, match="are flags constants of siblings too"):
         replace(listed, read_flags={"pkg/a.py": "_READ_FLAGS"})
+    twice = {"pkg/a.py": "_READ_FLAGS", "pkg/b.py": "_READ_FLAGS"}
+    with pytest.raises(ValueError, match="have a constant of one name"):
+        replace(rules, read_flags=twice)
 
 
 def test_the_optional_entries_of_a_table_are_given_by_name():

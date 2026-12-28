@@ -118,7 +118,6 @@ from __future__ import annotations
 
 import ast
 import importlib.util
-import re
 import sys
 from dataclasses import KW_ONLY, dataclass, field, replace
 from keyword import iskeyword
@@ -191,7 +190,11 @@ class Rules:
             if name in _FOREIGN_NAMES or name in sys.stdlib_module_names:
                 msg = f"{name} is a module that must not count as an own package"
                 raise ValueError(msg)
-        if both := self.sibling_flags & set(self.read_flags.values()):
+        flags = list(self.read_flags.values())
+        if len(set(flags)) < len(flags):
+            msg = f"two files in read_flags have a constant of one name: {flags}"
+            raise ValueError(msg)
+        if both := self.sibling_flags & set(flags):
             msg = f"{sorted(both)} in read_flags are flags constants of siblings too"
             raise ValueError(msg)
 
@@ -809,7 +812,8 @@ def unapproved_bindings(
     approved. Everything else that binds or declares the name is returned:
     imports and aliases anywhere else, assignments, for, with, walrus and
     comprehension targets, parameters, except names, match captures, def, class
-    and type-parameter names, `del`, and global/nonlocal declarations.
+    and type-parameter names, `del`, and global/nonlocal declarations. A star
+    import is returned whatever the names are, as it may bind any of them.
     """
     tree = ast.parse(source)
     approved = {
@@ -832,7 +836,7 @@ def unapproved_bindings(
             found.extend(
                 f"from import {a.name}"
                 for a in node.names
-                if (a.asname or a.name) in names
+                if a.name == "*" or (a.asname or a.name) in names
             )
         elif isinstance(node, ast.Name) and node.id in names:
             if not isinstance(node.ctx, ast.Load):
@@ -1012,14 +1016,16 @@ def source_problems(source: str, rules: Rules, filename: str) -> list[str]:
     if lines := module_attribute_changes(source):
         problems.append(f"changes attributes of modules at lines {lines}")
     problems += _flags_problems(source, rules, filename)
-    calls = " ".join(rules.allowed_calls.get(filename, ()))
-    names = {name for name in ("os", "open") if re.search(rf"\b{name}\b", calls)}
+    trees = [ast.parse(c) for c in rules.allowed_calls.get(filename, ())]
+    called = {n.id for t in trees for n in ast.walk(t) if isinstance(n, ast.Name)}
+    names = called & {"os", "open"}
     if filename in rules.plain_os_sys or filename in rules.read_flags:
         names |= {"os", "sys"}
-    problems += [
-        f"binds one of {sorted(names)}: {kind}"
-        for kind in unapproved_bindings(source, frozenset(names))
-    ]
+    if names:
+        problems += [
+            f"binds one of {sorted(names)}: {kind}"
+            for kind in unapproved_bindings(source, frozenset(names))
+        ]
     if filename in rules.write_handles:
         problems += write_handle_problems(source, *rules.write_handles[filename])
     return problems
@@ -1030,11 +1036,13 @@ def _entry_problems(rules: Rules, key: str) -> list[str]:
     calls = rules.allowed_calls.get(key, frozenset())
     reasons = rules.explained_calls.get(key, {})
     flags = rules.read_flags.get(key)
-    flags_open = f"os.open(path, {flags})"
-    safe = {MAKE_FOLDER, CREATE_TEXT, CREATE_BINARY, DISCARD_OUTPUT, flags_open}
+    safe = {MAKE_FOLDER, CREATE_TEXT, CREATE_BINARY, DISCARD_OUTPUT}
     problems = []
-    if flags is not None and flags_open not in calls:
-        problems.append(f"{key}: read_flags needs the allowed call {flags_open}")
+    if flags is not None:
+        flags_open = f"os.open(path, {flags})"
+        safe.add(flags_open)
+        if flags_open not in calls:
+            problems.append(f"{key}: read_flags needs the allowed call {flags_open}")
     if key in rules.write_handles:
         opener = rules.write_handles[key][1]
         safe = {opener, WRITE_DATA}
