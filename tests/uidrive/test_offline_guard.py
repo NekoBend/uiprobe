@@ -4,9 +4,9 @@ uidrive opens no socket, starts no process and writes no file; it reaches the
 device only through the packages it is built on. It opens a file in one place,
 the reader of the settings file, and read-only. The shared rules are in
 tests/adbwire/offline_rules.py; `local_problems` adds two of uidrive's own: no
-other way to read a file (the reader of the settings file serves no other
-module), and no other name for `os`, by which the shared rules would not know
-its calls.
+other way to read a file, and no other name for `os`, by which the shared
+rules would not know its calls. `SETTINGS_READERS` lists each use of the
+settings file's reader.
 """
 
 from __future__ import annotations
@@ -61,34 +61,45 @@ RULES = Rules(
 )
 
 
-# Each opens a file: the two readers of a path, and the option by which argparse
-# reads arguments from a file that an argument names.
-FILE_READERS = frozenset({"read_text", "read_bytes", "fromfile_prefix_chars"})
-# The reader of the settings file: no other module may use it for another file.
-OWN_READER = "_read_bytes"
+# Each opens a file: the two readers of a path, the option by which argparse
+# reads arguments from a file that an argument names, and the lexer that can
+# include files.
+FILE_READERS = frozenset(
+    {"read_text", "read_bytes", "fromfile_prefix_chars", "shlex.shlex"}
+)
+# Where the readers of the settings file are named, imports included, and how
+# often: another use could read another file.
+SETTINGS_READERS = {
+    (SETTINGS_FILE, "_read_bytes"): 1,
+    ("uidrive/keyrules.py", "read_toml"): 2,  # the import and the call
+}
 
 
-def names_in(node: ast.AST) -> list[str]:
-    """Return the names that `node` itself uses, imports or passes by keyword."""
+def used_names(node: ast.AST) -> list[str]:
+    """Return the names that `node` itself reaches on another object, imports,
+    passes by keyword or holds as a string (the key of an options dict)."""
     if isinstance(node, ast.Attribute):
-        return [node.attr]
-    if isinstance(node, ast.Name):
-        return [node.id]
+        owner = node.value.id if isinstance(node.value, ast.Name) else ""
+        return [node.attr, f"{owner}.{node.attr}"]
     if isinstance(node, ast.keyword):
         return [node.arg or ""]
     if isinstance(node, ast.ImportFrom):
-        return [alias.name for alias in node.names]
+        names = [alias.name for alias in node.names]
+        return names + [f"{node.module}.{name}" for name in names]
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value]
     return []
 
 
-def local_problems(source: str, filename: str) -> list[str]:
+def local_problems(source: str) -> list[str]:
     """Return what breaks the rules that hold for uidrive only."""
-    refused = FILE_READERS | (set() if filename == SETTINGS_FILE else {OWN_READER})
     found = []
     for node in ast.walk(ast.parse(source)):
         line = getattr(node, "lineno", 0)
         found += [
-            f"line {line}: {n} reads a file" for n in names_in(node) if n in refused
+            f"line {line}: {name} reads a file"
+            for name in used_names(node)
+            if name in FILE_READERS
         ]
         if isinstance(node, ast.Import):
             found += [
@@ -97,6 +108,18 @@ def local_problems(source: str, filename: str) -> list[str]:
                 if alias.name.split(".")[0] == "os" and alias.asname not in {None, "os"}
             ]
     return found
+
+
+def settings_readers(source: str, filename: str) -> dict[tuple[str, str], int]:
+    """Return how often `source` names each reader of the settings file."""
+    readers = {name for _, name in SETTINGS_READERS}
+    names = [
+        name
+        for node in ast.walk(ast.parse(source))
+        for name in ([node.id] if isinstance(node, ast.Name) else used_names(node))
+        if name in readers
+    ]
+    return {(filename, name): names.count(name) for name in set(names)}
 
 
 def test_every_source_file_is_checked() -> None:
@@ -109,7 +132,7 @@ def test_every_source_file_is_checked() -> None:
 def test_the_source_keeps_the_rules(path: Path) -> None:
     source = path.read_text(encoding="utf-8")
     assert source_problems(source, RULES, RULES.key(path)) == []
-    assert local_problems(source, RULES.key(path)) == []
+    assert local_problems(source) == []
 
 
 def test_the_table_holds_nothing_spare() -> None:
@@ -154,8 +177,12 @@ def test_a_forbidden_line_in_the_settings_reader_is_found(
             "def f(parser):\n    parser.fromfile_prefix_chars = '@'",
             "fromfile_prefix_chars reads a file",
         ),
-        ("from uidrive.settingsfile import _read_bytes", "_read_bytes reads a file"),
-        ("def f(p):\n    settingsfile._read_bytes(p, p)", "_read_bytes reads a file"),
+        (
+            "OPTIONS = {'fromfile_prefix_chars': '@'}\nArgumentParser(**OPTIONS)",
+            "fromfile_prefix_chars reads a file",
+        ),
+        ("def f(text):\n    return shlex.shlex(text)", "shlex.shlex reads a file"),
+        ("from shlex import shlex", "shlex.shlex reads a file"),
         ("import os as _os\n_os.popen('x')", "os is imported as _os"),
         ("def f():\n    import os.path as p", "os is imported as p"),
     ],
@@ -163,10 +190,39 @@ def test_a_forbidden_line_in_the_settings_reader_is_found(
 def test_the_local_rules_find_each_form(added: str, problem: str) -> None:
     key = "uidrive/cli/commands.py"
     source = (RULES.src / key).read_text(encoding="utf-8")
-    assert local_problems(source, key) == []
-    found = local_problems(f"{source}\n\n{added}\n", key)
+    assert local_problems(source) == []
+    found = local_problems(f"{source}\n\n{added}\n")
     assert len(found) == 1
     assert found[0].endswith(problem)
+
+
+def test_ordinary_names_are_no_problem() -> None:
+    source = "import shlex\ndef f(read_bytes):\n    return shlex.quote(read_bytes)\n"
+    assert local_problems(source) == []
+
+
+def test_the_settings_reader_is_used_only_where_it_is_listed() -> None:
+    uses: dict[tuple[str, str], int] = {}
+    for path in RULES.sources():
+        uses |= settings_readers(path.read_text(encoding="utf-8"), RULES.key(path))
+    assert uses == SETTINGS_READERS
+
+
+@pytest.mark.parametrize(
+    ("source", "uses"),
+    [
+        ("from uidrive.settingsfile import _read_bytes", {"_read_bytes": 1}),
+        ("def f(p):\n    return settingsfile._read_bytes(p, p)", {"_read_bytes": 1}),
+        ("def f(p):\n    return _read_bytes(p, p)", {"_read_bytes": 1}),
+        ("from .settingsfile import read_toml\nread_toml('x')", {"read_toml": 2}),
+        ("getattr(settingsfile, 'read_toml')('x')", {"read_toml": 1}),
+        ("def f(p):\n    return other(p)", {}),
+    ],
+)
+def test_each_use_of_the_settings_reader_is_seen(
+    source: str, uses: dict[str, int]
+) -> None:
+    assert settings_readers(source, "x.py") == {("x.py", n): c for n, c in uses.items()}
 
 
 def test_the_read_flags_cannot_write_at_runtime() -> None:

@@ -33,8 +33,8 @@ def project() -> dict:
 
 
 def test_the_package_under_test_is_the_source_next_to_the_tests() -> None:
-    # A copy of uidrive installed by another distribution would be imported
-    # first, and every test here would check that copy.
+    # A copy of uidrive installed by another distribution can be imported
+    # first; the tests would then run that copy and not this source.
     assert Path(uidrive.__file__).resolve().parent == ROOT / "src" / "uidrive"
 
 
