@@ -7,23 +7,20 @@ start or stop counts as changing even when marked. (stateset's vibrate script
 is declared by stateset's own mixin, not by adbwire.)
 adbwire marks no request read-only itself, and the only marks it does not
 write as a literal are the pin's own forwarding of its flags. The tools list
-their own marks in their tests, with the scanners defined here.
+their own marks in their tests, with the scanners in request_checks.py.
 """
 
 from __future__ import annotations
 
-import ast
 import inspect
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import pytest
 
 import adbwire
 from adbwire.pin import _PinMixin
 
-if TYPE_CHECKING:
-    from collections.abc import Iterable
+from .request_checks import computed_marks, read_only_sites
 
 # The source of adbwire, and the folder its paths are named from.
 ADBWIRE = Path(adbwire.__file__).parent
@@ -41,62 +38,6 @@ FORWARDING = {
     ("adbwire/pin.py", "_shell", "read_only"),
     ("adbwire/pin.py", "_shell_text", "changing"),
 }
-
-
-def _marked(call: ast.Call) -> bool:
-    for keyword in call.keywords:
-        if keyword.arg == "read_only" and isinstance(keyword.value, ast.Constant):
-            return keyword.value.value is True
-        if keyword.arg == "changing" and isinstance(keyword.value, ast.Constant):
-            return keyword.value.value is False
-    return False
-
-
-def read_only_sites(files: Iterable[Path], base: Path) -> dict[tuple[str, str], int]:
-    """(file named from `base`, enclosing function): how many requests through
-    `_shell`, `_shell_text` or `_call` it marks read-only."""
-    found: dict[tuple[str, str], int] = {}
-    for path in sorted(files):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for function in ast.walk(tree):
-            if not isinstance(function, ast.FunctionDef):
-                continue
-            for node in ast.walk(function):
-                if (
-                    isinstance(node, ast.Call)
-                    and isinstance(node.func, ast.Attribute)
-                    and node.func.attr in {"_shell", "_shell_text", "_call"}
-                    and _marked(node)
-                ):
-                    key = (path.relative_to(base).as_posix(), function.name)
-                    found[key] = found.get(key, 0) + 1
-    return found
-
-
-def computed_marks(files: Iterable[Path], base: Path) -> set[tuple[str, str, str]]:
-    """(file named from `base`, enclosing function, keyword) of every
-    ``read_only`` or ``changing`` argument that is not a literal."""
-    computed = set()
-    for path in sorted(files):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for function in ast.walk(tree):
-            if not isinstance(function, ast.FunctionDef):
-                continue
-            for node in ast.walk(function):
-                if not isinstance(node, ast.Call):
-                    continue
-                for keyword in node.keywords:
-                    if keyword.arg in {"read_only", "changing"} and not isinstance(
-                        keyword.value, ast.Constant
-                    ):
-                        computed.add(
-                            (
-                                path.relative_to(base).as_posix(),
-                                function.name,
-                                keyword.arg,
-                            )
-                        )
-    return computed
 
 
 def test_adbwire_marks_no_request_read_only() -> None:

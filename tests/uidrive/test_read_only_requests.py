@@ -47,7 +47,7 @@ def arguments(call: ast.Call) -> list[tuple[str | None, ast.expr]]:
 
 def marks(source: str) -> tuple[list[str], list[str]]:
     """Return the enclosing function of each request that `source` marks
-    read-only, and of each mark that is not, or may not be, a literal."""
+    read-only, and of each mark that is not, or may not be, a boolean literal."""
     marked: list[str] = []
     computed: list[str] = []
     tree = ast.parse(source)
@@ -72,19 +72,22 @@ def marks(source: str) -> tuple[list[str], list[str]]:
             )
         ):
             computed.append(function)  # the same, by its name
-        if isinstance(node, ast.Call):
-            request = (
-                isinstance(node.func, ast.Attribute) and node.func.attr in REQUESTS
-            )
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in REQUESTS
+        ):
             for name, value in arguments(node):
                 if name is None:
-                    if request:
-                        computed.append(function)
+                    computed.append(function)
                 elif name not in MARKS:
                     continue
-                elif not isinstance(value, ast.Constant):
+                elif not (
+                    isinstance(value, ast.Constant) and isinstance(value.value, bool)
+                ):
+                    # Another literal, such as 1, would count by its truth value.
                     computed.append(function)
-                elif request and value.value is MARKS[name]:
+                elif value.value is MARKS[name]:
                     marked.append(function)
         for child in ast.iter_child_nodes(node):
             visit(child, function)
@@ -115,6 +118,12 @@ def test_no_mark_is_computed() -> None:
     assert package_marks()[1] == set()
 
 
+@pytest.mark.parametrize("value", ["None", "True", "default"])
+def test_an_argument_of_another_call_is_no_mark(value: str) -> None:
+    source = f"def f(parser, default):\n    parser.set_defaults(read_only={value})\n"
+    assert marks(source) == ([], [])
+
+
 def test_the_checker_sees_marked_and_computed_requests() -> None:
     source = (
         "def f(self, flag):\n"
@@ -132,6 +141,8 @@ def test_the_checker_sees_marked_and_computed_requests() -> None:
         ('{"read_only": flag}', ([], ["f"])),
         ('{"read_only": True}', (["f"], [])),
         ('{"changing": False}', (["f"], [])),
+        ('{"read_only": 1}', ([], ["f"])),
+        ('{"read_only": "False"}', ([], ["f"])),
         ('{"timeout": 1}', ([], [])),
         ("{**options}", ([], ["f"])),
         ("{name: True}", ([], ["f"])),

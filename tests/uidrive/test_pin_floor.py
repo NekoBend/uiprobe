@@ -86,6 +86,11 @@ def _is_constant(node: ast.expr | None, value: str) -> bool:
     return isinstance(node, ast.Constant) and node.value == value
 
 
+def _has_key(node: ast.expr, name: str) -> bool:
+    """Whether `node` is a literal dict with the key `name`."""
+    return isinstance(node, ast.Dict) and any(_is_constant(k, name) for k in node.keys)
+
+
 def _call_writes(node: ast.Call, name: str) -> bool:
     """Whether the call stores or deletes `name`: ``setattr``, ``delattr``,
     ``__setattr__``, ``__delattr__``, or ``update`` or ``setdefault`` of a
@@ -109,11 +114,9 @@ def _update_writes(node: ast.Call, method: str, name: str) -> bool:
         return any(_is_constant(arg, name) for arg in node.args[:1])
     if method != "update":
         return False
+    unpacked = [keyword.value for keyword in node.keywords if keyword.arg is None]
     return any(keyword.arg == name for keyword in node.keywords) or any(
-        _is_constant(key, name)
-        for arg in node.args
-        if isinstance(arg, ast.Dict)
-        for key in arg.keys
+        _has_key(arg, name) for arg in (*node.args, *unpacked)
     )
 
 
@@ -129,6 +132,8 @@ def _writes(node: ast.AST, name: str) -> bool:
         return isinstance(node.ctx, ast.Store | ast.Del) and _is_constant(
             node.slice, name
         )
+    if isinstance(node, ast.AugAssign):  # ``x.__dict__ |= {name: v}``
+        return _is_namespace(node.target) and _has_key(node.value, name)
     return isinstance(node, ast.Call) and _call_writes(node, name)
 
 
@@ -196,6 +201,9 @@ def test_no_floor_is_stored() -> None:
         ("def f(self):\n    self.__dict__.setdefault('_floor', ())", ["f"]),
         ("def f(self):\n    vars(self).setdefault('_floor', ())", ["f"]),
         ("class A:\n    @cached_property\n    def _floor(self):\n        ...", ["A"]),
+        ("def f(self):\n    self.__dict__ |= {'_floor': ()}", ["f"]),
+        ("def f(self):\n    vars(self).update(**{'_floor': ()})", ["f"]),
+        ("def f(self):\n    self.__dict__ |= {'other': '_floor'}", []),
         ("class A:\n    _floor: tuple[str, ...]", []),
         ("def f(self):\n    vars(self).setdefault('other', '_floor')", []),
         ("def f(self):\n    self._floor: tuple[str, ...]", []),
@@ -261,9 +269,21 @@ class _OtherBase:
 )
 def test_a_declared_prefix_counts_on_the_device(bases: tuple[type, ...]) -> None:
     device = _recording(type("ExtraDevice", bases, {}))()
-    for command in (EXTRA + "off", "svc", "input tap 1 2", "dumpsys window"):
+    changing = (EXTRA + "off", "input tap 1 2", "monkey -p pkg 1", "am force-stop pkg")
+    for command in changing:
         device._shell_text(command, read_only=True)
-    assert device.calls == [(True, True), (False, False), (True, True), (False, False)]
+    assert device.calls == [(True, True)] * len(changing)
+    device.calls.clear()
+    for command in ("svc", "dumpsys window"):
+        device._shell_text(command, read_only=True)
+    assert device.calls == [(False, False)] * 2
+
+
+def test_a_base_that_skips_the_class_hook_keeps_the_fixed_floor() -> None:
+    device = _recording(type("PlainDevice", (_OtherBase, uidrive.Device), {}))()
+    for prefix in FIXED:
+        device._shell_text(prefix + "x", read_only=True)
+    assert device.calls == [(True, True)] * len(FIXED)
 
 
 # (command, marked read-only, counts as changing)
@@ -341,7 +361,8 @@ def _screens() -> tuple[Screen, ...]:
 def _record_requests(
     monkeypatch: pytest.MonkeyPatch,
 ) -> list[tuple[type, str, bool]]:
-    """Record (sending class, command, read_only) of every shell request; the
+    """Record (sending class, command, read_only) of every request that goes
+    through `_shell` or `_shell_text` (the clean-up command does not); the
     sending class is the nearest caller that is a method of a class of the
     device, `_PinMixin` itself left out."""
     owners: dict[object, type] = {}

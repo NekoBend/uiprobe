@@ -1,4 +1,4 @@
-"""The screens whose decisions `tests/data/row_part_off_golden.json` records.
+"""The screens whose decisions `data/row_part_off_golden.json` records.
 
 The golden file was made with the code of ``origin/main`` (057cbbd), before the
 row-part rule existed: `summary` of each screen with the default policy.
