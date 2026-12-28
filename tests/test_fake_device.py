@@ -1180,7 +1180,20 @@ def test_a_complete_line_is_set_and_then_cleared(fake_adb, android, text):
 
 
 @device_options(clipboard=True)
-def test_a_helper_that_gets_no_byte_clears_after_its_wait(fake_adb, android):
+def test_a_helper_that_gets_no_byte_clears_after_its_wait(
+    fake_adb, android, monkeypatch
+):
+    from tests.adbwire.fake_adb_server import Stream
+
+    waits = []
+    real = Stream.wait_byte
+
+    def wait_byte(self, timeout):
+        came = real(self, timeout)
+        waits.append((timeout, came))
+        return came
+
+    monkeypatch.setattr(Stream, "wait_byte", wait_byte)
     android.helper_timeout = 0.05
     client = Device(adb_server=fake_adb.address)._client
     client.push(SERIAL, DEVICE_JAR, b"jar")
@@ -1188,6 +1201,7 @@ def test_a_helper_that_gets_no_byte_clears_after_its_wait(fake_adb, android):
         stream.send(b"new text\n")
         assert stream.read_line() == b"ok"
         assert stream.read_line() == b"cleared"
+        assert waits == [(0.05, False)]  # it waited, and nothing came
     assert android.clipboard == ""
     assert android.clipboard_log == ["set", "cleared"]
 

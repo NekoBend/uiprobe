@@ -1506,9 +1506,10 @@ def test_the_removal_is_checked_on_its_connection_right_before_it_is_sent(
     from adbwire import adb
     from uicrawl import Device as DeviceClass
 
-    FakeAndroid(
+    android = FakeAndroid(
         fake_adb, SERIAL, form(query()), start="main", clipboard=True, transport_id=7
     )
+    android.helper_timeout = 60  # a pause before the key must not clear the text
     device = DeviceClass(adb_server=fake_adb.address)
     # One list in the client's own order. The server's log will not do: it can
     # lag behind the client, so a check run after the write could still pass.
@@ -1554,6 +1555,9 @@ def test_the_removal_is_checked_on_its_connection_right_before_it_is_sent(
             ("check",),
             ("write", sock, service),
         ]
+    # and none of the four went out a second time, unchecked
+    written = [event[2] for event in events if event[0] == "write"]
+    assert [written.count(service) for service in services] == [1] * 4
 
 
 # interrupts
