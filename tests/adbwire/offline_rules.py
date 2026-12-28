@@ -56,7 +56,8 @@ the writers in NEVER_APPROVE (shutil, tempfile, cProfile, pstats, wave, zipfile,
 ...) write files through ordinary-looking calls such as ``dump_stats(path)``
 and must stay out. A submodule needs its own entry
 (``xml.etree.ElementTree``); ``from x import y`` needs ``x``, and ``x.y`` as
-well when ``y`` is a submodule.
+well when ``y`` is a submodule. That is asked of the running Python, so a missing
+approval of a submodule that only some versions have shows on those alone.
 
 How to allow a call site: add an entry to `allowed_calls`, keyed by the path
 relative to the source folder (`package/module.py`), holding the call exactly
@@ -560,8 +561,21 @@ def _is_no_module(name: str) -> bool:
     return not isinstance(found, ModuleType)
 
 
+def _approval_problem(name: str, rules: Rules) -> str:
+    """Return why the approval of `name` does not count, or an empty string."""
+    if not rules.approved_imports[name].strip():
+        return f"{name} is approved without a reason"
+    if is_under(name, frozenset(NEVER_APPROVE)):
+        return f"{name} must not be approved"
+    if rules.is_own(name):
+        return f"{name} is an own module and needs no approval"
+    return ""
+
+
 def _unapproved_module(name: str, rules: Rules) -> bool:
-    return not rules.is_own(name) and name not in rules.approved_imports
+    return not rules.is_own(name) and (
+        name not in rules.approved_imports or bool(_approval_problem(name, rules))
+    )
 
 
 def _flagged_import(node: ast.Import | ast.ImportFrom, rules: Rules) -> bool:
@@ -1125,22 +1139,16 @@ def _approval_problems(rules: Rules, sources: Iterable[str]) -> list[str]:
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             named.add(node.module)
             members.update(f"{node.module}.{alias.name}" for alias in node.names)
-    problems = {}
-    for name, reason in rules.approved_imports.items():
-        if not reason.strip():
-            problems[name] = f"{name} is approved without a reason"
-        elif is_under(name, frozenset(NEVER_APPROVE)):
-            problems[name] = f"{name} must not be approved"
-        elif rules.is_own(name):
-            problems[name] = f"{name} is an own module and needs no approval"
+    checked = {name: _approval_problem(name, rules) for name in rules.approved_imports}
+    problems = [problem for problem in checked.values() if problem]
     # `from a import b` needs an approval of `a.b` only if that is a module.
     # Asking imports `a`, so only an approved `a` without a problem is asked.
-    sound = set(rules.approved_imports) - set(problems)
+    sound = {name for name, problem in checked.items() if not problem}
     for name in sorted(sound - named):
         askable = name in members and name.rpartition(".")[0] in sound
         if name not in members or (askable and _is_no_module(name)):
-            problems[name] = f"{name} is approved but not imported as a module"
-    return list(problems.values())
+            problems.append(f"{name} is approved but not imported as a module")
+    return problems
 
 
 def table_problems(rules: Rules) -> list[str]:

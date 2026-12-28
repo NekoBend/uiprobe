@@ -1810,6 +1810,17 @@ def test_an_approval_that_may_be_of_a_module_is_not_spare(tmp_path, source, name
     assert _approvals_of(tmp_path, source, approved) == []
 
 
+def _set_import_traps(tmp_path, monkeypatch) -> None:
+    """Put packages on the path that raise as soon as anything imports them."""
+    monkeypatch.setitem(NEVER_APPROVE, "never", "made up")
+    monkeypatch.syspath_prepend(tmp_path)
+    for name in ("pkg", "base", "never", "other"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "__init__.py").write_text(
+            f"raise RuntimeError('{name} was imported')\n", encoding="utf-8"
+        )
+
+
 @pytest.mark.parametrize(
     ("package", "approved", "problems"),
     [
@@ -1823,14 +1834,7 @@ def test_an_approval_that_may_be_of_a_module_is_not_spare(tmp_path, source, name
 def test_a_wrong_approval_never_runs_the_code_of_a_package(
     tmp_path, monkeypatch, package, approved, problems
 ):
-    """The package on the path raises as soon as anything imports it."""
-    monkeypatch.setitem(NEVER_APPROVE, "never", "made up")
-    monkeypatch.syspath_prepend(tmp_path)
-    for name in ("pkg", "base", "never", "other"):
-        (tmp_path / name).mkdir()
-        (tmp_path / name / "__init__.py").write_text(
-            f"raise RuntimeError('{name} was imported')\n", encoding="utf-8"
-        )
+    _set_import_traps(tmp_path, monkeypatch)
     source = f"from {package} import child\n"
     approved = {**approved, f"{package}.child": "a reason"}
     found = _approvals_of(tmp_path, source, approved)
@@ -1841,6 +1845,43 @@ def test_a_wrong_approval_never_runs_the_code_of_a_package(
     sound = {"other": "a reason", "other.child": "a reason"}
     with pytest.raises(RuntimeError, match="other was imported"):
         _approvals_of(tmp_path, "from other import child\n", sound)
+
+
+@pytest.mark.parametrize(
+    ("package", "reason", "flagged"),
+    [
+        ("never", "a reason", True),
+        ("other", " ", True),
+        ("other", None, True),
+        ("pkg", "a reason", False),
+        ("base", "a reason", False),
+    ],
+)
+def test_an_import_with_a_wrong_approval_is_flagged_and_not_looked_up(
+    tmp_path, monkeypatch, package, reason, flagged
+):
+    _set_import_traps(tmp_path, monkeypatch)
+    source = f"from {package} import child\n{RUNLOG_OPEN_BINARY}\n"
+    (tmp_path / "pkg" / "a.py").write_text(source, encoding="utf-8")
+    key = "pkg/a.py"
+    rules = Rules(
+        tmp_path,
+        ("pkg",),
+        {} if reason is None else {package: reason},
+        allowed_calls={key: frozenset({RUNLOG_OPEN_BINARY})},
+        siblings=("base",),
+    )
+    problem = ["can open or change files at lines [1]"] if flagged else []
+    assert source_problems(source, rules, key) == problem
+    table_problems(rules)  # looks at the calls of the same file, and must not raise
+    # The trap works in both.
+    sound = replace(rules, approved_imports={"other": "a reason"})
+    source = source.replace(package, "other")
+    (tmp_path / "pkg" / "a.py").write_text(source, encoding="utf-8")
+    with pytest.raises(RuntimeError, match="other was imported"):
+        source_problems(source, sound, key)
+    with pytest.raises(RuntimeError, match="other was imported"):
+        table_problems(sound)
 
 
 def test_the_files_held_to_the_plain_imports_are_these():
