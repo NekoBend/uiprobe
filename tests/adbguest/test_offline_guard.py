@@ -10,19 +10,24 @@ from pathlib import Path
 
 import pytest
 
-import adbguest
 from tests.adbwire.offline_rules import Rules, source_problems, table_problems
 
+# The folder of this checkout, not of whichever adbguest is installed.
+ROOT = next(
+    p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file()
+)
 RULES = Rules(
-    src=Path(adbguest.__file__).parents[1],
+    src=ROOT / "src",
     packages=("adbguest",),
     # Module -> why it cannot write a file except through a flagged name.
     approved_imports={
         "__future__": "compiler flags only",
         "dataclasses": "class generation; no file access",
-        "hashlib": "digests of bytes already read",
+        "hashlib": "hashes bytes or an open stream it is given; opens no path",
         "typing": "annotations",
     },
+    # The constant that holds uidrive's read-only flags.
+    sibling_flags=frozenset({"_READ_FLAGS"}),
 )
 CLIPJAR = "adbguest/clipjar.py"
 
@@ -38,19 +43,21 @@ def test_the_table_holds_nothing_spare() -> None:
 
 
 @pytest.mark.parametrize(
-    "line",
+    ("line", "problem"),
     [
-        "import socket",
-        "import subprocess",
-        "import urllib.request",
-        "import json",
-        "import os; os.system('true')",
-        "__import__('json')",
-        "open('jar', 'wb')",
-        "vars()['JAR_SHA256'] = ''",
-        "hashlib.sha256 = None",
+        ("import socket", "imports ['socket'] of socket and subprocess"),
+        ("import subprocess", "imports ['subprocess'] of socket and subprocess"),
+        ("import urllib.request", "imports forbidden modules"),
+        ("import json", "can open or change files"),  # not an approved module
+        ("import os; os.system('true')", "starts a process through os"),
+        ("__import__('json')", "imports by name"),
+        ("open('jar', 'wb')", "can open or change files"),
+        ("vars()['JAR_SHA256'] = ''", "reaches module globals"),
+        ("import hashlib; hashlib.sha256 = None", "changes attributes of modules"),
+        ("_READ_FLAGS = 0", "touches _READ_FLAGS"),
     ],
 )
-def test_the_table_lets_none_of_these_into_the_helper_builder(line: str) -> None:
+def test_each_rule_holds_for_the_helper_builder(line: str, problem: str) -> None:
     source = RULES.path(CLIPJAR).read_text(encoding="utf-8")
-    assert source_problems(f"{source}\n{line}\n", RULES, CLIPJAR)
+    found = source_problems(f"{source}\n{line}\n", RULES, CLIPJAR)
+    assert any(text.startswith(problem) for text in found), found
