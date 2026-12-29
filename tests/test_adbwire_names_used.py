@@ -84,6 +84,26 @@ def old_names_paths() -> set[str]:
 
 def test_every_adbwire_name_used_is_promised() -> None:
     used = names_used(users_files()).names
+    # The scan did read both: names that each surely uses, and how many at least.
+    of_source, of_tests = (
+        {name for name, files in used.items() if any(f.startswith(top) for f in files)}
+        for top in ("src/uiprobe/", "tests/")
+    )
+    assert {
+        "adbwire.adb.quote_args",
+        "adbwire.errors.AdbwireError",
+        "adbwire.pin._PinMixin",
+        "adbwire.select.devices",
+        "adbwire.select.select_device",
+        "adbwire.state._DeviceState",
+    } <= of_source
+    assert {
+        "adbwire.adb.AdbClient",
+        "adbwire.pin._class_floor",
+        "adbwire.select.IDENTITY_COMMAND",
+    } <= of_tests
+    assert len(of_source) > 25
+    assert len(of_tests) > 20
     missing = {
         name: sorted(files) for name, files in used.items() if name not in PROMISED
     }

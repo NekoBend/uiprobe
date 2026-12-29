@@ -30,6 +30,12 @@ def _pyproject():
         return tomllib.load(handle)
 
 
+def test_the_uiprobe_tested_is_the_one_of_this_checkout():
+    # The checks that read the source follow the imported package, which can be the
+    # one of another checkout when the environment was not synced here.
+    assert Path(uiprobe.__file__).resolve() == ROOT / "src" / "uiprobe" / "__init__.py"
+
+
 def test_the_package_version_matches_pyproject():
     assert uiprobe.__version__ == _pyproject()["project"]["version"]
 
@@ -39,7 +45,9 @@ def test_the_wheel_holds_uiprobe_alone():
     # table names others; src holds no other package.
     data = _pyproject()
     assert data["project"]["name"] == "uiprobe"
-    assert "uv" not in data["tool"]
+    assert data["build-system"]["build-backend"] == "uv_build"
+    table = data["tool"].get("uv", {}).get("build-backend", {})
+    assert not {"module-name", "module-root", "namespace", "data"} & set(table)
     packages = [path.parent.name for path in (ROOT / "src").glob("*/__init__.py")]
     assert packages == ["uiprobe"]
 
