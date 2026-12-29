@@ -192,8 +192,8 @@ USER_STRING_IMPORTS: Sites = {
         "what the examples of the docs import",
     ),
     ("tests/test_exit_codes.py", "error_classes"): (
-        1,
-        "every module of the source",
+        2,
+        "every package, and every module of it",
     ),
     ("tests/test_exit_codes.py", "test_every_program_reports_a_class_by_the_table"): (
         1,
