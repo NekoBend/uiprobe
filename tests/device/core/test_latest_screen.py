@@ -10,6 +10,7 @@ import re
 
 import pytest
 
+from tests.adbwire.fake_adb_server import Fail
 from tests.fake_device import El, FakeAndroid, Screen
 from uiprobe import Device
 from uiprobe.errors import UiprobeError
@@ -41,7 +42,8 @@ def test_the_last_dump_is_the_latest_screen(device):
 
 
 @pytest.mark.parametrize(
-    ("wm_size", "measured"), [(WM_SIZE, True), (b"", False), (NONSENSE, False)]
+    ("wm_size", "measured"),
+    [(WM_SIZE, True), (b"", False), (NONSENSE, False), (Fail("closed"), False)],
 )
 def test_the_device_knows_whether_the_display_was_measured(
     device, android, wm_size, measured
@@ -65,9 +67,42 @@ def test_a_failed_dump_keeps_the_screen_and_its_flag_together(
     assert device._latest_display_measured is (before == WM_SIZE)
 
 
+@pytest.mark.parametrize(("before", "after"), [(WM_SIZE, b""), (b"", WM_SIZE)])
+def test_a_dump_that_fails_after_the_measurement_changes_neither(
+    device, android, fake_adb, monkeypatch, before, after
+):
+    android.override("wm size", before)
+    screen = device.dump()
+    android.override("wm size", after)
+
+    def broken() -> int:
+        msg = "the last read failed"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(device, "api_level", broken)
+    since = len(fake_adb.requests)
+    with pytest.raises(RuntimeError, match="the last read failed"):
+        device.dump()
+    assert "shell:wm size" in fake_adb.requests[since:]
+    assert device._latest_screen is screen
+    assert device._latest_display_measured is (before == WM_SIZE)
+
+
 def test_a_dump_after_an_unmeasured_one_measures_again(device, android):
     android.override("wm size", b"")
     device.dump()
     android.override("wm size", WM_SIZE)
     device.dump()
     assert device._latest_display_measured is True
+
+
+@pytest.mark.parametrize("wm_size", [b"", NONSENSE, Fail("closed")])
+def test_a_dump_after_a_measured_one_does_not_keep_the_flag(device, android, wm_size):
+    android.override("wm size", WM_SIZE)
+    first = device.dump()
+    assert device._latest_display_measured is True
+    android.override("wm size", wm_size)
+    second = device.dump()
+    assert second is not first
+    assert device._latest_screen is second
+    assert device._latest_display_measured is False

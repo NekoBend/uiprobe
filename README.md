@@ -52,13 +52,17 @@ uv tool install git+https://github.com/NekoBend/uiprobe.git
 
 ### Upgrading from an older version
 
-Older versions of uiprobe contained the packages `adbwire`, `adbguest`, `stateset`, `uidrive` and `uicrawl`. Each is a distribution of its own now, so an older uiprobe and one of them must not be installed side by side: they hold the same files.
+Older versions of uiprobe contained some of the packages `adbwire`, `adbguest`, `stateset`, `uidrive` and `uicrawl`. Each is a distribution of its own now. The safe way is the same for every old version:
 
 1. Uninstall the old uiprobe first: `pip uninstall uiprobe` or `uv tool uninstall uiprobe`.
-2. Install uiprobe again. That installs adbwire too, but no longer adbguest: uiprobe does not use it.
-3. The commands `stateset`, `uidrive` and `uicrawl` are gone until you install them from their own repositories ([stateset](https://github.com/NekoBend/stateset), [uidrive](https://github.com/NekoBend/uidrive), [uicrawl](https://github.com/NekoBend/uicrawl)).
+2. Install uiprobe again. That installs adbwire too; adbguest is no longer installed with it.
+3. Install the other tools that you use from their own repositories ([stateset](https://github.com/NekoBend/stateset), [uidrive](https://github.com/NekoBend/uidrive), [uicrawl](https://github.com/NekoBend/uicrawl)). Their commands do not come with uiprobe any more.
 
-Without step 1, `pip install --upgrade` reports success but leaves the old uiprobe in place, and removing or reinstalling uiprobe later takes files of the five packages away. Commands are then missing or fail with, for example, `No module named 'adbwire'`; `pip check` finds nothing wrong. To repair such an environment, uninstall everything (`pip uninstall uiprobe adbwire adbguest stateset uidrive uicrawl`; names that are not installed are skipped) and install what you need again.
+Without step 1, `pip install --upgrade` can report success and leave the old uiprobe in place, because the snapshots before the first release share one version number.
+
+### When packages were mixed
+
+A package that is installed beside an old uiprobe that contains it shares its files with it. Removing or reinstalling that uiprobe then takes the files of the other package away: a command is missing or fails, for example with `No module named 'adbwire'`, and `pip check` finds nothing wrong. The simplest repair is a new virtual environment. To repair the old one, uninstall uiprobe and every one of the five packages that is installed (`pip uninstall uiprobe adbwire adbguest stateset uidrive uicrawl`; names that are not installed are skipped), and install what you need again.
 
 ## Quick start
 
