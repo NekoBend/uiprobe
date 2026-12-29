@@ -12,6 +12,7 @@ import base64
 import csv
 import hashlib
 import importlib.metadata
+import io
 import json
 import os
 import re
@@ -170,6 +171,18 @@ def _placed(path: Path) -> Path:
     return path.parent.resolve() / path.name
 
 
+def _recorded(record: str, site: Path, name: str) -> dict[Path, str]:
+    """The files of the package `name` in the text of a RECORD, with their digests.
+    Compiled files are left out."""
+    folder = (site / name).resolve()
+    recorded = {}
+    for file, digest, _size in csv.reader(record.splitlines()):
+        path = _placed(site / file)
+        if path.is_relative_to(folder) and "__pycache__" not in path.parts:
+            recorded[path] = digest
+    return recorded
+
+
 def record_problems(record: str, site: Path, name: str) -> list[str]:
     """What differs between the files of the package `name` in the folder `site`
     and `record`, the text of a RECORD that was installed there.
@@ -178,12 +191,8 @@ def record_problems(record: str, site: Path, name: str) -> list[str]:
     separators of the system or with ``/``. Its digest names the algorithm; a file
     without one only has to be there. Compiled files are left out.
     """
-    folder = _placed(site / name)
-    recorded = {}
-    for file, digest, _size in csv.reader(record.splitlines()):
-        path = _placed(site / file)
-        if path.is_relative_to(folder) and "__pycache__" not in path.parts:
-            recorded[path] = digest
+    folder = (site / name).resolve()
+    recorded = _recorded(record, site, name)
     present = {
         path
         for path in folder.rglob("*")
@@ -211,8 +220,8 @@ def test_the_installed_files_are_those_of_the_distribution(package) -> None:
     distribution = importlib.metadata.distribution(name)
     record = distribution.read_text("RECORD")
     assert record is not None
-    assert f"{name}/__init__.py" in record.replace("\\", "/")
     site = Path(str(distribution.locate_file("")))
+    assert (site / name).resolve() / "__init__.py" in _recorded(record, site, name)
     assert record_problems(record, site, name) == []
 
 
@@ -242,8 +251,29 @@ def test_a_record_may_write_a_path_in_each_way(site: Path) -> None:
         str(site / "pkg" / "part.py"),
         (site / "pkg" / "part.py").as_posix(),
     ):
-        record = f"pkg/__init__.py,{first},6\n{path},{second},6\nother/x.py,,\n"
-        assert record_problems(record, site, "pkg") == [], path
+        # Written as CSV: an absolute path may hold a comma.
+        text = io.StringIO()
+        csv.writer(text).writerows(
+            [
+                ("pkg/__init__.py", first, "6"),
+                (path, second, "6"),
+                ("other/x.py", "", ""),
+            ]
+        )
+        assert record_problems(text.getvalue(), site, "pkg") == [], path
+
+
+def test_a_record_may_reach_the_package_through_a_link(site: Path) -> None:
+    link = site.parent / "linked"
+    link.mkdir()
+    try:
+        (link / "pkg").symlink_to(site / "pkg", target_is_directory=True)
+    except OSError:
+        pytest.skip("no link can be made here")
+    record = "pkg/__init__.py,,\npkg/part.py,,\n"
+    assert record_problems(record, link, "pkg") == []
+    record = "pkg/__init__.py,,\n"
+    assert record_problems(record, link, "pkg") == ["not recorded: part.py"]
 
 
 @pytest.mark.parametrize("algorithm", ["sha256", "sha384", "sha512"])
