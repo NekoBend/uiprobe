@@ -5,16 +5,17 @@ the split and the name to use now (None for one that was private and has no
 successor). For each row the new name resolves, the old one raises
 `ImportError` or `AttributeError` (there is no compatibility layer), and the
 row is in the table of docs/python.md, which lists exactly these rows. The new
-names in uicrawl and uidrive are in the repositories of those two, whose packages
-are not installed here, so they are not resolved here;
+names in the tools built on uiprobe, and in adbguest, which only the tools use, are
+in repositories of their own, whose packages are not installed here, so they are not
+resolved here;
 `test_the_new_names_in_other_repositories_are_plain_paths` checks their text.
 
 The table is also checked against the tree before the split (a35fb3f), as
 written down in tests/data/base_modules.json: every module of it that no
 longer imports has a row, and every public name it had is still at its
 module, at the module the table names for a removed one, or in a row of
-its own. For a module that is in uicrawl or uidrive now, the names it had are
-compared with those that the snapshot has for its place there.
+its own. For a module that is in one of those repositories now, the names it had
+are compared with those that the snapshot has for its place there.
 """
 
 from __future__ import annotations
@@ -229,12 +230,18 @@ OLD_NAMES: Final[tuple[tuple[str, str | None], ...]] = (
 )
 
 
-# The tools that have a repository of their own, with how many rows lead there.
-ROWS_ELSEWHERE = {"uicrawl": 46, "uidrive": 44}
+# The packages that have a repository of their own and are not installed here, with
+# how many rows lead there.
+ROWS_ELSEWHERE = {
+    "adbguest": 1,
+    "stateset": 24,
+    "uicrawl": 46,
+    "uidrive": 44,
+}
 
 
 def is_elsewhere(path: str) -> bool:
-    """Whether `path` is in a tool that has a repository of its own."""
+    """Whether `path` is in a package of `ROWS_ELSEWHERE`."""
     return path.split(".")[0] in ROWS_ELSEWHERE
 
 
@@ -271,17 +278,18 @@ def test_the_new_name_resolves_and_the_old_one_does_not(
         resolve(old)
 
 
-@pytest.mark.parametrize("tool", sorted(ROWS_ELSEWHERE))
-def test_the_new_names_in_other_repositories_are_plain_paths(tool: str) -> None:
-    news = [new for _, new in OLD_NAMES if new and new.split(".")[0] == tool]
-    assert len(news) == ROWS_ELSEWHERE[tool]
+@pytest.mark.parametrize("package", sorted(ROWS_ELSEWHERE))
+def test_the_new_names_in_other_repositories_are_plain_paths(package: str) -> None:
+    news = [new for _, new in OLD_NAMES if new and new.split(".")[0] == package]
+    assert len(news) == ROWS_ELSEWHERE[package]
     for new in news:
-        assert re.fullmatch(rf"{tool}(\.[A-Za-z_]+)+", new), new
+        assert re.fullmatch(rf"{package}(\.[A-Za-z_]+)+", new), new
 
 
 def test_the_resolver_tells_a_missing_name_from_a_missing_module() -> None:
     assert resolve("uiprobe.Device.dump") is not None
-    assert resolve("stateset.apps") is importlib.import_module("stateset.apps")
+    screen = importlib.import_module("uiprobe.device.screen")
+    assert resolve("uiprobe.device.screen") is screen
     with pytest.raises(AttributeError):
         resolve("uiprobe.Device.nothing")
     with pytest.raises(ImportError):
@@ -316,8 +324,8 @@ NOT_API = ("uiprobe.cli",)
 
 
 def is_gone(module: str) -> bool:
-    """Whether `module` cannot be imported here. A tool that has a repository of
-    its own is never imported: it may be installed beside these packages."""
+    """Whether `module` cannot be imported here. A package of `ROWS_ELSEWHERE` is
+    never imported: it may be installed beside uiprobe."""
     if is_elsewhere(module):
         return True
     try:
@@ -367,7 +375,7 @@ def test_every_public_name_of_the_base_still_has_a_place() -> None:
             if not hasattr(target, name) and f"{module}.{name}" not in table
         ]
     assert missing == []
-    assert elsewhere == {"uicrawl": 32, "uidrive": 6}
+    assert elsewhere == {"adbguest": 1, "stateset": 3, "uicrawl": 32, "uidrive": 6}
 
 
 def test_the_base_snapshot_is_the_whole_tree() -> None:

@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from adbguest.clipjar import DEVICE_JAR, pinned_jar
 from adbwire.adb import quote_args
 from tests.fake_device import (
     BLACK_PNG,
+    DEVICE_JAR,
     LAUNCHER_CATEGORY,
     PNG,
     El,
@@ -1240,7 +1240,7 @@ def test_a_helper_whose_connection_closes_leaves_the_text(fake_adb, monkeypatch)
     android.helper_timeout = 60  # its own clear must not beat the close
     host, port = fake_adb.address.removeprefix("tcp:").rsplit(":", 1)
     client = AdbClient(ServerAddress(host, int(port)), timeout=2)
-    client.push(SERIAL, DEVICE_JAR, pinned_jar())
+    client.push(SERIAL, DEVICE_JAR, b"jar")
     with client.open_exec(SERIAL, HELPER) as stream:
         stream.send(JAPANESE.encode() + b"\n")
         assert stream.read_line() == b"ok"
@@ -1257,7 +1257,7 @@ def test_the_clipboard_helper_replaces_malformed_utf_8(android, fake_adb):
 
     host, port = fake_adb.address.removeprefix("tcp:").rsplit(":", 1)
     client = AdbClient(ServerAddress(host, int(port)), timeout=2)
-    client.push(SERIAL, DEVICE_JAR, pinned_jar())
+    client.push(SERIAL, DEVICE_JAR, b"jar")
     with client.open_exec(SERIAL, HELPER) as stream:
         stream.send(b"ab\xffcd\n")  # 0xFF never occurs in UTF-8
         assert stream.read_line() == b"ok"

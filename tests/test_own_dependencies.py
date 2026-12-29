@@ -1,8 +1,8 @@
-"""One commit of adbguest and of adbwire: required, locked, installed, copied from.
+"""One commit of adbwire: required, locked, installed, copied from.
 
-Both are dependencies, each fetched from its own repository at a full commit id.
-Parts of their tests are copied to tests/adbguest and tests/adbwire, and the first
-line of each copy names the file and the commit it comes from. Whether the text of
+It is the one dependency, fetched from its own repository at a full commit id.
+Parts of its tests are copied to tests/adbwire, and the first line of each copy
+names the file and the commit it comes from. Whether the text of
 a copy is the one of that commit cannot be told here.
 """
 
@@ -21,18 +21,13 @@ from pathlib import Path
 
 import pytest
 
-import adbguest
 import adbwire
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGES = (adbguest, adbwire)
-NAMES = ("adbguest", "adbwire")
+PACKAGES = (adbwire,)
+NAMES = ("adbwire",)
 # The copies, each named: one that goes or comes has to be noted here.
 COPIES = {
-    "adbguest": (
-        "__init__.py",
-        "test_promised_names.py",
-    ),
     "adbwire": (
         "__init__.py",
         "conftest.py",
@@ -53,7 +48,7 @@ COPIES = {
     ),
 }
 # Kept in this repository, so it is no copy.
-OWN = {"adbguest": (), "adbwire": ("offline_rules.py",)}
+OWN = {"adbwire": ("offline_rules.py",)}
 
 
 def _toml(name: str) -> dict:
@@ -101,7 +96,7 @@ def test_the_lock_holds_the_required_commit(name: str) -> None:
     assert "dependencies" not in package
 
 
-def test_the_lock_says_that_uiprobe_needs_them() -> None:
+def test_the_lock_says_that_uiprobe_needs_it() -> None:
     own = locked("uiprobe")
     assert own["dependencies"] == [{"name": name} for name in NAMES]
     assert own["metadata"]["requires-dist"] == [
@@ -299,7 +294,6 @@ def test_a_file_that_is_not_recorded_is_found(site: Path) -> None:
 
 
 @pytest.mark.parametrize("name", NAMES)
-def test_the_wheel_does_not_hold_it(name: str) -> None:
-    build = _toml("pyproject.toml")["tool"]["uv"]["build-backend"]
-    assert name not in build["module-name"]
+def test_its_source_is_not_here(name: str) -> None:
+    # tests/test_version.py checks that the wheel holds uiprobe alone.
     assert not (ROOT / "src" / name / "__init__.py").exists()

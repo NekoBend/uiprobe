@@ -19,8 +19,8 @@ than the fixed one:
   is marked read-only);
 * a Device subclass that declares ``()`` keeps the fixed floor; another base
   whose `__init_subclass__` skips ``super()``, a `_floor` on the instance, and
-  a declaration on the instance change nothing; no code in the tools' source
-  stores a floor, or assigns `_CHANGING_PREFIXES` outside a class body;
+  a declaration on the instance change nothing; no code in uiprobe's
+  source stores a floor or declares a prefix;
 * a malformed declaration of a mixin (a descriptor included) fails when a
   Device class is made, and again at every request, marked or not, when the
   class was made without the check;
@@ -239,27 +239,26 @@ def test_a_floor_or_a_declaration_on_a_device_instance_does_not_matter() -> None
     )
 
 
-def _tools_source() -> list[Path]:
-    """Every source file of the two packages here. adbguest and adbwire can lie
-    beside them, when they are installed."""
-    files: list[Path] = []
-    for package in ("stateset", "uiprobe"):
-        found = list((SRC / package).rglob("*.py"))
-        assert found, package
-        files += found
+def _source() -> list[Path]:
+    """Every source file of uiprobe. Other packages can lie beside it, when it is
+    installed."""
+    files = list((SRC / "uiprobe").rglob("*.py"))
+    assert len(files) > 20
     return files
 
 
 def test_no_floor_is_stored() -> None:
     # The floor is worked out at every request, never kept.
-    assert writes("_floor", _tools_source(), SRC) == set()
+    assert writes("_floor", _source(), SRC) == set()
 
 
-def test_prefixes_are_declared_only_in_class_bodies() -> None:
-    assert writes("_CHANGING_PREFIXES", _tools_source(), SRC) == {
-        ("stateset/apps.py", "_AppsMixin"),
-        ("stateset/vibrate.py", "_VibrateMixin"),
-    }
+def test_uiprobe_declares_no_prefix() -> None:
+    # It sends reads only (tests/test_read_only_requests.py). The scanner does see
+    # the declarations of the made-up mixins above.
+    assert writes("_CHANGING_PREFIXES", _source(), SRC) == set()
+    here = Path(__file__)
+    found = writes("_CHANGING_PREFIXES", [here], here.parent)
+    assert {(here.name, mixin.__name__) for mixin in DECLARED} <= found
 
 
 # --- 3. a malformed declaration fails ---

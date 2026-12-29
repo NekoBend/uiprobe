@@ -7,9 +7,9 @@ that `adbwire/state.py` imports none of `apps`, `clipboard`, `gestures` and
 `keys` and declares none of the 20 send methods. For the screen
 layer it checks that `device/screen.py` defines the eight `_ScreenMixin`
 methods, the two functions, the four constants and the launcher parsers and
-their constants, and imports no send module; that `Device` uses the very
-function objects of those methods and `_AppsMixin` has none of them; and that
-`apps.py` and `launch.py` re-export the names they promise as the same objects.
+their constants, and imports no send module, and that `Device` uses the very
+function objects of those methods. stateset, which starts apps, takes the
+functions, parsers and constants from there.
 """
 
 from __future__ import annotations
@@ -19,16 +19,13 @@ from importlib.util import resolve_name
 from pathlib import Path
 
 import adbwire
-import stateset.apps
-import stateset.launch
 import uiprobe.device.screen
 
 PACKAGE_DIR = Path(uiprobe.__file__).parent
 DEVICE_DIR = PACKAGE_DIR / "device"
 ADBWIRE_DIR = Path(adbwire.__file__).parent
-STATESET_DIR = Path(stateset.__file__).parent
-# The methods that change the device: stateset's, and those of uidrive, which has
-# a repository of its own.
+# The methods that change the device: those of stateset and uidrive, which have
+# repositories of their own.
 SEND_NAMES = {
     "tap",
     "_wheel_scroll",
@@ -85,22 +82,6 @@ SCREEN_CONSTANTS = {
     "LAUNCHER_CATEGORY",
     "SCREENSHOT_TIMEOUT",
 }
-APPS_RE_EXPORTS = (
-    "HOME_COMMAND",
-    "LAUNCHER_CATEGORY",
-    "MULTIPLE_DISPLAYS_WARNING",
-    "SCREENSHOT_TIMEOUT",
-    "_png_error",
-    "_stock_screenshot",
-)
-LAUNCH_RE_EXPORTS = (
-    "_launcher_component",
-    "_home_package",
-    "_is_component",
-    "_RESOLVE_INFO",
-    "_CLASS_NAME",
-    "_MAX_CLASS_NAME",
-)
 
 
 def test_home_command_asks_for_the_home_app() -> None:
@@ -176,24 +157,12 @@ def class_declared(path: Path, class_name: str) -> set[str]:
     raise AssertionError(f"{class_name} not found in {path}")
 
 
-def test_script_start_is_assigned_in_stateset_vibrate_only() -> None:
-    assert "_SCRIPT_START" in module_assigns(STATESET_DIR / "vibrate.py")
-    assert "_SCRIPT_START" not in module_assigns(ADBWIRE_DIR / "pin.py")
-
-
-def test_home_command_is_assigned_in_screen_only() -> None:
-    assert "HOME_COMMAND" in module_assigns(DEVICE_DIR / "screen.py")
-    assert "HOME_COMMAND" not in module_assigns(STATESET_DIR / "apps.py")
-
-
 def test_package_rule_is_defined_in_packagename_only() -> None:
     home = ADBWIRE_DIR / "packagename.py"
     assert "check_package" in module_defs(home)
     assert {"PACKAGE_PATTERN", "MAX_PACKAGE_LENGTH"} <= module_assigns(home)
-    others = [
-        path for folder in (PACKAGE_DIR, STATESET_DIR) for path in folder.rglob("*.py")
-    ]
-    assert len(others) > 30
+    others = list(PACKAGE_DIR.rglob("*.py"))
+    assert len(others) > 20
     for path in others:
         assert "check_package" not in module_defs(path), path
         assert not {"PACKAGE_PATTERN", "MAX_PACKAGE_LENGTH"} & module_assigns(path), (
@@ -206,14 +175,11 @@ def test_the_states_below_the_tools_declare_no_send_method() -> None:
     assert not SEND_NAMES & class_declared(DEVICE_DIR / "readstate.py", "_ReadState")
 
 
-def test_screen_reads_are_defined_in_screen_only() -> None:
-    screen, apps = DEVICE_DIR / "screen.py", STATESET_DIR / "apps.py"
+def test_screen_reads_are_defined_in_screen() -> None:
+    screen = DEVICE_DIR / "screen.py"
     assert class_declared(screen, "_ScreenMixin") == SCREEN_METHODS
-    assert not SCREEN_METHODS & class_declared(apps, "_AppsMixin")
     assert module_defs(screen) >= SCREEN_FUNCTIONS
-    assert not SCREEN_FUNCTIONS & module_defs(apps)
     assert module_assigns(screen) >= SCREEN_CONSTANTS
-    assert not SCREEN_CONSTANTS & module_assigns(apps)
 
 
 def test_screen_imports_no_send_module() -> None:
@@ -222,35 +188,15 @@ def test_screen_imports_no_send_module() -> None:
 
 
 def test_device_uses_the_screen_mixin_methods() -> None:
-    mixin, apps_mixin = (
-        uiprobe.device.screen._ScreenMixin,
-        vars(stateset.apps._AppsMixin),
-    )
+    mixin = uiprobe.device.screen._ScreenMixin
     for name in SCREEN_METHODS:
         assert getattr(uiprobe.device.Device, name) is getattr(mixin, name), name
-        assert name not in apps_mixin, name
 
 
-def test_apps_re_exports_the_screen_names() -> None:
-    for name in APPS_RE_EXPORTS:
-        assert getattr(stateset.apps, name) is getattr(uiprobe.device.screen, name), (
-            name
-        )
-
-
-def test_launch_re_exports_the_launcher_parsers() -> None:
-    for name in LAUNCH_RE_EXPORTS:
-        assert getattr(stateset.launch, name) is getattr(uiprobe.device.screen, name), (
-            name
-        )
-
-
-def test_launcher_parsers_are_defined_in_screen_only() -> None:
-    screen, launch = DEVICE_DIR / "screen.py", STATESET_DIR / "launch.py"
+def test_launcher_parsers_are_defined_in_screen() -> None:
+    screen = DEVICE_DIR / "screen.py"
     assert module_defs(screen) >= SCREEN_PARSERS
-    assert not SCREEN_PARSERS & module_defs(launch)
     assert module_assigns(screen) >= SCREEN_PARSER_CONSTANTS
-    assert not SCREEN_PARSER_CONSTANTS & module_assigns(launch)
 
 
 def test_screen_import_checker_forbids_launch() -> None:

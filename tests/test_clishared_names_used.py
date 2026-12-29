@@ -1,81 +1,48 @@
-"""Every name of `uiprobe._clishared` that stateset uses is on its promised list.
+"""The names of `uiprobe._clishared` that a program built on it needs are promised.
 
 `uiprobe._clishared` holds the command-line parts that every program of the
-family shares. It stays in uiprobe; stateset imports it, and so do uidrive and
-uicrawl from their own repositories. The names they rely on are listed in
+family shares. It stays in uiprobe; stateset, uidrive and uicrawl import it from
+their own repositories. The names they rely on are listed in
 tests/test_clishared_promised_names.py (`PROMISED`), which checks that each one
-exists. This test reads the source of stateset and its tests with ast
-(tests/names_reader.py, with ``uiprobe._clishared`` as its target), and checks
-that each name of the module they use is on that list, and each one the source
-uses is on its list of the source's names (`SOURCE`). Only the module counts:
-``uiprobe`` is followed to reach it, and a use of ``uiprobe.device`` or
-``uiprobe.cli`` is not a use of it.
+exists. No source here uses the module for another program, so whether those tools
+keep to the list cannot be seen here. What is left to check are the tests that stand
+in for such a program (`STAND_INS`): they are read with ast (tests/names_reader.py,
+with ``uiprobe._clishared`` as its target), and each name of the module that they use
+has to be on the list. Only the module counts: ``uiprobe`` is followed to reach it,
+and a use of ``uiprobe.device`` or ``uiprobe.cli`` is not a use of it.
 
-The tests of stateset are those whose imports reach it, directly or through the
-tests' own modules, and those under a conftest.py whose imports do (its fixtures
-hand them the devices of stateset). Imports by a string count, as in
-``importlib.import_module(f"{program}.cli")``: their strings are worked out
-from literals, and one that is not counts as reaching stateset unless it
-surely starts with another package. A test outside them that uses the module is
-named in `OUT_OF_SCOPE`, with the reason; a test named there is left out even
-when its imports reach stateset (tests/test_cli.py, uiprobe's own command
-line). The list is exactly the tests left out that use the module. The reader
-fails closed: a use of the module (or of the uiprobe package that leads to
-it) that it cannot follow is an escape, and the escapes of the files checked
-must be exactly those in `ESCAPES`.
+The reader fails closed: a use of the module (or of the uiprobe package that leads
+to it) that it cannot follow is an escape, and the escapes of the files checked
+must be exactly those in `ESCAPES`. The rest of this file tests the reader with a
+module inside a package as its target; tests/test_adbwire_names_used.py does so with
+a whole package.
 """
 
 from __future__ import annotations
 
-import ast
-import functools
-import re
-from typing import TYPE_CHECKING
-
 from tests import names_reader
-from tests.names_reader import ROOT, SRC, Escapes, Uses, escapes, names
-from tests.test_clishared_promised_names import PROMISED, SOURCE
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from tests.names_reader import ROOT, Escapes, Uses, escapes, names
+from tests.test_clishared_promised_names import PROMISED
+from uiprobe import _clishared
 
 CLISHARED = names_reader.target("uiprobe._clishared")
-# The packages here that import uiprobe._clishared.
-USERS = ("stateset",)
-TESTS = ROOT / "tests"
 
-# The tests that use uiprobe._clishared (or hold an escape of it) and are not
-# tests of stateset, with the reason. They test uiprobe's
-# own command line or uiprobe's own parts, and stay with uiprobe.
-OUT_OF_SCOPE = {
-    # It runs only uiprobe's commands (through tests.family, which imports
-    # stateset too). Its cases that run commands of the other programs
-    # are in tests/test_family_cli.py.
-    "tests/test_cli.py": "uiprobe's own command line",
-    # The others import only uiprobe.
-    "tests/test_cli_find.py": "uiprobe's find command and its output streams",
-    "tests/test_errors.py": "the errors of uiprobe and their codes",
-    "tests/test_model.py": "the error object of uiprobe's model",
+# The tests that use the module as a program in another repository does, with what
+# they use.
+STAND_INS = {
     "tests/test_clishared_parts.py": "parts that only other repositories use",
-    "tests/test_program_names.py": "the name that uiprobe's reports start with",
-    "tests/device/core/test_arguments.py": "the names uiprobe exports",
-    "tests/device/core/test_dump_timeouts.py": "uiprobe's dump",
-    "tests/device/test_screenshot.py": "uiprobe's screenshot",
+    "tests/test_program_names.py": "a made-up program built on the shared parts",
 }
 
 
-def _version_of_each_program() -> tuple[str, ...]:
-    """What test_version.PROGRAMS leads to: the ``__version__`` of the package
-    of each program (patched by
-    test_a_program_prints_the_version_of_its_own_package), where that package
-    is uiprobe._clishared or inside it (none is)."""
-    from tests.test_version import PROGRAMS
-
+def _running_names() -> tuple[str, ...]:
+    """What test_the_reporting_parts_take_the_name_and_keep_none reads from
+    the module: its names that hold "running" (there are none)."""
     return tuple(
         sorted(
-            f"{package.__name__}.__version__"
-            for package, _ in PROGRAMS.values()
-            if CLISHARED.covers(package.__name__)
+            f"uiprobe._clishared.{name}"
+            for name in vars(_clishared)
+            if "running" in name.lower()
         )
     )
 
@@ -85,225 +52,29 @@ def _version_of_each_program() -> tuple[str, ...]:
 # many escapes it holds, the names of the module reached there, and how to
 # work those names out from the test's own data (compared with them).
 ESCAPES: Escapes = {
-    # The uiprobe package is kept in a tuple inside a dict of the programs.
-    ("tests/test_version.py", "<module>", 47): (1, (), _version_of_each_program),
+    # The module is given to vars(), to find the names that hold "running".
+    (
+        "tests/test_program_names.py",
+        "test_the_reporting_parts_take_the_name_and_keep_none",
+        130,
+    ): (1, (), _running_names),
 }
 
 
-def all_tests() -> list[Path]:
-    """Every test outside tests/adbwire."""
-    return [p for p in TESTS.rglob("*.py") if not p.is_relative_to(TESTS / "adbwire")]
+def uses_of_the_stand_ins() -> Uses:
+    return names_reader.names_used(CLISHARED, [ROOT / path for path in STAND_INS])
 
 
-def users_files() -> list[Path]:
-    """The source of stateset and every test outside tests/adbwire
-    (read together, so that names resolve across them)."""
-    files = [path for package in USERS for path in (SRC / package).rglob("*.py")]
-    missing = [p for p in USERS if not any(f.is_relative_to(SRC / p) for f in files)]
-    assert not missing, f"no source found for {missing}"
-    return files + all_tests()
-
-
-def in_scope(imports: dict[tuple[str, str], set[str]], left_out: set[str]) -> set[str]:
-    """The test modules of stateset, from what each test module
-    imports (keyed by its module and package, as
-    `names_reader.imports_of` gives it): those whose imports reach
-    it, directly or through other test modules (not through those
-    `left_out`), or that sit under a conftest.py whose imports do. An import
-    by a string that is not worked out counts as reaching it, unless the
-    package it starts with is known and another. Paths play no part, so tests
-    may move between folders."""
-    reaching = {
-        module
-        for (module, _), names in imports.items()
-        if any(_reaches(name) for name in names)
-    } - left_out
-    while True:
-        more = {
-            module
-            for (module, _), names in imports.items()
-            if module not in left_out and names & reaching
-        }
-        if more <= reaching:
-            break
-        reaching |= more
-    found = set()
-    for module, package in imports:
-        parts = package.split(".")
-        conftests = {
-            ".".join([*parts[:end], "conftest"]) for end in range(1, len(parts) + 1)
-        }
-        if module not in left_out and ({module} | conftests) & reaching:
-            found.add(module)
-    return found
-
-
-def _reaches(name: str) -> bool:
-    """Whether an imported name is, or may be, in one of `USERS`."""
-    known = name.split(names_reader.UNKNOWN)[0]
-    top = known.split(".")[0]
-    if names_reader.UNKNOWN not in name:
-        return top in USERS
-    # A module of the tests may lead there too.
-    return "." not in known or top in {*USERS, "tests"}
-
-
-def scope() -> set[str]:
-    """The tests of stateset (paths as in reports)."""
-    paths = {names_reader.module_of(path): path for path in all_tests()}
-    imports = names_reader.module_imports(list(paths.values()))
-    left_out = {
-        module
-        for (module, _), path in paths.items()
-        if path.relative_to(ROOT).as_posix() in OUT_OF_SCOPE
-    }
-    modules = in_scope(imports, left_out)
-    return {
-        path.relative_to(ROOT).as_posix()
-        for (module, _), path in paths.items()
-        if module in modules
-    }
-
-
-@functools.cache
-def scanned_uses() -> tuple[Uses, set[str]]:
-    """The uses of all files read, and the files whose uses are checked: the
-    source of stateset and its tests (read once; not changed by the
-    tests)."""
-    uses = names_reader.names_used(CLISHARED, users_files())
-    source = {
-        path.relative_to(ROOT).as_posix()
-        for package in USERS
-        for path in (SRC / package).rglob("*.py")
-    }
-    return uses, source | scope()
-
-
-def test_every_clishared_name_used_is_promised() -> None:
-    uses, checked = scanned_uses()
-    missing, in_source = names_reader.not_promised(uses.only(checked), PROMISED, SOURCE)
-    assert missing == {}
-    # A name that stateset's source uses is on the list of the source's names.
-    assert in_source == {}
+def test_every_name_that_a_stand_in_uses_is_promised() -> None:
+    uses = uses_of_the_stand_ins()
+    assert uses.files() == set(STAND_INS)
+    assert len(uses.names) > 8
+    assert sorted(set(uses.names) - PROMISED) == []
 
 
 def test_the_escapes_are_exactly_the_listed_ones() -> None:
-    uses, checked = scanned_uses()
-    found = uses.only(checked).escapes
+    found = uses_of_the_stand_ins().escapes
     assert names_reader.wrong_escapes(found, ESCAPES, PROMISED) == {}
-
-
-def test_the_tests_left_out_are_exactly_those_named() -> None:
-    uses, checked = scanned_uses()
-    assert sorted(uses.files() - checked) == sorted(OUT_OF_SCOPE)
-
-
-def test_the_scope_follows_imports_helpers_and_conftests() -> None:
-    imports = {
-        ("tests.test_vibrate", "tests"): {"stateset", "stateset.cli"},
-        ("tests.stop.helpers", "tests.stop"): {"stateset.Device"},
-        ("tests.stop.test_twice", "tests.stop"): {"tests.stop.helpers"},
-        ("tests.launch.conftest", "tests.launch"): {"stateset.Device"},
-        ("tests.launch.test_stop", "tests.launch"): {"uiprobe._clishared"},
-        ("tests.test_find", "tests"): {"uiprobe", "uiprobe._clishared"},
-        ("tests.test_cli", "tests"): {"stateset.Device", "uiprobe._clishared"},
-        ("tests.test_brief", "tests"): {"tests.test_cli", "tests.test_cli.invoke"},
-        ("tests.conftest", "tests"): {"adbwire"},
-    }
-    assert in_scope(imports, {"tests.test_cli"}) == {
-        # Imports stateset itself.
-        "tests.test_vibrate",
-        # Reach stateset through a helper.
-        "tests.stop.helpers",
-        "tests.stop.test_twice",
-        # Gets a stateset Device from the conftest.py of its folder.
-        "tests.launch.conftest",
-        "tests.launch.test_stop",
-    }
-    # Out: a test of uiprobe alone (test_find), the test named (test_cli), and
-    # a test that reaches stateset only through it (test_brief). Without the
-    # name, those two are in.
-    assert "tests.test_cli" in in_scope(imports, set())
-    assert "tests.test_brief" in in_scope(imports, set())
-
-
-# An import statement of stateset, found as plain text.
-_IMPORT_LINE = re.compile(r"^\s*(?:import|from)\s+stateset(?:[.\s]|$)", re.MULTILINE)
-
-
-def test_the_scope_holds_every_test_that_imports_stateset() -> None:
-    found = scope()
-    direct = {
-        path.relative_to(ROOT).as_posix()
-        for path in all_tests()
-        if _IMPORT_LINE.search(path.read_text(encoding="utf-8"))
-    }
-    assert len(direct) > 25
-    assert direct - set(OUT_OF_SCOPE) <= found
-    assert not found & set(OUT_OF_SCOPE)
-    assert not {path for path in found if path.startswith("tests/adbwire/")}
-
-
-def test_the_scope_follows_imports_by_a_string() -> None:
-    imports = {
-        ("tests.test_codes", "tests"): {"importlib", "uiprobe.cli", "stateset.cli"},
-        ("tests.test_hints", "tests"): {"importlib", "uiprobe.cli"},
-        ("tests.test_other", "tests"): {"os.*"},
-        ("tests.test_unknown", "tests"): {"*"},
-        ("tests.test_ours", "tests"): {"tests.*"},
-        ("tests.test_words", "tests"): {"stateset.cli.*"},
-    }
-    assert in_scope(imports, set()) == {
-        "tests.test_codes",
-        "tests.test_unknown",
-        "tests.test_ours",
-        "tests.test_words",
-    }
-
-
-def imported(source: str) -> set[str]:
-    """What one piece of test source imports (module ``tests.probe``)."""
-    file = names_reader.File("<test>", "tests.probe", "tests", ast.parse(source))
-    return names_reader.imports_of([file])["tests.probe", "tests"]
-
-
-def test_an_import_of_a_literal_is_seen() -> None:
-    assert "stateset.cli" in imported("""\
-import importlib
-importlib.import_module("stateset.cli")
-""")
-
-
-def test_an_import_by_a_loop_over_a_literal_tuple_is_seen() -> None:
-    # The form of tests/test_type_hints.py.
-    assert {"uiprobe", "stateset.cli"} <= imported("""\
-import importlib
-PACKAGES = ("uiprobe", "stateset.cli")
-def public():
-    for package in PACKAGES:
-        module = importlib.import_module(package)
-""")
-
-
-def test_an_import_by_a_parametrized_f_string_is_seen() -> None:
-    # The form of tests/test_exit_codes.py.
-    assert {"uiprobe.cli", "stateset.cli"} <= imported("""\
-import importlib
-PROGRAMS = ("uiprobe", "stateset")
-@pytest.mark.parametrize("program", PROGRAMS)
-def test(program):
-    importlib.import_module(f"{program}.cli")
-""")
-
-
-def test_an_import_by_a_string_not_worked_out_keeps_what_is_known() -> None:
-    assert imported("""\
-import importlib
-def load(name, stem):
-    importlib.import_module(name)
-    importlib.import_module(f"stateset.cli.{stem}")
-    __import__("." + name)
-""") == {"importlib", "*", "stateset.cli.*"}
 
 
 def read(source: str, **others: str) -> Uses:
@@ -514,7 +285,7 @@ def test(package):
 def test_a_collection_that_is_changed_is_not_known() -> None:
     # The path is built from a list that grows after it is written down.
     uses = read("""\
-import stateset.cli
+import uidrive.cli
 
 def test_patches(monkeypatch):
     names = ["_emit"]
@@ -589,26 +360,10 @@ def test_patches(monkeypatch):
     assert escapes(uses) == {("test_patches", 8): 1}
 
 
-def test_an_import_by_a_string_from_a_changed_collection_is_not_known() -> None:
-    assert "*" in imported("""\
-import importlib
-programs = ["uiprobe"]
-programs.append("stateset")
-for name in programs:
-    importlib.import_module(f"{name}.cli")
-""")
-    # Unchanged, the strings are known.
-    assert imported("""\
-import importlib
-for name in ["uiprobe", "stateset"]:
-    importlib.import_module(f"{name}.cli")
-""") >= {"uiprobe.cli", "stateset.cli"}
-
-
 def test_a_class_parametrize_taken_through_a_fixture_escapes() -> None:
     uses = read("""\
 import pytest
-import stateset.cli
+import uidrive.cli
 import uiprobe
 
 @pytest.fixture
@@ -670,11 +425,3 @@ class TestCli:
         pass
 """)
     assert escapes(uses) == {}
-
-
-def test_the_exit_code_and_type_hint_tests_are_in_the_scope() -> None:
-    # They load each program's command line by a string
-    # (``importlib.import_module(f"{program}.cli")``), which reaches stateset.
-    found = scope()
-    assert "tests/test_exit_codes.py" in found
-    assert "tests/test_type_hints.py" in found

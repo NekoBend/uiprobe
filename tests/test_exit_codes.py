@@ -3,10 +3,10 @@
 The table holds every error code that docs/output.md lists, with its number,
 and nothing else; its values are also written out below (`EXPECTED`). It is
 the only place of the numbers: the error classes carry their code only, and
-every command line of the family (uiprobe and stateset here, uidrive and
-uicrawl in their own repositories) takes the number and writes the error object
+every command line of the family (uiprobe here, stateset, uidrive and uicrawl in
+their own repositories) takes the number and writes the error object
 from the code. For every code of a
-class the table has a number, every program reports each class with it, and
+class the table has a number, uiprobe reports each class with it, and
 the pairs of the failures that only the command line reports (`USAGE_ERROR`,
 `INTERRUPTED`, `INTERNAL_ERROR`) agree with the table. adbwire knows neither
 the numbers nor the schema of the error object (adbwire's own tests check that).
@@ -27,13 +27,13 @@ from uiprobe._clishared import (
     INTERRUPTED,
     USAGE_ERROR,
     _error_object,
-    _Program,
     _report_failure,
 )
+from uiprobe.cli import _program
 from uiprobe.errors import UiprobeError
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGES = ("adbwire", "adbguest", "stateset", "uiprobe")
+PACKAGES = ("adbwire", "uiprobe")
 
 # docs/output.md, "Exit codes": the code of every error and its number.
 EXPECTED = {
@@ -136,14 +136,9 @@ def test_the_table_has_the_code_of_every_class(cls: type[UiprobeError]) -> None:
     assert not hasattr(cls, "to_dict")
 
 
-PROGRAMS = ("uiprobe", "stateset")
-
-
-@pytest.mark.parametrize("program", PROGRAMS)
 @pytest.mark.parametrize("cls", ERROR_CLASSES, ids=lambda cls: cls.__qualname__)
 @pytest.mark.parametrize("as_json", [False, True])
-def test_every_program_reports_a_class_by_the_table(
-    program: str,
+def test_uiprobe_reports_a_class_by_the_table(
     cls: type[UiprobeError],
     *,
     as_json: bool,
@@ -151,9 +146,7 @@ def test_every_program_reports_a_class_by_the_table(
 ) -> None:
     error = cls.__new__(cls)
     UiprobeError.__init__(error, "a message", details={"key": 1})
-    run = importlib.import_module(f"{program}.cli")._program()
-    assert isinstance(run, _Program)
-    assert run.name == program
+    run = _program()
     code = _report_failure(error, run, as_json=as_json)
     assert code == EXIT_CODES[cls.code]
     captured = capsys.readouterr()
@@ -164,7 +157,7 @@ def test_every_program_reports_a_class_by_the_table(
         )
     else:
         assert captured.out == ""
-        assert captured.err == f"{program}: error: a message\n"
+        assert captured.err == "uiprobe: error: a message\n"
 
 
 def test_the_schema_name_is_unchanged() -> None:

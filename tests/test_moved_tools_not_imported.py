@@ -1,6 +1,7 @@
-"""The checks of the old names never import uicrawl or uidrive.
+"""The checks of the old names never import a package that moved away.
 
-Both have a repository of their own and may be installed beside uiprobe. The
+The tools and adbguest have repositories of their own and may be installed beside
+uiprobe. The
 tables of the old names hold their modules, and looking one up with an import
 would run whatever is installed under that name.
 """
@@ -14,12 +15,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import (
-    test_adbguest_names_used,
-    test_adbwire_names_used,
-    test_old_names,
-    test_stateset_names_used,
-)
+from tests import test_adbwire_names_used, test_old_names
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -56,9 +52,7 @@ def watch(monkeypatch: pytest.MonkeyPatch) -> _Watch:
 @pytest.mark.parametrize(
     "check",
     [
-        test_adbguest_names_used.old_names_paths,
         test_adbwire_names_used.old_names_paths,
-        test_stateset_names_used.old_names_paths,
         test_old_names.test_every_removed_module_of_the_base_is_in_the_table,
         test_old_names.test_every_public_name_of_the_base_still_has_a_place,
     ],
@@ -71,11 +65,14 @@ def test_no_check_of_the_old_names_imports_a_moved_tool(
     assert watch.asked == []
 
 
-def test_the_moved_tools_are_these() -> None:
-    assert set(test_old_names.ROWS_ELSEWHERE) == {"uicrawl", "uidrive"}
+MOVED = ["adbguest", "stateset", "uicrawl", "uidrive"]
 
 
-@pytest.mark.parametrize("tool", ["uicrawl", "uidrive"])
+def test_the_moved_packages_are_these() -> None:
+    assert sorted(test_old_names.ROWS_ELSEWHERE) == MOVED
+
+
+@pytest.mark.parametrize("tool", MOVED)
 def test_the_watch_sees_an_import_and_stops_it(
     tool: str, watch: _Watch, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -2,14 +2,13 @@
 
 It talks to the configured adb server alone, on localhost by default.
 
-The code is src/uiprobe and src/stateset, held to the same rules.
+The code is src/uiprobe.
 The checks are in tests/adbwire/offline_rules.py, whose docstring says what is
 flagged and how to approve an import or allow a call. This file holds the table
-of the two packages (`RULES`), applies the checks to every source file, and
+of uiprobe (`RULES`), applies the checks to every source file, and
 tests the checks themselves, some of them with the table of a made-up package
-(`EXAMPLE_RULES`). The source of adbwire, which does the talking, and that of
-adbguest, which builds the clipboard helper, are checked by the tests in their
-own repositories.
+(`EXAMPLE_RULES`). The source of adbwire, which does the talking, is
+checked by the tests in its own repository.
 
 Network and process rules: no network library anywhere, no `socket`, no
 `subprocess`, no import by name, no process started through `os`, and no import
@@ -17,7 +16,7 @@ that gives `os` another name.
 
 Rules for files:
 
-The packages must never delete, rename, truncate or overwrite a file. One module
+uiprobe must never delete, rename, truncate or overwrite a file. One module
 creates a file, src/uiprobe/pngfile.py (the screenshot file), through the two
 call sites listed in ALLOWED_CALLS: `open(path, 'xb')` (create-only: an existing
 file is an error) and `handle.write(data)` (the write into the file that was just
@@ -78,11 +77,9 @@ from tests.adbwire.offline_rules import (
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE_DIR = ROOT / "src" / "uiprobe"
-# The app start and stop and the vibration: held to the same rules too.
-STATESET_DIR = ROOT / "src" / "stateset"
 
-# The only modules the packages may import (relative imports and their own
-# modules aside): full dotted name -> why it cannot write a file except through
+# The only modules uiprobe may import (relative imports and its own modules
+# aside): full dotted name -> why it cannot write a file except through
 # names this check already flags. Anything else is flagged, whatever it is.
 APPROVED_IMPORTS: dict[str, str] = {
     "__future__": "compiler flags only",
@@ -98,7 +95,6 @@ APPROVED_IMPORTS: dict[str, str] = {
     "os": "every opener, writer and remover is in FLAGGED_NAMES; bare use is flagged",
     "re": "regular expressions",
     "secrets": "random values",
-    "shlex": "string quoting",
     "stat": "mode constants",
     "sys": (
         "streams; .write/.truncate are flagged on any receiver (sys.stdout.write "
@@ -140,11 +136,11 @@ ALLOWED_CALLS: dict[str, frozenset[str]] = {
 
 RULES = Rules(
     src=ROOT / "src",
-    packages=("uiprobe", "stateset"),
+    packages=("uiprobe",),
     approved_imports=APPROVED_IMPORTS,
     allowed_calls=ALLOWED_CALLS,
-    # Each checked in its own repository.
-    siblings=("adbguest", "adbwire"),
+    # Checked in its own repository.
+    siblings=("adbwire",),
     write_handles={"uiprobe/pngfile.py": ("save_png", CREATE_BINARY)},
     explained_calls={
         "uiprobe/device/reads.py": {
@@ -157,7 +153,7 @@ RULES = Rules(
     },
 )
 SOURCES = RULES.sources()
-source_id = RULES.key  # a test id that tells the packages apart
+source_id = RULES.key  # the test ids
 allowlist_key = RULES.key
 key_path = RULES.path
 
@@ -258,7 +254,7 @@ def write_handle_problems(
 def test_sources_were_found():
     assert SOURCE_DIR.joinpath("errors.py") in SOURCES
     assert SOURCE_DIR.joinpath("model.py") in SOURCES
-    assert STATESET_DIR.joinpath("apps.py") in SOURCES
+    assert SOURCE_DIR.joinpath("cli", "commands.py") in SOURCES
 
 
 @pytest.mark.parametrize("path", SOURCES, ids=source_id)
@@ -398,10 +394,10 @@ def test_relative_and_own_imports_are_not_flagged():
     assert not file_changes("import uiprobe.model", "other.py")
 
 
-def test_adbguest_and_adbwire_are_the_only_runtime_dependencies():
+def test_adbwire_is_the_only_runtime_dependency():
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     names = [text.partition("@")[0].strip() for text in data["project"]["dependencies"]]
-    assert names == ["adbguest", "adbwire"]
+    assert names == ["adbwire"]
 
 
 # --- the checks themselves ---

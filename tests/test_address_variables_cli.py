@@ -165,7 +165,6 @@ def test_a_six_digit_port_is_a_usage_error(
     ("program", "argv"),
     [
         ("uiprobe", ["dump"]),
-        ("stateset", ["vibrate"]),
     ],
 )
 def test_every_program_connects_where_the_variable_says(
