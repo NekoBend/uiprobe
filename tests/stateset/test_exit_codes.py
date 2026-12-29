@@ -44,6 +44,11 @@ TABLE = {
 }
 
 
+# The number of every code that stateset can report, one that no class of its API
+# has included.
+NUMBERS = {**dict(TABLE.values()), "file_error": 1}
+
+
 # The packages whose error classes stateset can meet.
 PACKAGES = ("adbwire", "adbguest", "stateset", "uiprobe")
 
@@ -104,11 +109,11 @@ def test_stateset_reports_every_class_by_the_shared_table(
         raise error
 
     monkeypatch.setitem(stateset.cli._HANDLERS, "vibrate", fail)
-    assert cls.code in EXIT_CODES
+    assert EXIT_CODES[cls.code] == NUMBERS[cls.code]
     assert "exit_code" not in vars(cls)
     assert not hasattr(cls, "to_dict")
     argv = ["vibrate", *(["--json"] if as_json else [])]
-    assert stateset.cli.run(argv) == EXIT_CODES[cls.code]
+    assert stateset.cli.run(argv) == NUMBERS[cls.code]
     captured = capsys.readouterr()
     if as_json:
         assert captured.err == ""
@@ -157,3 +162,35 @@ def test_stateset_reports_a_class_with_its_number(
     else:
         assert captured.out == ""
         assert captured.err == "stateset: error: a message\n"
+
+
+@pytest.mark.parametrize("details", [None, {}])
+def test_an_error_without_details_leaves_them_out(
+    details: dict[str, object] | None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def fail(_args: argparse.Namespace) -> NoReturn:
+        raise stateset.LaunchFailedError("a message", details=details)
+
+    monkeypatch.setitem(stateset.cli._HANDLERS, "launch", fail)
+    assert stateset.cli.run(["launch", "com.example.shop", "--json"]) == 15
+    assert json.loads(capsys.readouterr().out) == {
+        "schema": "uiprobe.error/1",
+        "error": {"code": "launch_failed", "message": "a message"},
+    }
+
+
+def test_an_interrupt_and_a_wrong_option_have_their_numbers(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def interrupt(_args: argparse.Namespace) -> NoReturn:
+        raise KeyboardInterrupt
+
+    monkeypatch.setitem(stateset.cli._HANDLERS, "vibrate", interrupt)
+    for argv, number, code in (
+        (["vibrate", "--json"], 130, "interrupted"),
+        (["vibrate", "--json", "--ms", "0"], 2, "usage_error"),
+    ):
+        assert stateset.cli.run(argv) == number
+        assert json.loads(capsys.readouterr().out)["error"]["code"] == code

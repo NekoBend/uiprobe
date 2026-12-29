@@ -68,6 +68,23 @@ UIPROBE_MODULES = frozenset(
 SHARED_CLI = "uiprobe._clishared"
 
 
+# Every module of stateset. A new one is added here on purpose, on its side.
+LIBRARY = frozenset(
+    {
+        "stateset",
+        "stateset.apps",
+        "stateset.clipboard",
+        "stateset.device",
+        "stateset.launch",
+        "stateset.state",
+        "stateset.vibrate",
+    }
+)
+COMMAND_LINE = frozenset(
+    {"stateset.cli", "stateset.cli.commands", "stateset.cli.parser"}
+)
+
+
 def module_name(path: Path) -> str:
     """Return the importable name of the module of stateset at `path`."""
     parts = list(path.relative_to(SRC_DIR).with_suffix("").parts)
@@ -139,6 +156,12 @@ def problems(source: str, name: str, *, package: bool) -> list[str]:
         elif target not in allowed:
             bad.append(target)
     return bad
+
+
+def test_every_module_is_listed_on_its_side() -> None:
+    names = {module_name(path) for path in sources()}
+    assert names == LIBRARY | COMMAND_LINE
+    assert {name for name in names if is_cli_module(name)} == COMMAND_LINE
 
 
 def test_stateset_imports_only_what_the_rule_allows() -> None:
@@ -286,8 +309,8 @@ def test_the_modules_below_the_command_line_load_without_any() -> None:
 STATE_METHODS = frozenset({"launch", "stop_app", "vibrate"})
 
 
-# The read methods of `uiprobe.Device` that stateset's device offers today;
-# uiprobe may add more.
+# The read methods of `uiprobe.Device`, written out: with another one, stateset's
+# device offers more, so it is added here on purpose.
 READ_DEVICE_METHODS = frozenset(
     {
         "api_level",
@@ -333,7 +356,7 @@ def test_the_device_is_the_read_device_plus_the_state_mixins() -> None:
     device = stateset.Device
     assert device.__bases__ == (_ReadDevice, _AppsMixin, _VibrateMixin)
     read = public(_ReadDevice)
-    assert public(device) >= READ_DEVICE_METHODS
+    assert read == READ_DEVICE_METHODS
     assert not read & STATE_METHODS
     assert public(device) == read | STATE_METHODS
     for name in STATE_METHODS:
@@ -452,9 +475,42 @@ def test_the_finder_sees_each_kind_of_definition(line: str) -> None:
     assert defined_names(f"from other import OTHER\n{line}\n") == {"NAME"}
 
 
-def test_the_mixins_replace_no_method_of_the_read_device() -> None:
+def declared_in(source: str, name: str) -> set[str]:
+    """Return the methods written anywhere in the class `name` of `source`, also
+    those for the type checker only."""
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.ClassDef) and node.name == name:
+            return {
+                inner.name
+                for inner in ast.walk(node)
+                if isinstance(inner, ast.FunctionDef | ast.AsyncFunctionDef)
+            }
+    msg = f"no class {name}"
+    raise AssertionError(msg)
+
+
+def test_the_mixins_replace_nothing_of_the_read_device() -> None:
     # The private ones too: the reads would then run another method.
-    read = {name for cls in _ReadDevice.__mro__ for name in own_methods(cls)}
-    assert {"_screencap", "_launcher_activity", "_shell_text"} <= read
+    read = {
+        name
+        for cls in _ReadDevice.__mro__
+        if cls is not object
+        for name, value in vars(cls).items()
+        if callable(value) or isinstance(value, property | staticmethod)
+    }
+    assert {"_screencap", "_launcher_activity", "_shell_text", "serial"} <= read
     for mixin in (_AppsMixin, _VibrateMixin, _ClipboardSetMixin):
-        assert not own_methods(mixin) & read, mixin.__name__
+        assert not set(vars(mixin)) & read - {"__init_subclass__"}, mixin.__name__
+        path = Path(inspect.getfile(mixin))
+        written = declared_in(path.read_text(encoding="utf-8"), mixin.__name__)
+        assert not written & read, mixin.__name__
+
+
+def test_a_declaration_for_the_type_checker_is_seen() -> None:
+    source = "class A:\n    if TYPE_CHECKING:\n        def screenshot(self): ...\n"
+    assert declared_in(source, "A") == {"screenshot"}
+
+
+def test_the_vibrate_script_start_is_defined_in_vibrate() -> None:
+    source = (STATESET_DIR / "vibrate.py").read_text(encoding="utf-8")
+    assert "_SCRIPT_START" in defined_names(source)

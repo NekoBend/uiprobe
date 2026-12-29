@@ -47,23 +47,19 @@ RULES = Rules(
 
 # Each opens a file: the two readers of a path, the option by which argparse
 # reads arguments from a file that an argument names, and the lexer that can
-# include files.
-FILE_READERS = frozenset(
-    {"read_text", "read_bytes", "fromfile_prefix_chars", "shlex.shlex"}
-)
+# include files (by its name alone, as the module can have another one).
+FILE_READERS = frozenset({"read_text", "read_bytes", "fromfile_prefix_chars", "shlex"})
 
 
 def used_names(node: ast.AST) -> list[str]:
     """Return the names that `node` itself reaches on another object, imports,
     passes by keyword or holds as a string (the key of an options dict)."""
     if isinstance(node, ast.Attribute):
-        owner = node.value.id if isinstance(node.value, ast.Name) else ""
-        return [node.attr, f"{owner}.{node.attr}"]
+        return [node.attr]
     if isinstance(node, ast.keyword):
         return [node.arg or ""]
     if isinstance(node, ast.ImportFrom):
-        names = [alias.name for alias in node.names]
-        return names + [f"{node.module}.{name}" for name in names]
+        return [alias.name for alias in node.names]
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return [node.value]
     return []
@@ -167,8 +163,13 @@ def test_a_forbidden_line_is_found(key: str, added: str, problem: str) -> None:
             "OPTIONS = {'fromfile_prefix_chars': '@'}\nArgumentParser(**OPTIONS)",
             "fromfile_prefix_chars reads a file",
         ),
-        ("def f(text):\n    return shlex.shlex(text)", "shlex.shlex reads a file"),
-        ("from shlex import shlex", "shlex.shlex reads a file"),
+        ("def f(text):\n    return shlex.shlex(text)", "shlex reads a file"),
+        ("import shlex as lex\nlex.shlex('a')", "shlex reads a file"),
+        (
+            "def f(text):\n    return getattr(shlex, 'shlex')(text)",
+            "shlex reads a file",
+        ),
+        ("from shlex import shlex", "shlex reads a file"),
         ("import os as _os\n_os.popen('x')", "os is imported as _os"),
         ("def f():\n    import os.path as p", "os is imported as p"),
     ],

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -35,9 +36,47 @@ def test_the_package_under_test_is_the_source_next_to_the_tests() -> None:
     assert Path(stateset.__file__).resolve().parent == ROOT / "src" / "stateset"
 
 
+def built(manifest: dict) -> list[str]:
+    """Return the packages that the project builds: the listed ones, or the one
+    of its own name."""
+    uv = manifest.get("tool", {}).get("uv", {}).get("build-backend", {})
+    names = uv.get("module-name", manifest["project"]["name"])
+    return [names] if isinstance(names, str) else names
+
+
+def spare(manifest: dict) -> list[str]:
+    """Return what a project named stateset holds beyond stateset's own part.
+
+    Another project may build stateset together with other packages."""
+    project = manifest["project"]
+    if project["name"] != "stateset":
+        return []
+    needed = {re.split(r"[ @<>=!~;\[]", line)[0] for line in project["dependencies"]}
+    return sorted(
+        {*built(manifest), *project["scripts"]} - {"stateset"}
+        | needed ^ {"adbguest", "adbwire", "uiprobe"}
+    )
+
+
 def test_the_package_is_built() -> None:
-    names = pyproject()["tool"]["uv"]["build-backend"]["module-name"]
-    assert "stateset" in ([names] if isinstance(names, str) else names)
+    assert "stateset" in built(pyproject())
+    assert spare(pyproject()) == []
+
+
+def test_a_spare_or_missing_entry_of_the_project_is_found() -> None:
+    manifest: dict = {
+        "project": {
+            "name": "stateset",
+            "scripts": {"stateset": "stateset.cli:main"},
+            "dependencies": ["adbguest @ git+x", "adbwire @ git+y", "uiprobe>=0"],
+        }
+    }
+    assert built(manifest) == ["stateset"]
+    assert spare(manifest) == []
+    manifest["tool"] = {"uv": {"build-backend": {"module-name": ["stateset", "other"]}}}
+    manifest["project"]["scripts"]["program"] = "stateset.cli:main"
+    manifest["project"]["dependencies"][0] = "requests"
+    assert spare(manifest) == ["adbguest", "other", "program", "requests"]
 
 
 def test_the_version_matches_pyproject() -> None:

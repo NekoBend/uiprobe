@@ -1,10 +1,11 @@
 """The floor of the pin on `stateset.Device`.
 
 A shell request whose command starts with an entry of the fixed floor of
-`adbwire.pin` (written out below), or with a prefix that a class of the device
-declares in `_CHANGING_PREFIXES`, counts as changing even when the caller
-marks it read-only. The app mixin declares ``am `` and ``monkey ``, the
-vibrate mixin the start of its script, only in their class bodies, and every
+`adbwire.pin` (written out in tests/adbwire/request_checks.py), or with a
+prefix that a class of the device declares in `_CHANGING_PREFIXES`, counts as
+changing even when the caller marks it read-only. The app mixin declares
+``am `` and ``monkey ``, the vibrate mixin the start of its script, only in
+their class bodies, and every
 request that a mixin sends unmarked starts with what that mixin declares, so a
 new command that a mixin forgets to declare fails here. The clipboard helper
 sends through `_call`, where it says itself that each request changes the
@@ -15,7 +16,6 @@ fails.
 
 from __future__ import annotations
 
-import ast
 import inspect
 import re
 import sys
@@ -30,6 +30,16 @@ from adbwire.pin import _class_floor, _PinMixin
 from stateset.apps import _AppsMixin
 from stateset.clipboard import _ClipboardSetMixin, _ClipState
 from stateset.vibrate import _VibrateMixin
+from tests.adbwire.request_checks import (
+    EXTRA,
+    FIXED,
+    MALFORMED,
+    VIBRATE_SCRIPT_START,
+    _Extra,
+    _Odd,
+    _OtherMixin,
+    writes,
+)
 from tests.fake_device import El, FakeAndroid, Screen
 from uiprobe.device import Device as _ReadDevice
 
@@ -38,14 +48,6 @@ if TYPE_CHECKING:
 
 STATESET_DIR = Path(stateset.__file__).parent
 
-FIXED = ("input ", "monkey ", "am ")
-# The start of the vibrate script, written out.
-VIBRATE_SCRIPT_START = (
-    "nl=$(echo; echo .); nl=${nl%.};"
-    ' sdk=$(getprop ro.build.version.sdk 2>/dev/null; echo ".$?");'
-    ' case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac;'
-    ' case "$sdk" in '
-)
 DECLARED = {
     _AppsMixin: ("am ", "monkey "),
     _VibrateMixin: (VIBRATE_SCRIPT_START,),
@@ -59,8 +61,6 @@ FLOOR_COMMANDS = (
     VIBRATE_SCRIPT_START + "x",
 )
 
-# A prefix that neither the fixed floor nor stateset's mixins hold.
-EXTRA = "svc power "
 SERIAL = "emulator-5554"
 SHOP = "com.example.shop"
 
@@ -101,99 +101,10 @@ def test_the_mixins_declare_what_they_send() -> None:
     assert declaring == {_PinMixin, *DECLARED}
 
 
-def _is_namespace(node: ast.expr) -> bool:
-    """Whether `node` is ``x.__dict__`` or ``vars(x)``."""
-    if isinstance(node, ast.Attribute):
-        return node.attr == "__dict__"
-    return (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "vars"
-    )
-
-
-def _is_constant(node: ast.expr | None, value: str) -> bool:
-    return isinstance(node, ast.Constant) and node.value == value
-
-
-def _has_key(node: ast.expr, name: str) -> bool:
-    """Whether `node` is a literal dict with the key `name`."""
-    return isinstance(node, ast.Dict) and any(_is_constant(k, name) for k in node.keys)
-
-
-def _call_writes(node: ast.Call, name: str) -> bool:
-    """Whether the call stores or deletes `name`: ``setattr``, ``delattr``,
-    ``__setattr__``, ``__delattr__``, or ``update`` or ``setdefault`` of a
-    namespace."""
-    function = node.func
-    if isinstance(function, ast.Name):
-        return function.id in {"setattr", "delattr"} and any(
-            _is_constant(arg, name) for arg in node.args[1:2]
-        )
-    if not isinstance(function, ast.Attribute):
-        return False
-    if function.attr in {"__setattr__", "__delattr__"}:
-        # ``object.__setattr__(x, name, v)`` or ``x.__setattr__(name, v)``.
-        return any(_is_constant(arg, name) for arg in node.args[:2])
-    return _is_namespace(function.value) and _update_writes(node, function.attr, name)
-
-
-def _update_writes(node: ast.Call, method: str, name: str) -> bool:
-    """Whether a call of `method` of a namespace dict stores `name`."""
-    if method == "setdefault":
-        return any(_is_constant(arg, name) for arg in node.args[:1])
-    if method != "update":
-        return False
-    unpacked = [keyword.value for keyword in node.keywords if keyword.arg is None]
-    return any(keyword.arg == name for keyword in node.keywords) or any(
-        _has_key(arg, name) for arg in (*node.args, *unpacked)
-    )
-
-
-def _writes(node: ast.AST, name: str) -> bool:
-    """Whether `node` itself stores or deletes `name`; a function of that name
-    counts, since a cached property stores what it returns."""
-    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-        return node.name == name
-    if isinstance(node, ast.Name | ast.Attribute):
-        written = node.id if isinstance(node, ast.Name) else node.attr
-        return written == name and isinstance(node.ctx, ast.Store | ast.Del)
-    if isinstance(node, ast.Subscript):
-        return isinstance(node.ctx, ast.Store | ast.Del) and _is_constant(
-            node.slice, name
-        )
-    if isinstance(node, ast.AugAssign):  # ``x.__dict__ |= {name: v}``
-        return _is_namespace(node.target) and _has_key(node.value, name)
-    return isinstance(node, ast.Call) and _call_writes(node, name)
-
-
-def writes(source: str, name: str) -> list[str]:
-    """Return, for each place in `source` that writes `name`, the class or
-    function that encloses it."""
-    found: list[str] = []
-
-    def visit(node: ast.AST, scope: str) -> None:
-        if isinstance(node, ast.AnnAssign) and node.value is None:
-            return  # a bare annotation stores nothing
-        if _writes(node, name):
-            found.append(scope)
-        if isinstance(node, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
-            scope = node.name
-        for child in ast.iter_child_nodes(node):
-            visit(child, scope)
-
-    visit(ast.parse(source), "<module>")
-    return found
-
-
 def written_in_the_package(name: str) -> set[tuple[str, str]]:
     files = sorted(STATESET_DIR.rglob("*.py"))
     assert len(files) > 8, files
-    return {
-        (path.relative_to(STATESET_DIR).as_posix(), scope)
-        for path in files
-        for scope in writes(path.read_text(encoding="utf-8"), name)
-    }
+    return writes(name, files, STATESET_DIR)
 
 
 def test_prefixes_are_declared_only_in_the_two_class_bodies() -> None:
@@ -208,46 +119,19 @@ def test_no_floor_is_stored() -> None:
     assert written_in_the_package("_floor") == set()
 
 
-@pytest.mark.parametrize(
-    ("source", "scopes"),
-    [
-        ("_floor = ()", ["<module>"]),
-        ("class A:\n    _floor: tuple = ()", ["A"]),
-        ("def f(self):\n    self._floor = ()", ["f"]),
-        ("def f(self):\n    del self._floor", ["f"]),
-        ("def f(self):\n    setattr(self, '_floor', ())", ["f"]),
-        ("def f(self):\n    delattr(self, '_floor')", ["f"]),
-        ("def f(self):\n    object.__setattr__(self, '_floor', ())", ["f"]),
-        ("def f(self):\n    self.__setattr__('_floor', ())", ["f"]),
-        ("def f(self):\n    vars(self)['_floor'] = ()", ["f"]),
-        ("def f(self):\n    self.__dict__.update(_floor=())", ["f"]),
-        ("def f(self):\n    vars(self).update(_floor=())", ["f"]),
-        ("def f(self):\n    vars(self).update({'_floor': ()})", ["f"]),
-        ("def f(self):\n    self.__dict__.update({'_floor': ()})", ["f"]),
-        (
-            "class A:\n    def f(self):\n        self._floor = ()\n_floor = 1",
-            ["f", "<module>"],
-        ),
-        ("def f(self):\n    self.__dict__.setdefault('_floor', ())", ["f"]),
-        ("def f(self):\n    vars(self).setdefault('_floor', ())", ["f"]),
-        ("class A:\n    @cached_property\n    def _floor(self):\n        ...", ["A"]),
-        ("def f(self):\n    self.__dict__ |= {'_floor': ()}", ["f"]),
-        ("def f(self):\n    vars(self).update(**{'_floor': ()})", ["f"]),
-        ("def f(self):\n    self.__dict__ |= {'other': '_floor'}", []),
-        ("class A:\n    _floor: tuple[str, ...]", []),
-        ("def f(self):\n    vars(self).setdefault('other', '_floor')", []),
-        ("def f(self):\n    self._floor: tuple[str, ...]", []),
-        ("def f(self):\n    return self._floor", []),
-        ("def f(self):\n    return getattr(self, '_floor')", []),
-        ("def f(self):\n    object.__setattr__(self, 'other', '_floor_')", []),
-        ("def f(self):\n    vars(self).update(other=1)", []),
-        ("def f(table):\n    table.update({'_floor': ()})", []),
-    ],
-)
-def test_the_write_checker_finds_exactly_the_writes(
-    source: str, scopes: list[str]
-) -> None:
-    assert writes(source, "_floor") == scopes
+def test_a_write_in_the_source_is_found(tmp_path: Path) -> None:
+    # The scanner has tests of its own; this shows that the two checks above
+    # would see a write in one of these files.
+    for name, line in (
+        ("_floor", "self._floor = ()"),
+        ("_floor", 'cache.setdefault("_floor", ())'),
+        ("_CHANGING_PREFIXES", "state.update(_CHANGING_PREFIXES=())"),
+        ("_floor", "from adbwire.pin import _class_floor as _floor"),
+    ):
+        source = (STATESET_DIR / "apps.py").read_text(encoding="utf-8")
+        copy = tmp_path / "apps.py"
+        copy.write_text(f"{source}\n\ndef added(): {line}\n", encoding="utf-8")
+        assert ("apps.py", "added") in writes(name, [copy], tmp_path), line
 
 
 @pytest.mark.parametrize("cls", DEVICE_CLASSES, ids=lambda c: c.__name__)
@@ -278,24 +162,9 @@ def test_a_marked_read_stays_a_read() -> None:
     assert device.calls == [(False, False)] * 2
 
 
-class _Extra:
-    """A sending mixin that declares a prefix of its own."""
-
-    _CHANGING_PREFIXES: ClassVar[tuple[str, ...]] = (EXTRA,)
-
-
-class _OtherBase:
-    """Another base whose class hook skips ``super()`` and which sets a floor."""
-
-    _floor = ()
-
-    def __init_subclass__(cls) -> None:
-        pass
-
-
 @pytest.mark.parametrize(
     "bases",
-    [(stateset.Device, _Extra), (_OtherBase, stateset.Device, _Extra)],
+    [(stateset.Device, _Extra), (_OtherMixin, stateset.Device, _Extra)],
     ids=["device", "hook-skipped"],
 )
 def test_a_declared_prefix_counts_on_the_device(bases: tuple[type, ...]) -> None:
@@ -310,8 +179,37 @@ def test_a_declared_prefix_counts_on_the_device(bases: tuple[type, ...]) -> None
     assert device.calls == [(False, False)] * 2
 
 
+def test_every_declared_prefix_counts() -> None:
+    class Two:
+        _CHANGING_PREFIXES: ClassVar[tuple[str, ...]] = (EXTRA, "cmd power ")
+
+    class Third:
+        _CHANGING_PREFIXES: ClassVar[tuple[str, ...]] = ("settings put ",)
+
+    device = _recording(type("TwoDevice", (stateset.Device, Two, Third), {}))()
+    for command in (EXTRA + "off", "cmd power reboot", "settings put a b", "cmd x"):
+        device._shell_text(command, read_only=True)
+    assert device.calls == [(True, True)] * 3 + [(False, False)]
+
+
+def test_a_declaration_changed_between_requests_counts_at_once() -> None:
+    # Nothing is kept from one request to the next.
+    class Changing:
+        _CHANGING_PREFIXES: ClassVar[tuple[str, ...]] = (EXTRA,)
+
+    device = _recording(type("ChangingDevice", (stateset.Device, Changing), {}))()
+    commands = (EXTRA + "off", "cmd power reboot")
+    for command in commands:
+        device._shell_text(command, read_only=True)
+    Changing._CHANGING_PREFIXES = ("cmd power ",)
+    for command in commands:
+        device._shell_text(command, read_only=True)
+    old, new = (True, True), (False, False)
+    assert device.calls == [old, new, new, old]
+
+
 def test_a_base_that_skips_the_class_hook_keeps_the_floor() -> None:
-    device = _recording(type("PlainDevice", (_OtherBase, stateset.Device), {}))()
+    device = _recording(type("PlainDevice", (_OtherMixin, stateset.Device), {}))()
     for command in FLOOR_COMMANDS:
         device._shell_text(command, read_only=True)
     assert device.calls == [(True, True)] * len(FLOOR_COMMANDS)
@@ -374,30 +272,6 @@ def test_a_declaration_or_a_floor_on_the_instance_does_not_matter() -> None:
     assert plain.calls == [(False, False)]
 
 
-class _Text(str):
-    __slots__ = ()
-
-
-class _Tuple(tuple):
-    __slots__ = ()
-
-
-MALFORMED = [
-    (("",), ValueError),
-    (("input ", ""), ValueError),
-    ((1,), TypeError),
-    ((b"input ",), TypeError),
-    ((None,), TypeError),
-    ((_Text("input "),), TypeError),
-    ("input ", TypeError),  # a str, not a tuple of them
-    (["input "], TypeError),
-    (_Tuple(("input ",)), TypeError),  # a tuple subclass
-    (None, TypeError),
-    (types.DynamicClassAttribute(lambda _: ()), TypeError),  # a descriptor
-    (property(lambda _: ()), TypeError),
-]
-
-
 @pytest.mark.parametrize(("prefixes", "error"), MALFORMED)
 def test_a_malformed_declaration_fails_when_a_device_class_is_made(
     prefixes: object, error: type[Exception]
@@ -415,22 +289,13 @@ def test_a_malformed_declaration_fails_at_the_request_too(
     # The class hook did not run (another base skipped it): every request
     # checks, marked or not, through both entry points, and nothing is sent.
     mixin = type("BadMixin", (), {"_CHANGING_PREFIXES": prefixes})
-    bases = (_OtherBase, stateset.Device, mixin)
+    bases = (_OtherMixin, stateset.Device, mixin)
     device = _recording(type("BadDevice", bases, {}))()
     for command in ("dumpsys window", "am force-stop pkg"):
         for send in (device._shell_text, device._shell):
             with pytest.raises(error, match=re.escape("BadMixin._CHANGING_PREFIXES")):
                 send(command, read_only=read_only)
     assert device.calls == []
-
-
-class _Odd(str):
-    """A command whose `startswith` answers no for every tuple."""
-
-    __slots__ = ()
-
-    def startswith(self, *args: object) -> bool:  # noqa: ARG002
-        return False
 
 
 def test_a_str_subclass_is_classified_and_sent_as_a_plain_str() -> None:
