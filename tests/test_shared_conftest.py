@@ -99,7 +99,7 @@ def test_the_adbwire_tests_import_as_a_package_of_their_own(monkeypatch) -> None
     # the fresh copy is undone with monkeypatch.
     folder = Path(source.__file__).parent
     stems = sorted(p.stem for p in folder.glob("*.py") if p.stem != "__init__")
-    assert {"conftest", "fake_adb_server", "test_adb"} <= set(stems)
+    assert {"conftest", "fake_adb_server", "test_file_guard"} <= set(stems)
     monkeypatch.setattr(adb, "_connect_sliced", adb._connect_sliced)
     monkeypatch.setattr(selectors, "DefaultSelector", selectors.DefaultSelector)
     saved = {name: module for name, module in sys.modules.items() if _ours(name)}
