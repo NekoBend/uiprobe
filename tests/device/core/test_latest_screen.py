@@ -94,3 +94,15 @@ def test_a_dump_after_an_unmeasured_one_measures_again(device, android):
     android.override("wm size", WM_SIZE)
     device.dump()
     assert device._latest_display_measured is True
+
+
+@pytest.mark.parametrize("wm_size", [b"", NONSENSE, Fail("closed")])
+def test_a_dump_after_a_measured_one_does_not_keep_the_flag(device, android, wm_size):
+    android.override("wm size", WM_SIZE)
+    first = device.dump()
+    assert device._latest_display_measured is True
+    android.override("wm size", wm_size)
+    second = device.dump()
+    assert second is not first
+    assert device._latest_screen is second
+    assert device._latest_display_measured is False
