@@ -634,6 +634,34 @@ def test_elsewhere_a_colon_is_an_ordinary_character(tmp_path, monkeypatch):
     assert not pngfile._names_a_stream(str(tmp_path / "a.png:extra"))
 
 
+# A caller that keeps a path for later (a run folder, say) asks this first.
+@pytest.mark.parametrize(
+    "path", ["C:", "C:run", "c:runs/x", "\\run", "/run", "\\runs\\x"]
+)
+def test_on_windows_a_path_can_depend_on_the_folder_of_a_drive(monkeypatch, path):
+    monkeypatch.setattr(pngfile, "_WINDOWS", True)
+    assert pngfile.depends_on_a_drive_folder(path)
+    monkeypatch.setattr(pngfile, "_WINDOWS", False)
+    assert not pngfile.depends_on_a_drive_folder(path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "C:\\runs\\x",
+        "c:/runs/x",
+        "\\\\server\\share\\x",
+        "//server/share/x",
+        "\\\\?\\C:\\x",
+        "runs\\x",
+        "runs/x",
+    ],
+)
+def test_on_windows_other_paths_do_not_depend_on_a_drive_folder(monkeypatch, path):
+    monkeypatch.setattr(pngfile, "_WINDOWS", True)
+    assert not pngfile.depends_on_a_drive_folder(path)
+
+
 def test_save_png_refuses_a_null_character_before_creating_anything(tmp_path):
     with pytest.raises(ValueError, match="null"):
         save_png(Path(str(tmp_path / "a") + "\x00b"), PNG)
