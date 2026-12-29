@@ -9,6 +9,7 @@ cannot be proven.
 
 from __future__ import annotations
 
+import itertools
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -125,6 +126,7 @@ def test_an_input_goes_to_a_new_number_only_after_a_read_proved_it(
     since = len(fake_adb.requests)
     send(device)
     assert len(android.inputs) == 1
+    assert violations(fake_adb.requests[since:], RENUMBERED, proven=True) == []
     [service] = through(fake_adb.requests[since:], RENUMBERED)
     assert service.startswith("shell:input ")
 
@@ -161,7 +163,9 @@ def test_no_input_goes_out_when_the_device_behind_the_number_is_another(
     device = pinned(fake_adb)
     list_as(fake_adb, RENUMBERED)
     android.boot_id = OTHER_BOOT
+    since = len(fake_adb.requests)
     refused(lambda d: d.foreground(), device, "device_changed")
+    assert violations(fake_adb.requests[since:], RENUMBERED, same=False) == []
     list_as(fake_adb, TRANSPORT)  # listed as before: the failure is kept
     since = len(fake_adb.requests)
     refused(send, device, "device_changed")
@@ -193,6 +197,7 @@ def test_without_a_boot_id_an_input_goes_to_the_pinned_number(
     device = pinned(fake_adb)
     since = len(fake_adb.requests)
     send(device)
+    assert violations(fake_adb.requests[since:], TRANSPORT, proven=True) == []
     assert len(through(fake_adb.requests[since:], TRANSPORT)) == 1
     assert len(android.inputs) == 1
 
@@ -217,10 +222,11 @@ def test_an_input_after_a_failed_request_waits_for_a_new_proof(
     fake_adb, android, monkeypatch, send
 ) -> None:
     device = pinned(fake_adb)
+    since = len(fake_adb.requests)
     _lose_one_read(device, monkeypatch)
     refused(send, device, PIN_NOT_PROVEN)
     assert android.inputs == []
-    since = len(fake_adb.requests)
+    assert fake_adb.requests[since:] == [LISTING, LISTING]
     assert device.foreground() == SHOP
     send(device)
     assert violations(fake_adb.requests[since:], TRANSPORT) == []
@@ -244,18 +250,21 @@ def test_an_input_without_a_reported_success_is_followed_by_a_proof(
 ) -> None:
     device = pinned(fake_adb)
     android.answer_input(**answer)
+    since = len(fake_adb.requests)
     with pytest.raises(InputFailedError) as caught:
         send(device)
     assert caught.value.details["reason"] == reason
     assert len(android.inputs) == 1
+    asked = fake_adb.requests[since:]
+    assert violations(asked, TRANSPORT, proven=True) == []
+    # From here on the proof is stale, also for the input method itself.
+    since += [r.startswith("shell:input ") for r in asked].index(True) + 1
     android.answer_input()
     if not same:
         android.boot_id = OTHER_BOOT
-    since = len(fake_adb.requests)
     for again in (send, SENDS["key"]):
         refused(again, device, PIN_NOT_PROVEN)
     assert fake_adb.requests[since:] == [LISTING, LISTING]
-    since = len(fake_adb.requests)
     if same:
         assert device.foreground() == SHOP
         send(device)
@@ -276,10 +285,11 @@ def test_without_a_boot_id_a_failed_request_ends_the_pin(
 ) -> None:
     android.boot_id = None
     device = pinned(fake_adb)
-    _lose_one_read(device, monkeypatch)
     since = len(fake_adb.requests)
+    _lose_one_read(device, monkeypatch)
+    assert fake_adb.requests[since:] == [LISTING]  # before the read that failed
     refused(send, device, "device_changed")
-    assert fake_adb.requests[since:] == []  # not even the listing is read
+    assert fake_adb.requests[since:] == [LISTING]  # not even the list is read again
     assert android.inputs == []
 
 
@@ -291,11 +301,15 @@ def test_an_input_after_the_last_reconnect_fails_the_pin(
     for _ in range(MAX_RECONNECTS):
         Waits(device, lambda: list_as(fake_adb, TRANSPORT))
         list_as(fake_adb, TRANSPORT, "offline")
+        since = len(fake_adb.requests)
         device.foreground()
+        assert violations(fake_adb.requests[since:], TRANSPORT) == []
     list_as(fake_adb, TRANSPORT, "offline")
+    since = len(fake_adb.requests)
     refused(send, device, "device_changed")
     list_as(fake_adb, TRANSPORT)
     refused(send, device, "device_changed")
+    assert fake_adb.requests[since:] == [LISTING]
     assert android.inputs == []
 
 
@@ -306,13 +320,13 @@ def test_a_first_pin_that_failed_keeps_every_input_off_the_device(
     device = Device(adb_server=fake_adb.address)
     device.dump()
     list_as(fake_adb, TRANSPORT, "offline")
+    since = len(fake_adb.requests)
     with pytest.raises(DeviceNotFoundError):
         device.pin_transport()
     list_as(fake_adb, TRANSPORT)
-    since = len(fake_adb.requests)
     with pytest.raises(DeviceNotFoundError):
         send(device)
-    assert fake_adb.requests[since:] == []
+    assert fake_adb.requests[since:] == [LISTING]  # of the pin that failed
     assert android.inputs == []
 
 
@@ -333,11 +347,17 @@ def test_an_input_is_held_to_the_proof_and_the_time_it_was_approved_with(
     monkeypatch.setattr("adbwire.pin._monotonic", lambda: 100.0)
     approved = device.pin_epoch
     list_as(fake_adb, RENUMBERED)
+    marks = [len(fake_adb.requests)]
     device.foreground()  # proven again, which is another epoch
+    marks.append(len(fake_adb.requests))
     refused(lambda d: send(d, _epoch=approved), device, PIN_NOT_PROVEN)
     device.foreground()
+    marks.append(len(fake_adb.requests))
     refused(lambda d: send(d, _send_by=99.0), device, SEND_STOPPED)
     assert android.inputs == []
     device.foreground()
     send(device, _epoch=device.pin_epoch, _send_by=101.0)
     assert len(android.inputs) == 1
+    # Each refusal took the proof away, so each part has one of its own.
+    for start, end in itertools.pairwise([*marks, len(fake_adb.requests)]):
+        assert violations(fake_adb.requests[start:end], RENUMBERED) == []

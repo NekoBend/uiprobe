@@ -31,6 +31,8 @@ SHOP = "com.example.shop"
 TRANSPORT = 7
 RENUMBERED = 8
 OTHER_BOOT = "0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e"
+# What `check_pin` asks for, and nothing else.
+CHECK = [LISTING, f"host:transport-id:{TRANSPORT}", IDENTITY]
 SCREENS = (Screen("main", f"{SHOP}/.Main", (El((0, 0, 320, 100), text="Shop"),)),)
 
 
@@ -180,9 +182,11 @@ def test_the_watch_ends_the_wait_of_a_read(fake_adb) -> None:
     device = pinned(fake_adb)
     device.set_pin_watch(lambda: True)
     list_as(fake_adb)
+    since = len(fake_adb.requests)
     with pytest.raises(DeviceNotFoundError) as caught:
         device.foreground()
     assert caught.value.details["reason"] == PIN_WAIT_STOPPED
+    assert fake_adb.requests[since:] == [LISTING]
 
 
 @pytest.mark.parametrize("same", [True, False], ids=["same", "other"])
@@ -204,8 +208,10 @@ def test_a_failure_that_the_dump_swallows_is_followed_by_a_proof(
         return original(serial, command, **kwargs)  # ty: ignore[invalid-argument-type]
 
     monkeypatch.setattr(device._client, "shell", shell)
+    start = len(fake_adb.requests)
     assert device.dump().package == SHOP
     [since] = failed_at
+    assert violations(fake_adb.requests[start:since], TRANSPORT, proven=True) == []
     if same:
         assert device.foreground() == SHOP
         assert violations(fake_adb.requests[since:], TRANSPORT) == []
@@ -227,7 +233,7 @@ def test_check_pin_reads_the_identity_and_nothing_else(fake_adb) -> None:
     epoch = device.pin_epoch
     since = len(fake_adb.requests)
     device.check_pin(emulator=True)
-    assert through(fake_adb.requests[since:], TRANSPORT) == [IDENTITY]
+    assert fake_adb.requests[since:] == CHECK
     assert device.pin_epoch == epoch
 
 
@@ -237,14 +243,14 @@ def test_check_pin_sees_another_device_on_the_same_number(fake_adb, android) -> 
     android.boot_id = OTHER_BOOT
     assert device.foreground() == SHOP
     epoch = device.pin_epoch
+    since = len(fake_adb.requests)
     with pytest.raises(DeviceNotFoundError, match="is not the one that") as caught:
         device.check_pin(emulator=True)
     assert caught.value.details == {"serial": SERIAL, "reason": "device_changed"}
     assert device.pin_epoch > epoch
-    since = len(fake_adb.requests)
     with pytest.raises(DeviceNotFoundError):  # the failure is kept
         device.foreground()
-    assert fake_adb.requests[since:] == []
+    assert fake_adb.requests[since:] == CHECK
 
 
 def test_a_boot_id_that_can_no_longer_be_read_is_a_change(fake_adb, android) -> None:
@@ -297,10 +303,10 @@ def test_an_interrupt_during_check_pin_ends_the_pin(fake_adb, monkeypatch) -> No
         raise KeyboardInterrupt
 
     monkeypatch.setattr(device, "identity", interrupted)
+    since = len(fake_adb.requests)
     with pytest.raises(KeyboardInterrupt):
         device.check_pin(emulator=True)
     assert device.pin_epoch > epoch
-    since = len(fake_adb.requests)
     with pytest.raises(DeviceNotFoundError):
         device.foreground()
     assert fake_adb.requests[since:] == []

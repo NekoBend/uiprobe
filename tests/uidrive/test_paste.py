@@ -995,15 +995,18 @@ def test_a_paste_key_without_a_reported_success_is_followed_by_a_proof(fake_adb,
         return b""  # no exit status
 
     android.override(re.compile(r"^input keyevent KEYCODE_PASTE"), key)
+    since = len(fake_adb.requests)
     with pytest.raises(UiprobeError) as caught:
         device.paste_text(JAPANESE, package=SHOP)
     assert caught.value.details["reason"] == "no_exit_status"
     sent = [r.startswith("shell:input ") for r in fake_adb.requests].index(True)
+    assert violations(fake_adb.requests[since : sent + 1], 7, proven=True) == []
     after = fake_adb.requests[sent + 1 :]
     assert violations(after, 7, same=same) == []
     assert (f"shell:{CLEANUP}" in after) is same
     if same:
         device.key("back")  # proven again by the removal
+        assert violations(fake_adb.requests[sent + 1 :], 7) == []
         return
     since = len(fake_adb.requests)
     with pytest.raises(DeviceNotFoundError):
