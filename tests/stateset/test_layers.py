@@ -476,17 +476,23 @@ def test_the_finder_sees_each_kind_of_definition(line: str) -> None:
 
 
 def declared_in(source: str, name: str) -> set[str]:
-    """Return the methods written anywhere in the class `name` of `source`, also
-    those for the type checker only."""
-    for node in ast.parse(source).body:
-        if isinstance(node, ast.ClassDef) and node.name == name:
-            return {
-                inner.name
-                for inner in ast.walk(node)
-                if isinstance(inner, ast.FunctionDef | ast.AsyncFunctionDef)
-            }
-    msg = f"no class {name}"
-    raise AssertionError(msg)
+    """Return the methods of the class `name` of `source`, also those under a
+    condition (for the type checker only), but no function inside a method."""
+    todo = [
+        node
+        for node in ast.parse(source).body
+        if isinstance(node, ast.ClassDef) and node.name == name
+    ]
+    assert len(todo) == 1, name
+    found: set[str] = set()
+    nodes: list[ast.AST] = list(todo[0].body)
+    while nodes:
+        node = nodes.pop()
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            found.add(node.name)
+        elif not isinstance(node, ast.ClassDef | ast.Lambda):
+            nodes.extend(ast.iter_child_nodes(node))
+    return found
 
 
 def test_the_mixins_replace_nothing_of_the_read_device() -> None:
@@ -499,6 +505,9 @@ def test_the_mixins_replace_nothing_of_the_read_device() -> None:
         if callable(value) or isinstance(value, property | staticmethod)
     }
     assert {"_screencap", "_launcher_activity", "_shell_text", "serial"} <= read
+    for name in read - {"__init__", "__init_subclass__"}:
+        # On the device itself too.
+        assert vars_of(stateset.Device, name) is vars_of(_ReadDevice, name), name
     for mixin in (_AppsMixin, _VibrateMixin, _ClipboardSetMixin):
         assert not set(vars(mixin)) & read - {"__init_subclass__"}, mixin.__name__
         path = Path(inspect.getfile(mixin))
@@ -507,8 +516,14 @@ def test_the_mixins_replace_nothing_of_the_read_device() -> None:
 
 
 def test_a_declaration_for_the_type_checker_is_seen() -> None:
-    source = "class A:\n    if TYPE_CHECKING:\n        def screenshot(self): ...\n"
-    assert declared_in(source, "A") == {"screenshot"}
+    source = (
+        "class A:\n"
+        "    if TYPE_CHECKING:\n"
+        "        def screenshot(self): ...\n"
+        "    def launch(self):\n"
+        "        def info(): ...\n"
+    )
+    assert declared_in(source, "A") == {"screenshot", "launch"}
 
 
 def test_the_vibrate_script_start_is_defined_in_vibrate() -> None:

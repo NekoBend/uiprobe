@@ -181,16 +181,25 @@ def test_an_error_without_details_leaves_them_out(
     }
 
 
-def test_an_interrupt_and_a_wrong_option_have_their_numbers(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("raised", "number", "code"),
+    [(KeyboardInterrupt, 130, "interrupted"), (RuntimeError, 1, "internal_error")],
+)
+def test_a_failure_that_is_no_error_class_has_its_number(
+    raised: type[BaseException],
+    number: int,
+    code: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    def interrupt(_args: argparse.Namespace) -> NoReturn:
-        raise KeyboardInterrupt
+    def fail(_args: argparse.Namespace) -> NoReturn:
+        raise raised
 
-    monkeypatch.setitem(stateset.cli._HANDLERS, "vibrate", interrupt)
-    for argv, number, code in (
-        (["vibrate", "--json"], 130, "interrupted"),
-        (["vibrate", "--json", "--ms", "0"], 2, "usage_error"),
-    ):
-        assert stateset.cli.run(argv) == number
-        assert json.loads(capsys.readouterr().out)["error"]["code"] == code
+    monkeypatch.setitem(stateset.cli._HANDLERS, "vibrate", fail)
+    assert stateset.cli.run(["vibrate", "--json"]) == number
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == code
+
+
+def test_a_wrong_option_has_its_number(capsys: pytest.CaptureFixture[str]) -> None:
+    assert stateset.cli.run(["vibrate", "--json", "--ms", "0"]) == 2
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == "usage_error"
