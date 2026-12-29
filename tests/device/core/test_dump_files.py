@@ -72,9 +72,9 @@ def test_dump_failure_keeps_the_original_error(phone):
     assert isinstance(output, str)
     assert output.startswith("ERROR: x")
     assert len(output) == 500
-    # Its own file is removed, whatever the output says.
+    # The clean-up asks for exactly the dump's own file, whatever the output says.
     [dump] = requests_of(phone, "shell:uiautomator dump ")
-    assert requests_of(phone, "shell:rm -f ") == [
+    assert requests_of(phone, "shell:rm ") == [
         dump.replace("uiautomator dump", "rm -f")
     ]
 

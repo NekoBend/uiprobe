@@ -711,6 +711,23 @@ CHANGES = {
         '                    case ["ERROR", "Permission denied", path]:\n'
         '                        details["path"] = path\n',
     ),
+    "a mapping pattern takes the name of the path": (
+        'reason = ""\n',
+        'reason = ""\n                match details:\n'
+        '                    case {"output": _, **path}:\n'
+        "                        pass\n",
+    ),
+    "a guard gives the path another value": (
+        'reason = ""\n',
+        'reason = ""\n                match output:\n'
+        "                    case _ if (path := output):\n"
+        "                        pass\n",
+    ),
+    "a request in a case": (
+        QEMU,
+        "match self.serial:\n            case _:\n"
+        '                self._shell("reboot")\n        ' + QEMU,
+    ),
     "a parameter in a private function": (
         "self._run_uiautomator(path)",
         'self._run_uiautomator(path + "; reboot")',

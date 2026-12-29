@@ -151,7 +151,7 @@ names = [
     'path: parameter',
     'DUMP_TIMEOUT = 60.0',
 ]
-why = 'reads the screen into the file that the dump removes again'
+why = 'reads the screen into a temporary file that the dump tries to remove'
 
 [[request]]
 file = 'uiprobe/device/reads.py'
