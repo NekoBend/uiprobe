@@ -13,6 +13,7 @@ import re
 import shutil
 import sys
 import tempfile
+import tomllib
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING
 
@@ -179,17 +180,19 @@ def closed_descriptor() -> int:
 
 
 def test_the_repository_is_the_folder_of_pyproject_and_the_source():
-    assert (PROJECT / "pyproject.toml").is_file()
-    assert (PROJECT / "src" / "adbwire" / "adb.py").is_file()
+    text = (PROJECT / "pyproject.toml").read_text(encoding="utf-8")
+    package = tomllib.loads(text)["project"]["name"].replace("-", "_")
+    assert (PROJECT / "src" / package / "__init__.py").is_file()
     assert Path(__file__).resolve().is_relative_to(PROJECT)
     assert Path(__file__).resolve().parent != PROJECT
 
 
-def _layout(root: Path, conftest: str) -> Path:
-    """A repository at `root` with its markers and an empty `conftest`."""
-    (root / "src" / "adbwire").mkdir(parents=True)
-    (root / "src" / "adbwire" / "adb.py").write_text("")
-    (root / "pyproject.toml").write_text("")
+def _layout(root: Path, conftest: str, name: str = "uiprobe") -> Path:
+    """A repository of the project `name` at `root`, with an empty `conftest`."""
+    package = root / "src" / name.replace("-", "_")
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("")
+    (root / "pyproject.toml").write_text(f'[project]\nname = "{name}"\n')
     path = root / conftest
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("")
@@ -199,8 +202,42 @@ def _layout(root: Path, conftest: str) -> Path:
 def test_the_repository_is_found_in_both_layouts(tmp_path):
     tools = _layout(tmp_path / "tools", "tests/adbwire/conftest.py")
     assert conftest._project_root(tools) == tmp_path / "tools"
-    own = _layout(tmp_path / "own", "tests/conftest.py")
+    own = _layout(tmp_path / "own", "tests/conftest.py", name="adbwire")
     assert conftest._project_root(own) == tmp_path / "own"
+
+
+@pytest.mark.parametrize("name", ["uidrive", "another-tool"])
+def test_a_repository_of_another_name_needs_no_adbwire_source(tmp_path, name):
+    path = _layout(tmp_path / "repo", "tests/adbwire/conftest.py", name=name)
+    assert not (tmp_path / "repo" / "src" / "adbwire").exists()
+    assert conftest._project_root(path) == tmp_path / "repo"
+
+
+@pytest.mark.parametrize(
+    ("pyproject", "message"),
+    [
+        (b"[project", "cannot be read as TOML"),
+        (b"\xff", "cannot be read as TOML"),
+        (b'[project]\r\r\nname = "uiprobe"\r\r\n', "cannot be read as TOML"),
+        (b"", r"no \[project\] table"),
+        (b'project = "uiprobe"', r"no \[project\] table"),
+        (b"[project]", "no name that is a string"),
+        (b"[project]\nname = 1", "no name that is a string"),
+        (b'[project]\nname = ""', "names no package"),
+        (b'[project]\nname = "../x"', "names no package"),
+        (b'[project]\nname = "uiprobe/../uiprobe"', "names no package"),
+        (b'[project]\nname = "ui.probe"', "names no package"),
+        (b"[project]\nname = 'C:uiprobe'", "names no package"),
+        (b"[project]\nname = '..\\x'", "names no package"),
+        ('[project]\nname = "uipröbe"'.encode(), "names no package"),
+        (b'[project]\nname = "other"', "no src/other/__init__\\.py"),
+    ],
+)
+def test_a_pyproject_that_names_no_source_raises(tmp_path, pyproject, message):
+    path = _layout(tmp_path / "repo", "tests/adbwire/conftest.py")
+    (tmp_path / "repo" / "pyproject.toml").write_bytes(pyproject)
+    with pytest.raises(RuntimeError, match=message):
+        conftest._project_root(path)
 
 
 @pytest.mark.parametrize(
@@ -217,13 +254,11 @@ def test_a_stray_pyproject_below_the_repository_raises(tmp_path, conftest_path):
         conftest._project_root(path)
 
 
-@pytest.mark.parametrize("marker", ["pyproject.toml", "src/adbwire/adb.py"])
+@pytest.mark.parametrize("marker", ["pyproject.toml", "src/uiprobe/__init__.py"])
 def test_a_missing_marker_raises_and_nothing_above_is_read(tmp_path, marker):
     path = _layout(tmp_path / "repo", "tests/adbwire/conftest.py")
     # A repository above, which an upward search would find.
-    (tmp_path / "pyproject.toml").write_text("")
-    (tmp_path / "src" / "adbwire").mkdir(parents=True)
-    (tmp_path / "src" / "adbwire" / "adb.py").write_text("")
+    _layout(tmp_path, "tests/adbwire/conftest.py")
     (tmp_path / "repo" / marker).unlink()
     with pytest.raises(RuntimeError, match=re.escape(f"no {marker}")):
         conftest._project_root(path)

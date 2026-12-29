@@ -6,9 +6,9 @@ out), or with a prefix that a class of the device's MRO declares in
 `_CHANGING_PREFIXES`, counts as changing even when the caller marks it
 read-only. Both are checked at every request. (A request sent with `_call`
 directly is classified by its caller alone.) The rule itself is checked with
-a bare subclass of `_PinMixin` in tests/adbwire/test_pin_floor.py, whose parts
-these tests use. These show that nothing can make the floor of a tool's device
-weaker than the fixed one:
+a bare subclass of `_PinMixin` in tests/adbwire/test_pin_floor.py; both use the
+parts in tests/adbwire/request_checks.py. These tests show that nothing can make
+the floor of a tool's device weaker than the fixed one:
 
 * every Device class has the three fixed entries, and the classes as they are
   now have exactly those three, plus the start of the vibrate script on a
@@ -48,7 +48,7 @@ from adbwire.pin import _class_floor, _PinMixin
 from stateset.apps import _AppsMixin
 from stateset.clipboard import _ClipboardSetMixin
 from stateset.vibrate import _VibrateMixin
-from tests.adbwire.test_pin_floor import (
+from tests.adbwire.request_checks import (
     EXTRA,
     FIXED,
     FIXED_COMMANDS,

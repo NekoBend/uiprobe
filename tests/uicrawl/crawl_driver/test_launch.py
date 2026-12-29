@@ -309,7 +309,7 @@ LAUNCH_DATA = Path(__file__).parent.parent / "data" / "launch"
 
 
 def launch_capture(name: str) -> bytes:
-    """A capture of tests/data/launch without its ``#`` header."""
+    """A capture of ../data/launch without its ``#`` header."""
     raw = (LAUNCH_DATA / name).read_bytes().splitlines(keepends=True)
     return b"".join(line for line in raw if not line.startswith(b"#"))
 

@@ -2218,7 +2218,7 @@ def test_the_generated_file_has_an_empty_except_list():
 
 def test_the_generated_file_holds_the_version_2_values_plus_the_later_keys():
     # The values are those `uiprobe init` wrote at defaults version 2
-    # (tests/data/settings_v2.toml), plus the empty except list and, with
+    # (data/settings_v2.toml), plus the empty except list and, with
     # version 3, the two row rules and, with version 4, the up-button and
     # slider rules and, with version 5, the replay rule and, with version 6, the
     # record_text key and, with version 7, the state-changing deny words and,
