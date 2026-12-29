@@ -9,6 +9,7 @@ that commit cannot be told here.
 from __future__ import annotations
 
 import base64
+import csv
 import hashlib
 import importlib.metadata
 import json
@@ -99,6 +100,12 @@ def test_the_installed_adbwire_is_the_required_commit() -> None:
     assert source["vcs_info"]["commit_id"] == required_commit()
 
 
+def test_the_installed_adbwire_has_the_locked_version() -> None:
+    (package,) = [p for p in _toml("uv.lock")["package"] if p["name"] == "adbwire"]
+    assert package["version"] == importlib.metadata.version("adbwire")
+    assert package["version"] == adbwire.__version__
+
+
 def test_the_imported_adbwire_is_the_installed_one() -> None:
     loaded = Path(adbwire.__file__).resolve()
     installed = importlib.metadata.distribution("adbwire").locate_file(
@@ -111,9 +118,14 @@ def test_the_imported_adbwire_is_the_installed_one() -> None:
 def test_the_installed_files_are_those_of_the_distribution() -> None:
     # Another distribution that holds an adbwire of its own, as older versions of
     # uiprobe do, would write over them.
-    files = importlib.metadata.files("adbwire") or []
-    recorded = {file.as_posix(): file for file in files if file.parts[0] == "adbwire"}
-    recorded = {n: f for n, f in recorded.items() if "__pycache__" not in f.parts}
+    # RECORD is read as it is: importlib.metadata.files leaves out missing files.
+    text = importlib.metadata.distribution("adbwire").read_text("RECORD")
+    assert text is not None
+    recorded = {
+        name: digest
+        for name, digest, _size in csv.reader(text.splitlines())
+        if name.startswith("adbwire/") and "/__pycache__/" not in name
+    }
     folder = Path(adbwire.__file__).parent
     present = {
         path.relative_to(folder.parent).as_posix()
@@ -122,11 +134,10 @@ def test_the_installed_files_are_those_of_the_distribution() -> None:
     }
     assert "adbwire/adb.py" in present
     assert present == set(recorded)
-    for name, file in recorded.items():
-        assert file.hash is not None, name
-        digest = hashlib.new(file.hash.mode, file.read_binary()).digest()
-        shown = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
-        assert shown == file.hash.value, name
+    for name, digest in recorded.items():
+        content = (folder.parent / name).read_bytes()
+        found = base64.urlsafe_b64encode(hashlib.sha256(content).digest())
+        assert digest == "sha256=" + found.rstrip(b"=").decode("ascii"), name
 
 
 def test_the_wheel_does_not_hold_adbwire() -> None:
