@@ -182,8 +182,87 @@ def test_a_state_that_is_a_sentence_is_hidden(fake_adb, capsys, tmp_path) -> Non
     code, output = press(fake_adb, capsys, *argv, "--no-record-text")
     assert code == 5
     error = error_in(output)
-    assert error["message"] == f"the device is offline or cannot be used {HIDDEN}"
+    assert error["message"] == (f"no device is ready: {SERIAL} cannot be used {HIDDEN}")
     assert error["details"] == {"devices": [{"serial": SERIAL, "state": HIDDEN}]}
+
+
+@pytest.mark.parametrize("form", [[], ["--json"]], ids=["text", "json"])
+def test_the_devices_that_are_not_ready_are_named(
+    fake_adb, capsys, tmp_path, form
+) -> None:
+    fake_adb.add_device("one", state="offline")
+    fake_adb.add_device("two", state="unauthorized")
+    code, output = press(
+        fake_adb, capsys, "--out", str(tmp_path / "run"), "--no-record-text", *form
+    )
+    assert code == 5
+    message = "no device is ready: two is unauthorized, one is offline"
+    if form:
+        assert error_in(output)["message"] == message
+    else:
+        assert output == f"uicrawl: error: {message}\n"
+
+
+def test_only_the_first_of_many_devices_are_named() -> None:
+    states = ["offline", "no permissions MARKER", "recovery", "offline", "unauthorized"]
+    devices = [{"serial": f"s\n{n}", "state": s} for n, s in enumerate(states)]
+    error = DeviceOfflineError("MARKER", details={"devices": devices})
+    crawl_press._hide_device_text(error)
+    assert error.message == (
+        "no device is ready: s\\n4 is unauthorized, s\\n0 is offline,"
+        f" s\\n1 cannot be used, and 2 more {HIDDEN}"
+    )
+
+
+@pytest.mark.parametrize("devices", [[], "MARKER", ["MARKER"], [{"state": "offline"}]])
+def test_a_list_of_devices_of_another_form_gives_the_general_sentence(devices) -> None:
+    error = DeviceOfflineError("MARKER", details={"devices": devices})
+    crawl_press._hide_device_text(error)
+    assert error.message == f"the device is offline or cannot be used {HIDDEN}"
+
+
+# Without a transport id, and without a readable fingerprint, no pin can be made.
+NO_NUMBER = (
+    f"adb reported no transport id for {SERIAL}, so the requests cannot be kept on"
+    " the device that was chosen"
+)
+NO_FINGERPRINT = (
+    f"the identity of {SERIAL} (ro.build.fingerprint) could not be read, so the"
+    " device cannot be told apart later"
+)
+
+
+def test_a_device_without_a_transport_id_is_explained(
+    fake_adb, capsys, tmp_path
+) -> None:
+    fake_adb.add_device(SERIAL)
+    argv = ["--out", str(tmp_path / "run"), "--no-record-text"]
+    code, output = press(fake_adb, capsys, *argv)
+    assert (code, output) == (10, f"uicrawl: error: {NO_NUMBER}\n")
+
+
+def test_an_unreadable_fingerprint_is_explained(
+    fake_adb, android, capsys, tmp_path
+) -> None:
+    android.override(re.compile("ro.build.fingerprint"), b"MARKER\n")
+    argv = ["--out", str(tmp_path / "run"), "--no-record-text"]
+    code, output = press(fake_adb, capsys, *argv)
+    assert (code, output) == (10, f"uicrawl: error: {NO_FINGERPRINT}\n")
+
+
+@pytest.mark.parametrize("message", [NO_NUMBER, NO_FINGERPRINT])
+def test_only_the_whole_message_of_a_pin_is_shown(message) -> None:
+    general = f"a request to the adb server or the device failed {HIDDEN}"
+    for other, serial in (
+        (f"{message}: MARKER", SERIAL),
+        (f"MARKER {message}", SERIAL),
+        (f"{message}\n", SERIAL),
+        (message.replace(SERIAL, "MARKER"), SERIAL),
+        (message, "another"),
+    ):
+        error = AdbError(other, details={"serial": serial})
+        crawl_press._hide_device_text(error)
+        assert error.message == general, other
 
 
 # Forms that adbwire may give the text in a message, today's or not.

@@ -702,6 +702,16 @@ _BEFORE_DEVICE_TEXT: Final[dict[str, tuple[tuple[str, str], ...]]] = {
         ("; the output began '", "'"),
     ),
 }
+# Whole messages of a pin that could not be made, which have no reason. The serial
+# of the details stands at {}; a message that differs in any other way is not shown.
+_PIN_MESSAGES: Final = (
+    "adb reported no transport id for {}, so the requests cannot be kept on the"
+    " device that was chosen",
+    "the identity of {} (ro.build.fingerprint) could not be read, so the device"
+    " cannot be told apart later",
+)
+# How many devices a message names when none is ready.
+_NAMED_DEVICES: Final = 3
 # What is said in place of any other message, by the code ({} is the device).
 _HIDDEN_MESSAGES: Final = {
     "adb_error": "a request to the adb server or the device failed",
@@ -751,9 +761,45 @@ def _message_without_device_text(error: UiprobeError) -> str:
         at, words, end = min(places)
         return f"{error.message[:at]}{words}{_DEVICE_TEXT_HIDDEN}{end}"
     serial = error.details.get("serial")
+    if (
+        code == "adb_error"
+        and isinstance(serial, str)
+        and error.message in {form.format(_printable(serial)) for form in _PIN_MESSAGES}
+    ):
+        return error.message
+    if code in ("device_offline", "device_unauthorized") and serial is None:
+        found = _none_ready(error.details.get("devices"))
+        if found is not None:
+            return found
     device = f"device {serial!r}" if isinstance(serial, str) else "the device"
     said = _HIDDEN_MESSAGES.get(code, "the crawl failed").format(device)
     return f"{said} {_DEVICE_TEXT_HIDDEN}"
+
+
+def _none_ready(devices: object) -> str | None:
+    """The message that no device is ready, from the `devices` of the details:
+    the first few by serial and state, those that wait for a permission first.
+    None when `devices` is not such a list."""
+    if not isinstance(devices, list | tuple) or not devices:
+        return None
+    named: list[tuple[str, str | None]] = []
+    for device in devices:
+        serial = device.get("serial") if isinstance(device, Mapping) else None
+        if not isinstance(serial, str):
+            return None
+        state = device.get("state")
+        known = isinstance(state, str) and state in _ADB_STATES
+        named.append((_printable(serial), state if known else None))
+    named.sort(key=lambda item: item[1] != "unauthorized")
+    parts = [
+        f"{serial} cannot be used" if state is None else f"{serial} is {state}"
+        for serial, state in named[:_NAMED_DEVICES]
+    ]
+    if more := len(named) - len(parts):
+        parts.append(f"and {more} more")
+    text = "no device is ready: " + ", ".join(parts)
+    hidden = any(state is None for _, state in named)
+    return f"{text} {_DEVICE_TEXT_HIDDEN}" if hidden else text
 
 
 def _detail_without_device_text(
