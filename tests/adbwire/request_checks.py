@@ -1,4 +1,4 @@
-# Copied from NekoBend/adbwire, tests/request_checks.py, commit 2e00ed0feb2fa780cbfa0f42660838d52d29ccff.
+# Copied from NekoBend/adbwire, tests/request_checks.py, commit b29265aca871b58a40096a20645eb40c4e8bb90f.
 """Parts of the checks of which requests through the pin count as reads.
 
 The tests of adbwire and the tests of the tools use them: commands and tables
@@ -91,7 +91,7 @@ class _OtherMixin:
 def writes(name: str, files: Iterable[Path], base: Path) -> set[tuple[str, str]]:
     """Every place in `files` that binds or deletes `name`, as (file named from
     `base`, scope): as an attribute or a name, as a function or class, as a key
-    (``vars(x)["name"] = 1``), in a call of `_WRITERS` or in ``vars(x) |= ...``.
+    (``vars(x)["name"] = 1``), in a call of `_WRITERS` or in ``x.__dict__ |= ...``.
 
     The last two count when the name stands anywhere in them as a string or a
     keyword, so also as a mere value: better one place too many than one too

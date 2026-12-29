@@ -1,4 +1,4 @@
-# Copied from NekoBend/adbwire, tests/test_request_checks.py, commit 2e00ed0feb2fa780cbfa0f42660838d52d29ccff.
+# Copied from NekoBend/adbwire, tests/test_request_checks.py, commit b29265aca871b58a40096a20645eb40c4e8bb90f.
 """Tests of the source scanners in request_checks.py."""
 
 from __future__ import annotations

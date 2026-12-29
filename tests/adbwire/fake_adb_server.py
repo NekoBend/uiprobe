@@ -1,4 +1,4 @@
-# Copied from NekoBend/adbwire, tests/fake_adb_server.py, commit 2e00ed0feb2fa780cbfa0f42660838d52d29ccff.
+# Copied from NekoBend/adbwire, tests/fake_adb_server.py, commit b29265aca871b58a40096a20645eb40c4e8bb90f.
 """A scripted adb server for tests.
 
 It speaks the part of the adb server protocol that adbwire uses, on a loopback
@@ -304,6 +304,11 @@ class _Handler(socketserver.BaseRequestHandler):
         except OSError:
             return
 
+    @property
+    def _stop(self) -> threading.Event:
+        """The stop of the run that this handler belongs to."""
+        return cast("_Server", self.server).stop
+
     def _recv(self, size: int) -> bytes | None:
         server = cast("_Server", self.server)
         return _receive(self.request, size, lambda: server.stopped_at)
@@ -325,7 +330,7 @@ class _Handler(socketserver.BaseRequestHandler):
             return
         for start in range(0, len(data), size):
             self.request.sendall(data[start : start + size])
-            fake._stop.wait(fake.chunk_delay)
+            self._stop.wait(fake.chunk_delay)
 
     def _read_request(self, fake: FakeAdbServer) -> str | None:
         """Read one request; a framing violation is recorded and answered FAIL."""
@@ -402,7 +407,7 @@ class _Handler(socketserver.BaseRequestHandler):
     def _scripted(self, fake: FakeAdbServer, request: str) -> bool:
         """Apply per-request scripts; return True when the connection is done."""
         if request in fake._stalls:
-            fake._stop.wait()
+            self._stop.wait()
             return True
         if request in fake._resets:
             self._reset()
@@ -557,12 +562,12 @@ class _Handler(socketserver.BaseRequestHandler):
         self._send(fake, OKAY)
         if isinstance(response, Stall):
             self._send(fake, response.prefix)
-            fake._stop.wait()
+            self._stop.wait()
         elif isinstance(response, Trickle):
-            fake._stop.wait(response.lead)
+            self._stop.wait(response.lead)
             for start in range(0, len(response.data), response.chunk_size):
                 self.request.sendall(response.data[start : start + response.chunk_size])
-                fake._stop.wait(response.delay)
+                self._stop.wait(response.delay)
         elif isinstance(response, bytes):
             self._send(fake, response)
 
@@ -883,7 +888,14 @@ class FakeAdbServer:
         return f"tcp:127.0.0.1:{self.port}"
 
     def start(self) -> None:
-        """Start listening in a background thread."""
+        """Start listening in a background thread.
+
+        A test calls `start` and `stop` one after the other, never at the same
+        time from two threads.
+        """
+        if self._server is not None:
+            msg = "server is already running"
+            raise RuntimeError(msg)
         server = _Server(self, self._requested_port)
         thread = threading.Thread(
             target=server.serve_forever,
@@ -891,8 +903,6 @@ class FakeAdbServer:
             name="fake-adb",
             daemon=True,
         )
-        # Before the first request: a handler must not see the stop of an
-        # earlier run.
         self._server, self._thread, self._stop = server, thread, server.stop
         try:
             allow_port(self.port)

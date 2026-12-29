@@ -1,4 +1,4 @@
-# Copied from NekoBend/adbwire, tests/test_open_streams.py, commit 2e00ed0feb2fa780cbfa0f42660838d52d29ccff.
+# Copied from NekoBend/adbwire, tests/test_open_streams.py, commit b29265aca871b58a40096a20645eb40c4e8bb90f.
 """What the fake adb server does with ``exec:`` streams that a test leaves open.
 
 The handler of such a stream waits for input that never comes. On Windows the
@@ -20,7 +20,7 @@ import pytest
 from adbwire.adb import AdbClient, ServerAddress
 
 from . import fake_adb_server
-from .fake_adb_server import FakeAdbServer
+from .fake_adb_server import FakeAdbServer, Stall, frame
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -290,7 +290,7 @@ def test_a_server_on_a_refused_port_leaves_nothing_behind(
     fake = FakeAdbServer()
     with monkeypatch.context() as patch:
         patch.setattr(fake_adb_server, "allow_port", refuse)
-        patch.setattr(threading.Thread, "start", started.append)
+        patch.setattr(threading.Thread, "start", lambda thread: started.append(thread))
         with pytest.raises(ValueError, match="refused"):
             fake.start()
     assert fake._server is None
@@ -316,6 +316,48 @@ def test_a_server_that_starts_again_has_its_new_state_before_it_serves(
         server.start()
     assert seen == [False]
     assert problems_of_stop(server) == []
+
+
+def test_a_server_that_runs_does_not_start_again(server: FakeAdbServer) -> None:
+    running = server._server
+    with pytest.raises(RuntimeError, match="already running"):
+        server.start()
+    assert server._server is running
+
+
+def test_a_handler_keeps_the_stop_of_its_own_run(
+    server: FakeAdbServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    own, later = server._stop, threading.Event()
+    entered, replaced, waits = (threading.Event() for _ in range(3))
+    wait = own.wait
+
+    def noted(timeout: float | None = None) -> bool:
+        waits.set()
+        return wait(timeout)
+
+    def stall(_command: str) -> Stall:
+        entered.set()
+        replaced.wait(20)
+        return Stall()
+
+    monkeypatch.setattr(own, "wait", noted)
+    server.on_shell("d1", "wait", stall)
+    with (
+        socket.create_connection(("127.0.0.1", server.port), timeout=5) as sock,
+        sock.makefile("rb") as answers,
+    ):
+        try:
+            sock.sendall(frame(b"host:transport:d1"))
+            assert answers.read(4) == b"OKAY"
+            sock.sendall(frame(b"shell:wait"))
+            assert entered.wait(20)
+            server._stop = later  # what a start after it would publish
+            replaced.set()
+            assert waits.wait(5), "the handler waits for another stop"
+            assert problems_of_stop(server) == []
+        finally:
+            later.set()  # lets a handler go that waits for the wrong one
 
 
 def test_a_server_whose_thread_cannot_start_leaves_nothing_to_stop(

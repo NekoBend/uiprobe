@@ -1,1 +1,1 @@
-# Copied from NekoBend/adbwire, tests/__init__.py, commit 2e00ed0feb2fa780cbfa0f42660838d52d29ccff.
+# Copied from NekoBend/adbwire, tests/__init__.py, commit b29265aca871b58a40096a20645eb40c4e8bb90f.
