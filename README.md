@@ -53,7 +53,7 @@ or, to install the commands (`uiprobe`, `uidrive`, `stateset`, `uicrawl`) in the
 uv tool install git+https://github.com/NekoBend/uiprobe.git
 ```
 
-To upgrade from a version without this dependency, uninstall uiprobe first (`pip uninstall uiprobe` or `uv tool uninstall uiprobe`): older versions contain the files of adbwire, and removing them later can take the new ones away.
+To upgrade from a version without this dependency, uninstall uiprobe first (`pip uninstall uiprobe` or `uv tool uninstall uiprobe`), then install it again. Older versions contain the files of adbwire. Without the uninstall, `pip install --upgrade` reports success but leaves the old uiprobe in place, and reinstalling uiprobe later, forced or after an uninstall, takes adbwire's files away: every command then fails with `No module named 'adbwire'`, while `pip check` finds nothing wrong. To repair such an environment, uninstall both packages (`pip uninstall uiprobe adbwire`) and install uiprobe again.
 
 ## Quick start
 
