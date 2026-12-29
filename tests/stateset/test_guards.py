@@ -39,6 +39,7 @@ def test_every_fixture_and_hook_is_offered_to_the_suite() -> None:
         or (name.startswith("pytest_") and callable(value))
     }
     assert {"fake_adb", "pytest_sessionstart", *GUARDS} <= names
+    assert set(tests.conftest.__all__) == names
     for name in names:
         assert getattr(tests.conftest, name) is getattr(source, name), name
 

@@ -200,6 +200,12 @@ def test_a_failure_that_is_no_error_class_has_its_number(
     assert json.loads(capsys.readouterr().out)["error"]["code"] == code
 
 
-def test_a_wrong_option_has_its_number(capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_wrong_option_has_its_number_and_runs_nothing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def reached(_args: argparse.Namespace) -> NoReturn:
+        pytest.fail("the command was run")
+
+    monkeypatch.setitem(stateset.cli._HANDLERS, "vibrate", reached)
     assert stateset.cli.run(["vibrate", "--json", "--ms", "0"]) == 2
     assert json.loads(capsys.readouterr().out)["error"]["code"] == "usage_error"

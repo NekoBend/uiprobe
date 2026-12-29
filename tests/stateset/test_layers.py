@@ -505,8 +505,8 @@ def test_the_mixins_replace_nothing_of_the_read_device() -> None:
         if callable(value) or isinstance(value, property | staticmethod)
     }
     assert {"_screencap", "_launcher_activity", "_shell_text", "serial"} <= read
-    for name in read - {"__init__", "__init_subclass__"}:
-        # On the device itself too.
+    for name in read - {"__init_subclass__"}:
+        # On the device itself too; it is made with the same arguments.
         assert vars_of(stateset.Device, name) is vars_of(_ReadDevice, name), name
     for mixin in (_AppsMixin, _VibrateMixin, _ClipboardSetMixin):
         assert not set(vars(mixin)) & read - {"__init_subclass__"}, mixin.__name__
