@@ -20,7 +20,9 @@ classifiers = [
     "Topic :: Software Development :: Testing",
     "Typing :: Typed",
 ]
-dependencies = []
+dependencies = [
+    "adbwire @ git+https://github.com/NekoBend/adbwire.git@2e00ed0feb2fa780cbfa0f42660838d52d29ccff",  # 0.1.0a1.dev0
+]
 
 [project.scripts]
 uiprobe = "uiprobe.cli:main"
@@ -33,8 +35,8 @@ requires = ["uv_build>=0.13.6,<0.14.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-# One wheel with six top-level packages.
-module-name = ["uiprobe", "adbwire", "adbguest", "stateset", "uidrive", "uicrawl"]
+# One wheel with five top-level packages; adbwire is a dependency.
+module-name = ["uiprobe", "adbguest", "stateset", "uidrive", "uicrawl"]
 
 [dependency-groups]
 dev = [
@@ -105,13 +107,12 @@ known-first-party = ["adbwire", "adbguest", "stateset", "uidrive", "uicrawl", "u
     "ASYNC109", # test helpers take a timeout argument
     "RUF029",  # async test functions may not await
 ]
+# The first line of a copied file names the full commit that it comes from.
+"tests/adbwire/*.py" = ["E501"]
 # The command-line entry point writes its results to stdout.
 "src/uiprobe/cli/*.py" = ["T20"]
 # The package __init__ re-exports every name the former cli.py module had.
 "src/uiprobe/cli/__init__.py" = ["T20", "F401"]
-# Only this module runs the adb binary (to start the adb server), always with
-# list-form arguments and never through a shell.
-"src/adbwire/adb.py" = ["S603"]
 
 [tool.ty.rules]
 unused-ignore-comment = "error"

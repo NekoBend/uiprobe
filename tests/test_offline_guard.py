@@ -2,17 +2,16 @@
 
 It talks to the configured adb server alone, on localhost by default.
 
-The code is src/uiprobe, src/adbwire, src/adbguest, src/stateset, src/uidrive and
-src/uicrawl, held to the same rules. The checks are in
-tests/adbwire/offline_rules.py, whose docstring says what is flagged and how to
-approve an import or allow a call. This file holds the table of the six
-packages (`RULES`), applies the checks to every source file, and tests the
-checks themselves.
+The code is src/uiprobe, src/adbguest, src/stateset, src/uidrive and src/uicrawl,
+held to the same rules. The checks are in tests/adbwire/offline_rules.py, whose
+docstring says what is flagged and how to approve an import or allow a call.
+This file holds the table of the five packages (`RULES`), applies the checks to
+every source file, and tests the checks themselves. The source of adbwire, which
+does the talking, is checked by the tests in its own repository.
 
-Network and process rules: no network library anywhere, `socket` and
-`subprocess` only in adbwire/adb.py, and `subprocess` also in uicrawl/desktop.py
-(the desktop notification), no import by name, no process started through `os`,
-and no import that gives `os` another name.
+Network and process rules: no network library anywhere, no `socket`,
+`subprocess` only in uicrawl/desktop.py (the desktop notification), no import by
+name, no process started through `os`, and no import that gives `os` another name.
 
 Rules for files:
 
@@ -92,8 +91,6 @@ from tests.adbwire.offline_rules import (
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE_DIR = ROOT / "src" / "uiprobe"
-# The adb transport package: held to the same rules as uiprobe.
-ADBWIRE_DIR = ROOT / "src" / "adbwire"
 # The helpers placed on a device: held to the same rules too.
 ADBGUEST_DIR = ROOT / "src" / "adbguest"
 # The app start and stop and the vibration: held to the same rules too.
@@ -105,7 +102,6 @@ UIDRIVE_DIR = ROOT / "src" / "uidrive"
 UICRAWL_DIR = ROOT / "src" / "uicrawl"
 # The settings file reader, the one place with a read-only open of a path.
 READER = UIDRIVE_DIR / "settingsfile.py"
-ADB_MODULE = ADBWIRE_DIR / "adb.py"
 # desktop.py starts the desktop notification tool: `subprocess`, not `socket`.
 DESKTOP_MODULE = "desktop.py"  # in src/uicrawl
 DESKTOP_ALLOWED = ["subprocess"]
@@ -124,19 +120,15 @@ APPROVED_IMPORTS: dict[str, str] = {
     "errno": "error number constants",
     "hashlib": "digests of bytes already read",
     "io": "its openers (open, FileIO, open_code) are flagged; BytesIO is memory",
-    "ipaddress": "address parsing",
     "json": "dump() writes only to a stream that something else opened",
     "os": "every opener, writer and remover is in FLAGGED_NAMES; bare use is flagged",
     "pathlib": "its writers are in PATH_METHODS and matched on any receiver",
     "re": "regular expressions",
     "secrets": "random values",
-    "selectors": "waits on sockets that are already open; no file access",
     "shlex": "string quoting",
-    "socket": "network, not files (adbwire/adb.py only, see the test of that name)",
     "stat": "mode constants",
     "subprocess": (
-        "starts processes, not files (adbwire/adb.py and desktop.py only, and the"
-        " process guard)"
+        "starts processes, not files (uicrawl/desktop.py only, and the process guard)"
     ),
     "sys": (
         "streams; .write/.truncate are flagged on any receiver (sys.stdout.write "
@@ -200,16 +192,14 @@ ALLOWED_CALLS: dict[str, frozenset[str]] = {
 
 RULES = Rules(
     src=ROOT / "src",
-    packages=("uiprobe", "adbwire", "adbguest", "stateset", "uidrive", "uicrawl"),
+    packages=("uiprobe", "adbguest", "stateset", "uidrive", "uicrawl"),
     approved_imports=APPROVED_IMPORTS,
     allowed_calls=ALLOWED_CALLS,
     restricted_imports={
-        "adbwire/adb.py": ("socket", "subprocess"),
         "uicrawl/desktop.py": ("subprocess",),
     },
-    # adbwire/adb.py sets a field of a frozen dataclass in `__post_init__` with
-    # `object.__setattr__`.
-    namespace_uses={"adbwire/adb.py": ("__setattr__",)},
+    # Checked in its own repository.
+    siblings=("adbwire",),
     read_flags={"uidrive/settingsfile.py": "_READ_FLAGS"},
     plain_os_sys=frozenset({"uidrive/settingsfile.py", "uicrawl/settings.py"}),
     write_handles={
@@ -263,8 +253,6 @@ def write_handle_problems(
 def test_sources_were_found():
     assert SOURCE_DIR.joinpath("errors.py") in SOURCES
     assert SOURCE_DIR.joinpath("model.py") in SOURCES
-    assert ADBWIRE_DIR.joinpath("errors.py") in SOURCES
-    assert ADBWIRE_DIR.joinpath("adb.py") in SOURCES
     assert ADBGUEST_DIR.joinpath("clipjar.py") in SOURCES
     assert STATESET_DIR.joinpath("apps.py") in SOURCES
     assert UIDRIVE_DIR.joinpath("input.py") in SOURCES
@@ -279,12 +267,12 @@ def test_no_network_libraries(path):
 
 
 @pytest.mark.parametrize("path", SOURCES, ids=source_id)
-def test_socket_and_subprocess_only_in_adb(path):
+def test_no_socket_and_subprocess_only_for_the_desktop_notification(path):
     found = banned_imports(path.read_text(encoding="utf-8"), RESTRICTED_MODULES)
     if path == UICRAWL_DIR / DESKTOP_MODULE:
         assert found == DESKTOP_ALLOWED, f"{path.name} imports {found}"
-    elif path != ADB_MODULE:
-        assert not found, f"{path.name} imports {found}; only adbwire/adb.py may"
+    else:
+        assert not found, f"{path.name} imports {found}"
 
 
 @pytest.mark.parametrize("path", SOURCES, ids=source_id)
@@ -294,7 +282,7 @@ def test_no_dynamic_imports(path):
 
 
 @pytest.mark.parametrize("path", SOURCES, ids=source_id)
-def test_processes_are_started_only_by_subprocess_in_adb(path):
+def test_no_process_is_started_through_os(path):
     lines = process_starters(path.read_text(encoding="utf-8"))
     assert not lines, f"{path.name} may start a process at lines {lines}"
 
@@ -411,9 +399,10 @@ def test_relative_and_own_imports_are_not_flagged():
     assert not file_changes("import uiprobe.model", "other.py")
 
 
-def test_project_has_no_runtime_dependencies():
+def test_adbwire_is_the_only_runtime_dependency():
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert data["project"]["dependencies"] == []
+    names = [text.partition("@")[0].strip() for text in data["project"]["dependencies"]]
+    assert names == ["adbwire"]
 
 
 # --- the checks themselves ---
@@ -967,11 +956,7 @@ def test_the_keyword_route_to_the_read_flags_is_flagged():
 
 @pytest.mark.parametrize("path", SOURCES, ids=source_id)
 def test_sources_have_no_routes_to_module_globals(path):
-    routes = namespace_routes(path.read_text(encoding="utf-8"))
-    # The one known use: adbwire/adb.py sets a field of a frozen dataclass in
-    # `__post_init__` with `object.__setattr__`. Any other use fails here.
-    allowed = ["__setattr__"] if path == ADB_MODULE else []
-    assert routes == allowed, path
+    assert namespace_routes(path.read_text(encoding="utf-8")) == [], path
 
 
 def test_no_other_source_file_touches_the_read_flags():

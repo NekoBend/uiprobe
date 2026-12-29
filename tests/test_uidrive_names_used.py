@@ -76,7 +76,7 @@ def _uidrive_of_the_programs(*sources: str) -> tuple[str, ...]:
 # work those names out from the test's own data (compared with them).
 ESCAPES: Escapes = {
     # The uidrive package is kept in a tuple inside a dict of the programs.
-    ("tests/test_version.py", "<module>", 55): (
+    ("tests/test_version.py", "<module>", 54): (
         1,
         ("uidrive.__name__", "uidrive.__version__"),
         _uidrive_of_the_programs,
@@ -192,8 +192,8 @@ USER_STRING_IMPORTS: Sites = {
         "what the examples of the docs import",
     ),
     ("tests/test_exit_codes.py", "error_classes"): (
-        1,
-        "every module of the source",
+        2,
+        "every package, and every module of it",
     ),
     ("tests/test_exit_codes.py", "test_every_program_reports_a_class_by_the_table"): (
         1,
@@ -202,10 +202,6 @@ USER_STRING_IMPORTS: Sites = {
     ("tests/test_layers.py", "test_adbguest_modules_import_without_uiprobe"): (
         1,
         "the modules of adbguest",
-    ),
-    ("tests/test_layers.py", "test_adbwire_modules_import_without_uiprobe"): (
-        1,
-        "the modules of adbwire",
     ),
     ("tests/test_layers.py", "test_each_stateset_module_can_be_imported_first"): (
         1,
@@ -474,7 +470,7 @@ def test_no_test_below_uidrive_uses_it() -> None:
     # above, as those packages sit below uidrive. That holds only while none of
     # them uses it.
     files = lower_tests()
-    assert len(files) > 45
+    assert len(files) > 36
     for folder in LOWER_TESTS:
         assert any(path.is_relative_to(folder) for path in files), folder
     # Every import: at module level, in a function, and by a string.
@@ -506,7 +502,7 @@ def test_no_test_below_uidrive_uses_it() -> None:
 
 # Left out of both groups on purpose, with tests/uidrive (uidrive's own tests): the
 # source of uidrive itself and of the packages below it (tests/test_layers.py).
-SOURCE_LEFT_OUT = ("adbguest", "adbwire", "stateset", "uidrive", "uiprobe")
+SOURCE_LEFT_OUT = ("adbguest", "stateset", "uidrive", "uiprobe")
 
 
 def test_the_two_groups_and_what_is_left_out_cover_every_file() -> None:

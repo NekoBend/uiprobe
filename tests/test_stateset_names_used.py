@@ -113,7 +113,7 @@ ESCAPES: Escapes = {
         _launch_re_exports,
     ),
     # The stateset package is kept in a tuple inside a dict of the programs.
-    ("tests/test_version.py", "<module>", 54): (
+    ("tests/test_version.py", "<module>", 53): (
         1,
         ("stateset.__name__", "stateset.__version__"),
         _stateset_of_the_programs,
@@ -227,8 +227,8 @@ USER_STRING_IMPORTS: Sites = {
         "what the examples of the docs import",
     ),
     ("tests/test_exit_codes.py", "error_classes"): (
-        1,
-        "every module of the source",
+        2,
+        "every package, and every module of it",
     ),
     ("tests/test_exit_codes.py", "test_every_program_reports_a_class_by_the_table"): (
         1,
@@ -237,10 +237,6 @@ USER_STRING_IMPORTS: Sites = {
     ("tests/test_layers.py", "test_adbguest_modules_import_without_uiprobe"): (
         1,
         "the modules of adbguest",
-    ),
-    ("tests/test_layers.py", "test_adbwire_modules_import_without_uiprobe"): (
-        1,
-        "the modules of adbwire",
     ),
     ("tests/test_layers.py", "test_each_stateset_module_can_be_imported_first"): (
         1,
@@ -433,8 +429,6 @@ BELOW_STRING_IMPORTS: Sites = {
 MENTIONS = {
     "tests/adbguest/test_imports.py": "a name it blocks, and its checker's examples",
     "tests/adbwire/request_checks.py": "comments on a script stateset declares",
-    "tests/adbwire/test_pin_floor.py": "comments on a script stateset declares",
-    "tests/adbwire/test_read_only_requests.py": "text on a script stateset declares",
 }
 
 
@@ -549,7 +543,7 @@ def test_no_test_below_stateset_uses_it() -> None:
     # above, as those packages sit below stateset. That holds only while none of
     # them uses it.
     files = lower_tests()
-    assert len(files) > 30
+    assert len(files) > 20
     for folder in LOWER_TESTS:
         assert any(path.is_relative_to(folder) for path in files), folder
     # Every import: at module level, in a function, and by a string.
@@ -581,7 +575,7 @@ def test_no_test_below_stateset_uses_it() -> None:
 
 # Left out of both groups on purpose, with tests/stateset (stateset's own tests): the
 # source of stateset itself and of the packages below it (tests/test_layers.py).
-SOURCE_LEFT_OUT = ("adbguest", "adbwire", "stateset", "uiprobe")
+SOURCE_LEFT_OUT = ("adbguest", "stateset", "uiprobe")
 
 
 def test_the_two_groups_and_what_is_left_out_cover_every_file() -> None:

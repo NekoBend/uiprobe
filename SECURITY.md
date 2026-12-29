@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Report a suspected vulnerability privately through GitHub: on the repository's **Security** tab, choose **Report a vulnerability**. This is the only channel for reports; there is no email address. Please do not open a public issue for a vulnerability. When you are not sure whether something is a security problem, report it privately anyway.
+Report a suspected vulnerability privately through GitHub: on the repository's **Security** tab, choose **Report a vulnerability**. This is the only channel for reports; there is no email address. Please do not open a public issue for a vulnerability. When you are not sure whether something is a security problem, report it privately anyway. Report a problem of adbwire, the package that talks to the adb server, in the same way in [its own repository](https://github.com/NekoBend/adbwire/blob/main/SECURITY.md); when you cannot tell which of the two it is, report it here.
 
 Please include the uiprobe commit you ran (the version number does not identify a snapshot), your operating system and Python version, your Platform-Tools version (`adb version`) and the Android version or API level of the device.
 

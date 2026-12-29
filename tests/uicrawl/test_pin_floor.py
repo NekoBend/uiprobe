@@ -5,7 +5,7 @@ entry of the fixed floor of `adbwire.pin` (the three entries of the adbwire
 tests, written out), or with a prefix that a class of the device's MRO
 declares in `_CHANGING_PREFIXES`, counts as changing even when the caller
 marks it read-only. Both are checked at every request. The rule itself is
-checked with a bare subclass of `_PinMixin` in tests/adbwire/test_pin_floor.py;
+checked with a bare subclass of `_PinMixin` in adbwire's own tests;
 both use the parts in tests/adbwire/request_checks.py. These tests show that
 nothing can make the floor of the crawl's device weaker than the fixed one:
 

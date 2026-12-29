@@ -6,7 +6,7 @@ out), or with a prefix that a class of the device's MRO declares in
 `_CHANGING_PREFIXES`, counts as changing even when the caller marks it
 read-only. Both are checked at every request. (A request sent with `_call`
 directly is classified by its caller alone.) The rule itself is checked with
-a bare subclass of `_PinMixin` in tests/adbwire/test_pin_floor.py; both use the
+a bare subclass of `_PinMixin` in adbwire's own tests; both use the
 parts in tests/adbwire/request_checks.py. These tests show that nothing can make
 the floor of a tool's device weaker than the fixed one:
 
@@ -76,7 +76,7 @@ SRC = Path(uiprobe.__file__).parent.parent
 # The Device classes of each tool: uiprobe's read-only `Device`, uidrive's,
 # stateset's and uicrawl's (`Device` here, which holds both), and stand-ins
 # made from the mixins (stateset's with the clipboard mixin too). A bare
-# subclass of `_PinMixin` is checked in tests/adbwire/test_pin_floor.py.
+# subclass of `_PinMixin` is checked in adbwire's own tests.
 _InputDevice = type("_InputDevice", (_ReadDevice, _InputMixin, _ClipboardMixin), {})
 _StateSetDevice = type(
     "_StateSetDevice", (_ReadDevice, _ClipboardSetMixin, _AppsMixin, _VibrateMixin), {}
@@ -210,10 +210,14 @@ def test_a_floor_or_a_declaration_on_a_device_instance_does_not_matter() -> None
 
 
 def _tools_source() -> list[Path]:
-    """Every source file under src but adbwire's (checked by its own tests)."""
-    return [
-        path for path in SRC.rglob("*.py") if not path.is_relative_to(SRC / "adbwire")
-    ]
+    """Every source file of the five packages here. adbwire can lie beside them,
+    when they are installed."""
+    files: list[Path] = []
+    for package in ("adbguest", "stateset", "uicrawl", "uidrive", "uiprobe"):
+        found = list((SRC / package).rglob("*.py"))
+        assert found, package
+        files += found
+    return files
 
 
 def test_no_floor_is_stored() -> None:

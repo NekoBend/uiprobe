@@ -1,11 +1,11 @@
 """Every adbwire name the other packages use is on adbwire's promised list.
 
-adbwire keeps the list of the names that the tools built on it use
-(`PROMISED` in tests/adbwire/test_promised_names.py) and checks that each one
-exists. This test reads the source of the other five packages and every test
-outside tests/adbwire with ast, and checks that each adbwire name they use is
-on that list, and each one their source uses is on its list of the source's
-names (`SOURCE`).
+adbwire, a dependency, keeps the list of the names that the tools built on it
+use. tests/adbwire/test_promised_names.py is a copy of it (`PROMISED`), and
+checks that each name exists in the adbwire that is installed. This test reads
+the source of the five packages here and every test outside tests/adbwire with
+ast, and checks that each adbwire name they use is on that list, and each one
+their source uses is on its list of the source's names (`SOURCE`).
 
 The reader (tests/names_reader.py, with adbwire as its target) fails closed:
 a use of an adbwire module that it cannot follow is an escape, and the

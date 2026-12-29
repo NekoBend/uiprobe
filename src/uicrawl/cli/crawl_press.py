@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import argparse  # noqa: TC003 (a runtime import in the former cli.py)
 import contextlib
+import re
 import sys
 import time
+from collections.abc import Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Final, Literal
 
 from adbwire._json import dumps
-from adbwire.pin import PIN_WAIT_STOPPED
+from adbwire.pin import PIN_WAIT_STOPPED, SEND_STOPPED
 from adbwire.select import PIN_NOT_PROVEN
 from stateset.vibrate import DEFAULT_VIBRATE_MS
 from uicrawl import desktop
@@ -399,30 +401,12 @@ def _cmd_crawl_press(args: argparse.Namespace, setup: _CrawlSetup) -> int:  # no
         names = setup.next_names
         return out if names is None or names.last is None else names.last
 
-    device = Device(
-        _single_serial(args),
-        adb_server=args.adb_server,
-        adb=args.adb,
-        start_server=args.start_server,
-        pin=True,
-    )
-    emulator = _press_device_check(device, allow_real_device=args.allow_real_device)
-    # The identity read through the pin must agree before anything is shown
-    # or written: first that it is still the same device, then (without
-    # --allow-real-device) that this identity also says emulator, which every
-    # later pin check requires.
-    device.check_pin(emulator=False)
-    if not args.allow_real_device:
-        # The identity the pin check just verified (not a fresh read, which
-        # could answer differently).
-        found = device.pinned_identity
-        if found is None or not found.emulator:
-            reason = "unreadable" if found is None else "not_emulator"
-            refusal = NotEmulatorError(
-                "conflicting emulator answers",
-                details={"serial": device.serial, "reason": reason},
-            )
-            raise _cli_not_emulator(device, refusal)
+    try:
+        device, emulator = _press_device(args)
+    except UiprobeError as exc:
+        if not record_text:
+            _hide_device_text(exc)
+        raise
     # The device's own `input` usage is read once, by the run itself, and only
     # when the run asks to scroll; the plan is printed when the run has read it
     # (see `show_plan` below), so the plan shows the answer the run uses.
@@ -641,42 +625,206 @@ def _desktop_note(words: str) -> str | None:
 
 
 _DEVICE_TEXT_HIDDEN: Final = "(device text not shown: record_text = false)"
-# Detail keys that carry text the device sent (a reply, a command's output, a
-# window title, a line of a dumpsys listing, an error text it caused).
-_DEVICE_TEXT_KEYS: Final = (
-    "output",
-    "message",
-    "error",
-    "window",
-    "line",
-    "title",
-    "device_reason",
+# What an error of a run without texts still shows. Everything that is not named
+# here is hidden, so new text from adbwire or from a device is hidden by itself.
+#
+# Detail keys whose text is uiprobe's own, or a name that the run shows anyway.
+_KEPT_DETAILS: Final = frozenset(
+    {
+        "address",
+        "command",
+        "out",
+        "package",
+        "path",
+        "request",
+        "serial",
+        "serials",
+        "stage",
+        "why",
+    }
 )
+# More of them, by the code of the error. When the adb server is not there, nothing
+# can come from a device: `start_output` is what adb printed on this computer. The
+# `error` of a refused device is the code of another error.
+_KEPT_BY_CODE: Final[dict[str, frozenset[str]]] = {
+    "adb_server_unavailable": frozenset({"reason", "start_output", "start_skipped"}),
+    "not_emulator": frozenset({"error"}),
+}
+# A short word of uiprobe's own. A sentence under this key is hidden.
+_REASON: Final = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
+# A package, or an activity of one.
+_COMPONENT: Final = re.compile(r"[A-Za-z0-9_.$]+(?:/[A-Za-z0-9_.$]+)?")
+# The states that adb gives a device, but the ones with a sentence in them.
+_ADB_STATES: Final = frozenset(
+    {
+        "authorizing",
+        "bootloader",
+        "connecting",
+        "device",
+        "host",
+        "offline",
+        "recovery",
+        "rescue",
+        "sideload",
+        "unauthorized",
+    }
+)
+# The errors whose message holds no text of a device: by the code alone, or by the
+# code and the reason.
+_OWN_MESSAGE_CODES: Final = frozenset(
+    {"adb_server_unavailable", "multiple_devices", "not_emulator", "run_folder_error"}
+)
+_OWN_MESSAGE_REASONS: Final[dict[str, frozenset[str]]] = {
+    "adb_error": frozenset({"launch_interrupted", "timeout"}),
+    "device_not_found": frozenset(
+        {
+            "device_changed",
+            PIN_NOT_PROVEN,
+            PIN_WAIT_STOPPED,
+            SEND_STOPPED,
+            "serial_not_exact",
+        }
+    ),
+    "dump_failed": frozenset({"timeout"}),
+    "input_failed": frozenset({"exit_status", "no_exit_status", "unexpected_output"}),
+    "launch_failed": frozenset({"start_timeout", "stop_failed"}),
+}
+# Where the text of the device begins in a message: after these words, which are
+# at its start for the first two codes, and what follows that text.
+_BEFORE_DEVICE_TEXT: Final[dict[str, tuple[tuple[str, str], ...]]] = {
+    "adb_error": (
+        ("adb server refused the request: ", ""),
+        ("the device refused the file: ", ""),
+    ),
+    "dump_failed": (("uiautomator dump failed (the device said: ", ")"),),
+    "launch_failed": (
+        ("; its output: '", "'"),
+        ("; the output began '", "'"),
+    ),
+}
+# Whole messages of a pin that could not be made, which have no reason. The serial
+# of the details stands at {}; a message that differs in any other way is not shown.
+_PIN_MESSAGES: Final = (
+    "adb reported no transport id for {}, so the requests cannot be kept on the"
+    " device that was chosen",
+    "the identity of {} (ro.build.fingerprint) could not be read, so the device"
+    " cannot be told apart later",
+)
+# How many devices a message names when none is ready.
+_NAMED_DEVICES: Final = 3
+# What is said in place of any other message, by the code ({} is the device).
+_HIDDEN_MESSAGES: Final = {
+    "adb_error": "a request to the adb server or the device failed",
+    "device_not_found": "{} was not found",
+    "device_offline": "{} is offline or cannot be used",
+    "device_unauthorized": "{} has not authorized this computer",
+    "dump_failed": "the screen could not be read",
+    "input_failed": "an input failed on the device",
+    "launch_failed": "the app could not be started",
+    "screenshot_failed": "the screenshot failed",
+}
 
 
 def _hide_device_text(error: UiprobeError) -> None:
-    """Replace the device's own text in `error`, for a run that records no texts.
+    """Take the text of the device and of the adb server out of `error`, for a
+    run that records no texts.
 
-    The code, the exit status and uiprobe's own words stay; every value of a
-    detail in `_DEVICE_TEXT_KEYS` is replaced, also where the message or
-    another detail repeats it, by ``(device text not shown: record_text =
-    false)``.
+    The code, the exit status, the keys of the details, their numbers and
+    uiprobe's own words stay. Any other text gives way to ``(device text not
+    shown: record_text = false)``. The device's text is never searched for: a
+    message is shown only when its code and reason say that it is uiprobe's own,
+    or up to the known words that come before the device's text.
     """
-    texts = sorted(
-        {
-            v
-            for k in _DEVICE_TEXT_KEYS
-            if isinstance(v := error.details.get(k), str) and v
-        },
-        key=len,
-        reverse=True,
-    )
-    for text in texts:
-        error.message = _DEVICE_TEXT_HIDDEN.join(error.message.split(text))
-        for key, value in error.details.items():
-            if isinstance(value, str):
-                error.details[key] = _DEVICE_TEXT_HIDDEN.join(value.split(text))
+    error.message = _message_without_device_text(error)
+    kept = _KEPT_DETAILS | _KEPT_BY_CODE.get(error.code, frozenset())
+    error.details = {
+        key: _detail_without_device_text(key, value, kept)
+        for key, value in error.details.items()
+    }
     error.args = (error.message, *error.args[1:])
+
+
+def _message_without_device_text(error: UiprobeError) -> str:
+    code, reason = error.code, error.details.get("reason")
+    if code in _OWN_MESSAGE_CODES or (
+        isinstance(reason, str) and reason in _OWN_MESSAGE_REASONS.get(code, ())
+    ):
+        return error.message
+    # The first of the words that stand there: the device's text may hold others.
+    places = [
+        (at, words, end)
+        for words, end in _BEFORE_DEVICE_TEXT.get(code, ())
+        if (at := error.message.find(words)) == 0
+        or (at > 0 and code == "launch_failed")
+    ]
+    if places:
+        at, words, end = min(places)
+        return f"{error.message[:at]}{words}{_DEVICE_TEXT_HIDDEN}{end}"
+    serial = error.details.get("serial")
+    if (
+        code == "adb_error"
+        and isinstance(serial, str)
+        and error.message in {form.format(_printable(serial)) for form in _PIN_MESSAGES}
+    ):
+        return error.message
+    if code in ("device_offline", "device_unauthorized") and serial is None:
+        found = _none_ready(error.details.get("devices"))
+        if found is not None:
+            return found
+    device = f"device {serial!r}" if isinstance(serial, str) else "the device"
+    said = _HIDDEN_MESSAGES.get(code, "the crawl failed").format(device)
+    return f"{said} {_DEVICE_TEXT_HIDDEN}"
+
+
+def _none_ready(devices: object) -> str | None:
+    """The message that no device is ready, from the `devices` of the details:
+    the first few by serial and state, those that wait for a permission first.
+    None when `devices` is not such a list."""
+    if not isinstance(devices, list | tuple) or not devices:
+        return None
+    named: list[tuple[str, str | None]] = []
+    for device in devices:
+        serial = device.get("serial") if isinstance(device, Mapping) else None
+        if not isinstance(serial, str):
+            return None
+        state = device.get("state")
+        known = isinstance(state, str) and state in _ADB_STATES
+        named.append((_printable(serial), state if known else None))
+    named.sort(key=lambda item: item[1] != "unauthorized")
+    parts = [
+        f"{serial} cannot be used" if state is None else f"{serial} is {state}"
+        for serial, state in named[:_NAMED_DEVICES]
+    ]
+    if more := len(named) - len(parts):
+        parts.append(f"and {more} more")
+    text = "no device is ready: " + ", ".join(parts)
+    hidden = any(state is None for _, state in named)
+    return f"{text} {_DEVICE_TEXT_HIDDEN}" if hidden else text
+
+
+def _detail_without_device_text(
+    key: str, value: object, kept: frozenset[str]
+) -> object:
+    """`value` of the detail `key`, with each text in it hidden unless the key
+    says that it is uiprobe's own; in a list the key of the list counts."""
+    if value is None or isinstance(value, int | float):
+        return value
+    if isinstance(value, Mapping):
+        return {
+            str(inner): _detail_without_device_text(str(inner), item, kept)
+            for inner, item in value.items()
+        }
+    if isinstance(value, list | tuple):
+        return [_detail_without_device_text(key, item, kept) for item in value]
+    if isinstance(value, str) and (
+        not value
+        or key in kept
+        or (key == "reason" and _REASON.fullmatch(value))
+        or (key == "state" and value in _ADB_STATES)
+        or (key in ("activity", "foreground") and _COMPONENT.fullmatch(value))
+    ):
+        return value
+    return _DEVICE_TEXT_HIDDEN
 
 
 def _made_by_this_run(error: BaseException) -> bool:
@@ -708,6 +856,38 @@ def _cli_not_emulator(device: Device, exc: NotEmulatorError) -> NotEmulatorError
         " it on this device, add --allow-real-device"
     )
     return NotEmulatorError(msg, details=exc.details)
+
+
+def _press_device(args: argparse.Namespace) -> tuple[Device, bool | None]:
+    """Choose the device of a pressing run, pin it and check it.
+
+    Return it, and whether it is an emulator (None: unreadable, which only
+    --allow-real-device lets pass)."""
+    device = Device(
+        _single_serial(args),
+        adb_server=args.adb_server,
+        adb=args.adb,
+        start_server=args.start_server,
+        pin=True,
+    )
+    emulator = _press_device_check(device, allow_real_device=args.allow_real_device)
+    # The identity read through the pin must agree before anything is shown
+    # or written: first that it is still the same device, then (without
+    # --allow-real-device) that this identity also says emulator, which every
+    # later pin check requires.
+    device.check_pin(emulator=False)
+    if not args.allow_real_device:
+        # The identity the pin check just verified (not a fresh read, which
+        # could answer differently).
+        found = device.pinned_identity
+        if found is None or not found.emulator:
+            reason = "unreadable" if found is None else "not_emulator"
+            refusal = NotEmulatorError(
+                "conflicting emulator answers",
+                details={"serial": device.serial, "reason": reason},
+            )
+            raise _cli_not_emulator(device, refusal)
+    return device, emulator
 
 
 def _press_device_check(device: Device, *, allow_real_device: bool) -> bool | None:
