@@ -352,6 +352,8 @@ BELOW_STRING_IMPORTS: Sites = {
 # Their files that hold the word, with what it is there. None of these is a use.
 MENTIONS = {
     "tests/adbguest/test_imports.py": "a name it blocks, and its checker's examples",
+    "tests/adbguest/test_offline_guard.py": "a comment on uidrive's read-only flags",
+    "tests/adbwire/test_file_guard.py": "the name of a made-up project",
     "tests/stateset/test_promised_names.py": "the description of who uses stateset",
 }
 
