@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import pytest
 
-from adbwire.select import IDENTITY_COMMAND
+from adbwire import adb
 from stateset.clipboard import _ClipboardSetMixin
 from tests.adbwire.fake_adb_server import Fail, Reset
 from tests.fake_device import El, FakeAndroid, Screen
+from tests.pin_requests import IDENTITY, LISTING, violations
 from uiprobe.device import Device
 
 SERIAL = "emulator-5554"
@@ -183,13 +184,11 @@ def test_after_a_failed_request_the_removal_proves_the_device_first(
         device._call(stop, strict=False, changing=False)  # the proof is stale now
     if not same:
         android.boot_id = NEW_BOOT
-    fake_adb.requests.clear()
     assert device._remove_helper() is same
+    assert violations(fake_adb.requests, 7, same=same) == []
     services = [r for r in fake_adb.requests if not r.startswith("host:")]
     removal = [f"shell:{CLEANUP}"] if same else []
-    assert services == [f"shell:{IDENTITY_COMMAND}", *removal]
-    selected = {r for r in fake_adb.requests if r.startswith("host:transport")}
-    assert selected == {"host:transport-id:7"}
+    assert services == [IDENTITY, *removal]
     assert (JAR in android._files) is not same
 
 
@@ -198,11 +197,10 @@ def test_a_pin_that_failed_before_sends_nothing(device, fake_adb):
         device._call(stop, strict=False, changing=False)  # the proof is stale now
     fake_adb.devices[0]["state"] = "unauthorized"  # and cannot be made again
     assert device._remove_helper() is False
-    fake_adb.requests.clear()
     fake_adb.devices[0]["state"] = "device"
     assert device._remove_helper() is False
-    assert fake_adb.requests == []
-    assert removals(fake_adb) == []
+    # The list before the request that failed, and the one that ended the pin.
+    assert fake_adb.requests == [LISTING, LISTING]
 
 
 def stop(_pin: dict[str, int]) -> None:
@@ -216,22 +214,23 @@ def test_a_device_that_stays_away_is_sent_no_removal(device, fake_adb):
     device._sleep = lambda seconds: now.append(now.pop() + seconds)
     fake_adb.devices.clear()
     assert device._remove_helper() is False
-    assert removals(fake_adb) == []
+    assert set(fake_adb.requests) == {LISTING}
 
 
 def test_a_proof_that_goes_stale_on_the_connection_stops_the_removal(
     device, android, fake_adb, monkeypatch
 ):
-    real = device._client.shell
+    real = adb._send_request
 
-    def shell(*args, **kwargs):
-        # Between the pin check and the last check on the connection.
-        device._epoch += 1
-        return real(*args, **kwargs)
+    def send_request(sock, request):
+        answer = real(sock, request)
+        if request.startswith("host:transport"):
+            device._epoch += 1  # the transport is selected, nothing is sent yet
+        return answer
 
-    monkeypatch.setattr(device._client, "shell", shell)
+    monkeypatch.setattr(adb, "_send_request", send_request)
     assert device._remove_helper() is False
-    assert removals(fake_adb) == []
+    assert fake_adb.requests == [LISTING, "host:transport-id:7"]
     assert JAR in android._files
 
 

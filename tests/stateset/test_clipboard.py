@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from adbguest import clipjar
-from adbwire import pin
+from adbwire import adb, pin
 from adbwire.adb import AdbClient, ExecStream
 from adbwire.errors import AdbError, AdbwireError, DeviceNotFoundError, InputFailedError
 from stateset import clipboard
@@ -990,6 +990,86 @@ def test_an_epoch_that_moved_stops_a_request_though_the_device_is_proven_again(
         change(device, dispatch)
     assert caught.value.details["reason"] == "pin_not_proven"
     assert "shell:wm size" not in fake_adb.requests
+
+
+def test_each_change_is_checked_on_its_connection_right_before_it_is_sent(
+    device, monkeypatch
+):
+    # One list in the client's own order. The server's log will not do: it can
+    # lag behind the client, so a check made after the write could still pass.
+    events: list[tuple[object, ...]] = []
+    real_send = adb._send_request
+    real_guard = ClipDevice._dispatch_guard
+
+    def send_request(sock: socket.socket, request: str) -> str | None:
+        events.append(("write", sock, request))
+        answer = real_send(sock, request)
+        events.append(("answered", sock, request))
+        return answer
+
+    def guard(
+        self: ClipDevice, epoch: int, dispatch: _Dispatch | None
+    ) -> Callable[[], None]:
+        check = real_guard(self, epoch, dispatch)
+
+        def run() -> None:
+            events.append(("check",))
+            check()
+
+        return run
+
+    monkeypatch.setattr(adb, "_send_request", send_request)
+    monkeypatch.setattr(ClipDevice, "_dispatch_guard", guard)
+    stream, state = started(device)
+    device._set_clip(stream, TEXT, state)
+    device._release(state)
+    assert device._remove_helper() is True
+    services = ["sync:", f"exec:{HELPER}", f"shell:{device._cleanup_command()}"]
+    checks = [at for at, event in enumerate(events) if event == ("check",)]
+    selector = "host:transport-id:7"
+    for at, service in zip(checks, services, strict=True):
+        # The check is given no socket: it is that of the connection just
+        # selected, and the request has to go out on the same one.
+        sock = events[at - 1][1]
+        assert events[at - 2 : at + 2] == [
+            ("write", sock, selector),
+            ("answered", sock, selector),
+            ("check",),
+            ("write", sock, service),
+        ]
+    # None of the three went out a second time, unchecked.
+    written = [event[2] for event in events if event[0] == "write"]
+    assert [written.count(service) for service in services] == [1, 1, 1]
+
+
+@pytest.mark.parametrize(("number", "service"), [(1, "sync:"), (2, f"exec:{HELPER}")])
+def test_a_proof_lost_after_the_selection_stops_the_change(
+    device, fake_adb, monkeypatch, number, service
+):
+    # The removal, the third change, is in test_clipboard_cleanup.py.
+    changes: list[int] = []
+    real_send = adb._send_request
+    real_guard = ClipDevice._dispatch_guard
+
+    def guard(
+        self: ClipDevice, epoch: int, dispatch: _Dispatch | None
+    ) -> Callable[[], None]:
+        changes.append(epoch)  # the next selection is that of a change
+        return real_guard(self, epoch, dispatch)
+
+    def send_request(sock: socket.socket, request: str) -> str | None:
+        answer = real_send(sock, request)
+        if len(changes) == number and request.startswith("host:transport"):
+            device._epoch += 1
+        return answer
+
+    monkeypatch.setattr(ClipDevice, "_dispatch_guard", guard)
+    monkeypatch.setattr(adb, "_send_request", send_request)
+    with pytest.raises(DeviceNotFoundError) as caught:
+        started(device)
+    assert caught.value.details["reason"] == "pin_not_proven"
+    assert service not in fake_adb.requests
+    assert fake_adb.requests[-1] == "host:transport-id:7"
 
 
 def test_a_request_with_the_current_epoch_goes_out(device):
