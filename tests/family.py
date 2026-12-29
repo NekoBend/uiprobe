@@ -2,9 +2,9 @@
 
 `run(argv)` finds the command word as every program does (after the options
 before it) and runs `argv` with the program that offers that command:
-``uidrive`` for tap, swipe, key and type, ``stateset`` for launch and
-vibrate, and ``uiprobe`` for the rest (and when there is no command). It is
-for tests that run commands of several programs in a row.
+``stateset`` for launch and vibrate, and ``uiprobe`` for the rest (and when
+there is no command). It is for tests that run commands of several programs in a
+row.
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import stateset.cli
-import uidrive.cli
 import uiprobe.cli
 from uiprobe._clishared import _command_index
 
@@ -20,11 +19,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
 PROGRAMS: dict[str, Callable[[Sequence[str]], int]] = {
-    **dict.fromkeys(("tap", "swipe", "key", "type"), uidrive.cli.run),
     **dict.fromkeys(("launch", "vibrate"), stateset.cli.run),
 }
 NAMES: dict[str, str] = {
-    **dict.fromkeys(("tap", "swipe", "key", "type"), "uidrive"),
     **dict.fromkeys(("launch", "vibrate"), "stateset"),
 }
 

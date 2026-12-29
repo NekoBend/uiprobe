@@ -165,7 +165,6 @@ def test_a_six_digit_port_is_a_usage_error(
     ("program", "argv"),
     [
         ("uiprobe", ["dump"]),
-        ("uidrive", ["key", "back"]),
         ("stateset", ["vibrate"]),
     ],
 )

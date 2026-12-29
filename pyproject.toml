@@ -1,7 +1,7 @@
 [project]
 name = "uiprobe"
 version = "0.1.0a1.dev0"
-description = "Save the screen structure of an Android app and send taps, swipes and keys to it, through the local adb server by default."
+description = "Read the screen structure of an Android app, start and stop apps and make the device vibrate, through the local adb server by default."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
@@ -28,15 +28,14 @@ dependencies = [
 [project.scripts]
 uiprobe = "uiprobe.cli:main"
 stateset = "stateset.cli:main"
-uidrive = "uidrive.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13.6,<0.14.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-# One wheel with three top-level packages; adbguest and adbwire are dependencies.
-module-name = ["uiprobe", "stateset", "uidrive"]
+# One wheel with two top-level packages; adbguest and adbwire are dependencies.
+module-name = ["uiprobe", "stateset"]
 
 [dependency-groups]
 dev = [
@@ -92,7 +91,7 @@ ignore = [
 
 [tool.ruff.lint.isort]
 # One block for the family's imports, also for a package installed rather than in src.
-known-first-party = ["adbwire", "adbguest", "stateset", "uidrive", "uiprobe"]
+known-first-party = ["adbwire", "adbguest", "stateset", "uiprobe"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = [

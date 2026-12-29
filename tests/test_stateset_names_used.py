@@ -1,11 +1,11 @@
-"""Every stateset name the other packages use is on stateset's promised list.
+"""Every stateset name the shared tests use is on stateset's promised list.
 
 stateset keeps the list of the names that the tools built on it use
 (`SOURCE` and `TESTS` in tests/stateset/test_promised_names.py) and checks that
-each one exists. This test reads the source of the package here on stateset and
-every test outside tests/stateset, tests/adbwire and tests/adbguest with ast,
-and checks that each stateset name they use is on that list, and each one their
-source uses is on its list of the source's names (`SOURCE`).
+each one exists. Those tools, uidrive and uicrawl, have repositories of their
+own, and no source here uses stateset but its own. This test reads every test
+outside tests/stateset, tests/adbwire and tests/adbguest with ast, and checks
+that each stateset name they use is on that list.
 
 The reader (tests/names_reader.py, with stateset as its target) fails closed:
 a use of a stateset module that it cannot follow is an escape, and the
@@ -41,10 +41,6 @@ if TYPE_CHECKING:
 type Sites = dict[tuple[str, str], tuple[int, str]]
 
 PROMISED = frozenset({*SOURCE, *TESTS})
-# The package here that uses stateset. adbwire and adbguest are not among them: they
-# are dependencies that import nothing of it, so the copies of their tests are
-# left out.
-USERS = ("uidrive",)
 STATESET = names_reader.target("stateset")
 VERSION_TESTS = ROOT / "tests" / "test_version.py"
 
@@ -113,7 +109,7 @@ ESCAPES: Escapes = {
         _launch_re_exports,
     ),
     # The stateset package is kept in a tuple inside a dict of the programs.
-    ("tests/test_version.py", "<module>", 50): (
+    ("tests/test_version.py", "<module>", 48): (
         1,
         ("stateset.__name__", "stateset.__version__"),
         _stateset_of_the_programs,
@@ -128,19 +124,16 @@ def read(source: str, **others: str) -> Uses:
 
 
 def users_files() -> list[Path]:
-    """The source of the package on stateset and every test outside
-    tests/stateset, tests/adbwire and tests/adbguest."""
-    files = [path for package in USERS for path in (SRC / package).rglob("*.py")]
-    missing = [p for p in USERS if not any(f.is_relative_to(SRC / p) for f in files)]
-    assert not missing, f"no source found for {missing}"
+    """Every test outside tests/stateset, tests/adbwire and tests/adbguest.
+    adbwire and adbguest are dependencies that import nothing of stateset, so the
+    copies of their tests are left out."""
     tests = ROOT / "tests"
     left_out = [tests / name for name in ("stateset", "adbwire", "adbguest")]
-    files += [
+    return [
         path
         for path in tests.rglob("*.py")
         if not any(path.is_relative_to(folder) for folder in left_out)
     ]
-    return files
 
 
 def old_names_paths() -> set[str]:
@@ -164,17 +157,11 @@ def old_names_paths() -> set[str]:
 
 def test_every_stateset_name_used_is_promised() -> None:
     used = users_uses().names
+    assert len(used) > 12
     missing = {
         name: sorted(files) for name, files in used.items() if name not in PROMISED
     }
     assert missing == {}
-    # A name the tools' source uses is on the list of the source's names.
-    in_source = {
-        name: sorted(files)
-        for name, files in used.items()
-        if name not in SOURCE and any(file.startswith("src/") for file in files)
-    }
-    assert in_source == {}
 
 
 def test_the_escapes_are_exactly_the_listed_ones() -> None:
@@ -200,7 +187,7 @@ _MENTION = re.compile(r"\bstateset\b")
 
 # The calls that import by a string that may be stateset, with the reason. A
 # string that is not worked out cannot be shown not to be it, so each call is
-# counted by where it is: in the source and the tests that are checked above,
+# counted by where it is: in the tests that are checked above,
 # and in the tests below stateset.
 USER_STRING_IMPORTS: Sites = {
     ("tests/names_reader.py", "_Reader._dotted_path"): (
@@ -238,10 +225,6 @@ USER_STRING_IMPORTS: Sites = {
         1,
         "each module of stateset",
     ),
-    ("tests/test_layers.py", "test_each_uidrive_module_can_be_imported_first"): (
-        1,
-        "each module of uidrive",
-    ),
     (
         "tests/test_layers.py",
         "test_stateset_modules_import_with_the_send_and_above_modules_blocked",
@@ -255,13 +238,6 @@ USER_STRING_IMPORTS: Sites = {
     ): (
         3,
         "each command line and its package",
-    ),
-    (
-        "tests/test_layers.py",
-        "test_uidrive_modules_import_with_the_send_and_above_modules_blocked",
-    ): (
-        1,
-        "the modules of uidrive",
     ),
     ("tests/test_old_names.py", "is_gone"): (
         1,
@@ -277,6 +253,13 @@ USER_STRING_IMPORTS: Sites = {
     ): (
         1,
         "the modules of the tree before the split",
+    ),
+    (
+        "tests/test_old_names.py",
+        "test_the_resolver_tells_a_missing_name_from_a_missing_module",
+    ): (
+        1,
+        "stateset.apps, the resolver's example of a module that exists",
     ),
     ("tests/test_packages.py", "test_all_packages_load_in_several_orders"): (
         1,
@@ -298,60 +281,9 @@ USER_STRING_IMPORTS: Sites = {
         1,
         "the public modules of the packages",
     ),
-    ("tests/uidrive/test_doc_examples.py", "test_every_import_of_an_example_exists"): (
-        2,
-        "what the examples of uidrive's docs import",
-    ),
-    (
-        "tests/uidrive/test_errors.py",
-        "test_uidrive_defines_exactly_these_exception_classes",
-    ): (
-        1,
-        "every module of uidrive",
-    ),
-    ("tests/uidrive/test_exit_codes.py", "error_classes"): (
-        2,
-        "the packages it lists, stateset among them, and their modules",
-    ),
-    (
-        "tests/uidrive/test_layers.py",
-        "test_each_uidrive_module_can_be_imported_first",
-    ): (
-        1,
-        "each module of uidrive",
-    ),
-    (
-        "tests/uidrive/test_layers.py",
-        "test_the_command_line_imports_with_the_other_command_lines_blocked",
-    ): (
-        1,
-        "the command line modules of uidrive",
-    ),
-    (
-        "tests/uidrive/test_layers.py",
-        "test_the_modules_below_the_command_line_load_without_any",
-    ): (
-        1,
-        "the modules of uidrive below its command line",
-    ),
-    ("tests/uidrive/test_packages.py", "test_all_packages_load_in_several_orders"): (
-        1,
-        "the packages it lists, stateset among them",
-    ),
-    (
-        "tests/uidrive/test_packages.py",
-        "test_the_package_loads_before_and_after_each_other",
-    ): (
-        1,
-        "uidrive and one other package, stateset among them",
-    ),
-    ("tests/uidrive/test_promised_names.py", "_resolve"): (
-        1,
-        "the names of uidrive's own list",
-    ),
 }
 # The places that take a module of stateset out of the interpreter's table by a
-# literal key, with the reason: in the source and the tests that are checked
+# literal key, with the reason: in the tests that are checked
 # above, and in the tests below stateset. What is read there is not followed.
 USER_LOADED_MODULES: Sites = {}
 BELOW_LOADED_MODULES: Sites = {}
@@ -648,7 +580,7 @@ def test():
     from tests import family
     importlib.import_module("tests.zed_b")
 from tests.adbwire import conftest, fake_adb_server, nothing_there
-from tests.uidrive import *
+from tests.stateset import *
 """
     assert names_reader.imported_test_modules(probe("tests/test_zed.py", body)) == {
         "tests.test_version",
@@ -658,7 +590,7 @@ from tests.uidrive import *
         "tests.adbwire.conftest",
         "tests.adbwire.fake_adb_server",
         "tests.adbwire",
-        "tests.uidrive",
+        "tests.stateset",
     }
 
 
@@ -677,7 +609,7 @@ def test_an_alias_imported_across_the_two_groups_is_followed() -> None:
 
 
 def test_each_call_that_imports_by_a_string_is_counted_where_it_is() -> None:
-    # The helpers of the reader that the checks of stateset and uidrive use.
+    # The helpers of the reader that this check uses.
     file = names_reader.File(
         "<test>",
         "probe",
@@ -731,7 +663,7 @@ def test_each_way_to_take_a_module_from_the_table_is_counted_once() -> None:
     ):
         assert found(body) == 1, body
     for body in (
-        'sys.modules["uidrive.cli"]',
+        'sys.modules["uiprobe.cli"]',
         'sys.modules["stateset_extra"]',
         'sys.modules.get(f"stateset.{name}")',
         'modules["stateset"]',

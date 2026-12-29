@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 # The packages built on adbwire.
-USERS = ("stateset", "uidrive", "uiprobe")
+USERS = ("stateset", "uiprobe")
 ADBWIRE = names_reader.target("adbwire")
 
 
@@ -58,7 +58,7 @@ ESCAPES: Escapes = {
     (
         "tests/test_packages.py",
         "test_each_package_offers_the_errors_of_its_api",
-        56,
+        55,
     ): (1, ("adbwire.errors.InputFailedError",), _errors_only_adbwire_has),
 }
 

@@ -76,7 +76,7 @@ def test_codes_are_unique_per_class():
 
 def test_every_error_class_is_in_the_table():
     # uiprobe's errors, with the one that moved out with the tools that raise
-    # it: input_failed (uidrive and stateset).
+    # it: input_failed (stateset, and uidrive in its own repository).
     classes = {
         obj
         for obj in vars(errors).values()

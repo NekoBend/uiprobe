@@ -3,9 +3,9 @@
 The table holds every error code that docs/output.md lists, with its number,
 and nothing else; its values are also written out below (`EXPECTED`). It is
 the only place of the numbers: the error classes carry their code only, and
-every command line of the family (uiprobe, uidrive and stateset here, and
-uicrawl in its own repository) takes the number and writes the error object from
-the code. For every code of a
+every command line of the family (uiprobe and stateset here, uidrive and
+uicrawl in their own repositories) takes the number and writes the error object
+from the code. For every code of a
 class the table has a number, every program reports each class with it, and
 the pairs of the failures that only the command line reports (`USAGE_ERROR`,
 `INTERRUPTED`, `INTERNAL_ERROR`) agree with the table. adbwire knows neither
@@ -33,7 +33,7 @@ from uiprobe._clishared import (
 from uiprobe.errors import UiprobeError
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGES = ("adbwire", "adbguest", "stateset", "uidrive", "uiprobe")
+PACKAGES = ("adbwire", "adbguest", "stateset", "uiprobe")
 
 # docs/output.md, "Exit codes": the code of every error and its number.
 EXPECTED = {
@@ -136,7 +136,7 @@ def test_the_table_has_the_code_of_every_class(cls: type[UiprobeError]) -> None:
     assert not hasattr(cls, "to_dict")
 
 
-PROGRAMS = ("uiprobe", "uidrive", "stateset")
+PROGRAMS = ("uiprobe", "stateset")
 
 
 @pytest.mark.parametrize("program", PROGRAMS)

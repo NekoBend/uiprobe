@@ -10,10 +10,8 @@ from pathlib import Path
 import pytest
 
 import stateset
-import uidrive
 import uiprobe
 from stateset import cli as stateset_cli
-from uidrive import cli as uidrive_cli
 from uiprobe import cli as uiprobe_cli
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -29,7 +27,7 @@ class _ClosedPipe(io.StringIO):
         raise BrokenPipeError
 
 
-PACKAGES = (uiprobe, stateset, uidrive)
+PACKAGES = (uiprobe, stateset)
 
 
 @pytest.mark.parametrize("package", PACKAGES, ids=lambda package: package.__name__)
@@ -48,7 +46,6 @@ def test_the_packages_tested_are_the_packages_built():
 PROGRAMS = {
     "uiprobe": (uiprobe, uiprobe_cli.run),
     "stateset": (stateset, stateset_cli.run),
-    "uidrive": (uidrive, uidrive_cli.run),
 }
 
 

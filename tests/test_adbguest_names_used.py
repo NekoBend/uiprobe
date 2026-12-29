@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 PROMISED = frozenset({*SOURCE, *TESTS})
 # The packages that may use adbguest. adbwire, the other dependency, is not one of
 # them: it imports nothing of adbguest, so its tests are left out.
-USERS = ("stateset", "uidrive", "uiprobe")
+USERS = ("stateset", "uiprobe")
 ADBGUEST = names_reader.target("adbguest")
 
 # Each place where an adbguest module escapes the reader: (file, scope, line),

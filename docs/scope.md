@@ -31,12 +31,12 @@ Output: text by default, JSON with `--json` (schemas in [Output formats](output.
 ## The Python API
 
 ```python
-from uidrive import Device
+from uiprobe import Device
 
 device = Device()
 screen = device.dump()
 login = screen.find_one(text="Log in")
-device.tap(login)
+print(login.bounds, screen.tap_point(login))
 ```
 
 `uiprobe.Device` (reads only) and `Screen`, `uidrive.Device` (input), and `stateset.Device` (app start and stop, vibration) are the main names. See [Python API](python.md), [uidrive](uidrive/python.md) and [stateset](stateset/python.md).

@@ -1578,7 +1578,6 @@ def mentioned_names(source: str) -> set[str]:
 VERSION_TABLE_USERS = {
     "tests/test_clishared_names_used.py": "the versions its escape reaches",
     "tests/test_stateset_names_used.py": "the package its escape reaches",
-    "tests/test_uidrive_names_used.py": "the package its escape reaches",
 }
 
 

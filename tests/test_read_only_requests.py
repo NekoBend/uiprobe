@@ -18,7 +18,7 @@ import uiprobe
 from tests.adbwire.request_checks import computed_marks, read_only_sites
 
 SOURCE_DIR = Path(uiprobe.__file__).parent
-SRC = SOURCE_DIR.parent  # src/uiprobe, src/stateset and src/uidrive
+SRC = SOURCE_DIR.parent  # src/uiprobe and src/stateset
 
 # (file under src, class and method): how many marked requests
 READ_ONLY = {
@@ -27,8 +27,6 @@ READ_ONLY = {
     ("uiprobe/device/foreground.py", "_ForegroundMixin.window_at"): 1,
     ("uiprobe/device/foreground.py", "_ForegroundMixin.diagnose_tap_window"): 1,
     ("uiprobe/device/foreground.py", "_ForegroundMixin._component_and_focus"): 3,
-    ("uidrive/input.py", "_InputMixin.scroll_display"): 1,
-    ("uidrive/input.py", "_InputMixin._wheel_supported"): 1,
     ("uiprobe/device/reads.py", "_ReadsMixin.api_level"): 1,
     ("uiprobe/device/reads.py", "_ReadsMixin.is_emulator"): 1,
     ("uiprobe/device/reads.py", "_ReadsMixin.package_uid"): 1,
@@ -47,7 +45,6 @@ def _tools_source() -> list[Path]:
     return [
         *SRC.joinpath("uiprobe").rglob("*.py"),
         *SRC.joinpath("stateset").rglob("*.py"),
-        *SRC.joinpath("uidrive").rglob("*.py"),
     ]
 
 

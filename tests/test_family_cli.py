@@ -1,9 +1,9 @@
 """Command lines of the family run through `tests.family`: cases that reach
-the programs built on uiprobe (stateset, uidrive).
+the program built on uiprobe (stateset).
 
 tests/test_cli.py tests uiprobe's own command line. The help of a command of
 another program is a case of that program too, and the error of the library is
-run beside it; here both count as tests of those programs
+run beside it; here both count as tests of that program
 (tests/test_clishared_names_used.py).
 """
 

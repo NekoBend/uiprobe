@@ -1,9 +1,9 @@
 """uiprobe: read the screen of an Android app through the adb server.
 
 uiprobe only reads: `Device` dumps the screen and reads the device, and sends
-no input. Input is `uidrive`, the app start and stop and the vibration are
-`stateset`, both packages of the same distribution. The crawler, `uicrawl`, is
-a distribution of its own that is built on these three.
+no input. The app start and stop and the vibration are `stateset`, a package of
+the same distribution. Input is `uidrive` and the crawler is `uicrawl`, each a
+distribution of its own that is built on these two.
 """
 
 # Also written in pyproject.toml; tests/test_version.py checks that the two match.

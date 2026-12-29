@@ -17,7 +17,7 @@ import pytest
 import adbwire.errors
 import uiprobe.errors
 
-PACKAGES = ("uiprobe", "adbwire", "adbguest", "stateset", "uidrive")
+PACKAGES = ("uiprobe", "adbwire", "adbguest", "stateset")
 
 # The errors of uiprobe's API: every device read can raise them.
 READ_ERRORS = (
@@ -38,7 +38,6 @@ READ_ERRORS = (
 ERRORS = {
     "uiprobe": READ_ERRORS,
     "stateset": (*READ_ERRORS, "InputFailedError"),
-    "uidrive": (*READ_ERRORS, "InputFailedError"),
 }
 
 
@@ -59,12 +58,7 @@ def test_each_package_offers_the_errors_of_its_api(package: str) -> None:
 
 def test_input_failed_is_one_class_everywhere() -> None:
     stateset = importlib.import_module("stateset")
-    uidrive = importlib.import_module("uidrive")
-    assert (
-        stateset.InputFailedError
-        is uidrive.InputFailedError
-        is adbwire.errors.InputFailedError
-    )
+    assert stateset.InputFailedError is adbwire.errors.InputFailedError
     assert not hasattr(uiprobe, "InputFailedError")
     assert not hasattr(uiprobe.errors, "InputFailedError")
 
@@ -87,7 +81,7 @@ def test_every_package_loads_after_any_other(pair: tuple[str, str]) -> None:
 
 @pytest.mark.usefixtures("unloaded")
 @pytest.mark.parametrize(
-    "order", [PACKAGES, tuple(reversed(PACKAGES)), PACKAGES[3:] + PACKAGES[:3]]
+    "order", [PACKAGES, tuple(reversed(PACKAGES)), PACKAGES[2:] + PACKAGES[:2]]
 )
 def test_all_packages_load_in_several_orders(order: tuple[str, ...]) -> None:
     for name in order:

@@ -35,11 +35,10 @@ EXAMPLES = examples()
 
 
 def test_the_docs_have_python_examples() -> None:
-    assert len(EXAMPLES) >= 6
+    assert len(EXAMPLES) >= 4
     assert {where.split("#")[0] for where, _ in EXAMPLES} >= {
         "README.md",
         "docs/python.md",
-        "docs/uidrive/python.md",
     }
 
 

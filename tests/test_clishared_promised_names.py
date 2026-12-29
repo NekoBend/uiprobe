@@ -2,14 +2,14 @@
 rely on.
 
 `uiprobe._clishared` holds the command-line parts that every program of the
-family shares; it stays in uiprobe, and stateset, uidrive and uicrawl, which
-has a repository of its own, import it. Most of its names are internal (their
-name starts with ``_``); the ones those three packages use are listed here, so
-that a change to any of them is seen as a change of what uiprobe promises them,
-and adding a name to this list is such a change too.
+family shares; it stays in uiprobe, and stateset imports it, as do uidrive and
+uicrawl, which have repositories of their own. Most of its names are internal
+(their name starts with ``_``); the ones those three packages use are listed
+here, so that a change to any of them is seen as a change of what uiprobe
+promises them, and adding a name to this list is such a change too.
 tests/test_clishared_names_used.py checks that every name of the module that
-stateset and uidrive use is listed here; this test checks that each listed name
-exists. A name may be listed before any of them uses it.
+stateset uses is listed here; this test checks that each listed name exists. A
+name may be listed before any of them uses it.
 """
 
 from __future__ import annotations
@@ -18,8 +18,9 @@ import importlib
 
 import pytest
 
-# Used by the source of stateset, uidrive and uicrawl. The source of uicrawl is in
-# its own repository, so a name that nothing here uses may be one that it uses.
+# Used by the source of stateset, uidrive and uicrawl. The source of the last two
+# is in their own repositories, so a name that nothing here uses may be one that
+# they use.
 SOURCE = (
     "uiprobe._clishared.INTERRUPTED",
     "uiprobe._clishared._GuidedUsageError",

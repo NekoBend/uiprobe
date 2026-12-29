@@ -220,10 +220,10 @@ def test_a_floor_or_a_declaration_on_a_device_instance_does_not_matter() -> None
 
 
 def _tools_source() -> list[Path]:
-    """Every source file of the three packages here. adbguest and adbwire can lie
+    """Every source file of the two packages here. adbguest and adbwire can lie
     beside them, when they are installed."""
     files: list[Path] = []
-    for package in ("stateset", "uidrive", "uiprobe"):
+    for package in ("stateset", "uiprobe"):
         found = list((SRC / package).rglob("*.py"))
         assert found, package
         files += found
@@ -237,8 +237,6 @@ def test_no_floor_is_stored() -> None:
 
 def test_prefixes_are_declared_only_in_class_bodies() -> None:
     assert writes("_CHANGING_PREFIXES", _tools_source(), SRC) == {
-        ("uidrive/input.py", "_InputMixin"),
-        ("uidrive/clipboard.py", "_ClipboardMixin"),
         ("stateset/apps.py", "_AppsMixin"),
         ("stateset/vibrate.py", "_VibrateMixin"),
     }

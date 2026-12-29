@@ -7,14 +7,15 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from tests import family
 from tests.fake_device import El, FakeAndroid, Screen
 from tests.test_model import make_element, make_screen
+from uiprobe import Device, cli
 from uiprobe.errors import ElementNotFoundError
 from uiprobe.model import Bounds
 
 if TYPE_CHECKING:
     from tests.adbwire.fake_adb_server import FakeAdbServer
+    from uiprobe.model import Screen as DumpedScreen
 
 SERIAL = "emulator-5554"
 SHOP = "com.example.shop"
@@ -55,7 +56,7 @@ def android(fake_adb: FakeAdbServer) -> FakeAndroid:
 
 
 def _cli(capsys, fake_adb, *argv):
-    code = family.run(["--adb-server", fake_adb.address, *argv])
+    code = cli.run(["--adb-server", fake_adb.address, *argv])
     out = capsys.readouterr()
     return code, out.out, out.err
 
@@ -122,16 +123,17 @@ def test_cli_find_pattern_with_an_ignored_character(fake_adb, capsys):
     assert json.loads(out)["total"] == 1
 
 
-def test_cli_tap_by_text_reaches_the_label(fake_adb, android, capsys):
-    code, _, _ = _cli(capsys, fake_adb, "tap", "--text", "Wi-Fi")
-    assert code == 0
-    assert [i.point for i in android.inputs if i.kind == "tap"] == [(80, 35)]
+def _point_of(screen: DumpedScreen, text: str) -> tuple[int, int]:
+    """The point that a tap on the element with this text would press."""
+    return screen.tap_point(screen.find_one(text=text))
 
 
-def test_cli_tap_by_text_with_an_ignored_pattern(fake_adb, android, capsys):
-    code, _, _ = _cli(capsys, fake_adb, "tap", "--text", "Plain\u200b")
-    assert code == 0
-    assert [i.point for i in android.inputs if i.kind == "tap"] == [(80, 325)]
+@pytest.mark.usefixtures("android")
+def test_the_point_to_tap_by_text_is_that_of_the_label(fake_adb):
+    screen = Device(adb_server=fake_adb.address).dump()
+    assert _point_of(screen, "Wi-Fi") == (80, 35)
+    # also with an ignored character in the pattern
+    assert _point_of(screen, "Plain\u200b") == (80, 325)
 
 
 def test_a_literal_match_is_never_joined_by_a_fallback_match():
@@ -164,7 +166,7 @@ def test_a_pattern_empty_without_the_characters_stays_literal():
     assert [e.id for e in screen.find(text=" ")] == ["e1"]
 
 
-def test_cli_tap_with_both_spellings_on_screen(fake_adb, capsys):
+def test_each_of_both_spellings_on_screen_has_its_own_point(fake_adb):
     both = Screen(
         "main",
         f"{SHOP}/.Main",
@@ -173,17 +175,19 @@ def test_cli_tap_with_both_spellings_on_screen(fake_adb, capsys):
             El((10, 100, 150, 150), text="Wi\u200b-Fi", go="main"),
         ),
     )
-    android = FakeAndroid(fake_adb, SERIAL, (both,), start="main")
-    assert _cli(capsys, fake_adb, "tap", "--text", "Wi-Fi")[0] == 0
-    assert _cli(capsys, fake_adb, "tap", "--text", "Wi\u200b-Fi")[0] == 0
-    assert [i.point for i in android.inputs if i.kind == "tap"] == [(80, 35), (80, 125)]
+    FakeAndroid(fake_adb, SERIAL, (both,), start="main")
+    screen = Device(adb_server=fake_adb.address).dump()
+    assert _point_of(screen, "Wi-Fi") == (80, 35)
+    assert _point_of(screen, "Wi\u200b-Fi") == (80, 125)
 
 
-def test_cli_empty_pattern_does_not_tap_the_unlabeled_button(fake_adb, capsys):
+def test_cli_find_with_an_empty_pattern_finds_no_unlabeled_button(fake_adb, capsys):
     blank = Screen(
         "main", f"{SHOP}/.Main", (El((10, 10, 150, 60), text="", go="main"),)
     )
-    android = FakeAndroid(fake_adb, SERIAL, (blank,), start="main")
-    code, _, _ = _cli(capsys, fake_adb, "tap", "--text", "\u200b")
-    assert code != 0
-    assert not [i for i in android.inputs if i.kind == "tap"]
+    FakeAndroid(fake_adb, SERIAL, (blank,), start="main")
+    _, out, _ = _cli(capsys, fake_adb, "find", "--json", "--text", "\u200b")
+    assert json.loads(out)["total"] == 0
+    # The button is there: an empty text finds it, and the frame around it.
+    _, out, _ = _cli(capsys, fake_adb, "find", "--json", "--text", "")
+    assert json.loads(out)["total"] == 2

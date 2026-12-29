@@ -1,26 +1,24 @@
-"""Every name of `uiprobe._clishared` that stateset and uidrive use is on its
-promised list.
+"""Every name of `uiprobe._clishared` that stateset uses is on its promised list.
 
 `uiprobe._clishared` holds the command-line parts that every program of the
-family shares. It stays in uiprobe; stateset and uidrive import it, and so does
-uicrawl from its own repository. The names they rely on are listed in
+family shares. It stays in uiprobe; stateset imports it, and so do uidrive and
+uicrawl from their own repositories. The names they rely on are listed in
 tests/test_clishared_promised_names.py (`PROMISED`), which checks that each one
-exists. This test reads the source of stateset and uidrive and their tests with
-ast (tests/names_reader.py, with ``uiprobe._clishared`` as its target), and
-checks that each name of the module they use is on that list, and each one their
-source uses is on its list of the source's names (`SOURCE`). Only the module
-counts: ``uiprobe`` is followed to reach it, and a use of ``uiprobe.device`` or
+exists. This test reads the source of stateset and its tests with ast
+(tests/names_reader.py, with ``uiprobe._clishared`` as its target), and checks
+that each name of the module they use is on that list, and each one the source
+uses is on its list of the source's names (`SOURCE`). Only the module counts:
+``uiprobe`` is followed to reach it, and a use of ``uiprobe.device`` or
 ``uiprobe.cli`` is not a use of it.
 
-The tests of the two packages are those whose imports reach stateset or
-uidrive, directly or through the tests' own modules, and those
-under a conftest.py whose imports do (its fixtures hand them the devices of
-those packages). Imports by a string count, as in
+The tests of stateset are those whose imports reach it, directly or through the
+tests' own modules, and those under a conftest.py whose imports do (its fixtures
+hand them the devices of stateset). Imports by a string count, as in
 ``importlib.import_module(f"{program}.cli")``: their strings are worked out
-from literals, and one that is not counts as reaching the two unless it
-surely starts with another package. A test outside them that uses the module is named in
-`OUT_OF_SCOPE`, with the reason; a test named there is left out even when
-its imports reach those packages (tests/test_cli.py, uiprobe's own command
+from literals, and one that is not counts as reaching stateset unless it
+surely starts with another package. A test outside them that uses the module is
+named in `OUT_OF_SCOPE`, with the reason; a test named there is left out even
+when its imports reach stateset (tests/test_cli.py, uiprobe's own command
 line). The list is exactly the tests left out that use the module. The reader
 fails closed: a use of the module (or of the uiprobe package that leads to
 it) that it cannot follow is an escape, and the escapes of the files checked
@@ -44,15 +42,15 @@ if TYPE_CHECKING:
 
 CLISHARED = names_reader.target("uiprobe._clishared")
 # The packages here that import uiprobe._clishared.
-USERS = ("stateset", "uidrive")
+USERS = ("stateset",)
 TESTS = ROOT / "tests"
 
 # The tests that use uiprobe._clishared (or hold an escape of it) and are not
-# tests of stateset or uidrive, with the reason. They test uiprobe's
+# tests of stateset, with the reason. They test uiprobe's
 # own command line or uiprobe's own parts, and stay with uiprobe.
 OUT_OF_SCOPE = {
     # It runs only uiprobe's commands (through tests.family, which imports
-    # the other programs). Its cases that run commands of the other programs
+    # stateset too). Its cases that run commands of the other programs
     # are in tests/test_family_cli.py.
     "tests/test_cli.py": "uiprobe's own command line",
     # The others import only uiprobe.
@@ -108,7 +106,7 @@ ESCAPES: Escapes = {
         109,
     ): (1, (), _running_names),
     # The uiprobe package is kept in a tuple inside a dict of the programs.
-    ("tests/test_version.py", "<module>", 49): (1, (), _version_of_each_program),
+    ("tests/test_version.py", "<module>", 47): (1, (), _version_of_each_program),
 }
 
 
@@ -118,7 +116,7 @@ def all_tests() -> list[Path]:
 
 
 def users_files() -> list[Path]:
-    """The source of the two packages and every test outside tests/adbwire
+    """The source of stateset and every test outside tests/adbwire
     (read together, so that names resolve across them)."""
     files = [path for package in USERS for path in (SRC / package).rglob("*.py")]
     missing = [p for p in USERS if not any(f.is_relative_to(SRC / p) for f in files)]
@@ -127,12 +125,12 @@ def users_files() -> list[Path]:
 
 
 def in_scope(imports: dict[tuple[str, str], set[str]], left_out: set[str]) -> set[str]:
-    """The test modules of stateset and uidrive, from what each test module
+    """The test modules of stateset, from what each test module
     imports (keyed by its module and package, as
-    `names_reader.imports_of` gives it): those whose imports reach one of the
-    two, directly or through other test modules (not through those
+    `names_reader.imports_of` gives it): those whose imports reach
+    it, directly or through other test modules (not through those
     `left_out`), or that sit under a conftest.py whose imports do. An import
-    by a string that is not worked out counts as reaching them, unless the
+    by a string that is not worked out counts as reaching it, unless the
     package it starts with is known and another. Paths play no part, so tests
     may move between folders."""
     reaching = {
@@ -161,17 +159,17 @@ def in_scope(imports: dict[tuple[str, str], set[str]], left_out: set[str]) -> se
 
 
 def _reaches(name: str) -> bool:
-    """Whether an imported name is, or may be, one of the two packages."""
+    """Whether an imported name is, or may be, in one of `USERS`."""
     known = name.split(names_reader.UNKNOWN)[0]
     top = known.split(".")[0]
     if names_reader.UNKNOWN not in name:
         return top in USERS
-    # A module of the tests may lead to them too.
+    # A module of the tests may lead there too.
     return "." not in known or top in {*USERS, "tests"}
 
 
 def scope() -> set[str]:
-    """The tests of stateset and uidrive (paths as in reports)."""
+    """The tests of stateset (paths as in reports)."""
     paths = {names_reader.module_of(path): path for path in all_tests()}
     imports = names_reader.module_imports(list(paths.values()))
     left_out = {
@@ -190,8 +188,8 @@ def scope() -> set[str]:
 @functools.cache
 def scanned_uses() -> tuple[Uses, set[str]]:
     """The uses of all files read, and the files whose uses are checked: the
-    source of the two packages and their tests (read once; not changed by
-    the tests)."""
+    source of stateset and its tests (read once; not changed by the
+    tests)."""
     uses = names_reader.names_used(CLISHARED, users_files())
     source = {
         path.relative_to(ROOT).as_posix()
@@ -205,8 +203,7 @@ def test_every_clishared_name_used_is_promised() -> None:
     uses, checked = scanned_uses()
     missing, in_source = names_reader.not_promised(uses.only(checked), PROMISED, SOURCE)
     assert missing == {}
-    # A name the two packages' source uses is on the list of the source's
-    # names.
+    # A name that stateset's source uses is on the list of the source's names.
     assert in_source == {}
 
 
@@ -223,9 +220,9 @@ def test_the_tests_left_out_are_exactly_those_named() -> None:
 
 def test_the_scope_follows_imports_helpers_and_conftests() -> None:
     imports = {
-        ("tests.test_drive", "tests"): {"uidrive", "uidrive.cli"},
-        ("tests.gestures.helpers", "tests.gestures"): {"uidrive.Device"},
-        ("tests.gestures.test_swipe", "tests.gestures"): {"tests.gestures.helpers"},
+        ("tests.test_vibrate", "tests"): {"stateset", "stateset.cli"},
+        ("tests.stop.helpers", "tests.stop"): {"stateset.Device"},
+        ("tests.stop.test_twice", "tests.stop"): {"tests.stop.helpers"},
         ("tests.launch.conftest", "tests.launch"): {"stateset.Device"},
         ("tests.launch.test_stop", "tests.launch"): {"uiprobe._clishared"},
         ("tests.test_find", "tests"): {"uiprobe", "uiprobe._clishared"},
@@ -234,11 +231,11 @@ def test_the_scope_follows_imports_helpers_and_conftests() -> None:
         ("tests.conftest", "tests"): {"adbwire"},
     }
     assert in_scope(imports, {"tests.test_cli"}) == {
-        # Imports uidrive itself.
-        "tests.test_drive",
-        # Reach uidrive through a helper.
-        "tests.gestures.helpers",
-        "tests.gestures.test_swipe",
+        # Imports stateset itself.
+        "tests.test_vibrate",
+        # Reach stateset through a helper.
+        "tests.stop.helpers",
+        "tests.stop.test_twice",
         # Gets a stateset Device from the conftest.py of its folder.
         "tests.launch.conftest",
         "tests.launch.test_stop",
@@ -250,20 +247,18 @@ def test_the_scope_follows_imports_helpers_and_conftests() -> None:
     assert "tests.test_brief" in in_scope(imports, set())
 
 
-# An import statement of one of the two packages, found as plain text.
-_IMPORT_LINE = re.compile(
-    r"^\s*(?:import|from)\s+(?:stateset|uidrive)(?:[.\s]|$)", re.MULTILINE
-)
+# An import statement of stateset, found as plain text.
+_IMPORT_LINE = re.compile(r"^\s*(?:import|from)\s+stateset(?:[.\s]|$)", re.MULTILINE)
 
 
-def test_the_scope_holds_every_test_that_imports_the_two() -> None:
+def test_the_scope_holds_every_test_that_imports_stateset() -> None:
     found = scope()
     direct = {
         path.relative_to(ROOT).as_posix()
         for path in all_tests()
         if _IMPORT_LINE.search(path.read_text(encoding="utf-8"))
     }
-    assert len(direct) > 50
+    assert len(direct) > 25
     assert direct - set(OUT_OF_SCOPE) <= found
     assert not found & set(OUT_OF_SCOPE)
     assert not {path for path in found if path.startswith("tests/adbwire/")}
@@ -271,7 +266,7 @@ def test_the_scope_holds_every_test_that_imports_the_two() -> None:
 
 def test_the_scope_follows_imports_by_a_string() -> None:
     imports = {
-        ("tests.test_codes", "tests"): {"importlib", "uiprobe.cli", "uidrive.cli"},
+        ("tests.test_codes", "tests"): {"importlib", "uiprobe.cli", "stateset.cli"},
         ("tests.test_hints", "tests"): {"importlib", "uiprobe.cli"},
         ("tests.test_other", "tests"): {"os.*"},
         ("tests.test_unknown", "tests"): {"*"},
@@ -293,9 +288,9 @@ def imported(source: str) -> set[str]:
 
 
 def test_an_import_of_a_literal_is_seen() -> None:
-    assert "uidrive.cli" in imported("""\
+    assert "stateset.cli" in imported("""\
 import importlib
-importlib.import_module("uidrive.cli")
+importlib.import_module("stateset.cli")
 """)
 
 
@@ -699,7 +694,7 @@ class TestCli:
 
 def test_the_exit_code_and_type_hint_tests_are_in_the_scope() -> None:
     # They load each program's command line by a string
-    # (``importlib.import_module(f"{program}.cli")``), which reaches the two.
+    # (``importlib.import_module(f"{program}.cli")``), which reaches stateset.
     found = scope()
     assert "tests/test_exit_codes.py" in found
     assert "tests/test_type_hints.py" in found

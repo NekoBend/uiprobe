@@ -14,15 +14,7 @@ buttons = screen.find(text="ログイン")  # a list, possibly empty
 print(screen.to_json(indent=2))
 ```
 
-`uiprobe.Device` only reads. To press what you found, use `uidrive.Device`, which has every read of `uiprobe.Device` and the input ([uidrive from Python](uidrive/python.md)):
-
-```python
-from uidrive import Device
-
-device = Device()
-screen = device.dump()
-point = device.tap(screen.find_one(resource_id="login"))  # returns the point pressed
-```
+`uiprobe.Device` only reads. To press what you found, use `uidrive.Device`, which has every read of `uiprobe.Device` and the input. It is in [uidrive](https://github.com/NekoBend/uidrive), a distribution of its own (see [its Python guide](https://github.com/NekoBend/uidrive/blob/main/docs/python.md)).
 
 Note: writing uiprobe's JSON (`Screen.to_json` and the `adbwire._json.dumps` the commands use) for user-supplied text that is not valid UTF-8 (a lone surrogate, as POSIX makes of undecodable command-line bytes) to a strict stream can raise `UnicodeEncodeError`; the command line escapes it (its output streams use `backslashreplace`).
 
