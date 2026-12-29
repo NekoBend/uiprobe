@@ -9,14 +9,15 @@ cannot be proven.
 
 from __future__ import annotations
 
-import itertools
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from adbwire.errors import InputFailedError
 from adbwire.pin import MAX_RECONNECTS, SEND_STOPPED
-from adbwire.select import IDENTITY_COMMAND, PIN_NOT_PROVEN
+from adbwire.select import PIN_NOT_PROVEN
 from tests.fake_device import El, FakeAndroid, Screen
+from tests.pin_requests import IDENTITY, LISTING, through, violations
 from uidrive import Device
 from uiprobe.errors import DeviceNotFoundError, DeviceOfflineError
 
@@ -30,7 +31,6 @@ SHOP = "com.example.shop"
 TRANSPORT = 7
 RENUMBERED = 8
 OTHER_BOOT = "0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e"
-IDENTITY = f"shell:{IDENTITY_COMMAND}"
 SCREENS = (
     Screen("main", f"{SHOP}/.Main", (El((0, 0, 320, 640), text="Shop", go="main"),)),
 )
@@ -70,17 +70,6 @@ class Waits:
 
 def list_as(fake_adb: FakeAdbServer, number: int, state: str = "device") -> None:
     fake_adb.devices[:] = [{"serial": SERIAL, "state": state, "transport_id": number}]
-
-
-def through(fake_adb: FakeAdbServer, number: int, since: int) -> list[str]:
-    """The services asked for right after selecting transport `number`."""
-    requests = fake_adb.requests[since:]
-    selector = f"host:transport-id:{number}"
-    return [
-        service
-        for selected, service in itertools.pairwise(requests)
-        if selected == selector
-    ]
 
 
 def refused(send: Callable[[Device], object], device: Device, reason: str) -> None:
@@ -128,16 +117,15 @@ def test_an_input_goes_to_a_new_number_only_after_a_read_proved_it(
         refused(send, device, PIN_NOT_PROVEN)
     assert waits.pauses == []
     assert device.repins == ()
-    assert through(fake_adb, RENUMBERED, since) == []
-    assert through(fake_adb, TRANSPORT, since) == []
+    assert fake_adb.requests[since:] == [LISTING, LISTING]
     assert android.inputs == []
     # The next read proves the device on the new number; inputs go again.
     assert device.foreground() == SHOP
-    assert through(fake_adb, RENUMBERED, since)[0] == IDENTITY
+    assert violations(fake_adb.requests[since:], RENUMBERED) == []
     since = len(fake_adb.requests)
     send(device)
     assert len(android.inputs) == 1
-    [service] = through(fake_adb, RENUMBERED, since)
+    [service] = through(fake_adb.requests[since:], RENUMBERED)
     assert service.startswith("shell:input ")
 
 
@@ -148,7 +136,8 @@ def test_scroll_display_reads_the_display_and_so_proves_the_device(
     list_as(fake_adb, RENUMBERED)
     since = len(fake_adb.requests)
     device.scroll_display("up")
-    services = through(fake_adb, RENUMBERED, since)
+    assert violations(fake_adb.requests[since:], RENUMBERED) == []
+    services = through(fake_adb.requests[since:], RENUMBERED)
     assert services[0] == IDENTITY
     assert services[-1].startswith("shell:input swipe ")
     assert len(android.inputs) == 1
@@ -160,7 +149,8 @@ def test_scroll_display_sends_nothing_to_another_device(fake_adb, android) -> No
     android.boot_id = OTHER_BOOT
     since = len(fake_adb.requests)
     refused(lambda d: d.scroll_display("up"), device, "device_changed")
-    assert through(fake_adb, RENUMBERED, since) == [IDENTITY]
+    assert violations(fake_adb.requests[since:], RENUMBERED, same=False) == []
+    assert through(fake_adb.requests[since:], RENUMBERED) == [IDENTITY]
     assert android.inputs == []
 
 
@@ -187,7 +177,7 @@ def test_without_a_boot_id_a_new_number_ends_the_pin(fake_adb, android, send) ->
     list_as(fake_adb, RENUMBERED)
     since = len(fake_adb.requests)
     refused(send, device, "device_changed")
-    assert through(fake_adb, RENUMBERED, since) == []
+    assert fake_adb.requests[since:] == [LISTING]
     list_as(fake_adb, TRANSPORT)
     since = len(fake_adb.requests)
     refused(send, device, "device_changed")
@@ -203,7 +193,7 @@ def test_without_a_boot_id_an_input_goes_to_the_pinned_number(
     device = pinned(fake_adb)
     since = len(fake_adb.requests)
     send(device)
-    assert len(through(fake_adb, TRANSPORT, since)) == 1
+    assert len(through(fake_adb.requests[since:], TRANSPORT)) == 1
     assert len(android.inputs) == 1
 
 
@@ -232,8 +222,51 @@ def test_an_input_after_a_failed_request_waits_for_a_new_proof(
     assert android.inputs == []
     since = len(fake_adb.requests)
     assert device.foreground() == SHOP
-    assert through(fake_adb, TRANSPORT, since)[0] == IDENTITY
     send(device)
+    assert violations(fake_adb.requests[since:], TRANSPORT) == []
+    assert len(android.inputs) == 1
+
+
+# What the device answers to an input that it may or may not have carried out,
+# and the reason that the error names.
+UNCERTAIN: dict[str, tuple[dict[str, Any], str]] = {
+    "no_marker": ({"marker": False}, "no_exit_status"),
+    "status": ({"status": 1}, "exit_status"),
+    "other_output": ({"output": "Error: boom\n"}, "unexpected_output"),
+}
+
+
+@each_send
+@pytest.mark.parametrize(("answer", "reason"), UNCERTAIN.values(), ids=UNCERTAIN)
+@pytest.mark.parametrize("same", [True, False], ids=["same", "other"])
+def test_an_input_without_a_reported_success_is_followed_by_a_proof(
+    fake_adb, android, send, answer, reason, same
+) -> None:
+    device = pinned(fake_adb)
+    android.answer_input(**answer)
+    with pytest.raises(InputFailedError) as caught:
+        send(device)
+    assert caught.value.details["reason"] == reason
+    assert len(android.inputs) == 1
+    android.answer_input()
+    if not same:
+        android.boot_id = OTHER_BOOT
+    since = len(fake_adb.requests)
+    for again in (send, SENDS["key"]):
+        refused(again, device, PIN_NOT_PROVEN)
+    assert fake_adb.requests[since:] == [LISTING, LISTING]
+    since = len(fake_adb.requests)
+    if same:
+        assert device.foreground() == SHOP
+        send(device)
+        assert violations(fake_adb.requests[since:], TRANSPORT) == []
+        assert len(android.inputs) == 2
+        return
+    refused(lambda d: d.foreground(), device, "device_changed")
+    assert violations(fake_adb.requests[since:], TRANSPORT, same=False) == []
+    since = len(fake_adb.requests)
+    refused(send, device, "device_changed")
+    assert fake_adb.requests[since:] == []
     assert len(android.inputs) == 1
 
 

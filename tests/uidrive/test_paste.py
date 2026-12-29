@@ -19,9 +19,10 @@ import pytest
 from adbguest.clipjar import DEVICE_JAR, pinned_jar
 from adbwire import adb
 from tests.fake_device import El, FakeAndroid, Screen
+from tests.pin_requests import violations
 from uidrive import Device, cli
 from uiprobe._clishared import EXIT_CODES, _error_object
-from uiprobe.errors import UiprobeError
+from uiprobe.errors import DeviceNotFoundError, UiprobeError
 
 SERIAL = "emulator-5554"
 SHOP = "com.example.shop"
@@ -982,6 +983,32 @@ def test_the_removal_uses_the_pinned_transport(fake_adb):
     assert removed(fake_adb)
     rm = fake_adb.requests.index(f"shell:{CLEANUP}")
     assert fake_adb.requests[rm - 1] == "host:transport-id:7"
+
+
+@pytest.mark.parametrize("same", [True, False], ids=["same", "other"])
+def test_a_paste_key_without_a_reported_success_is_followed_by_a_proof(fake_adb, same):
+    android, device = pinned(fake_adb)
+
+    def key(_command: str) -> bytes:
+        if not same:
+            android.boot_id = "0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e"
+        return b""  # no exit status
+
+    android.override(re.compile(r"^input keyevent KEYCODE_PASTE"), key)
+    with pytest.raises(UiprobeError) as caught:
+        device.paste_text(JAPANESE, package=SHOP)
+    assert caught.value.details["reason"] == "no_exit_status"
+    sent = [r.startswith("shell:input ") for r in fake_adb.requests].index(True)
+    after = fake_adb.requests[sent + 1 :]
+    assert violations(after, 7, same=same) == []
+    assert (f"shell:{CLEANUP}" in after) is same
+    if same:
+        device.key("back")  # proven again by the removal
+        return
+    since = len(fake_adb.requests)
+    with pytest.raises(DeviceNotFoundError):
+        device.key("back")
+    assert fake_adb.requests[since:] == []
 
 
 def test_a_failed_pin_sends_no_removal_and_says_the_jar_may_remain(
