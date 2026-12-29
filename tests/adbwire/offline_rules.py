@@ -1,8 +1,9 @@
 """Static checks of a package's source: network, processes and files.
 
-They check which files import network and process modules, and flag every call
-that could open or change a file and is not allowed in the package's table. What
-a package talks to is said in its own tests.
+They check which files import network and process modules, and flag each use of
+the names listed here that open or change a file, unless the package's table
+allows the call. Reading by another name (`Path.read_text()`) is not flagged.
+What a package talks to is said in its own tests.
 
 The rules are the same for every package; what differs per package is a table,
 one `Rules`: its folders, the modules it may import, the file calls it may
@@ -29,7 +30,9 @@ Network and process rules: no network library anywhere (FORBIDDEN_MODULES),
 import by name, no process started through `os`. The last one knows `os` by that
 name only, so an import that gives it another (`import os as x`) is a problem of
 its own, used or not (`os_aliases`). Its other names `posix` and `nt` are in
-NEVER_APPROVE, and `x = os` is flagged as a bare use of `os` (see below).
+NEVER_APPROVE, and `x = os` is flagged as a bare use of `os` (see below). A
+`ProcessPoolExecutor` starts processes too; it is found by that name as an
+attribute and in a from-import, and in a star import of `concurrent.futures`.
 
 Rules for files (an allowlist, not a denylist): instead of listing what is
 dangerous after the fact, `file_changes` flags every REFERENCE (a call, but
@@ -39,7 +42,8 @@ can open or change a file, and every import of a module that is not in
 `Rules.allowed_calls`. What is flagged:
   * the builtin `open`, and the names in FLAGGED_NAMES (`io.open`,
     `os.open`, `os.remove`, `os.replace`, `os.ftruncate`, ...), through any
-    `import x as y` or `from x import y` alias;
+    `import x as y` or `from x import y` alias (a name that stands for several
+    things in one file, whatever the scope, is taken for each of them);
   * the `Path` and writer methods in PATH_METHODS, matched by name on any
     receiver (a false positive on an unrelated method is accepted and goes
     into `allowed_calls`), and `copy` when it is given an argument
@@ -62,6 +66,9 @@ and must stay out. A submodule needs its own entry
 (``xml.etree.ElementTree``); ``from x import y`` needs ``x``, and ``x.y`` as
 well when ``y`` is a submodule. That is asked of the running Python, so a missing
 approval of a submodule that only some versions have shows on those alone.
+A module is approved for all that it does: `platform` and `uuid` can run a system
+program (`uname`, `file`, `ver`, `ifconfig`), which no check here sees, so an
+approval of one of them says in its reason why that does not matter.
 
 How to allow a call site: add an entry to `allowed_calls`, keyed by the path
 relative to the source folder (`package/module.py`), holding the call exactly
@@ -266,6 +273,11 @@ FORBIDDEN_MODULES = frozenset(
         "ctypes",  # could call anything
         "importlib",  # could import any of the above by name
         "runpy",
+        "venv",  # these five start a process of their own
+        "ensurepip",
+        "pydoc",
+        "_posixsubprocess",
+        "_winapi",
         "pickle",  # loading one runs code
     }
 )
@@ -276,6 +288,9 @@ DYNAMIC_IMPORTS = frozenset({"__import__", "import_module"})
 # `os` functions that start a process or replace this one.
 PROCESS_FUNCTIONS = frozenset({"system", "popen", "startfile", "fork", "forkpty"})
 PROCESS_PREFIXES = ("exec", "spawn", "posix_spawn")
+# Starts processes, in a module that may be approved for its threads.
+PROCESS_POOL = "ProcessPoolExecutor"
+_POOL_MODULES = frozenset({"concurrent.futures"})
 
 
 def imported_modules(source: str) -> set[str]:
@@ -336,18 +351,21 @@ def dynamic_imports(source: str) -> list[int]:
 
 def _starts_process(node: ast.Attribute | ast.ImportFrom) -> bool:
     if isinstance(node, ast.Attribute):
-        return (
+        return node.attr == PROCESS_POOL or (
             isinstance(node.value, ast.Name)
             and node.value.id == "os"
             and _is_process_function(node.attr)
         )
-    return node.module == "os" and any(
-        _is_process_function(alias.name) for alias in node.names
+    names = {alias.name for alias in node.names}
+    return (
+        PROCESS_POOL in names
+        or (node.module == "os" and any(map(_is_process_function, names)))
+        or ("*" in names and is_under(node.module or "", _POOL_MODULES))
     )
 
 
 def process_starters(source: str) -> list[int]:
-    """Return the lines that use an ``os`` function that starts a process."""
+    """Return the lines that use an ``os`` function or a pool that starts a process."""
     tree = ast.parse(source)
     return [
         node.lineno
@@ -512,31 +530,33 @@ NAMESPACE_ATTRIBUTES = frozenset(
 )
 
 
-def _import_aliases(tree: ast.AST) -> dict[str, str]:
-    """Map every name an import binds to the qualified name it stands for."""
-    aliases: dict[str, str] = {}
+def _import_aliases(tree: ast.AST) -> dict[str, set[str]]:
+    """Map every name an import binds to all that it may stand for in the file.
+
+    Scopes are not told apart, so a name keeps the target of each import that
+    binds it, and also itself: elsewhere it may be the builtin.
+    """
+    aliases: dict[str, set[str]] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.asname:
-                    aliases[alias.asname] = alias.name
-                else:  # `import os.path` binds `os`
-                    top = alias.name.split(".", 1)[0]
-                    aliases[top] = top
+            for alias in node.names:  # `import os.path` binds `os`
+                name = alias.asname or alias.name.split(".", 1)[0]
+                target = alias.name if alias.asname else name
+                aliases.setdefault(name, {name}).add(target)
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             for alias in node.names:
-                aliases[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+                name = alias.asname or alias.name
+                aliases.setdefault(name, {name}).add(f"{node.module}.{alias.name}")
     return aliases
 
 
-def _qualified(node: ast.AST, aliases: dict[str, str]) -> str | None:
-    """Return the dotted name of a name or attribute chain, aliases resolved."""
+def _qualified(node: ast.AST, aliases: dict[str, set[str]]) -> set[str]:
+    """Return the dotted names a name or attribute chain may stand for."""
     if isinstance(node, ast.Name):
-        return aliases.get(node.id, node.id)
+        return aliases.get(node.id, {node.id})
     if isinstance(node, ast.Attribute):
-        base = _qualified(node.value, aliases)
-        return None if base is None else f"{base}.{node.attr}"
-    return None
+        return {f"{base}.{node.attr}" for base in _qualified(node.value, aliases)}
+    return set()
 
 
 def _is_submodule(name: str) -> bool:
@@ -685,13 +705,13 @@ def file_changes(source: str, rules: Rules, filename: str = "") -> list[int]:
                     node.attr in ARGUMENT_METHODS and _used_with_argument(node, parents)
                 )
             )
-            if qualified in FLAGGED_NAMES or is_method:
+            if qualified & FLAGGED_NAMES or is_method:
                 lines.add(node.lineno)
             elif isinstance(node, ast.Name):
                 parent = parents.get(node)
                 is_base = isinstance(parent, ast.Attribute) and parent.value is node
                 if node.id in DYNAMIC_NAMES or (
-                    qualified in FILE_ACCESS_MODULES and not is_base
+                    qualified & FILE_ACCESS_MODULES and not is_base
                 ):
                     lines.add(node.lineno)
     return sorted(lines)
@@ -734,32 +754,23 @@ def _is_platform_test(node: ast.expr) -> bool:
 def foreign_bindings(tree: ast.AST, name: str) -> list[str]:
     """Return every binding of `name` that is not a Name store or a read.
 
-    Parameters, import aliases, except/match captures, def and class names,
-    global and nonlocal declarations, attribute stores (`module.NAME = ...`),
-    and the name as a string (`setattr(module, "NAME", ...)`) all change or
-    shadow the constant without an `ast.Name` store. So may any star import.
+    Import aliases, `del`, attribute stores (`module.NAME = ...`), what
+    `_binding_kind` names (parameters, captures, def, class and type parameter
+    names, global and nonlocal declarations), and the name as a string
+    (`setattr(module, "NAME", ...)`) all change or shadow the constant without
+    an `ast.Name` store. So may any star import.
     """
     found: list[str] = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.arg) and node.arg == name:
-            found.append("parameter")
+        if kind := _binding_kind(node, frozenset({name})):
+            found.append(kind)
         elif isinstance(node, ast.alias) and name in (node.asname, node.name):
             found.append("import alias")
         elif isinstance(node, ast.alias) and node.name == "*":
             found.append("star import")
-        elif isinstance(node, ast.ExceptHandler) and node.name == name:
-            found.append("except-as")
-        elif isinstance(node, ast.MatchAs | ast.MatchStar) and node.name == name:
-            found.append("match capture")
-        elif isinstance(node, ast.MatchMapping) and node.rest == name:
-            found.append("match mapping rest")
-        elif (
-            isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
-            and node.name == name
-        ):
-            found.append("def or class name")
-        elif isinstance(node, ast.Global | ast.Nonlocal) and name in node.names:
-            found.append("global or nonlocal")
+        elif isinstance(node, ast.Name) and node.id == name:
+            if isinstance(node.ctx, ast.Del):
+                found.append("del")
         elif isinstance(node, ast.Attribute) and node.attr == name:
             found.append("attribute access")
         elif isinstance(node, ast.keyword) and node.arg == name:
@@ -773,10 +784,12 @@ def namespace_routes(source: str) -> list[str]:
     """Return the routes to a module's globals found in `source`.
 
     Flags any attribute named `__globals__`, `__dict__`, `f_globals`,
-    `f_locals`, `__setattr__` or `__delattr__`, any call of the builtin `vars`
-    or `locals`, a `getattr`, `setattr` or `delattr` call with a
-    literal "__globals__", "__dict__" or "f_globals" argument, and any use of
-    `sys.modules` (attribute, subscript or `from sys import modules`).
+    `f_locals`, `__setattr__` or `__delattr__`, any call of the builtin `vars`,
+    `locals` or `globals`, a `getattr`, `setattr` or `delattr` call with a name
+    of NAMESPACE_ATTRIBUTES as a literal argument, and any use of `sys.modules`
+    (attribute, subscript or `from sys import modules`). A builtin is found by
+    its name, through `builtins` and through an import alias; an assignment such
+    as `names = vars` is not followed.
     """
     found: list[str] = []
     tree = ast.parse(source)
@@ -785,17 +798,15 @@ def namespace_routes(source: str) -> list[str]:
         if isinstance(node, ast.Attribute):
             if node.attr in NAMESPACE_ATTRIBUTES:
                 found.append(node.attr)
-            elif node.attr == "modules" and "sys" in {
-                ast.unparse(node.value),
-                _qualified(node.value, aliases),
-            }:
+            elif node.attr == "modules" and "sys" in _qualified(node.value, aliases):
                 found.append("sys.modules")
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            if node.func.id in {"vars", "locals"}:
-                found.append(node.func.id)
-            elif node.func.id in {"getattr", "setattr", "delattr"}:
+        elif isinstance(node, ast.Call):
+            called = _qualified(node.func, aliases)
+            builtin = {name.removeprefix("builtins.") for name in called}
+            found.extend(sorted(builtin & {"vars", "locals", "globals"}))
+            for name in sorted(builtin & {"getattr", "setattr", "delattr"}):
                 found.extend(
-                    f"{node.func.id} {arg.value}"
+                    f"{name} {arg.value}"
                     for arg in [*node.args, *(k.value for k in node.keywords)]
                     if isinstance(arg, ast.Constant)
                     and arg.value in NAMESPACE_ATTRIBUTES
@@ -993,8 +1004,10 @@ def write_handle_problems(source: str, saver: str, opener: str) -> list[str]:
 
     The write must sit in `saver`'s own scope, inside `with handle:`, where
     `handle` is bound exactly once in the module: by the create-only `opener`
-    in `saver`. Any other binding of `handle` anywhere (a parameter, a match
-    capture, an except name, `with ... as handle`, `del`, ...) is a problem.
+    in `saver`, before that `with`. Any other binding of `handle` anywhere (a
+    parameter, a match capture, an except name, `with ... as handle`, `del`, ...)
+    is a problem. "Before" compares lines: whether the open was reached, for
+    example under an `if`, is not worked out.
     """
     tree = ast.parse(source)
     problems = []
@@ -1033,6 +1046,8 @@ def write_handle_problems(source: str, saver: str, opener: str) -> list[str]:
         len(opens) != 1
     ):
         problems.append("handle is not bound only by the create-only open")
+    elif any(block.lineno <= opens[0].lineno for block in blocks):
+        problems.append("`with handle:` comes before the create-only open")
     return problems
 
 
@@ -1064,7 +1079,9 @@ def source_problems(source: str, rules: Rules, filename: str) -> list[str]:
     if lines := dynamic_imports(source):
         problems.append(f"imports by name at lines {lines}")
     if lines := process_starters(source):
-        problems.append(f"starts a process through os at lines {lines}")
+        problems.append(
+            f"starts a process through os or a process pool at lines {lines}"
+        )
     if lines := os_aliases(source):
         problems.append(f"gives os another name at lines {lines}")
     if lines := file_changes(source, rules, filename):
