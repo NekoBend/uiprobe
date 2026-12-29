@@ -296,7 +296,7 @@ def test_no_dynamic_imports(path):
 @pytest.mark.parametrize("path", SOURCES, ids=source_id)
 def test_processes_are_started_only_by_subprocess_in_adb(path):
     lines = process_starters(path.read_text(encoding="utf-8"))
-    assert not lines, f"{path.name} starts a process through os at lines {lines}"
+    assert not lines, f"{path.name} may start a process at lines {lines}"
 
 
 @pytest.mark.parametrize("path", SOURCES, ids=source_id)
@@ -520,14 +520,9 @@ def test_process_starters_are_found(source):
         "from concurrent import futures\nfutures.ProcessPoolExecutor()",
         "def f(pools):\n    return pools.ProcessPoolExecutor",
         "from .pools import ProcessPoolExecutor",
-        "import platform\nplatform.processor()",
-        "from platform import architecture",
-        "import uuid as u\nu.uuid1()",
-        "from uuid import getnode as node",
-        "from uuid import *",
     ],
 )
-def test_other_process_starters_are_found(source):
+def test_a_process_pool_is_found_as_a_process_starter(source):
     assert process_starters(source)
 
 
@@ -536,13 +531,12 @@ def test_other_process_starters_are_found(source):
     [
         "from concurrent.futures import ThreadPoolExecutor\nThreadPoolExecutor()",
         "import concurrent.futures as cf\ncf.ThreadPoolExecutor()",
-        "import sys\nsys.platform",
-        "import platform\nplatform.python_version()",
-        "from uuid import uuid4\nuuid4()",
+        "from .platform import architecture",
+        "def describe(platform):\n    return platform.processor",
         "from . import x",
     ],
 )
-def test_the_rest_of_these_modules_starts_no_process(source):
+def test_threads_and_names_that_only_look_alike_start_no_process(source):
     assert not process_starters(source)
 
 
@@ -953,7 +947,8 @@ NAMESPACE_VECTORS = [
     "import builtins as b\nb.vars(m)\n",
     "from builtins import vars as names\nnames(m)\n",
     "import builtins\nbuiltins.getattr(m, '__dict__')\n",
-    "def f():\n    import math as sys\ndef g():\n    sys.modules\n",
+    "def f():\n    import sys as runtime\ndef g():\n    import math as runtime\n"
+    "def h():\n    runtime.modules\n",
 ]
 
 

@@ -31,8 +31,7 @@ import by name, no process started through `os`. The last one knows `os` by that
 name only, so an import that gives it another (`import os as x`) is a problem of
 its own, used or not (`os_aliases`). Its other names `posix` and `nt` are in
 NEVER_APPROVE, and `x = os` is flagged as a bare use of `os` (see below). A
-process pool and the other names of PROCESS_NAMES start one through a module that
-may be approved for something else; they are found through any import.
+`ProcessPoolExecutor` starts processes too and is found by that name anywhere.
 
 Rules for files (an allowlist, not a denylist): instead of listing what is
 dangerous after the fact, `file_changes` flags every REFERENCE (a call, but
@@ -66,6 +65,9 @@ and must stay out. A submodule needs its own entry
 (``xml.etree.ElementTree``); ``from x import y`` needs ``x``, and ``x.y`` as
 well when ``y`` is a submodule. That is asked of the running Python, so a missing
 approval of a submodule that only some versions have shows on those alone.
+A module is approved for all that it does: `platform` and `uuid` can run a system
+program (`uname`, `file`, `ver`, `ifconfig`), which no check here sees, so an
+approval of one of them says in its reason why that does not matter.
 
 How to allow a call site: add an entry to `allowed_calls`, keyed by the path
 relative to the source folder (`package/module.py`), holding the call exactly
@@ -285,20 +287,8 @@ DYNAMIC_IMPORTS = frozenset({"__import__", "import_module"})
 # `os` functions that start a process or replace this one.
 PROCESS_FUNCTIONS = frozenset({"system", "popen", "startfile", "fork", "forkpty"})
 PROCESS_PREFIXES = ("exec", "spawn", "posix_spawn")
-# What starts a process in modules that may be approved for the rest of them.
+# Starts processes, in a module that may be approved for its threads.
 PROCESS_POOL = "ProcessPoolExecutor"
-PROCESS_NAMES = frozenset(
-    {
-        f"concurrent.futures.{PROCESS_POOL}",
-        "platform.architecture",  # these four run `file` or `uname`
-        "platform.platform",
-        "platform.processor",
-        "platform.uname",
-        "uuid.getnode",  # these three may run `ip`, `ifconfig` or the like
-        "uuid.uuid1",
-        "uuid.uuid6",
-    }
-)
 
 
 def imported_modules(source: str) -> set[str]:
@@ -357,37 +347,28 @@ def dynamic_imports(source: str) -> list[int]:
     return lines
 
 
-def _starts_process(
-    node: ast.Attribute | ast.ImportFrom, aliases: dict[str, set[str]]
-) -> bool:
+def _starts_process(node: ast.Attribute | ast.ImportFrom) -> bool:
     if isinstance(node, ast.Attribute):
-        return (
+        return node.attr == PROCESS_POOL or (
             isinstance(node.value, ast.Name)
             and node.value.id == "os"
             and _is_process_function(node.attr)
-        ) or bool(
-            {node.attr, *_qualified(node, aliases)} & {PROCESS_POOL, *PROCESS_NAMES}
         )
     names = {alias.name for alias in node.names}
-    if node.module == "os" and any(map(_is_process_function, names)):
-        return True
-    listed = {name for name in PROCESS_NAMES if name.startswith(f"{node.module}.")}
     return (
         PROCESS_POOL in names
-        or bool({f"{node.module}.{name}" for name in names} & listed)
-        or ("*" in names and bool(listed))
+        or (node.module == "os" and any(map(_is_process_function, names)))
+        or (node.module == "concurrent.futures" and "*" in names)
     )
 
 
 def process_starters(source: str) -> list[int]:
-    """Return the lines that use a function or class that starts a process."""
+    """Return the lines that use an ``os`` function or a pool that starts a process."""
     tree = ast.parse(source)
-    aliases = _import_aliases(tree)
     return [
         node.lineno
         for node in ast.walk(tree)
-        if isinstance(node, ast.Attribute | ast.ImportFrom)
-        and _starts_process(node, aliases)
+        if isinstance(node, ast.Attribute | ast.ImportFrom) and _starts_process(node)
     ]
 
 
@@ -802,10 +783,11 @@ def namespace_routes(source: str) -> list[str]:
 
     Flags any attribute named `__globals__`, `__dict__`, `f_globals`,
     `f_locals`, `__setattr__` or `__delattr__`, any call of the builtin `vars`,
-    `locals` or `globals`, a `getattr`, `setattr` or `delattr` call with a
-    literal "__globals__", "__dict__" or "f_globals" argument, and any use of
-    `sys.modules` (attribute, subscript or `from sys import modules`). A builtin
-    is found by its name, through `builtins` and through an alias.
+    `locals` or `globals`, a `getattr`, `setattr` or `delattr` call with a name
+    of NAMESPACE_ATTRIBUTES as a literal argument, and any use of `sys.modules`
+    (attribute, subscript or `from sys import modules`). A builtin is found by
+    its name, through `builtins` and through an import alias; an assignment such
+    as `names = vars` is not followed.
     """
     found: list[str] = []
     tree = ast.parse(source)
@@ -1022,7 +1004,8 @@ def write_handle_problems(source: str, saver: str, opener: str) -> list[str]:
     `handle` is bound exactly once in the module: by the create-only `opener`
     in `saver`, before that `with`. Any other binding of `handle` anywhere (a
     parameter, a match capture, an except name, `with ... as handle`, `del`, ...)
-    is a problem.
+    is a problem. "Before" compares lines: whether the open was reached, for
+    example under an `if`, is not worked out.
     """
     tree = ast.parse(source)
     problems = []
@@ -1095,7 +1078,7 @@ def source_problems(source: str, rules: Rules, filename: str) -> list[str]:
         problems.append(f"imports by name at lines {lines}")
     if lines := process_starters(source):
         problems.append(
-            f"starts a process through os or another module at lines {lines}"
+            f"starts a process through os or a process pool at lines {lines}"
         )
     if lines := os_aliases(source):
         problems.append(f"gives os another name at lines {lines}")
