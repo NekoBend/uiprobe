@@ -13,7 +13,7 @@ The same distribution holds the tools built on it, each with its own command and
 | `stateset` | Changes the device's state: starts an app, makes the device vibrate. | `launch`, `vibrate` | [stateset](docs/stateset/README.md) |
 | `uicrawl` | Crawls an app: previews what it would press, presses for real with `--press`, shows a run as a tree. | `crawl`, `init`, `tree` | [uicrawl](docs/uicrawl/README.md) |
 
-`adbwire` (the adb transport and the device pin) and `adbguest` (the helper that `uidrive type --via clipboard` places on a device) are packages of the same distribution that the tools use. `uiprobe tap` and the other commands that moved to another tool print where they went (`uiprobe: error: "uiprobe tap" moved to "uidrive tap"`) and exit with 2, until the first release.
+The tools use two more packages: `adbguest` (the helper that `uidrive type --via clipboard` places on a device), in the same distribution, and [`adbwire`](https://github.com/NekoBend/adbwire) (the adb transport and the device pin), a distribution of its own that is installed with uiprobe. `uiprobe tap` and the other commands that moved to another tool print where they went (`uiprobe: error: "uiprobe tap" moved to "uidrive tap"`) and exit with 2, until the first release.
 
 ## Status
 
@@ -35,7 +35,7 @@ More in [docs/safety.md](docs/safety.md).
 
 - Python 3.12 or newer.
 - `adb` from the Android SDK Platform-Tools, and a device or emulator that adb can see.
-- No Python dependencies.
+- One Python dependency, [adbwire](https://github.com/NekoBend/adbwire), which itself uses only the standard library. It is fetched from GitHub, with `git`, when uiprobe is installed.
 
 CI tests uiprobe on Linux and Windows with Python 3.12, 3.13 and 3.14. The tests that run a fake adb shell script are skipped on Windows, so on Windows no test runs `adb start-server` as a real program. macOS is not tested in CI yet.
 
@@ -52,6 +52,8 @@ or, to install the commands (`uiprobe`, `uidrive`, `stateset`, `uicrawl`) in the
 ```sh
 uv tool install git+https://github.com/NekoBend/uiprobe.git
 ```
+
+To upgrade from a version without this dependency, uninstall uiprobe first (`pip uninstall uiprobe` or `uv tool uninstall uiprobe`): older versions contain the files of adbwire, and removing them later can take the new ones away.
 
 ## Quick start
 
