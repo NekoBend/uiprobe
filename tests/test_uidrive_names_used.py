@@ -272,6 +272,46 @@ BELOW_STRING_IMPORTS: Sites = {
         1,
         "the names of adbwire's own list",
     ),
+    ("tests/stateset/test_errors.py", "test_stateset_defines_no_exception_class"): (
+        1,
+        "the modules of stateset",
+    ),
+    ("tests/stateset/test_exit_codes.py", "error_classes"): (
+        1,
+        "the modules of stateset and of the packages below it",
+    ),
+    (
+        "tests/stateset/test_layers.py",
+        "test_each_stateset_module_can_be_imported_first",
+    ): (
+        1,
+        "each module of stateset",
+    ),
+    (
+        "tests/stateset/test_layers.py",
+        "test_the_command_line_imports_with_the_other_command_lines_blocked",
+    ): (
+        1,
+        "the modules of stateset's command line",
+    ),
+    (
+        "tests/stateset/test_layers.py",
+        "test_the_modules_below_the_command_line_load_without_any",
+    ): (
+        1,
+        "the other modules of stateset",
+    ),
+    ("tests/stateset/test_packages.py", "test_all_packages_load_in_several_orders"): (
+        1,
+        "stateset and the packages below it",
+    ),
+    (
+        "tests/stateset/test_packages.py",
+        "test_the_package_loads_before_and_after_each_other",
+    ): (
+        1,
+        "stateset and the packages below it",
+    ),
     ("tests/stateset/test_promised_names.py", "_resolve"): (
         1,
         "the names of stateset's own list",
@@ -281,6 +321,10 @@ BELOW_STRING_IMPORTS: Sites = {
 # Their files that hold the word, with what it is there. None of these is a use.
 MENTIONS = {
     "tests/adbwire/test_file_guard.py": "the name of a made-up project",
+    "tests/stateset/cold_import.py": "the packages that it unloads",
+    "tests/stateset/test_layers.py": "a name it blocks, and its checker's examples",
+    "tests/stateset/test_offline_guard.py": "a comment on uidrive's read-only flags,"
+    " and an example of a forbidden import",
     "tests/stateset/test_promised_names.py": "the description of who uses stateset",
 }
 
