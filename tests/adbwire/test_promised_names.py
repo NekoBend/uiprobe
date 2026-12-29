@@ -1,4 +1,4 @@
-# Copied from NekoBend/adbwire, tests/test_promised_names.py, commit 5c5f88befe103cfbec1e2e717365b6d4a5fbdc06.
+# Copied from NekoBend/adbwire, tests/test_promised_names.py, commit 2e00ed0feb2fa780cbfa0f42660838d52d29ccff.
 """The adbwire names that the tools built on adbwire use.
 
 The tools import these names from adbwire, or reach them through an adbwire

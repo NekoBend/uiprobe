@@ -1,4 +1,4 @@
-# Copied from NekoBend/adbwire, tests/test_connect_diagnostic.py, commit 5c5f88befe103cfbec1e2e717365b6d4a5fbdc06.
+# Copied from NekoBend/adbwire, tests/test_connect_diagnostic.py, commit 2e00ed0feb2fa780cbfa0f42660838d52d29ccff.
 """The connect diagnostic (connect_diagnostic.py): what a timed-out
 connect to a fake adb server reports, and that it reports nothing else."""
 

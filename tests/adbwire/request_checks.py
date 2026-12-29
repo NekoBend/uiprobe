@@ -1,4 +1,4 @@
-# Copied from NekoBend/adbwire, tests/request_checks.py, commit 5c5f88befe103cfbec1e2e717365b6d4a5fbdc06.
+# Copied from NekoBend/adbwire, tests/request_checks.py, commit 2e00ed0feb2fa780cbfa0f42660838d52d29ccff.
 """Parts of the checks of which requests through the pin count as reads.
 
 The tests of adbwire and the tests of the tools use them: commands and tables

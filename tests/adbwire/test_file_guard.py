@@ -1,4 +1,4 @@
-# Copied from NekoBend/adbwire, tests/test_file_guard.py, commit 5c5f88befe103cfbec1e2e717365b6d4a5fbdc06.
+# Copied from NekoBend/adbwire, tests/test_file_guard.py, commit 2e00ed0feb2fa780cbfa0f42660838d52d29ccff.
 """Tests for the file-change guard in conftest.py (the code only creates files).
 
 The rules are described in the docstring of conftest.py. Each rule has a test

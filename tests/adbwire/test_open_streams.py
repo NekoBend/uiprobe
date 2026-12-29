@@ -1,4 +1,4 @@
-# Copied from NekoBend/adbwire, tests/test_open_streams.py, commit 5c5f88befe103cfbec1e2e717365b6d4a5fbdc06.
+# Copied from NekoBend/adbwire, tests/test_open_streams.py, commit 2e00ed0feb2fa780cbfa0f42660838d52d29ccff.
 """What the fake adb server does with ``exec:`` streams that a test leaves open.
 
 The handler of such a stream waits for input that never comes. On Windows the
