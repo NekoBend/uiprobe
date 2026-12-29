@@ -327,6 +327,11 @@ USER_STRING_IMPORTS: Sites = {
         "every package",
     ),
 }
+# The places that take a module of uidrive out of the interpreter's table by a
+# literal key, with the reason: in the source and the tests that are checked
+# above, and in the tests below uidrive. What is read there is not followed.
+USER_LOADED_MODULES: Sites = {}
+BELOW_LOADED_MODULES: Sites = {}
 BELOW_STRING_IMPORTS: Sites = {
     (
         "tests/adbguest/test_imports.py",
@@ -369,21 +374,25 @@ def scanned_paths() -> list[Path]:
 
 def scan(
     *probes: names_reader.File,
-) -> tuple[Uses, Counter[tuple[str, str]], frozenset[str]]:
+) -> tuple[Uses, Counter[tuple[str, str]], frozenset[str], Counter[tuple[str, str]]]:
     """Every source file and test, with `probes`, read once together (a name
     imported across the groups below is then followed): their uidrive uses,
     their calls that may import uidrive by a string, and the files that import
-    the version tests' tables. The parsed files are not kept."""
+    the version tests' tables, and the places that take a module of it from the
+    interpreter's table. The parsed files are not kept."""
     files = names_reader.files_of(scanned_paths(), *probes)
     return (
         names_reader.read_files(UIDRIVE, files),
         names_reader.string_imports(files, "uidrive"),
         frozenset(f.name for f in files if names_reader.takes_version_tables(f)),
+        names_reader.loaded_modules(files, "uidrive"),
     )
 
 
 @functools.cache
-def scan_of_the_checkout() -> tuple[Uses, Counter[tuple[str, str]], frozenset[str]]:
+def scan_of_the_checkout() -> tuple[
+    Uses, Counter[tuple[str, str]], frozenset[str], Counter[tuple[str, str]]
+]:
     return scan()
 
 
@@ -409,6 +418,14 @@ def uses_below(*probes: names_reader.File) -> Uses:
 def string_imports_in(*, below: bool) -> dict[tuple[str, str], int]:
     files = group((), below=below)
     found = scan_of_the_checkout()[1]
+    return {p: n for p, n in found.items() if p[0] in files}
+
+
+def loaded_modules_in(
+    *probes: names_reader.File, below: bool
+) -> dict[tuple[str, str], int]:
+    files = group(probes, below=below)
+    found = (scan(*probes) if probes else scan_of_the_checkout())[3]
     return {p: n for p, n in found.items() if p[0] in files}
 
 
@@ -502,6 +519,26 @@ def test_the_two_groups_and_what_is_left_out_cover_every_file() -> None:
     assert not users & below
     assert not left_out & (users | below)
     assert users | below | left_out == every
+
+
+def test_the_modules_taken_from_the_table_are_exactly_the_listed_ones() -> None:
+    assert loaded_modules_in(below=False) == counts(USER_LOADED_MODULES)
+    assert loaded_modules_in(below=True) == counts(BELOW_LOADED_MODULES)
+
+
+def test_a_module_of_uidrive_taken_from_the_table_is_counted() -> None:
+    source = """\
+import sys
+import uidrive.cli
+
+def test_loaded_command():
+    assert sys.modules["uidrive.cli"].PROGRAM == "uidrive"
+"""
+    user = probe("tests/test_zed_loaded.py", source)
+    lower = probe("tests/stateset/probe_loaded.py", source)
+    for below, added in ((False, user), (True, lower)):
+        found = loaded_modules_in(added, below=below)
+        assert found[added.name, "test_loaded_command"] == 1
 
 
 def test_the_imports_by_a_string_are_exactly_the_listed_ones() -> None:
