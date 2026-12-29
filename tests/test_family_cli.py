@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import family
 from uiprobe import Device
+from uiprobe.cli import run
 
 if TYPE_CHECKING:
     from tests.adbwire.fake_adb_server import FakeAdbServer
@@ -20,7 +20,7 @@ SERIAL = "emulator-5554"
 
 
 def invoke(capsys, *argv: str) -> tuple[int, str, str]:
-    code = family.run(list(argv))
+    code = run(list(argv))
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
