@@ -515,6 +515,7 @@ def test_process_starters_are_found(source):
         "from concurrent.futures import ProcessPoolExecutor",
         "from concurrent.futures import ProcessPoolExecutor as Pool",
         "from concurrent.futures import *",
+        "from concurrent.futures.process import *",
         "import concurrent.futures\nconcurrent.futures.ProcessPoolExecutor()",
         "import concurrent.futures as cf\ncf.ProcessPoolExecutor()",
         "from concurrent import futures\nfutures.ProcessPoolExecutor()",

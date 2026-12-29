@@ -31,7 +31,8 @@ import by name, no process started through `os`. The last one knows `os` by that
 name only, so an import that gives it another (`import os as x`) is a problem of
 its own, used or not (`os_aliases`). Its other names `posix` and `nt` are in
 NEVER_APPROVE, and `x = os` is flagged as a bare use of `os` (see below). A
-`ProcessPoolExecutor` starts processes too and is found by that name anywhere.
+`ProcessPoolExecutor` starts processes too; it is found by that name as an
+attribute and in a from-import, and in a star import of `concurrent.futures`.
 
 Rules for files (an allowlist, not a denylist): instead of listing what is
 dangerous after the fact, `file_changes` flags every REFERENCE (a call, but
@@ -289,6 +290,7 @@ PROCESS_FUNCTIONS = frozenset({"system", "popen", "startfile", "fork", "forkpty"
 PROCESS_PREFIXES = ("exec", "spawn", "posix_spawn")
 # Starts processes, in a module that may be approved for its threads.
 PROCESS_POOL = "ProcessPoolExecutor"
+_POOL_MODULES = frozenset({"concurrent.futures"})
 
 
 def imported_modules(source: str) -> set[str]:
@@ -358,7 +360,7 @@ def _starts_process(node: ast.Attribute | ast.ImportFrom) -> bool:
     return (
         PROCESS_POOL in names
         or (node.module == "os" and any(map(_is_process_function, names)))
-        or (node.module == "concurrent.futures" and "*" in names)
+        or ("*" in names and is_under(node.module or "", _POOL_MODULES))
     )
 
 
