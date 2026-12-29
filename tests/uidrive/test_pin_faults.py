@@ -89,6 +89,8 @@ class Session:
         self.log: list[tuple[bool, str, str, object, bool]] = []
         self.identities: dict[int, object] = {}  # index in `log`: the answer
         self.requests: list[str] = []  # all that the server received
+        self.failed_request: int | None = None  # index in `requests`
+        self.ended_request: int | None = None  # the same, once the pin failed
         self.android: FakeAndroid | None = None
         self.device: Device | None = None
 
@@ -104,6 +106,7 @@ class Session:
                 if self.swap and self.android is not None:
                     self.android.boot_id = OTHER_BOOT
                 self.failed_at = len(self.log)
+                self.failed_request = len(self.requests)
                 self.log.append((False, name, command, number, broken))
                 error = KINDS[self.kind]()
                 raise error
@@ -117,6 +120,7 @@ class Session:
 
     def run(self, monkeypatch: pytest.MonkeyPatch) -> Session:
         with FakeAdbServer() as server, monkeypatch.context() as patch:
+            self.requests = server.requests
             self.android = FakeAndroid(
                 server,
                 SERIAL,
@@ -145,7 +149,8 @@ class Session:
             for step in STEPS:
                 with contextlib.suppress(UiprobeError, ValueError):
                     step(device)
-            self.requests = list(server.requests)
+                if self.ended_request is None and device._broken is not None:
+                    self.ended_request = len(self.requests)
         return self
 
     def inputs(self) -> list[str]:
@@ -154,10 +159,18 @@ class Session:
     def violations(self) -> list[str]:
         """Everything in the whole session that the rule forbids.
 
-        The log of the client calls knows which one failed; the requests that
-        the server received also show what went out past these calls.
+        The requests that the server received show all that went out, also
+        past the logged client calls. The fault takes the proof away, so what
+        follows it is checked on its own. The log of the calls also knows the
+        answers and whether the pin had failed.
         """
         found = violations(self.requests, TRANSPORT)
+        if self.failed_request is not None:
+            after = self.requests[self.failed_request :]
+            found += violations(after, TRANSPORT, same=not self.swap)
+        if self.ended_request is not None:
+            late = self.requests[self.ended_request :]
+            found += [f"{request!r} after the pin failed" for request in late]
         pinned = next(iter(self.identities.values()), None)
         proven = False
         for index, (ok, name, command, number, broken) in enumerate(self.log):
