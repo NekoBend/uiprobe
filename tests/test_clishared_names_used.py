@@ -52,10 +52,8 @@ TESTS = ROOT / "tests"
 # own command line or uiprobe's own parts, and stay with uiprobe.
 OUT_OF_SCOPE = {
     # It runs only uiprobe's commands (through tests.family, which imports
-    # the other programs), and reads two uicrawl classes only as names for
-    # the annotations of uiprobe's command line. Its cases that run commands
-    # of the other programs, or a uicrawl Device, are in
-    # tests/test_family_cli.py.
+    # the other programs). Its cases that run commands of the other programs
+    # are in tests/test_family_cli.py.
     "tests/test_cli.py": "uiprobe's own command line",
     # The others import only uiprobe.
     "tests/test_cli_find.py": "uiprobe's find command and its output streams",

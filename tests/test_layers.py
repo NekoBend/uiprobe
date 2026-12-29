@@ -35,9 +35,9 @@ The command line of ``uiprobe diagnose`` (`cli.diagnose`) reaches no module
 of `uicrawl` through its imports, nor through theirs.
 
 `uiprobe.Device` is built from the pin and the read mixins only.
-`uidrive.Device` is `uiprobe.Device` plus the input mixins, `stateset.Device`
-is `uiprobe.Device` plus the app and vibration mixins, and `uicrawl.Device` is
-both, with every attribute the one the earlier single `Device` had. The
+`uidrive.Device` is `uiprobe.Device` plus the input mixins, and
+`stateset.Device` is `uiprobe.Device` plus the app and vibration mixins. A class
+made of both has every attribute the earlier single `Device` had. The
 paste route is split between the two sides: stateset's clipboard mixin holds
 the helper (its push, its run, the text on the clipboard, the clear and the
 clean-up), and uidrive's clipboard mixin (the input side) is built on it and
@@ -64,7 +64,6 @@ from adbwire.pin import _PinMixin
 from stateset.apps import _AppsMixin
 from stateset.clipboard import _ClipboardSetMixin
 from stateset.vibrate import _VibrateMixin
-from uicrawl import Device
 from uidrive.clipboard import _ClipboardMixin
 from uidrive.input import _InputMixin
 from uidrive.sendstate import _SendState
@@ -1099,9 +1098,12 @@ def test_each_tool_device_is_the_read_device_plus_its_mixins(
     assert issubclass(device, _ClipboardSetMixin) == (device is uidrive.Device)
 
 
-def test_the_crawl_device_is_both_and_keeps_every_attribute() -> None:
-    assert Device is uicrawl.Device
-    assert Device.__bases__ == (uidrive.Device, stateset.Device)
+class Device(uidrive.Device, stateset.Device):
+    """One class with everything uidrive and stateset send, as a tool built on
+    both makes it."""
+
+
+def test_a_device_of_both_tools_keeps_every_attribute() -> None:
     public = {name for name in dir(Device) if not name.startswith("_")}
     assert public == READ_DEVICE_METHODS | SEND_METHODS
     for name in SEND_METHODS:

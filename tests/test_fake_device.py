@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+import stateset
 from adbguest.clipjar import DEVICE_JAR, pinned_jar
 from tests.fake_device import (
     BLACK_PNG,
@@ -26,7 +27,7 @@ from tests.fake_device import (
     assert_only_back_keys,
     permission_dialog,
 )
-from uicrawl import Device
+from uiprobe import Device
 from uiprobe.errors import AdbError, DumpError
 
 if TYPE_CHECKING:
@@ -1087,7 +1088,7 @@ def test_a_nested_class_is_declared_and_started_end_to_end(fake_adb):
         Screen("inner", f"{SHOP}/{SHOP}.Outer$Inner", (El((0, 0, 9, 9)),)),
     )
     phone = FakeAndroid(fake_adb, SERIAL, screens, start="home")
-    device = Device(adb_server=fake_adb.address)
+    device = stateset.Device(adb_server=fake_adb.address)
     assert device.launcher_activity(SHOP) == f"{SHOP}/.Outer$Inner"
     device.launch(SHOP)
     full = f"{SHOP}/{SHOP}.Outer$Inner\nuiprobe-exit:0\n".encode()
@@ -1110,7 +1111,7 @@ def test_a_component_declared_in_full_is_started_in_its_short_form(fake_adb):
         Screen("main", f"{SHOP}/{SHOP}.Main", (El((0, 0, 9, 9)),)),
     )
     phone = FakeAndroid(fake_adb, SERIAL, screens, start="home")
-    device = Device(adb_server=fake_adb.address)
+    device = stateset.Device(adb_server=fake_adb.address)
     assert device.launcher_activity(SHOP) == f"{SHOP}/.Main"  # short, as read
     device.launch(SHOP)
     assert phone.screen.name == "main"

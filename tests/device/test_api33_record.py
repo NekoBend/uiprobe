@@ -15,15 +15,12 @@ The lines here are built from those three captured lines with a made-up hash.
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.adbwire.fake_adb_server import FakeAdbServer
 from tests.fake_device import El, FakeAndroid, Screen
-from tests.uicrawl.crawl_driver.helpers import SCREENS as CRAWL_SCREENS
-from tests.uicrawl.crawl_driver.helpers import TRANSPORT, Clock, lines, run
-from uicrawl import Device
+from uiprobe import Device
 from uiprobe.device.focus import (
     _ABSENT,
     _FOCUSED_APP_SOURCE,
@@ -33,7 +30,7 @@ from uiprobe.device.focus import (
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from tests.adbwire.fake_adb_server import FakeAdbServer
 
 SERIAL = "emulator-5554"
 PACKAGE = "com.google.android.settings.intelligence"
@@ -295,43 +292,6 @@ def test_the_fake_device_prints_the_api33_form_at_api_33(fake_adb):
         r"ResumedActivity: ActivityRecord\{\S+ u0 \S+\} t12\}\n", activities
     )
     assert device.foreground() == PACKAGE
-
-
-# --- the crawl: the gate before each tap and BACK reads the same at API 33 ---
-
-
-class Crawled(NamedTuple):
-    """What a crawl of the small shop app did."""
-
-    stop_reason: str
-    screens: int
-    kinds: list[str]
-    inputs: list[tuple[str, tuple[str, ...], str]]
-
-
-def crawl_at(fake_adb: FakeAdbServer, api: int, out: Path) -> Crawled:
-    android = FakeAndroid(
-        fake_adb, SERIAL, CRAWL_SCREENS, start="home", transport_id=TRANSPORT, api=api
-    )
-    result = run(Device(adb_server=fake_adb.address), Clock(), out)
-    starts = lines(out / "transitions.jsonl")[0::2]
-    return Crawled(
-        result.stop_reason,
-        result.screens,
-        [s["action"]["kind"] for s in starts],
-        [(i.kind, i.args, i.screen) for i in android.inputs],
-    )
-
-
-def test_a_crawl_at_api_33_presses_as_at_api_34(tmp_path, fake_adb):
-    at_33 = crawl_at(fake_adb, 33, tmp_path / "api33")
-    with FakeAdbServer() as other:
-        at_34 = crawl_at(other, 34, tmp_path / "api34")
-        assert not other.unexpected, other.unexpected
-    assert at_33 == at_34
-    assert at_33.stop_reason == "exhausted"
-    assert {"tap", "back"} <= set(at_33.kinds)
-    assert any(kind == "tap" for kind, _, _ in at_33.inputs)
 
 
 # --- carriage returns: only one CR right before a line's LF is removed ---

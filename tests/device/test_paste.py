@@ -1504,18 +1504,17 @@ def test_the_removal_is_checked_on_its_connection_right_before_it_is_sent(
     fake_adb, monkeypatch
 ):
     from adbwire import adb
-    from uicrawl import Device as DeviceClass
 
     android = FakeAndroid(
         fake_adb, SERIAL, form(query()), start="main", clipboard=True, transport_id=7
     )
     android.helper_timeout = 60  # a pause before the key must not clear the text
-    device = DeviceClass(adb_server=fake_adb.address)
+    device = Device(adb_server=fake_adb.address)
     # One list in the client's own order. The server's log will not do: it can
     # lag behind the client, so a check run after the write could still pass.
     events: list[tuple] = []
     real_send = adb._send_request
-    real_guard = DeviceClass._dispatch_guard
+    real_guard = Device._dispatch_guard
 
     def send_request(sock, request):
         events.append(("write", sock, request))
@@ -1533,7 +1532,7 @@ def test_the_removal_is_checked_on_its_connection_right_before_it_is_sent(
         return run
 
     monkeypatch.setattr(adb, "_send_request", send_request)
-    monkeypatch.setattr(DeviceClass, "_dispatch_guard", guard)
+    monkeypatch.setattr(Device, "_dispatch_guard", guard)
     device.paste_text(JAPANESE, package=SHOP)
     checks = [at for at, event in enumerate(events) if event == ("check",)]
     # the push, the helper, the key, and the clean-up command
@@ -3382,29 +3381,6 @@ def test_an_adb_failure_elsewhere_is_still_an_adb_error(fake_adb, capsys, monkey
     code, out, _ = run_cli(capsys, fake_adb, "--json", *paste_argv())
     assert code == 10
     assert error_of(out)["details"]["step"] == "set_clip"
-
-
-# --- the crawl never pastes ---
-
-
-def test_the_crawl_code_does_not_know_the_clipboard_route():
-    from pathlib import Path
-
-    import uicrawl
-
-    root = Path(uicrawl.__file__).parent
-    crawl_files = [
-        *root.glob("crawl*.py"),
-        *(root / "crawl").rglob("*.py"),
-        *(root / "crawl_driver").rglob("*.py"),
-        *(root / "guards").rglob("*.py"),
-    ]
-    assert len(crawl_files) > 10
-    for path in crawl_files:
-        text = path.read_text(encoding="utf-8")
-        assert "paste_text" not in text, path
-        assert "clipjar" not in text, path
-        assert "ClipHelper" not in text, path
 
 
 def test_a_strict_device_without_the_clipboard_refuses_the_route(fake_adb, capsys):

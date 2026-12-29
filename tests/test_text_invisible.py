@@ -10,8 +10,6 @@ import pytest
 from tests import family
 from tests.fake_device import El, FakeAndroid, Screen
 from tests.test_model import make_element, make_screen
-from tests.uicrawl.guards.helpers import el, reasons, run
-from uicrawl.guards import normalize
 from uiprobe.errors import ElementNotFoundError
 from uiprobe.model import Bounds
 
@@ -134,13 +132,6 @@ def test_cli_tap_by_text_with_an_ignored_pattern(fake_adb, android, capsys):
     code, _, _ = _cli(capsys, fake_adb, "tap", "--text", "Plain\u200b")
     assert code == 0
     assert [i.point for i in android.inputs if i.kind == "tap"] == [(80, 325)]
-
-
-def test_guards_do_not_use_the_selector_rule():
-    deny = "Log\u200bout"
-    judgement = run([el("e2", text=deny)])
-    assert reasons(judgement, "e2")
-    assert normalize(deny) == "log\u200bout"
 
 
 def test_a_literal_match_is_never_joined_by_a_fallback_match():

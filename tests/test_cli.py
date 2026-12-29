@@ -930,8 +930,6 @@ def test_every_annotation_in_the_cli_package_resolves():
     from collections.abc import Callable, Mapping, Sequence
 
     from adbwire.adb import DeviceInfo
-    from uicrawl.crawl_preview import Preview
-    from uicrawl.guards import Decision, Detail
     from uiprobe.inputwindows import InputWindow
     from uiprobe.model import Element, Screen
     from uiprobe.packageuid import PackageUid
@@ -941,9 +939,6 @@ def test_every_annotation_in_the_cli_package_resolves():
         "Mapping": Mapping,
         "Sequence": Sequence,
         "DeviceInfo": DeviceInfo,
-        "Preview": Preview,
-        "Decision": Decision,
-        "Detail": Detail,
         "InputWindow": InputWindow,
         "Element": Element,
         "Screen": Screen,
