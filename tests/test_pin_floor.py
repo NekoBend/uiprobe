@@ -210,10 +210,10 @@ def test_a_floor_or_a_declaration_on_a_device_instance_does_not_matter() -> None
 
 
 def _tools_source() -> list[Path]:
-    """Every source file of the five packages here. adbwire can lie beside them,
-    when they are installed."""
+    """Every source file of the four packages here. adbguest and adbwire can lie
+    beside them, when they are installed."""
     files: list[Path] = []
-    for package in ("adbguest", "stateset", "uicrawl", "uidrive", "uiprobe"):
+    for package in ("stateset", "uicrawl", "uidrive", "uiprobe"):
         found = list((SRC / package).rglob("*.py"))
         assert found, package
         files += found

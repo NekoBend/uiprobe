@@ -41,8 +41,8 @@ type Sites = dict[tuple[str, str], tuple[int, str]]
 
 PROMISED = frozenset({*SOURCE, *TESTS})
 # The package that uses uidrive. adbwire, adbguest and stateset are not users:
-# they sit below uidrive and import nothing of it (tests/test_layers.py), so
-# their tests are left out.
+# they sit below uidrive and import nothing of it (for stateset see
+# tests/test_layers.py), so their tests are left out.
 USERS = ("uicrawl",)
 UIDRIVE = names_reader.target("uidrive")
 VERSION_TESTS = ROOT / "tests" / "test_version.py"
@@ -76,7 +76,7 @@ def _uidrive_of_the_programs(*sources: str) -> tuple[str, ...]:
 # work those names out from the test's own data (compared with them).
 ESCAPES: Escapes = {
     # The uidrive package is kept in a tuple inside a dict of the programs.
-    ("tests/test_version.py", "<module>", 54): (
+    ("tests/test_version.py", "<module>", 53): (
         1,
         ("uidrive.__name__", "uidrive.__version__"),
         _uidrive_of_the_programs,
@@ -198,10 +198,6 @@ USER_STRING_IMPORTS: Sites = {
     ("tests/test_exit_codes.py", "test_every_program_reports_a_class_by_the_table"): (
         1,
         "the command line of each program",
-    ),
-    ("tests/test_layers.py", "test_adbguest_modules_import_without_uiprobe"): (
-        1,
-        "the modules of adbguest",
     ),
     ("tests/test_layers.py", "test_each_stateset_module_can_be_imported_first"): (
         1,
@@ -329,13 +325,6 @@ USER_STRING_IMPORTS: Sites = {
 USER_LOADED_MODULES: Sites = {}
 BELOW_LOADED_MODULES: Sites = {}
 BELOW_STRING_IMPORTS: Sites = {
-    (
-        "tests/adbguest/test_imports.py",
-        "test_every_module_imports_afresh_without_the_programs_above_it",
-    ): (
-        2,
-        "names it expects to be blocked, and adbguest's own",
-    ),
     ("tests/adbguest/test_promised_names.py", "_resolve"): (
         1,
         "the names of adbguest's own list",
@@ -352,8 +341,6 @@ BELOW_STRING_IMPORTS: Sites = {
 
 # Their files that hold the word, with what it is there. None of these is a use.
 MENTIONS = {
-    "tests/adbguest/test_imports.py": "a name it blocks, and its checker's examples",
-    "tests/adbguest/test_offline_guard.py": "a comment on uidrive's read-only flags",
     "tests/adbwire/test_file_guard.py": "the name of a made-up project",
     "tests/stateset/test_promised_names.py": "the description of who uses stateset",
 }
@@ -470,7 +457,7 @@ def test_no_test_below_uidrive_uses_it() -> None:
     # above, as those packages sit below uidrive. That holds only while none of
     # them uses it.
     files = lower_tests()
-    assert len(files) > 36
+    assert len(files) > 32
     for folder in LOWER_TESTS:
         assert any(path.is_relative_to(folder) for path in files), folder
     # Every import: at module level, in a function, and by a string.
@@ -502,7 +489,7 @@ def test_no_test_below_uidrive_uses_it() -> None:
 
 # Left out of both groups on purpose, with tests/uidrive (uidrive's own tests): the
 # source of uidrive itself and of the packages below it (tests/test_layers.py).
-SOURCE_LEFT_OUT = ("adbguest", "stateset", "uidrive", "uiprobe")
+SOURCE_LEFT_OUT = ("stateset", "uidrive", "uiprobe")
 
 
 def test_the_two_groups_and_what_is_left_out_cover_every_file() -> None:
@@ -568,14 +555,12 @@ def test_one_more_import_by_a_string_in_a_listed_test_is_counted() -> None:
     assert found[scope] == counts(USER_STRING_IMPORTS)[path, scope] + 1
 
 
-def test_one_more_blocked_import_below_is_counted() -> None:
-    path = "tests/adbguest/test_imports.py"
-    scope = "test_every_module_imports_afresh_without_the_programs_above_it"
+def test_one_more_import_by_a_string_below_is_counted() -> None:
+    path, scope = "tests/adbguest/test_promised_names.py", "_resolve"
     found = string_imports_with(
         path,
-        "        for name in BLOCKED:\n            monkeypatch.setitem",
-        "        for name in BLOCKED:\n"
-        "            assert importlib.import_module(name).__name__ == name\n",
+        '    parts = name.split(".")\n',
+        "    assert importlib.import_module(name).__name__ == name\n",
     )
     assert found[scope] == counts(BELOW_STRING_IMPORTS)[path, scope] + 1
 

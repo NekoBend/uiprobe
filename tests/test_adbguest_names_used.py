@@ -1,11 +1,12 @@
 """Every adbguest name the other packages use is on adbguest's promised list.
 
-adbguest keeps the list of the names that the tools built on it use
-(`SOURCE` and `TESTS` in tests/adbguest/test_promised_names.py) and checks that
-each one exists. This test reads the source of the packages on adbguest and
-every test outside tests/adbguest and tests/adbwire with ast, and checks that
-each adbguest name they use is on that list, and each one their source uses is
-on its list of the source's names (`SOURCE`).
+adbguest, a dependency, keeps the list of the names that the tools built on it
+use. tests/adbguest/test_promised_names.py is a copy of it (`SOURCE` and
+`TESTS`), and checks that each name exists in the adbguest that is installed.
+This test reads the source of the packages here and every test outside
+tests/adbguest and tests/adbwire with ast, and checks that each adbguest name
+they use is on that list, and each one their source uses is on its list of the
+source's names (`SOURCE`).
 
 The reader (tests/names_reader.py, with adbguest as its target) fails closed:
 a use of an adbguest module that it cannot follow is an escape, and the
@@ -30,9 +31,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 PROMISED = frozenset({*SOURCE, *TESTS})
-# The packages that may use adbguest. adbwire is not one of them: it sits below
-# adbguest and imports nothing of it (tests/test_layers.py), so its source and
-# its tests are left out.
+# The packages that may use adbguest. adbwire, the other dependency, is not one of
+# them: it imports nothing of adbguest, so its tests are left out.
 USERS = ("stateset", "uicrawl", "uidrive", "uiprobe")
 ADBGUEST = names_reader.target("adbguest")
 
@@ -182,8 +182,8 @@ def test_the_check_sees_each_way_to_import_adbguest() -> None:
 
 
 def test_no_test_of_adbwire_uses_adbguest() -> None:
-    # The tests of adbwire are left out of the check above, as adbwire sits
-    # below adbguest. That holds only while none of them uses it.
+    # The copied tests of adbwire are left out of the check above, as adbwire
+    # does not use adbguest. That holds only while none of them uses it.
     files = adbwire_tests()
     assert len(files) > 14
     # Every import: at module level, in a function, and by a string.

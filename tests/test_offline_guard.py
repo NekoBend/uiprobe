@@ -2,12 +2,13 @@
 
 It talks to the configured adb server alone, on localhost by default.
 
-The code is src/uiprobe, src/adbguest, src/stateset, src/uidrive and src/uicrawl,
-held to the same rules. The checks are in tests/adbwire/offline_rules.py, whose
-docstring says what is flagged and how to approve an import or allow a call.
-This file holds the table of the five packages (`RULES`), applies the checks to
-every source file, and tests the checks themselves. The source of adbwire, which
-does the talking, is checked by the tests in its own repository.
+The code is src/uiprobe, src/stateset, src/uidrive and src/uicrawl, held to the
+same rules. The checks are in tests/adbwire/offline_rules.py, whose docstring says
+what is flagged and how to approve an import or allow a call. This file holds the
+table of the four packages (`RULES`), applies the checks to every source file, and
+tests the checks themselves. The source of adbwire, which does the talking, and
+that of adbguest, which builds the clipboard helper, are checked by the tests in
+their own repositories.
 
 Network and process rules: no network library anywhere, no `socket`,
 `subprocess` only in uicrawl/desktop.py (the desktop notification), no import by
@@ -91,8 +92,6 @@ from tests.adbwire.offline_rules import (
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE_DIR = ROOT / "src" / "uiprobe"
-# The helpers placed on a device: held to the same rules too.
-ADBGUEST_DIR = ROOT / "src" / "adbguest"
 # The app start and stop and the vibration: held to the same rules too.
 STATESET_DIR = ROOT / "src" / "stateset"
 # The input that is sent to a device: held to the same rules too.
@@ -192,14 +191,14 @@ ALLOWED_CALLS: dict[str, frozenset[str]] = {
 
 RULES = Rules(
     src=ROOT / "src",
-    packages=("uiprobe", "adbguest", "stateset", "uidrive", "uicrawl"),
+    packages=("uiprobe", "stateset", "uidrive", "uicrawl"),
     approved_imports=APPROVED_IMPORTS,
     allowed_calls=ALLOWED_CALLS,
     restricted_imports={
         "uicrawl/desktop.py": ("subprocess",),
     },
-    # Checked in its own repository.
-    siblings=("adbwire",),
+    # Each checked in its own repository.
+    siblings=("adbguest", "adbwire"),
     read_flags={"uidrive/settingsfile.py": "_READ_FLAGS"},
     plain_os_sys=frozenset({"uidrive/settingsfile.py", "uicrawl/settings.py"}),
     write_handles={
@@ -253,7 +252,6 @@ def write_handle_problems(
 def test_sources_were_found():
     assert SOURCE_DIR.joinpath("errors.py") in SOURCES
     assert SOURCE_DIR.joinpath("model.py") in SOURCES
-    assert ADBGUEST_DIR.joinpath("clipjar.py") in SOURCES
     assert STATESET_DIR.joinpath("apps.py") in SOURCES
     assert UIDRIVE_DIR.joinpath("input.py") in SOURCES
     assert UICRAWL_DIR.joinpath("settings.py") in SOURCES
@@ -399,10 +397,10 @@ def test_relative_and_own_imports_are_not_flagged():
     assert not file_changes("import uiprobe.model", "other.py")
 
 
-def test_adbwire_is_the_only_runtime_dependency():
+def test_adbguest_and_adbwire_are_the_only_runtime_dependencies():
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     names = [text.partition("@")[0].strip() for text in data["project"]["dependencies"]]
-    assert names == ["adbwire"]
+    assert names == ["adbguest", "adbwire"]
 
 
 # --- the checks themselves ---
