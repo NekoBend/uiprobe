@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pytest
 
+from adbwire.select import IDENTITY_COMMAND
 from stateset.clipboard import _ClipboardSetMixin
 from tests.adbwire.fake_adb_server import Fail, Reset
 from tests.fake_device import El, FakeAndroid, Screen
@@ -171,6 +172,25 @@ def test_another_device_under_the_serial_is_sent_no_removal(device, android, fak
     assert device._remove_helper() is False
     assert removals(fake_adb) == []
     assert JAR in android._files
+
+
+@pytest.mark.parametrize("same", [True, False], ids=["same", "other"])
+def test_after_a_failed_request_the_removal_proves_the_device_first(
+    device, android, fake_adb, same
+):
+    # The number is the pinned one all the time: only the identity tells.
+    with pytest.raises(RuntimeError):
+        device._call(stop, strict=False, changing=False)  # the proof is stale now
+    if not same:
+        android.boot_id = NEW_BOOT
+    fake_adb.requests.clear()
+    assert device._remove_helper() is same
+    services = [r for r in fake_adb.requests if not r.startswith("host:")]
+    removal = [f"shell:{CLEANUP}"] if same else []
+    assert services == [f"shell:{IDENTITY_COMMAND}", *removal]
+    selected = {r for r in fake_adb.requests if r.startswith("host:transport")}
+    assert selected == {"host:transport-id:7"}
+    assert (JAR in android._files) is not same
 
 
 def test_a_pin_that_failed_before_sends_nothing(device, fake_adb):
