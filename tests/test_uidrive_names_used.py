@@ -27,7 +27,7 @@ import pytest
 
 from tests import names_reader
 from tests.names_reader import ROOT, SRC, Escapes, Uses
-from tests.test_old_names import BASE, NOT_API, OLD_NAMES, is_gone
+from tests.test_old_names import BASE, NOT_API, OLD_NAMES, in_uicrawl, is_gone
 from tests.test_version import PROGRAMS
 from tests.uidrive.test_promised_names import SOURCE, TESTS
 
@@ -108,6 +108,8 @@ def old_names_paths() -> set[str]:
     needed = {new for _, new in OLD_NAMES if new and new.split(".")[0] == "uidrive"}
     for module, names in BASE.items():
         if module == NOT_API[0] or module.startswith(NOT_API[0] + "."):
+            continue
+        if in_uicrawl(module):  # not looked up: it may be installed beside uiprobe
             continue
         target = table.get(module) if is_gone(module) else module
         if target is None or target.split(".")[0] != "uidrive":

@@ -29,7 +29,7 @@ from tests import names_reader
 from tests.names_reader import ROOT, SRC, Escapes, Uses
 from tests.stateset.test_promised_names import SOURCE, TESTS
 from tests.test_layer_moves import APPS_RE_EXPORTS, LAUNCH_RE_EXPORTS
-from tests.test_old_names import BASE, NOT_API, OLD_NAMES, is_gone
+from tests.test_old_names import BASE, NOT_API, OLD_NAMES, in_uicrawl, is_gone
 from tests.test_version import PROGRAMS
 
 if TYPE_CHECKING:
@@ -152,6 +152,8 @@ def old_names_paths() -> set[str]:
     needed = {new for _, new in OLD_NAMES if new and new.split(".")[0] == "stateset"}
     for module, names in BASE.items():
         if module == NOT_API[0] or module.startswith(NOT_API[0] + "."):
+            continue
+        if in_uicrawl(module):  # not looked up: it may be installed beside uiprobe
             continue
         target = table.get(module) if is_gone(module) else module
         if target is None or target.split(".")[0] != "stateset":
