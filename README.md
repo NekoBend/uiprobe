@@ -58,13 +58,13 @@ uv tool install git+https://github.com/NekoBend/uiprobe.git
 
 ### Upgrading from an older version
 
-Older versions of uiprobe contained the packages `adbwire`, `adbguest`, `uidrive` and `uicrawl`. Each is a distribution of its own now, so an older uiprobe and one of them must not be installed side by side: they hold the same files.
+Older versions of uiprobe contained some of the packages `adbwire`, `adbguest`, `uidrive` and `uicrawl`. Each is a distribution of its own now. When it is installed beside an old uiprobe that contains it, both hold the same files. The safe way is the same for every old version:
 
 1. Uninstall the old uiprobe first: `pip uninstall uiprobe` or `uv tool uninstall uiprobe`.
 2. Install uiprobe again. That installs adbwire and adbguest too.
-3. The commands `uidrive` and `uicrawl` are gone until you install them from their own repositories ([uidrive](https://github.com/NekoBend/uidrive), [uicrawl](https://github.com/NekoBend/uicrawl)).
+3. Install the other tools that you use from their own repositories ([uidrive](https://github.com/NekoBend/uidrive), [uicrawl](https://github.com/NekoBend/uicrawl)). Their commands do not come with uiprobe any more.
 
-Without step 1, `pip install --upgrade` reports success but leaves the old uiprobe in place, and removing or reinstalling uiprobe later takes files of the four packages away. Commands are then missing or fail with, for example, `No module named 'adbwire'`; `pip check` finds nothing wrong. To repair such an environment, uninstall everything (`pip uninstall uiprobe adbwire adbguest uidrive uicrawl`; names that are not installed are skipped) and install what you need again.
+Without step 1, `pip install --upgrade` reports success but leaves the old uiprobe in place, and removing or reinstalling uiprobe later takes away the files of the packages that both hold. Commands are then missing or fail with, for example, `No module named 'adbwire'`; `pip check` finds nothing wrong. To repair such an environment, uninstall uiprobe and then those of the four packages that no longer work, and install what you need again. A package that the old uiprobe did not contain is not affected.
 
 ## Quick start
 
