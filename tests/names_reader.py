@@ -78,6 +78,7 @@ from __future__ import annotations
 
 import ast
 import importlib
+import importlib.util
 import re
 import string
 import types
@@ -180,19 +181,41 @@ class Target:
         return name == self.prefix or name.startswith(f"{self.prefix}.")
 
 
+def source_root(package: str) -> Path:
+    """The folder that holds the source of the top-level package `package`.
+
+    It is src when src/<package>/__init__.py exists. A folder there without
+    that file does not count: after a `git pull` a removed package can leave
+    its __pycache__ behind. Otherwise it is the folder where the package is
+    installed. Raises ModuleNotFoundError when neither has it.
+    """
+    if (SRC / package / "__init__.py").is_file():
+        return SRC
+    spec = importlib.util.find_spec(package)
+    if spec is None or spec.origin is None or not spec.submodule_search_locations:
+        msg = f"no package {package} in {SRC}, and none is installed"
+        raise ModuleNotFoundError(msg)
+    return Path(spec.origin).parents[1]
+
+
 def target(prefix: str) -> Target:
-    """The target `prefix` (a package or a module) of the checkout."""
+    """The target `prefix` (a package or a module).
+
+    Its modules are read from the source of its top-level package, in this
+    checkout or where it is installed (`source_root`).
+    """
     parts = prefix.split(".")
-    folder = SRC.joinpath(*parts)
+    root = source_root(parts[0])
+    folder = root.joinpath(*parts)
     modules = {prefix}
     if folder.is_dir():
         for path in folder.rglob("*.py"):
-            names = path.relative_to(SRC).with_suffix("").parts
+            names = path.relative_to(root).with_suffix("").parts
             if names[-1] == "__init__":
                 names = names[:-1]
             modules.add(".".join(names))
     elif not folder.with_suffix(".py").is_file():
-        msg = f"no package or module {prefix} in {SRC}"
+        msg = f"no package or module {prefix} in {root}"
         raise ModuleNotFoundError(msg)
     outer = {".".join(parts[:end]) for end in range(1, len(parts))}
     return Target(prefix, frozenset(modules), frozenset(outer))
