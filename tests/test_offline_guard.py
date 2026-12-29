@@ -17,19 +17,20 @@ and no import that gives `os` another name.
 Rules for files:
 
 The packages must never delete, rename, truncate or overwrite a file. Four
-modules create files, three in src/uicrawl (settings.py, runlog.py, htmlfile.py)
-and one in src/uiprobe (pngfile.py), each through the call sites listed in
-ALLOWED_CALLS. settings.py creates the settings file through its create-only
-`open(path, 'x', encoding='utf-8', newline='\\n')` (an existing file is an
-error); the one read-only open of a path is in its reader, settingsfile.py (see
-below). runlog.py creates files and folders through four calls, each with
-exactly one call site there: `os.mkdir(path, 0o700)` (a new folder only its
-owner can open; no `exist_ok`, no parents), `open(path, 'x', encoding='utf-8',
-newline='\\n')` and `open(path, 'xb')` (create-only: an existing file is an
-error), and `handle.write(data)` (the write into a file that was just created).
-pngfile.py (the screenshot file) has only two of them, `open(path, 'xb')` and
+modules create files, three in src/uicrawl (settings.py, runlog.py,
+htmlfile.py) and one in src/uiprobe (pngfile.py), each through the call sites
+listed in ALLOWED_CALLS. settings.py creates the settings file through its
+create-only `open(path, 'x', encoding='utf-8', newline='\\n')` (an existing
+file is an error); the one read-only open of a path is in its reader,
+settingsfile.py (see below). runlog.py creates files and folders through four
+calls, each with exactly one call site there: `os.mkdir(path, 0o700)` (a new
+folder with mode 0o700, on which src/uicrawl/runlog.py says more; no
+`exist_ok`, no parents), `open(path, 'x', encoding='utf-8', newline='\\n')` and
+`open(path, 'xb')` (create-only: an existing file is an error), and
+`handle.write(data)` (the write into a file that was just created). pngfile.py
+(the screenshot file) has only two of them, `open(path, 'xb')` and
 `handle.write(data)`, each with exactly one call site there. htmlfile.py (the
-page of `uiprobe tree --html`) has the other two, the create-only text
+page of `uicrawl tree --html`) has the other two, the create-only text
 `open(path, 'x', encoding='utf-8', newline='\\n')` and `handle.write(data)`,
 each with exactly one call site there. Each allowance holds only in its own
 file: a changed call, or an allowed call in a file whose entry does not list
@@ -191,7 +192,7 @@ ALLOWED_CALLS: dict[str, frozenset[str]] = {
     # mode 'xb' fails when anything is at the path, a link and a folder
     # included. It makes no folder and opens no text file.
     "uiprobe/pngfile.py": frozenset(PNGFILE_CALLS),
-    # The page writer of `uiprobe tree --html` creates one new text file and
+    # The page writer of `uicrawl tree --html` creates one new text file and
     # writes the page into it: mode 'x' fails when anything is at the path, a
     # link included. It makes no folder and opens no binary file.
     "uicrawl/htmlfile.py": frozenset(HTMLFILE_CALLS),
@@ -295,7 +296,7 @@ def test_no_dynamic_imports(path):
 @pytest.mark.parametrize("path", SOURCES, ids=source_id)
 def test_processes_are_started_only_by_subprocess_in_adb(path):
     lines = process_starters(path.read_text(encoding="utf-8"))
-    assert not lines, f"{path.name} starts a process through os at lines {lines}"
+    assert not lines, f"{path.name} may start a process at lines {lines}"
 
 
 @pytest.mark.parametrize("path", SOURCES, ids=source_id)
@@ -510,6 +511,45 @@ def test_process_starters_are_found(source):
 
 @pytest.mark.parametrize(
     "source",
+    [
+        "from concurrent.futures import ProcessPoolExecutor",
+        "from concurrent.futures import ProcessPoolExecutor as Pool",
+        "from concurrent.futures import *",
+        "from concurrent.futures.process import *",
+        "import concurrent.futures\nconcurrent.futures.ProcessPoolExecutor()",
+        "import concurrent.futures as cf\ncf.ProcessPoolExecutor()",
+        "from concurrent import futures\nfutures.ProcessPoolExecutor()",
+        "def f(pools):\n    return pools.ProcessPoolExecutor",
+        "from .pools import ProcessPoolExecutor",
+    ],
+)
+def test_a_process_pool_is_found_as_a_process_starter(source):
+    assert process_starters(source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from concurrent.futures import ThreadPoolExecutor\nThreadPoolExecutor()",
+        "import concurrent.futures as cf\ncf.ThreadPoolExecutor()",
+        "from .platform import architecture",
+        "def describe(platform):\n    return platform.processor",
+        "from . import x",
+    ],
+)
+def test_threads_and_names_that_only_look_alike_start_no_process(source):
+    assert not process_starters(source)
+
+
+@pytest.mark.parametrize(
+    "module", ["venv", "ensurepip", "pydoc", "_posixsubprocess", "_winapi"]
+)
+def test_a_module_that_starts_processes_of_its_own_is_forbidden(module):
+    assert banned_imports(f"import {module}", FORBIDDEN_MODULES)
+
+
+@pytest.mark.parametrize(
+    "source",
     ["import os\nos.devnull\nos.fspath('x')\nos.environ", "from os import path, sep"],
 )
 def test_ordinary_os_use_is_not_flagged(source):
@@ -689,6 +729,21 @@ def test_file_changes_are_found(source):
     assert file_changes(source, "other.py")
 
 
+# Which of its meanings a name has in a scope is not worked out: any one counts.
+@pytest.mark.parametrize(
+    ("top", "inside", "use"),
+    [
+        ("import io as storage", "import math as storage", "storage.FileIO(p, 'w')"),
+        ("import math as storage", "import io as storage", "storage.FileIO(p, 'w')"),
+        ("import io as storage", "from math import pi as storage", "x = storage"),
+        ("x = 1", "from math import pi as open", "open(p, 'w')"),  # the builtin
+    ],
+)
+def test_a_name_with_several_meanings_is_taken_for_each(top, inside, use):
+    source = f"{top}\ndef a():\n    {inside}\ndef b(p):\n    {use}\n"
+    assert 5 in file_changes(source, "other.py")
+
+
 # The one allowed call, with anything different: flagged in the very file that
 # has the allowlist entry, not only in a file without one.
 DEVNULL_VARIANTS = [
@@ -851,6 +906,10 @@ def test_a_flag_other_than_the_read_only_ones_is_flagged(name):
         GOOD_FLAGS + "def _READ_FLAGS():\n    pass\n",
         GOOD_FLAGS + "class _READ_FLAGS:\n    pass\n",
         GOOD_FLAGS + "def f():\n    nonlocal _READ_FLAGS\n",
+        GOOD_FLAGS + "del _READ_FLAGS\n",
+        GOOD_FLAGS + "def f[_READ_FLAGS](x): ...\n",
+        GOOD_FLAGS + "class C[**_READ_FLAGS]: ...\n",
+        GOOD_FLAGS + "type X[*_READ_FLAGS] = int\n",
         GOOD_FLAGS + "import settings\nsettings._READ_FLAGS = os.O_RDWR\n",
         GOOD_FLAGS + "def f(m):\n    m._READ_FLAGS = os.O_RDWR\n",
         GOOD_FLAGS + "setattr(m, '_READ_FLAGS', os.O_RDWR)\n",
@@ -882,6 +941,15 @@ NAMESPACE_VECTORS = [
     "sys._getframe().f_locals['x'] = 1\n",
     "object.__setattr__(m, 'x', 1)\n",
     "type(m).__delattr__(m, 'x')\n",
+    "globals()['x'] = 1\n",
+    "import builtins\nbuiltins.vars(m)['x'] = 1\n",
+    "import builtins\nbuiltins.locals()['x'] = 1\n",
+    "import builtins\nbuiltins.globals()['x'] = 1\n",
+    "import builtins as b\nb.vars(m)\n",
+    "from builtins import vars as names\nnames(m)\n",
+    "import builtins\nbuiltins.getattr(m, '__dict__')\n",
+    "def f():\n    import sys as runtime\ndef g():\n    import math as runtime\n"
+    "def h():\n    runtime.modules\n",
 ]
 
 
@@ -1277,6 +1345,18 @@ def save_png(path, data):
         pass
     handle.write(data)
 """
+WITH_BEFORE_OPEN = """
+def save_png(path, data):
+    with handle:
+        handle.write(data)
+    handle = open(path, 'xb')
+"""
+OPEN_INSIDE_WITH = """
+def save_png(path, data):
+    with handle:
+        handle = open(path, 'xb')
+        handle.write(data)
+"""
 MATCH_CAPTURE = """
 def save_png(path, data, other):
     handle = open(path, 'xb')
@@ -1313,6 +1393,8 @@ def save_png(path, data):
         REBOUND_HANDLE,
         WITH_AS_HANDLE,
         WRITE_AFTER_WITH,
+        WITH_BEFORE_OPEN,
+        OPEN_INSIDE_WITH,
         MATCH_CAPTURE,
         NESTED_WRITE,
         GENERATOR_WRITE,
@@ -1573,6 +1655,8 @@ def test_the_combined_check_holds_a_file_to_its_read_flags_entry():
         "_READ_FLAGS = 1",
         "f(_READ_FLAGS=1)",
         "setitem(a, '_READ_FLAGS', 1)",
+        "del _READ_FLAGS",
+        "def f[_READ_FLAGS](x): ...",
     ],
 )
 def test_the_combined_check_keeps_other_files_off_the_read_flags(line):
