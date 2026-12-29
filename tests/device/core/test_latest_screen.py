@@ -10,6 +10,7 @@ import re
 
 import pytest
 
+from tests.adbwire.fake_adb_server import Fail
 from tests.fake_device import El, FakeAndroid, Screen
 from uiprobe import Device
 from uiprobe.errors import UiprobeError
@@ -41,7 +42,8 @@ def test_the_last_dump_is_the_latest_screen(device):
 
 
 @pytest.mark.parametrize(
-    ("wm_size", "measured"), [(WM_SIZE, True), (b"", False), (NONSENSE, False)]
+    ("wm_size", "measured"),
+    [(WM_SIZE, True), (b"", False), (NONSENSE, False), (Fail("closed"), False)],
 )
 def test_the_device_knows_whether_the_display_was_measured(
     device, android, wm_size, measured
@@ -61,6 +63,27 @@ def test_a_failed_dump_keeps_the_screen_and_its_flag_together(
     android.override(re.compile(r"^uiautomator dump "), b"ERROR: boom\n")
     with pytest.raises(UiprobeError):
         device.dump()
+    assert device._latest_screen is screen
+    assert device._latest_display_measured is (before == WM_SIZE)
+
+
+@pytest.mark.parametrize(("before", "after"), [(WM_SIZE, b""), (b"", WM_SIZE)])
+def test_a_dump_that_fails_after_the_measurement_changes_neither(
+    device, android, fake_adb, monkeypatch, before, after
+):
+    android.override("wm size", before)
+    screen = device.dump()
+    android.override("wm size", after)
+
+    def broken() -> int:
+        msg = "the last read failed"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(device, "api_level", broken)
+    since = len(fake_adb.requests)
+    with pytest.raises(RuntimeError, match="the last read failed"):
+        device.dump()
+    assert "shell:wm size" in fake_adb.requests[since:]
     assert device._latest_screen is screen
     assert device._latest_display_measured is (before == WM_SIZE)
 
