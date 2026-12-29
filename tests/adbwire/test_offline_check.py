@@ -1,3 +1,4 @@
+# Copied from NekoBend/adbwire, tests/test_offline_check.py, commit 5c5f88befe103cfbec1e2e717365b6d4a5fbdc06.
 """Tests of the opt-in offline enforcement (tests/offline_check.py)."""
 
 from __future__ import annotations

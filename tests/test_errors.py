@@ -3,7 +3,7 @@
 The classes carry only their code (with the message and the details); the
 exit code of each code and the JSON error object are the command line's
 (`uiprobe._clishared`), checked here through the same table. The base class
-itself is checked in tests/adbwire/test_errors.py.
+itself is checked in adbwire's own tests.
 """
 
 import json

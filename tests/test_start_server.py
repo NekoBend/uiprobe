@@ -1,7 +1,7 @@
 """``--no-start-server`` and the conditions of ``adb start-server``, end to end.
 
 These go through uiprobe's command line and `Device`; the same conditions are
-checked with adbwire alone in tests/adbwire/test_start_server.py.
+checked with adbwire alone in its own tests.
 
 The default server address is replaced by an unused loopback port that keeps
 ``is_default=True``, so nothing here touches port 5037, and the adb executable

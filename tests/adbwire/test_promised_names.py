@@ -1,3 +1,4 @@
+# Copied from NekoBend/adbwire, tests/test_promised_names.py, commit 5c5f88befe103cfbec1e2e717365b6d4a5fbdc06.
 """The adbwire names that the tools built on adbwire use.
 
 The tools import these names from adbwire, or reach them through an adbwire
@@ -6,13 +7,25 @@ starts with ``_``); they are listed so that a change to any of them is seen
 as a change of what adbwire promises. The tools' tests check that every
 adbwire name they use is listed here; this test checks that each listed name
 exists. A name may be listed before any tool uses it.
+
+What a tool reaches through its own `Device` (``self._call``, ``device.repins``)
+shows in no import, so those names are listed apart, by the class they come from.
 """
 
 from __future__ import annotations
 
 import importlib
+from typing import TYPE_CHECKING
 
 import pytest
+
+from adbwire.pin import _PinMixin
+from adbwire.state import _DeviceState
+
+from .pin_device import SERIAL, BarePin
+
+if TYPE_CHECKING:
+    from .fake_adb_server import FakeAdbServer
 
 # Used by the source of the tools.
 SOURCE = (
@@ -136,6 +149,49 @@ TESTS = (
 )
 PROMISED = frozenset({*SOURCE, *TESTS})
 
+# Used by the tools through a device: a tool's `Device` class and its mixins
+# inherit from these two classes. Found on the class itself.
+ON_THE_CLASS = (
+    ("_DeviceState", "_TOOL_ADB_VARIABLE"),
+    ("_PinMixin", "_CHANGING_PREFIXES"),
+    ("_PinMixin", "_call"),
+    ("_PinMixin", "_doubt"),
+    ("_PinMixin", "_extras"),
+    ("_PinMixin", "_fail"),
+    ("_PinMixin", "_interrupted"),
+    ("_PinMixin", "_same_device"),
+    ("_PinMixin", "_shell"),
+    ("_PinMixin", "_shell_text"),
+    ("_PinMixin", "can_repin"),
+    ("_PinMixin", "pin_epoch"),
+    ("_PinMixin", "pin_transport"),
+    ("_PinMixin", "pin_watch"),
+    ("_PinMixin", "pinned_identity"),
+    ("_PinMixin", "repins"),
+    ("_PinMixin", "serial"),
+    ("_PinMixin", "set_pin_watch"),
+)
+# The same, but set by `_DeviceState.__init__`: only a device has them.
+ON_A_DEVICE = (
+    "_api_level",
+    "_api_level_known",
+    "_broken",
+    "_client",
+    "_clock",
+    "_epoch",
+    "_failed_requests",
+    "_latest_display_measured",
+    "_latest_screen",
+    "_launch_holds",
+    "_other_display",
+    "_pinned_identity",
+    "_several_seen",
+    "_sleep",
+    "_starts_answered",
+    "_transport_id",
+)
+CLASSES = {"_DeviceState": _DeviceState, "_PinMixin": _PinMixin}
+
 
 def _resolve(name: str) -> object:
     """The object `name` stands for: the longest importable module, then
@@ -159,7 +215,21 @@ def test_each_promised_name_exists(name: str) -> None:
     _resolve(name)
 
 
+@pytest.mark.parametrize(("owner", "name"), ON_THE_CLASS)
+def test_each_name_used_through_a_device_is_on_its_class(owner: str, name: str) -> None:
+    getattr(CLASSES[owner], name)
+
+
+def test_each_name_used_through_a_device_can_be_read(fake_adb: FakeAdbServer) -> None:
+    fake_adb.add_device(SERIAL)
+    device = BarePin(adb_server=fake_adb.address, start_server=False)
+    for name in (*ON_A_DEVICE, *(name for _, name in ON_THE_CLASS)):
+        getattr(device, name)
+
+
 def test_the_lists_are_sorted_and_apart() -> None:
+    assert list(ON_THE_CLASS) == sorted(set(ON_THE_CLASS))
+    assert list(ON_A_DEVICE) == sorted(set(ON_A_DEVICE))
     assert list(SOURCE) == sorted(set(SOURCE))
     assert list(TESTS) == sorted(set(TESTS))
     assert not set(SOURCE) & set(TESTS)

@@ -28,4 +28,4 @@ def test_every_read_only_request_is_listed() -> None:
 
 
 def test_no_mark_is_computed() -> None:
-    assert computed_marks(_tools_source(), SRC) == set()
+    assert computed_marks(_tools_source(), SRC) == {}

@@ -8,7 +8,7 @@ the number and writes the error object from the code. For every code of a
 class the table has a number, every program reports each class with it, and
 the pairs of the failures that only the command line reports (`USAGE_ERROR`,
 `INTERRUPTED`, `INTERNAL_ERROR`) agree with the table. adbwire knows neither
-the numbers nor the schema of the error object (tests/adbwire/test_errors.py).
+the numbers nor the schema of the error object (adbwire's own tests check that).
 """
 
 from __future__ import annotations

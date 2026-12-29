@@ -1851,7 +1851,7 @@ def test_partial_reads_do_not_extend_a_read(fake_adb):
     def drip(stream) -> None:
         for _ in range(60):  # a byte every 0.05 s, never a line feed
             stream.send(b"x")
-            stream._stop.wait(0.05)
+            fake_adb._stop.wait(0.05)
 
     fake_adb.on_stream(SERIAL, "drip", drip)
     host, port = fake_adb.address.removeprefix("tcp:").rsplit(":", 1)

@@ -185,7 +185,7 @@ def test_no_test_of_adbwire_uses_adbguest() -> None:
     # The tests of adbwire are left out of the check above, as adbwire sits
     # below adbguest. That holds only while none of them uses it.
     files = adbwire_tests()
-    assert len(files) > 20
+    assert len(files) > 14
     # Every import: at module level, in a function, and by a string.
     imports = names_reader.module_imports(files)
     found = {

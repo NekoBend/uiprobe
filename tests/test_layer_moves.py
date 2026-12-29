@@ -2,7 +2,7 @@
 
 For the package rule, the home command and the send methods it checks the
 values (the fixed floor of the pin, once `_CHANGING_COMMANDS`, is checked in
-tests/adbwire/test_pin_floor.py), the defining module by parsing the source, and
+adbwire's own tests), the defining module by parsing the source, and
 that `adbwire/state.py` imports none of `apps`, `clipboard`, `gestures` and
 `keys` and the 20 send methods are declared by `_SendState`. For the screen
 layer it checks that `device/screen.py` defines the eight `_ScreenMixin`

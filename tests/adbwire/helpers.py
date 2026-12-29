@@ -1,3 +1,4 @@
+# Copied from NekoBend/adbwire, tests/helpers.py, commit 5c5f88befe103cfbec1e2e717365b6d4a5fbdc06.
 """Helpers shared by the tests: loopback ports, unused addresses, a fake adb."""
 
 from __future__ import annotations
