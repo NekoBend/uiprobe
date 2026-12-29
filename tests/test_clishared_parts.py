@@ -1,7 +1,7 @@
 """Parts of `uiprobe._clishared` that the command lines in other repositories need.
 
 `uidrive type` refuses the device options after the command, so that no word of the
-text is read as one, and it prints a warning line; no command of uiprobe or stateset
+text is read as one, and it prints a warning line; no command of uiprobe
 does. It also relies on where the command word is found.
 """
 

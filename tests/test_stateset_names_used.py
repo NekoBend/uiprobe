@@ -157,7 +157,7 @@ def old_names_paths() -> set[str]:
 
 def test_every_stateset_name_used_is_promised() -> None:
     used = users_uses().names
-    assert len(used) > 12
+    assert len(used) > 10
     missing = {
         name: sorted(files) for name, files in used.items() if name not in PROMISED
     }

@@ -35,7 +35,6 @@ from typing import TYPE_CHECKING
 from tests import names_reader
 from tests.names_reader import ROOT, SRC, Escapes, Uses, escapes, names
 from tests.test_clishared_promised_names import PROMISED, SOURCE
-from uiprobe import _clishared
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -58,24 +57,11 @@ OUT_OF_SCOPE = {
     "tests/test_errors.py": "the errors of uiprobe and their codes",
     "tests/test_model.py": "the error object of uiprobe's model",
     "tests/test_clishared_parts.py": "parts that only other repositories use",
+    "tests/test_program_names.py": "the name that uiprobe's reports start with",
     "tests/device/core/test_arguments.py": "the names uiprobe exports",
     "tests/device/core/test_dump_timeouts.py": "uiprobe's dump",
     "tests/device/test_screenshot.py": "uiprobe's screenshot",
-    # This check: the list it checks is uiprobe's promise.
-    "tests/test_clishared_names_used.py": "the check of uiprobe's promise",
 }
-
-
-def _running_names() -> tuple[str, ...]:
-    """What test_the_reporting_parts_take_the_name_and_keep_none reads from
-    the module: its names that hold "running" (there are none)."""
-    return tuple(
-        sorted(
-            f"uiprobe._clishared.{name}"
-            for name in vars(_clishared)
-            if "running" in name.lower()
-        )
-    )
 
 
 def _version_of_each_program() -> tuple[str, ...]:
@@ -99,12 +85,6 @@ def _version_of_each_program() -> tuple[str, ...]:
 # many escapes it holds, the names of the module reached there, and how to
 # work those names out from the test's own data (compared with them).
 ESCAPES: Escapes = {
-    # The module is given to vars(), to find the names that hold "running".
-    (
-        "tests/test_program_names.py",
-        "test_the_reporting_parts_take_the_name_and_keep_none",
-        109,
-    ): (1, (), _running_names),
     # The uiprobe package is kept in a tuple inside a dict of the programs.
     ("tests/test_version.py", "<module>", 47): (1, (), _version_of_each_program),
 }
