@@ -1,0 +1,245 @@
+# Every request in src/uiprobe, as it stands in the source, with the reason why it is a
+# read. tests/test_read_only_requests.py says what a row holds and compares them. One
+# row may say `changes`: the removal of the temporary file that the same dump wrote.
+
+[[request]]
+file = 'uiprobe/device/foreground.py'
+scope = '_ForegroundMixin.focused_window'
+call = "self._shell('dumpsys window', read_only=True)"
+why = 'prints the windows'
+
+[[request]]
+file = 'uiprobe/device/foreground.py'
+scope = '_ForegroundMixin.focused_window'
+call = "self._shell('dumpsys window windows', read_only=True)"
+why = 'prints the windows'
+
+[[request]]
+file = 'uiprobe/device/foreground.py'
+scope = '_ForegroundMixin.focused_window'
+call = "self._shell('dumpsys window', read_only=True)"
+why = 'prints the windows'
+
+[[request]]
+file = 'uiprobe/device/foreground.py'
+scope = '_ForegroundMixin.identity'
+call = 'self._shell(IDENTITY_COMMAND, read_only=True)'
+names = [
+    '''IDENTITY_COMMAND = 'getprop ro.kernel.qemu; getprop ro.serialno; getprop ro.build.fingerprint; echo "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"'''',
+]
+why = 'prints three properties and a file of the kernel'
+
+[[request]]
+file = 'uiprobe/device/foreground.py'
+scope = '_ForegroundMixin.window_at'
+call = "self._shell('dumpsys input', read_only=True)"
+why = 'prints the input windows'
+
+[[request]]
+file = 'uiprobe/device/foreground.py'
+scope = '_ForegroundMixin.diagnose_tap_window'
+call = "self._shell('dumpsys input', read_only=True)"
+why = 'prints the input windows'
+
+[[request]]
+file = 'uiprobe/device/foreground.py'
+scope = '_ForegroundMixin._component_and_focus'
+call = "self._shell('dumpsys activity activities', read_only=True)"
+why = 'prints the activities'
+
+[[request]]
+file = 'uiprobe/device/foreground.py'
+scope = '_ForegroundMixin._component_and_focus'
+call = "self._shell('dumpsys activity activities', read_only=True)"
+why = 'prints the activities'
+
+[[request]]
+file = 'uiprobe/device/foreground.py'
+scope = '_ForegroundMixin._component_and_focus'
+call = "self._shell('dumpsys window', read_only=True)"
+why = 'prints the windows'
+
+[[request]]
+file = 'uiprobe/device/listing.py'
+scope = 'devices'
+call = 'select.devices(adb_server=adb_server, adb=adb, start_server=start_server, tool_variable=UIPROBE_ADB)'
+names = [
+    'select: module adbwire.select',
+    'adb_server: parameter',
+    'adb: parameter',
+    'start_server: parameter',
+    "UIPROBE_ADB = 'UIPROBE_ADB'",
+]
+why = 'lists the devices; nothing goes to one'
+
+[[request]]
+file = 'uiprobe/device/listing.py'
+scope = 'device_details'
+call = 'select.device_details(adb_server=adb_server, adb=adb, start_server=start_server, tool_variable=UIPROBE_ADB)'
+names = [
+    'select: module adbwire.select',
+    'adb_server: parameter',
+    'adb: parameter',
+    'start_server: parameter',
+    "UIPROBE_ADB = 'UIPROBE_ADB'",
+]
+why = 'lists the devices and prints two properties of each'
+
+[[request]]
+file = 'uiprobe/device/reads.py'
+scope = '_ReadsMixin.api_level'
+call = "self._shell('getprop ro.build.version.sdk', read_only=True)"
+why = 'prints one property'
+
+[[request]]
+file = 'uiprobe/device/reads.py'
+scope = '_ReadsMixin.is_emulator'
+call = "self._shell('getprop ro.kernel.qemu', read_only=True)"
+why = 'prints one property'
+
+[[request]]
+file = 'uiprobe/device/reads.py'
+scope = '_ReadsMixin.package_uid'
+call = "self._shell(quote_args('dumpsys', 'package', package), read_only=True)"
+names = [
+    'quote_args: adbwire.adb.quote_args',
+    'package: parameter',
+    'isinstance(package, str)',
+    'package = str.__str__(package)',
+    'check_package(package)',
+    'return parse_package_uid(text, package)',
+    'str: built in',
+]
+why = 'prints what the system knows of one package; the name is checked'
+
+[[request]]
+file = 'uiprobe/device/reads.py'
+scope = '_ReadsMixin.keyboard_shown'
+call = "self._shell('dumpsys input_method', read_only=True)"
+why = 'prints the state of the keyboard'
+
+[[request]]
+file = 'uiprobe/device/reads.py'
+scope = '_ReadsMixin._dump_xml'
+call = "self._call(lambda pin: self._client.exec_out(self.serial, quote_args('cat', path), **pin), strict=False, changing=False)"
+names = [
+    'quote_args: adbwire.adb.quote_args',
+    "path = f'{DUMP_DIRECTORY}/uiprobe-{secrets.token_hex(8)}.xml'",
+    "DUMP_DIRECTORY = '/data/local/tmp'",
+    'secrets: module secrets',
+]
+why = "prints the dump's own file"
+
+[[request]]
+file = 'uiprobe/device/reads.py'
+scope = '_ReadsMixin._dump_xml'
+call = 'self._run_uiautomator(path)'
+names = [
+    "path = f'{DUMP_DIRECTORY}/uiprobe-{secrets.token_hex(8)}.xml'",
+    "DUMP_DIRECTORY = '/data/local/tmp'",
+    'secrets: module secrets',
+]
+why = "gives the path of the dump's own file"
+
+[[request]]
+file = 'uiprobe/device/reads.py'
+scope = '_ReadsMixin._run_uiautomator'
+call = "self._shell_text(quote_args('uiautomator', 'dump', path), timeout=DUMP_TIMEOUT, read_only=True)"
+names = [
+    'quote_args: adbwire.adb.quote_args',
+    'path: parameter',
+    'DUMP_TIMEOUT = 60.0',
+]
+why = 'reads the screen into the file that the dump removes again'
+
+[[request]]
+file = 'uiprobe/device/reads.py'
+scope = '_ReadsMixin._display_size'
+call = "self._shell('wm size', read_only=True)"
+why = 'prints the size; it sets one only with an argument'
+
+[[request]]
+file = 'uiprobe/device/screen.py'
+scope = '_ScreenMixin._screenshot_and_display'
+call = 'self._screencap(physical)'
+names = [
+    'physical, number = lit',
+    "lit = parse_active_display(self._shell('dumpsys display', read_only=True))",
+    'parse_active_display: uiprobe.device.displays.parse_active_display',
+]
+why = 'gives the id of a display, one word when quoted'
+
+[[request]]
+file = 'uiprobe/device/screen.py'
+scope = '_ScreenMixin._screenshot_and_display'
+call = "self._shell('dumpsys display', read_only=True)"
+why = 'prints the displays'
+
+[[request]]
+file = 'uiprobe/device/screen.py'
+scope = '_ScreenMixin._screenshot_and_display'
+call = 'self._screencap()'
+why = 'takes a picture of the first display'
+
+[[request]]
+file = 'uiprobe/device/screen.py'
+scope = '_ScreenMixin._screencap'
+call = 'self._call(lambda pin: self._client.exec_out(self.serial, quote_args(*command), timeout=SCREENSHOT_TIMEOUT, **pin), strict=False, changing=False)'
+names = [
+    'quote_args: adbwire.adb.quote_args',
+    'SCREENSHOT_TIMEOUT = 30.0',
+    "command = ['screencap', '-p']",
+    "command += ['-d', display]",
+    'display: parameter',
+]
+why = 'prints a picture; without a file name nothing is written'
+
+[[request]]
+file = 'uiprobe/device/screen.py'
+scope = '_ScreenMixin.launcher_activity'
+call = 'self._launcher_activity(check_package(package))'
+names = [
+    'check_package: adbwire.packagename.check_package',
+    'package: parameter',
+    'isinstance(package, str)',
+    'package = str.__str__(package)',
+    'str: built in',
+]
+why = 'gives a package name that was checked'
+
+[[request]]
+file = 'uiprobe/device/screen.py'
+scope = '_ScreenMixin.home_package'
+call = 'self._shell_text(HOME_COMMAND + _EXIT_SUFFIX, read_only=True)'
+names = [
+    "HOME_COMMAND = 'cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME'",
+    "_EXIT_SUFFIX = '; echo uiprobe-exit:$?'",
+]
+why = 'asks which activity would start; it starts none'
+
+[[request]]
+file = 'uiprobe/device/screen.py'
+scope = '_ScreenMixin._launcher_activity'
+call = "self._shell_text(quote_args('cmd', 'package', 'resolve-activity', '--brief', '-c', LAUNCHER_CATEGORY, package) + _EXIT_SUFFIX, strict=strict, read_only=True)"
+names = [
+    "_EXIT_SUFFIX = '; echo uiprobe-exit:$?'",
+    'strict: parameter',
+    'quote_args: adbwire.adb.quote_args',
+    "LAUNCHER_CATEGORY = 'android.intent.category.LAUNCHER'",
+    'package: parameter',
+    'component = _launcher_component(output, package)',
+]
+why = 'asks which activity would start; it starts none'
+
+[[request]]
+file = 'uiprobe/device/reads.py'
+scope = '_ReadsMixin._dump_xml'
+call = "self._shell(quote_args('rm', '-f', path), read_only=True)"
+names = [
+    'quote_args: adbwire.adb.quote_args',
+    "path = f'{DUMP_DIRECTORY}/uiprobe-{secrets.token_hex(8)}.xml'",
+    "DUMP_DIRECTORY = '/data/local/tmp'",
+    'secrets: module secrets',
+]
+changes = true
+why = 'removes the file that the same dump had written, by its exact path'
