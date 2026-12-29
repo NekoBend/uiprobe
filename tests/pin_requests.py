@@ -31,23 +31,30 @@ def violations(
     """Every request that the pin must not let out, a read or an input alike.
 
     Only listings of the devices and services on transport `number` may go
-    out, and before the identity was read there only that read. The identity
+    out, and before the identity was read there only that read. Selecting
+    anything else counts by itself, also when no service follows. The identity
     of another device (not `same`) proves nothing. `proven` says that the
     device was proven on `number` before the first request.
+
+    The requests do not show that a proof was taken away (a request failed,
+    say): check the part after that on its own, without `proven`.
     """
     found: list[str] = []
-    selected = ""
+    selected = False
     for index, request in enumerate(requests):
         if request.startswith(_SELECTOR):
-            selected = request
+            selected = True
+            if request != f"host:transport-id:{number}":
+                found.append(f"#{index} {request!r} is not the pinned number")
             continue
         if request == LISTING:
+            selected = False
             continue
-        if selected != f"host:transport-id:{number}":
-            found.append(f"#{index} {request!r} after {selected or 'no selection'!r}")
+        if not selected:
+            found.append(f"#{index} {request!r} without a selection")
         elif request == IDENTITY:
             proven = proven or same
         elif not proven:
             found.append(f"#{index} {request!r} without a proof")
-        selected = ""
+        selected = False
     return found
