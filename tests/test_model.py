@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 from datetime import UTC, datetime
@@ -182,6 +183,30 @@ def test_parse_flag_order_and_defaults():
     )
     assert element.class_name == ""
     assert element.text == ""
+
+
+@pytest.mark.parametrize(
+    ("attributes", "editable", "password_false"),
+    [
+        ("", False, False),  # a missing attribute is no statement
+        ("editable='true' password='false'", True, True),
+        ("editable='false' password='true'", False, False),
+        ("editable='' password=''", False, False),
+        ("editable='True' password='False'", False, False),
+    ],
+)
+def test_parse_what_the_dump_says_of_a_field_apart_from_the_flags(
+    attributes, editable, password_false
+):
+    # uidrive pastes only into a field whose dump says that it is no password.
+    xml = f"<hierarchy><node bounds='[0,0][1,1]' {attributes}/></hierarchy>"
+    (element,) = parse_uiautomator_xml(xml)
+    assert element.editable is editable
+    assert element.password_false is password_false
+    # Neither is part of what two elements are compared by, or of the JSON form.
+    (plain,) = parse_uiautomator_xml(xml.replace(attributes, ""))
+    assert dataclasses.replace(plain, flags=element.flags) == element
+    assert not {"editable", "password_false"} & set(element.to_dict())
 
 
 @pytest.mark.parametrize(
@@ -1488,7 +1513,7 @@ def test_a_sibling_label_on_top_covers_the_button():
         "covered_by": "e2",
         "point": [100, 50],
     }
-    assert "e1 is covered by e2" in str(info.value)
+    assert "e1 is covered by e2 at 100,50" in str(info.value)
     assert screen.tap_point(screen.elements[1]) == (100, 50)
 
 

@@ -1,15 +1,15 @@
-"""Parts of `uiprobe._clishared` that no command of uiprobe or stateset uses.
+"""Parts of `uiprobe._clishared` that the command lines in other repositories need.
 
-They stay there for the command lines in other repositories: `uidrive type` refuses
-the device options after the command, so that no word of the text is read as one,
-and it prints a warning line.
+`uidrive type` refuses the device options after the command, so that no word of the
+text is read as one, and it prints a warning line; no command of uiprobe or stateset
+does. It also relies on where the command word is found.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from uiprobe._clishared import _device_option_after_type, _warn
+from uiprobe._clishared import _command_index, _device_option_after_type, _warn
 
 
 @pytest.mark.parametrize(
@@ -59,6 +59,26 @@ def test_a_device_option_among_the_words_is_seen(words: list[str]) -> None:
 )
 def test_other_words_are_no_device_option(words: list[str]) -> None:
     assert not _device_option_after_type(words)
+
+
+@pytest.mark.parametrize("option", ["-s", "--serial", "--adb", "--adb-server"])
+def test_the_value_of_an_option_before_the_command_is_not_the_command(
+    option: str,
+) -> None:
+    assert _command_index([option, "type", "dump"]) == 2
+    assert _command_index(["--json", option, "type", "dump", "type"]) == 3
+    assert _command_index([option, "type"]) is None
+    assert _command_index([f"{option}=type", "dump"]) == 1
+
+
+def test_where_the_command_word_is() -> None:
+    assert _command_index([]) is None
+    assert _command_index(["--json"]) is None
+    assert _command_index(["dump", "-s", "x"]) == 0
+    assert _command_index(["--json", "dump"]) == 1
+    assert _command_index(["-", "dump"]) == 0
+    assert _command_index(["--", "-s"]) == 1
+    assert _command_index(["--"]) is None
 
 
 def test_a_warning_is_one_line_on_stderr_with_the_name_of_the_program(
