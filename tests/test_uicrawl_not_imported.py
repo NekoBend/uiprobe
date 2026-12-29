@@ -23,10 +23,11 @@ from tests import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
 
 class _Watch(importlib.abc.MetaPathFinder):
-    """Note every import of uicrawl; find nothing."""
+    """Note every import of uicrawl and stop it, so an installed one never runs."""
 
     def __init__(self) -> None:
         self.asked: list[str] = []
@@ -34,6 +35,8 @@ class _Watch(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path, target=None):  # noqa: ARG002
         if fullname.split(".")[0] == "uicrawl":
             self.asked.append(fullname)
+            msg = f"No module named {fullname!r}"
+            raise ModuleNotFoundError(msg, name=fullname)
 
 
 @pytest.fixture
@@ -64,6 +67,17 @@ def test_no_check_of_the_old_names_imports_uicrawl(
     assert watch.asked == []
 
 
-def test_the_watch_sees_an_import(watch: _Watch) -> None:
-    test_old_names.is_gone("uicrawl.settings")
-    assert watch.asked
+def test_the_watch_sees_an_import_and_stops_it(
+    watch: _Watch, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # An installed uicrawl, which would leave a file behind if it ran.
+    ran = tmp_path / "ran"
+    package = tmp_path / "uicrawl"
+    package.mkdir()
+    code = f"open({str(ran)!r}, 'w').close()\n"
+    for name in ("__init__.py", "settings.py"):
+        (package / name).write_text(code, encoding="utf-8")
+    monkeypatch.syspath_prepend(tmp_path)
+    assert test_old_names.is_gone("uicrawl.settings")
+    assert watch.asked == ["uicrawl"]
+    assert not ran.exists()
