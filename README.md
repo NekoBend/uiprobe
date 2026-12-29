@@ -13,7 +13,7 @@ The same distribution holds the tools built on it, each with its own command and
 | `stateset` | Changes the device's state: starts an app, makes the device vibrate. | `launch`, `vibrate` | [stateset](docs/stateset/README.md) |
 | `uicrawl` | Crawls an app: previews what it would press, presses for real with `--press`, shows a run as a tree. | `crawl`, `init`, `tree` | [uicrawl](docs/uicrawl/README.md) |
 
-The tools use two more packages: `adbguest` (the helper that `uidrive type --via clipboard` places on a device), in the same distribution, and [`adbwire`](https://github.com/NekoBend/adbwire) (the adb transport and the device pin), a distribution of its own that is installed with uiprobe. `uiprobe tap` and the other commands that moved to another tool print where they went (`uiprobe: error: "uiprobe tap" moved to "uidrive tap"`) and exit with 2, until the first release.
+The tools use two more packages, each a distribution of its own that is installed with uiprobe: [`adbwire`](https://github.com/NekoBend/adbwire) (the adb transport and the device pin) and [`adbguest`](https://github.com/NekoBend/adbguest) (the helper that `uidrive type --via clipboard` places on a device). `uiprobe tap` and the other commands that moved to another tool print where they went (`uiprobe: error: "uiprobe tap" moved to "uidrive tap"`) and exit with 2, until the first release.
 
 ## Status
 
@@ -35,7 +35,7 @@ More in [docs/safety.md](docs/safety.md).
 
 - Python 3.12 or newer.
 - `adb` from the Android SDK Platform-Tools, and a device or emulator that adb can see.
-- One Python dependency, [adbwire](https://github.com/NekoBend/adbwire), which itself uses only the standard library. It is fetched from GitHub, with `git`, when uiprobe is installed.
+- Two Python dependencies, [adbguest](https://github.com/NekoBend/adbguest) and [adbwire](https://github.com/NekoBend/adbwire), which themselves use only the standard library. They are fetched from GitHub, with `git`, when uiprobe is installed.
 
 CI tests uiprobe on Linux and Windows with Python 3.12, 3.13 and 3.14. The tests that run a fake adb shell script are skipped on Windows, so on Windows no test runs `adb start-server` as a real program. macOS is not tested in CI yet.
 
@@ -53,7 +53,7 @@ or, to install the commands (`uiprobe`, `uidrive`, `stateset`, `uicrawl`) in the
 uv tool install git+https://github.com/NekoBend/uiprobe.git
 ```
 
-To upgrade from a version without this dependency, uninstall uiprobe first (`pip uninstall uiprobe` or `uv tool uninstall uiprobe`), then install it again. Older versions contain the files of adbwire. Without the uninstall, `pip install --upgrade` reports success but leaves the old uiprobe in place, and reinstalling uiprobe later, forced or after an uninstall, takes adbwire's files away: every command then fails with `No module named 'adbwire'`, while `pip check` finds nothing wrong. To repair such an environment, uninstall both packages (`pip uninstall uiprobe adbwire`) and install uiprobe again.
+To upgrade from a version that contains the files of adbwire or adbguest, that is, one that does not install both as packages of their own, uninstall uiprobe first (`pip uninstall uiprobe` or `uv tool uninstall uiprobe`), then install it again. Without the uninstall, `pip install --upgrade` reports success but leaves the old uiprobe in place, and reinstalling uiprobe later, forced or after an uninstall, takes the files of adbwire and adbguest away, as far as the old version contained them. Without adbwire's files every command fails with `No module named 'adbwire'`; when only adbguest's are gone, `uidrive` and `uicrawl` fail with `No module named 'adbguest'`. `pip check` finds nothing wrong in either case. To repair such an environment, uninstall all three packages (`pip uninstall uiprobe adbwire adbguest`) and install uiprobe again.
 
 ## Quick start
 
