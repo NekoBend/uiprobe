@@ -66,13 +66,20 @@ path (``importlib``, code run in a subprocess), a path given to monkeypatch
 unpacked from a container (``monkeypatch.setattr(*target, value)``), and the
 members of a class (``_PinMixin._shell_text``). `imports_of` works out what
 each file imports, by statement and by a string, for tests that pick their
-files by what they import.
+files by what they import, and `string_imports` counts the calls that import
+by a string, and `loaded_modules` those that take one out of the
+interpreter's table by a literal key. The tables of modules in
+tests/test_version.py are not followed: `mentioned_names` gives every name
+that a source may read from them, and `takes_version_tables` which files
+import them.
 """
 
 from __future__ import annotations
 
 import ast
 import importlib
+import re
+import string
 import types
 from collections import Counter
 from dataclasses import dataclass, field
@@ -1429,6 +1436,183 @@ def _imported_by_name(reader: _Reader, file: File, call: ast.Call) -> set[str]:
 def module_imports(paths: list[Path]) -> dict[tuple[str, str], set[str]]:
     """`imports_of` the files at `paths`."""
     return imports_of(_files(paths))
+
+
+def may_be_in(name: str, package: str) -> bool:
+    """Whether an imported `name` (as `imports_of` gives it) is, or may be, in
+    `package`: a string not worked out whose known start may begin it."""
+    known = name.split(UNKNOWN)[0]
+    if UNKNOWN in name:
+        return package.startswith(known) or known.startswith(package)
+    return name.split(".")[0] == package
+
+
+def files_of(paths: list[Path], *others: File) -> list[File]:
+    """The files at `paths`, with `others`, to be read together."""
+    return [*_files(paths), *others]
+
+
+def string_imports(files: list[File], package: str) -> Counter[tuple[str, str]]:
+    """The calls that import by a string that is, or may be, in `package`,
+    counted by (file, enclosing scope). `imports_of` gives the names of a
+    whole file, so one more such call would not show there."""
+    reader = _Reader(files, Target("", frozenset(), frozenset()), read=False)
+    found: Counter[tuple[str, str]] = Counter()
+    for file in files:
+        assert file.binder is not None
+        for node in ast.walk(file.tree):
+            if not _dynamic_import(node):
+                continue
+            assert isinstance(node, ast.Call)
+            imported = _imported_by_name(reader, file, node)
+            if any(may_be_in(name, package) for name in imported):
+                found[file.name, file.binder.scope_of[node].qualname] += 1
+    return found
+
+
+# Methods of the interpreter's table of modules that take one out of it.
+_TAKING_METHODS = frozenset({"get", "pop", "setdefault", "__getitem__"})
+
+
+def loaded_modules(files: list[File], package: str) -> Counter[tuple[str, str]]:
+    """The places that take a module of `package` out of the interpreter's
+    table by a literal key, counted by (file, enclosing scope):
+    ``<anything>.modules[KEY]`` (read, stored or deleted), and ``get``, ``pop``,
+    ``setdefault`` and ``__getitem__`` with that key, also on a ``modules``
+    imported from sys. What is then read from the module is not followed. A
+    key that is no literal is a name put together at run time: it is not
+    counted."""
+    if any(file.binder is None for file in files):
+        _Reader(files, Target("", frozenset(), frozenset()), read=False)
+    found: Counter[tuple[str, str]] = Counter()
+    for file in files:
+        assert file.binder is not None
+        nodes = list(ast.walk(file.tree))
+        imported = {
+            alias.asname or alias.name
+            for node in nodes
+            if isinstance(node, ast.ImportFrom) and node.module == "sys"
+            for alias in node.names
+            if alias.name == "modules"
+        }
+        for node in nodes:
+            table, key = None, None
+            if isinstance(node, ast.Subscript):
+                table, key = node.value, node.slice
+            elif (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in _TAKING_METHODS
+                and node.args
+            ):
+                table, key = node.func.value, node.args[0]
+            name = _literal(key)
+            if name is None or name.split(".")[0] != package:
+                continue
+            if (isinstance(table, ast.Attribute) and table.attr == "modules") or (
+                isinstance(table, ast.Name) and table.id in imported
+            ):
+                found[file.name, file.binder.scope_of[node].qualname] += 1
+    return found
+
+
+def _format_attributes(text: str) -> set[str]:
+    """The attributes that `text`, used as a format string, reads: those of
+    each replacement field, also of one inside a format spec. What stands in
+    square brackets is an item. A text that is no format string reads none."""
+    try:
+        parsed = list(string.Formatter().parse(text))
+    except ValueError:
+        return set()
+    found: set[str] = set()
+    for _, field_name, spec, _ in parsed:
+        if field_name is not None:
+            found |= set(re.sub(r"\[[^\]]*\]", "", field_name).split(".")[1:])
+        if spec:
+            found |= _format_attributes(spec)
+    return found - {""}
+
+
+def mentioned_names(source: str) -> set[str]:
+    """Every name that `source` may read as an attribute of some object: each
+    attribute, the first part of each string that is an identifier or
+    identifiers joined by dots (as getattr, setattr, patches and attrgetter
+    take them), and the attributes of each string's replacement fields (as
+    format takes them)."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Attribute):
+            found.add(node.attr)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            found |= _format_attributes(node.value)
+            parts = node.value.split(".")
+            if all(part.isidentifier() for part in parts):
+                found.add(parts[0])
+    return found
+
+
+# The files that import PROGRAMS or PACKAGES of tests/test_version.py, with why.
+VERSION_TABLE_USERS = {
+    "tests/test_clishared_names_used.py": "the versions its escape reaches",
+    "tests/test_stateset_names_used.py": "the package its escape reaches",
+    "tests/test_uidrive_names_used.py": "the package its escape reaches",
+}
+
+
+# The test modules that tests/test_version.py imports, with why each is handed
+# no package of the tables: what such a module reads from one is not seen. It
+# imports none so far.
+VERSION_TEST_IMPORTS: dict[str, str] = {}
+
+
+def imported_test_modules(file: File) -> set[str]:
+    """The modules of the tests that `file` imports, wherever the import
+    stands: by a statement, or by a string that may name one. A name imported
+    from a module is that module's child where the checkout has one by that
+    name, and else stands for the module itself."""
+    reader = _Reader([file], Target("", frozenset(), frozenset()), read=False)
+    found: set[str] = set()
+    for node in ast.walk(file.tree):
+        if isinstance(node, ast.Import):
+            found |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            source = node.module or ""
+            if node.level:
+                source = resolve_relative(file.package, node.level, node.module)
+            for alias in node.names:
+                child = f"{source}.{alias.name}"
+                place = ROOT.joinpath(*child.split("."))
+                is_module = alias.name != "*" and (
+                    place.is_dir() or place.with_suffix(".py").is_file()
+                )
+                found.add(child if is_module else source)
+        elif _dynamic_import(node):
+            assert isinstance(node, ast.Call)
+            found |= _imported_by_name(reader, file, node)
+    return {name for name in found if may_be_in(name, "tests")}
+
+
+def takes_version_tables(file: File) -> bool:
+    """Whether `file` imports PROGRAMS or PACKAGES from tests.test_version or
+    from a module of VERSION_TABLE_USERS (which import them on), or
+    tests.test_version itself."""
+    module = "tests.test_version"
+    sources = {module}
+    sources |= {p.removesuffix(".py").replace("/", ".") for p in VERSION_TABLE_USERS}
+    for node in ast.walk(file.tree):
+        if isinstance(node, ast.Import):
+            if any(alias.name == module for alias in node.names):
+                return True
+        elif isinstance(node, ast.ImportFrom):
+            source = node.module or ""
+            if node.level:
+                source = resolve_relative(file.package, node.level, node.module)
+            for alias in node.names:
+                if f"{source}.{alias.name}" == module or (
+                    source in sources and alias.name in {"PROGRAMS", "PACKAGES", "*"}
+                ):
+                    return True
+    return False
 
 
 def not_promised(
