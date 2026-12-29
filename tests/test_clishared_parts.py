@@ -7,9 +7,18 @@ does. It also relies on where the command word is found.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
-from uiprobe._clishared import _command_index, _device_option_after_type, _warn
+from uiprobe._clishared import (
+    _command_index,
+    _device_option_after_type,
+    _new_parser,
+    _Program,
+    _report_failure,
+    _warn,
+)
 
 
 @pytest.mark.parametrize(
@@ -88,3 +97,22 @@ def test_a_warning_is_one_line_on_stderr_with_the_name_of_the_program(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == "sometool: warning: the file may remain\n"
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_a_program_without_a_report_of_its_own_says_interrupted(
+    capsys: pytest.CaptureFixture[str], *, as_json: bool
+) -> None:
+    # uiprobe has a report of its own, which can name a file.
+    program = _Program("sometool", lambda: _new_parser("sometool", "1.2.3"), {})
+    assert _report_failure(KeyboardInterrupt(), program, as_json=as_json) == 130
+    captured = capsys.readouterr()
+    if as_json:
+        assert captured.err == ""
+        assert json.loads(captured.out) == {
+            "schema": "uiprobe.error/1",
+            "error": {"code": "interrupted", "message": "interrupted"},
+        }
+    else:
+        assert captured.out == ""
+        assert captured.err == "sometool: error: interrupted\n"
