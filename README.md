@@ -20,7 +20,7 @@ The tools have been checked mostly on Android emulators, and in a few supervised
 
 ## Safety
 
-- `uiprobe` reads only. The tools built on it change the device: `stateset` starts and stops apps and makes the device vibrate ([safety notes of stateset](https://github.com/NekoBend/stateset/blob/main/docs/safety.md)). `uidrive` and `uicrawl` send real input, in any app, also to a button called "Delete" or "Buy": read the [safety notes of uidrive](https://github.com/NekoBend/uidrive/blob/main/docs/safety.md) and the documentation of [uicrawl](https://github.com/NekoBend/uicrawl) before you use them.
+- `uiprobe` reads only, but for one temporary file on the device in each dump of the screen (`dump`, `find`, `Device.dump`), which it tries to remove ([details](docs/network.md)). The tools built on it change the device: `stateset` starts and stops apps and makes the device vibrate ([safety notes of stateset](https://github.com/NekoBend/stateset/blob/main/docs/safety.md)). `uidrive` and `uicrawl` send real input, in any app, also to a button called "Delete" or "Buy": read the [safety notes of uidrive](https://github.com/NekoBend/uidrive/blob/main/docs/safety.md) and the documentation of [uicrawl](https://github.com/NekoBend/uicrawl) before you use them.
 - Use an emulator, or a test device with test accounts. Do not run the tools on a phone that holds your own accounts, payment methods or messages.
 - Every tool uses the device given with `-s`, else the one named in `ANDROID_SERIAL`, else the only ready device. Run `uiprobe devices` first.
 - Automating an app you do not own may break its terms of service. Read them first, and prefer your own builds and test environments.
