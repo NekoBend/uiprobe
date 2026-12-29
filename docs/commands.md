@@ -1,10 +1,10 @@
 # Commands
 
-These are the commands of `uiprobe`, which only read: `devices`, `dump`, `screenshot`, `find` and `diagnose`. The other tools have their own pages: [uidrive](uidrive/commands.md) (`tap`, `swipe`, `key`, `type`), [stateset](stateset/commands.md) (`launch`, `vibrate`) and [uicrawl](uicrawl/commands.md) (`crawl`, `init`, `tree`; the crawl has its own page, [Crawling an app](uicrawl/crawl.md)). [Options](#options) and [environment variables](#environment-variables), shared by every tool, are at the end of this page.
+These are the commands of `uiprobe`, which only read: `devices`, `dump`, `screenshot`, `find` and `diagnose`. The other tools have their own pages: [uidrive](uidrive/commands.md) (`tap`, `swipe`, `key`, `type`) and [stateset](stateset/commands.md) (`launch`, `vibrate`). The crawler, [uicrawl](https://github.com/NekoBend/uicrawl) (`crawl`, `init`, `tree`), is a distribution of its own, with its own documentation. [Options](#options) and [environment variables](#environment-variables), shared by every tool, are at the end of this page.
 
 ## Commands that moved
 
-`uiprobe tap`, `swipe`, `key` and `type` moved to `uidrive`, `uiprobe launch` and `vibrate` to `stateset`, and `uiprobe crawl`, `init` and `tree` to `uicrawl`. Until the first release, `uiprobe` still knows these words and answers each with one line on stderr and exit code 2, for example `uiprobe: error: "uiprobe tap" moved to "uidrive tap"`; with `--json`, the error object has the code `usage_error` and `details.moved_to` (`"uidrive tap"`). Only the command word is read: the arguments are not parsed or shown (also with `--help`), and nothing is sent.
+`uiprobe tap`, `swipe`, `key` and `type` moved to `uidrive`, `uiprobe launch` and `vibrate` to `stateset`, and `uiprobe crawl`, `init` and `tree` to `uicrawl`, which is [installed from its own repository](https://github.com/NekoBend/uicrawl). Until the first release, `uiprobe` still knows these words and answers each with one line on stderr and exit code 2, for example `uiprobe: error: "uiprobe tap" moved to "uidrive tap"`; with `--json`, the error object has the code `usage_error` and `details.moved_to` (`"uidrive tap"`). Only the command word is read: the arguments are not parsed or shown (also with `--help`), and nothing is sent.
 
 ## Listing devices
 
@@ -21,7 +21,7 @@ emulator-5554     device        sdk_gphone64_x86_64
 
 Print the screen that is showing on the device as a tree:
 
-`dump` prints to the terminal and is not a run folder: it keeps every text, the text of password fields included. The same holds for the text a dry run (`uicrawl crawl PACKAGE`) prints. Only the records of a pressing crawl hide texts (see [What is recorded of a screen's texts](uicrawl/run-folder.md#what-is-recorded-of-a-screens-texts)).
+`dump` prints to the terminal and is not a run folder: it keeps every text, the text of password fields included.
 
 ```console
 $ uiprobe -s emulator-5554 dump
@@ -35,7 +35,7 @@ e1 FrameLayout
 
 Add `--json` to get JSON instead of text (`uiprobe dump --json`).
 
-When `uiautomator dump` fails (exit 11, `dump_failed`), the device usually prints why, for example `ERROR: could not get idle state.` (the screen never settles) or `null root node returned by UiTestAutomationBridge.`. uiprobe shows that text at the end of the error message: `uiautomator dump failed (the device said: could not get idle state.)`. The text is the device's own output of the same dump command; nothing extra is sent. It is cleaned before it is shown: control and escape characters are removed, runs of white space become one space, a leading `ERROR:` is dropped and it is cut to 200 characters. If nothing printable is left, or the dump timed out, the message stays `uiautomator dump failed`. A crawl does not write this text into its run folder (see [Crawling an app](uicrawl/crawl.md)). The text comes from the device and can name things on it, such as a package or a path; it is shown in the message and in `details.device_reason` of `--json`, so check it before sharing an error output.
+When `uiautomator dump` fails (exit 11, `dump_failed`), the device usually prints why, for example `ERROR: could not get idle state.` (the screen never settles) or `null root node returned by UiTestAutomationBridge.`. uiprobe shows that text at the end of the error message: `uiautomator dump failed (the device said: could not get idle state.)`. The text is the device's own output of the same dump command; nothing extra is sent. It is cleaned before it is shown: control and escape characters are removed, runs of white space become one space, a leading `ERROR:` is dropped and it is cut to 200 characters. If nothing printable is left, or the dump timed out, the message stays `uiautomator dump failed`. The text comes from the device and can name things on it, such as a package or a path; it is shown in the message and in `details.device_reason` of `--json`, so check it before sharing an error output.
 
 ### Short view with `--brief`
 
@@ -71,7 +71,7 @@ saved login.png (1080x2400, 84213 bytes)
 
 `-o PATH` is required and names a new file. The file is created and never replaced: if a file, a link (also one whose target is missing) or a folder exists at `PATH`, the command exits with 2 (a usage error) before it asks the device for anything, and the existing item is left untouched. The folder of `PATH` must exist. `PATH` is written as you typed it, in the output too; on Windows a path such as `shots\login.png` or `C:\shots\login.png` works as usual, but a colon after the drive (`login.png:extra`, which names a stream inside a file) is a usage error, because creating a stream changes the file it belongs to (a path in the `\\?\GLOBALROOT\GLOBAL??\C:\...` form is refused too; give it with its drive letter). On Linux or macOS a colon is an ordinary character and is not refused; an NTFS drive mounted there with its streams turned on (NTFS-3G with `streams_interface=windows`, for example) still reads it as a stream, so do not write to such a drive. If uiprobe cannot tell whether something is at `PATH` (access to a folder above it is denied, for example), the command exits with 1 (`file_error`, `details.created` false) before it asks the device, and creates nothing.
 
-The file is then opened create-only, so an item that appears at `PATH` while the screenshot is taken is still left untouched (the same usage error). Two limits remain: on Windows a link made at `PATH` in the instant between the check and the creation is followed (as for `uicrawl init`), and on every system a link or junction in a folder above `PATH` decides where the file goes. Use a folder that other programs cannot change while the command runs.
+The file is then opened create-only, so an item that appears at `PATH` while the screenshot is taken is still left untouched (the same usage error). Two limits remain: on Windows a link made at `PATH` in the instant between the check and the creation is followed, and on every system a link or junction in a folder above `PATH` decides where the file goes. Use a folder that other programs cannot change while the command runs.
 
 The screenshot is taken with exactly this command, through the binary-safe `exec:` service, and the bytes are saved as they come:
 
@@ -121,7 +121,7 @@ uiprobe uses the device given with `-s`, else the one named in `ANDROID_SERIAL`,
 
 ## Diagnosing the tap window check
 
-`uiprobe diagnose tap-window` tells why the crawl's tap window check (see [Crawling from Python](uicrawl/python.md#crawling-from-python-alpha)) cannot read a device, in a report you can share: by default it holds no text or number of the device's output at all, only what uiprobe's reader concluded and lengths. Use it when `uicrawl crawl --press` refuses taps with `cover_unknown` and the run folder's end line has `details.rule`: a rule identifies a refusal of the window list reader. Each end line has its own `details`; the crawl's note at the end of the run looks at the run's first `cover_unknown` only, and suggests this command when that one has a rule. In a run folder written by this version, a `cover_unknown` without `details.rule` was not made by the reader (older versions record no rule at all, so there it says nothing): either an earlier check of the gate refused (such as `rotation` from the gate's own dump, or `target_uid`), or the list read and the point check refused later (`no_window`, `portal`); this command can then rightly say `readable`.
+`uiprobe diagnose tap-window` tells why the tap window check of a crawl cannot read a device. That check reads which window takes a touch, right before each tap of [uicrawl](https://github.com/NekoBend/uicrawl). The command shows its result, in a report you can share: by default it holds no text or number of the device's output at all, only what uiprobe's reader concluded and lengths. Use it when `uicrawl crawl --press` refuses taps with `cover_unknown` and the run folder's end line has `details.rule`: a rule identifies a refusal of the window list reader. Each end line has its own `details`; the crawl's note at the end of the run looks at the run's first `cover_unknown` only, and suggests this command when that one has a rule. In a run folder written by this version, a `cover_unknown` without `details.rule` was not made by the reader (older versions record no rule at all, so there it says nothing): either an earlier check of the gate refused (such as `rotation` from the gate's own dump, or `target_uid`), or the list read and the point check refused later (`no_window`, `portal`); this command can then rightly say `readable`.
 
 ```console
 $ uiprobe -s SERIAL diagnose tap-window
@@ -155,7 +155,7 @@ With `--show-device-text` the report also has, for each shown line, its indent a
 > 26 window_row 6 357: row:<num:1> name=<text:15> id=<num> displayId=<num> inputConfig=NOT_FOCUSABLE|TRUSTED_OVERLAY|SLIPPERY|<unknown_flag:SEM_FOO> alpha=<num> frame=<rect> globalScale=<num> applicationInfo.name=<blank> applicationInfo.token=<text:6> touchableRegion=<text:7> ownerPid=<num> ownerUid=<num> dispatchingTimeout=<ms> token=<hex> touchOcclusionMode=<word:15>
 ```
 
-The rules, under the reason the crawl records with them (`details.rule` next to `details.unreadable` in the run folder, see [The run folder](uicrawl/run-folder.md#json-formats)):
+The rules, under the reason the crawl records with them (`details.rule` next to `details.unreadable` in the run folder, see [The run folder](https://github.com/NekoBend/uicrawl/blob/main/docs/run-folder.md)):
 
 | Reason | Rule | The check refused because |
 | --- | --- | --- |
@@ -187,7 +187,7 @@ The rules, under the reason the crawl records with them (`details.rule` next to 
 | `line_format` | `hex_form` | A `flags=0x...` row that is neither wholly of API 24 to 28 (`scale=`) nor of API 29 and 30 (`globalScale=`, `windowScale=` and `portalToDisplayId=`). |
 | `line_format` | `portal_missing` | A row of a form that prints `portalToDisplayId=` (API 29 to 32) without it. |
 | `line_format` | `samsung_fields` | A row names `samsungFlags=`, `pTouchableRegion=` or `1HXY=` (the Samsung form, API 36), but the fields after the name do not hold all three at their places with a value the phone printed (for `samsungFlags=0x1`, in another display's list). |
-| `line_format` | `samsung_flags` | A window of the display's list prints `samsungFlags=0x1` and is not the app's own window (the same owner uid and title test as for the window at the point; see [Crawling from Python](uicrawl/python.md#crawling-from-python-alpha)), wherever it is in the list and whether or not it takes touches. Two Samsung phones printed that value on the app's own window only; what it means is not known. Without `--package` this command knows no app, so it names this rule for every window with that value, also where the crawl would tap; with `--package PKG` it applies the crawl's test for `PKG`. |
+| `line_format` | `samsung_flags` | A window of the display's list prints `samsungFlags=0x1` and is not the app's own window (the same owner uid and title test as for the window at the point), wherever it is in the list and whether or not it takes touches. Two Samsung phones printed that value on the app's own window only; what it means is not known. Without `--package` this command knows no app, so it names this rule for every window with that value, also where the crawl would tap; with `--package PKG` it applies the crawl's test for `PKG`. |
 | `region_format` | `region_missing` | A row without `touchableRegion=`. |
 | `region_format` | `region_format` | A touchable region that is not one rectangle or `<empty>`. |
 | `region_format` | `region_reversed` | A touchable region whose right is left of its left, or bottom above its top. |
@@ -210,7 +210,7 @@ From Python, `Device.diagnose_tap_window(show_device_text=False, owned=None, nam
 
 ### Testing an app's own windows (`--package`)
 
-`uiprobe diagnose tap-window --package PKG` tests the `samsungFlags=0x1` rows as a crawl of `PKG` does (`uicrawl crawl PKG --press`): such a row of display 0's list is accepted when its window is `PKG`'s own, by the crawl's own owner uid and title test (the same function, `_app_window` in `uicrawl.crawl_driver`, that the crawl calls; see [Crawling from Python](uicrawl/python.md#crawling-from-python-alpha)), and refuses with `samsung_flags` otherwise. Nothing else in the report changes: every other rule, and a `samsungFlags=0x1` row in another display's list (`samsung_fields`), refuse as before.
+`uiprobe diagnose tap-window --package PKG` tests the `samsungFlags=0x1` rows as a crawl of `PKG` does (`uicrawl crawl PKG --press`): such a row of display 0's list is accepted when its window is `PKG`'s own, by the crawl's own owner uid and title test (the same function, `_app_window` in `uiprobe.inputwindows`, that the crawl calls), and refuses with `samsung_flags` otherwise. Nothing else in the report changes: every other rule, and a `samsungFlags=0x1` row in another display's list (`samsung_fields`), refuse as before.
 
 `PKG` is checked as `uicrawl crawl PACKAGE` checks its package (two or more segments separated by dots, each an ASCII letter followed by letters, digits or underscores; at most 255 characters); an invalid one is a usage error (exit 2) before the device is contacted, and the message does not repeat it.
 
@@ -229,7 +229,7 @@ The report does not name `PKG`: it is your own input and is not echoed, in text 
 
 ## Options
 
-These options are shared by every tool (`uiprobe`, `uidrive`, `stateset`, `uicrawl`). They work before or after the command, except for `uicrawl init` and `uicrawl tree`, which accept only `--json` from this table (see [Settings file](settings.md)); `uidrive type`, which takes `-s`, `--serial`, `--adb` and `--adb-server` only before the command and refuses them after it (so that no word of the text is read as one of them; `--no-start-server` and `--json` work after it too, see [Typing text](uidrive/commands.md#typing-text)); and `diagnose`, which takes them after its check (`uiprobe diagnose tap-window --json`) or before `diagnose`.
+These options are shared by every tool (`uiprobe`, `uidrive`, `stateset`). They work before or after the command, except for `uidrive type`, which takes `-s`, `--serial`, `--adb` and `--adb-server` only before the command and refuses them after it (so that no word of the text is read as one of them; `--no-start-server` and `--json` work after it too, see [Typing text](uidrive/commands.md#typing-text)), and `diagnose`, which takes them after its check (`uiprobe diagnose tap-window --json`) or before `diagnose`.
 
 | Option | Meaning |
 | --- | --- |
@@ -239,9 +239,7 @@ These options are shared by every tool (`uiprobe`, `uidrive`, `stateset`, `uicra
 | `--no-start-server` | Never start the adb server; fail if it is not running. |
 | `--json` | Print JSON. Errors are printed as JSON on stdout too. |
 
-`uicrawl crawl PACKAGE --press` also writes progress lines to stderr while it presses, for example `progress: 2m 14s of 30m, 37 of 300 actions, 12 screens, depth 3 of 5` (at most one every 5 seconds, the first one after the first action); `--quiet` turns them off, and only a pressing run takes it (given to a preview or a `--dry-run` it is a usage error, as the other pressing options). They never go to stdout, also without `--json`, where stdout holds the result. See [Pressing crawl](uicrawl/crawl.md#pressing-crawl---press).
-
-`uiprobe --version` prints one line of plain text to stdout, such as `uiprobe 0.1.0a1.dev0` (each tool prints its own name: `uidrive --version`, `stateset --version`, `uicrawl --version`), also with `--json`, and exits without contacting the adb server. It works only before a command. All development snapshots of one version print the same line, so when you report a problem, also name the commit you installed.
+`uiprobe --version` prints one line of plain text to stdout, such as `uiprobe 0.1.0a1.dev0` (each tool prints its own name: `uidrive --version`, `stateset --version`), also with `--json`, and exits without contacting the adb server. It works only before a command. All development snapshots of one version print the same line, so when you report a problem, also name the commit you installed.
 
 ## Environment variables
 
