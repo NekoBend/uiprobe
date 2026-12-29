@@ -1,6 +1,6 @@
 # stateset
 
-`stateset` changes the state of an Android device: it starts an app (`launch`) and makes the device vibrate once (`vibrate`). It is part of the uiprobe distribution. Its clipboard helper (putting text on the device clipboard and clearing it) is used by `uidrive type --via clipboard`; stateset has no clipboard command of its own.
+`stateset` changes the state of an Android device: it starts an app (`launch`) and makes the device vibrate once (`vibrate`). It is part of the uiprobe distribution. Its clipboard helper (putting text on the device clipboard and clearing it) is used by `uidrive type --via clipboard`, in the distribution [uidrive](https://github.com/NekoBend/uidrive); stateset has no clipboard command of its own.
 
 | Command | What it does | Details |
 | --- | --- | --- |

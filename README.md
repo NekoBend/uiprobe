@@ -4,15 +4,17 @@
 
 uiprobe reads the screen of an Android app. It runs `uiautomator dump` on a device or emulator through `adb`, parses the XML, and gives you the result as a Python object, as JSON, or as an indented text tree; it also takes screenshots and finds elements. uiprobe only reads: it sends no input to the app.
 
-The same distribution holds the tools built on it, each with its own command and Python package:
+The same distribution holds `stateset`, a tool built on it, with a command and a Python package of its own:
 
 | Tool | What it does | Commands | Docs |
 | --- | --- | --- | --- |
 | `uiprobe` | Reads the screen and the device. | `devices`, `dump`, `find`, `screenshot`, `diagnose` | [Commands](docs/commands.md), [Python](docs/python.md) |
-| `uidrive` | Sends input: taps, swipes, keys and text. | `tap`, `swipe`, `key`, `type` | [uidrive](docs/uidrive/README.md) |
 | `stateset` | Changes the device's state: starts an app, makes the device vibrate. | `launch`, `vibrate` | [stateset](docs/stateset/README.md) |
 
-The crawler, [`uicrawl`](https://github.com/NekoBend/uicrawl) (`crawl`, `init`, `tree`), is a tool of its own that is built on these three. It previews what a crawl of an app would press, presses for real when you ask, and shows a run as a tree. It is not installed with uiprobe: install it from its own repository.
+Two more tools are built on these and are distributions of their own. They are not installed with uiprobe: install each from its own repository.
+
+- [`uidrive`](https://github.com/NekoBend/uidrive) (`tap`, `swipe`, `key`, `type`) sends input: taps, swipes, keys and text.
+- [`uicrawl`](https://github.com/NekoBend/uicrawl) (`crawl`, `init`, `tree`) is a crawler. It previews what a crawl of an app would press, presses for real when you ask, and shows a run as a tree.
 
 The tools use two more packages, each a distribution of its own that is installed with uiprobe: [`adbwire`](https://github.com/NekoBend/adbwire) (the adb transport and the device pin) and [`adbguest`](https://github.com/NekoBend/adbguest) (the helper that `uidrive type --via clipboard` places on a device). `uiprobe tap` and the other commands that moved to another tool print where they went (`uiprobe: error: "uiprobe tap" moved to "uidrive tap"`) and exit with 2, until the first release.
 
@@ -24,7 +26,7 @@ The tools have been checked mostly on Android emulators, and in a few supervised
 
 ## Safety
 
-- `uiprobe` reads only. The other tools change the device: `uidrive tap`, `swipe` and `key` send real input to whatever screen is showing, in any app, and press what you name, even a button called "Delete" or "Buy"; `uidrive type` sends text to whatever field has focus; `stateset launch` starts an app and `stateset vibrate` makes the device vibrate.
+- `uiprobe` reads only. The other tools change the device: `stateset launch` starts an app and `stateset vibrate` makes the device vibrate. `uidrive` and `uicrawl` send real input, in any app, also to a button called "Delete" or "Buy": read the [safety notes of uidrive](https://github.com/NekoBend/uidrive/blob/main/docs/safety.md) and the documentation of [uicrawl](https://github.com/NekoBend/uicrawl) before you use them.
 - Use an emulator, or a test device with test accounts. Do not run the tools on a phone that holds your own accounts, payment methods or messages.
 - Every tool uses the device given with `-s`, else the one named in `ANDROID_SERIAL`, else the only ready device. Run `uiprobe devices` first.
 - Automating an app you do not own may break its terms of service. Read them first, and prefer your own builds and test environments.
@@ -48,15 +50,21 @@ From the GitHub repository:
 pip install git+https://github.com/NekoBend/uiprobe.git
 ```
 
-or, to install the commands (`uiprobe`, `uidrive`, `stateset`) in their own environment:
+or, to install the commands (`uiprobe`, `stateset`) in their own environment:
 
 ```sh
 uv tool install git+https://github.com/NekoBend/uiprobe.git
 ```
 
-To upgrade from a version that contains the files of adbwire, adbguest or uicrawl, that is, one that does not have them as packages of their own, uninstall uiprobe first (`pip uninstall uiprobe` or `uv tool uninstall uiprobe`), then install it again. Without the uninstall, `pip install --upgrade` reports success but leaves the old uiprobe in place, and reinstalling uiprobe later, forced or after an uninstall, takes the files of adbwire and adbguest away, as far as the old version contained them. Without adbwire's files every command fails with `No module named 'adbwire'`; when only adbguest's are gone, `uidrive` fails with `No module named 'adbguest'`. `pip check` finds nothing wrong in either case. To repair such an environment, uninstall all three packages (`pip uninstall uiprobe adbwire adbguest`) and install uiprobe again.
+### Upgrading from an older version
 
-The command `uicrawl` was part of older versions. After the upgrade it is gone until you install it from [its own repository](https://github.com/NekoBend/uicrawl). Uninstall the old uiprobe before you do that: both contain a package named `uicrawl`. When they are installed side by side, their files are mixed, and removing or reinstalling uiprobe then takes the files and the command of the new uicrawl away. `pip check` does not notice this either. To repair it, uninstall uicrawl as well (`pip uninstall uiprobe uicrawl adbwire adbguest`) and install both again.
+Older versions of uiprobe contained the packages `adbwire`, `adbguest`, `uidrive` and `uicrawl`. Each is a distribution of its own now, so an older uiprobe and one of them must not be installed side by side: they hold the same files.
+
+1. Uninstall the old uiprobe first: `pip uninstall uiprobe` or `uv tool uninstall uiprobe`.
+2. Install uiprobe again. That installs adbwire and adbguest too.
+3. The commands `uidrive` and `uicrawl` are gone until you install them from their own repositories ([uidrive](https://github.com/NekoBend/uidrive), [uicrawl](https://github.com/NekoBend/uicrawl)).
+
+Without step 1, `pip install --upgrade` reports success but leaves the old uiprobe in place, and removing or reinstalling uiprobe later takes files of the four packages away. Commands are then missing or fail with, for example, `No module named 'adbwire'`; `pip check` finds nothing wrong. To repair such an environment, uninstall everything (`pip uninstall uiprobe adbwire adbguest uidrive uicrawl`; names that are not installed are skipped) and install what you need again.
 
 ## Quick start
 
@@ -75,8 +83,6 @@ e1 FrameLayout
 $ uiprobe find --text "ログイン"
 1 element matches  (s-23512491bbaf)
 e4 Button "ログイン" id=login [tap] [disabled] center=540,1860
-$ uidrive -s emulator-5554 tap --id email
-tapped e3 EditText id=email hint="メールアドレス" [tap] at 540,660
 ```
 
 Add `--json` to get JSON instead of text (`uiprobe dump --json`), or `--brief` for a short text view with only the elements that have a label or a `[tap]` or `[scroll]` mark (see [Dumping a screen](docs/commands.md#dumping-a-screen)).
@@ -91,7 +97,7 @@ Add `--json` to get JSON instead of text (`uiprobe dump --json`), or `--brief` f
 | `find` | Lists the visible elements that match all of the given `--text`, `--id` and `--desc`. | [Finding elements](docs/commands.md#finding-elements) |
 | `diagnose tap-window` | Tells why the tap window check of `uicrawl` cannot read a device, in a report with no device values; presses nothing. | [Diagnosing the tap window check](docs/commands.md#diagnosing-the-tap-window-check) |
 
-The commands of the other tools are listed in their READMEs. Options and environment variables, shared by every tool: [Options](docs/commands.md#options), [Environment variables](docs/commands.md#environment-variables). JSON shapes and exit codes: [docs/output.md](docs/output.md).
+The commands of `stateset` are listed in [its README](docs/stateset/README.md). Options and environment variables, shared by every tool: [Options](docs/commands.md#options), [Environment variables](docs/commands.md#environment-variables). JSON shapes and exit codes: [docs/output.md](docs/output.md).
 
 ## Python
 
@@ -104,7 +110,7 @@ login = screen.find_one(resource_id="login")  # exactly one match, or an error
 print(login.text, screen.tap_point(login))
 ```
 
-`uiprobe.Device` reads only; `uidrive.Device` adds the input, and `stateset.Device` the app start and stop and the vibration. More in the [Python API guide](docs/python.md), with a table of the names that moved.
+`uiprobe.Device` reads only; `stateset.Device` adds the app start and stop and the vibration, and `uidrive.Device`, in its own distribution, the input. More in the [Python API guide](docs/python.md), with a table of the names that moved.
 
 ## Network and privacy
 
@@ -114,8 +120,8 @@ The tools connect only to the adb server, which is on `127.0.0.1:5037` unless yo
 
 - [docs/scope.md](docs/scope.md): what uiprobe 0.1 and its tools do and do not do.
 - [docs/commands.md](docs/commands.md): the commands of uiprobe, the options and the environment variables of every tool.
-- [docs/uidrive/README.md](docs/uidrive/README.md) and [docs/stateset/README.md](docs/stateset/README.md): the other tools.
-- [The settings file `uiprobe.toml`](https://github.com/NekoBend/uicrawl/blob/main/docs/settings.md), which `uicrawl` writes and reads and `uidrive key` reads: in the repository of uicrawl.
+- [docs/stateset/README.md](docs/stateset/README.md): the commands and the Python API of `stateset`.
+- [uidrive](https://github.com/NekoBend/uidrive) and [uicrawl](https://github.com/NekoBend/uicrawl): the tools with a repository of their own.
 - [docs/safety.md](docs/safety.md): detailed safety notes, and what each tool sends.
 - [docs/output.md](docs/output.md): JSON formats and exit codes.
 - [docs/python.md](docs/python.md): the Python API of uiprobe, and the old names.
