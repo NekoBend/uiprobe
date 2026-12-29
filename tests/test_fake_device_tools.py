@@ -68,6 +68,14 @@ def test_an_app_alone_on_the_device_is_started_fresh_after_a_stop(fake_adb) -> N
     assert "LaunchState: UNKNOWN (0)" in device._shell(START)  # it runs again
 
 
+def test_a_stopped_app_starts_above_the_app_that_came_to_the_front(fake_adb) -> None:
+    android, device = make(fake_adb, "main")
+    device._shell(STOP)  # its task is gone, its screen still shows
+    android.show("home")
+    assert "LaunchState: COLD" in device._shell(START)
+    assert android.stack == ["home", "main"]
+
+
 def test_a_start_may_report_success_and_stay_behind(fake_adb) -> None:
     android, device = make(fake_adb, "home")
     android.launch_in_front = False
@@ -81,6 +89,10 @@ def test_a_test_can_choose_how_a_stop_or_an_input_ends(fake_adb) -> None:
     android.answer_input(status=3, output="some error\n")
     assert device._shell(STOP) == "some error\nuiprobe-exit:3\n"
     assert device._shell(f"input tap 1 2{MARK}") == "some error\nuiprobe-exit:3\n"
+    # The read of the launcher and a start print an end of their own.
+    read = "cmd package resolve-activity --brief -c android.intent.category.LAUNCHER"
+    assert device._shell(f"{read} {SHOP}{MARK}").endswith("/.Main\nuiprobe-exit:0\n")
+    assert device._shell(START).endswith("Complete\nuiprobe-exit:0\n")
     android.answer_input(marker=False, output="cut")
     assert device._shell(STOP) == "cut"
     android.answer_input()
@@ -101,13 +113,46 @@ def vibrations(android: FakeAndroid) -> list[tuple[str, str]]:
     return [(i.kind, " ".join(i.args)) for i in android.inputs]
 
 
+# One for each number of digits, and the ends of each range that the script knows.
+DURATIONS = (1, 9, 10, 99, 100, 199, 200)
+DURATIONS += (201, 209, 210, 299, 300, 500, 999, 1000, 4999, 5000)
+
+
 def test_the_script_starts_as_the_checks_of_requests_write_it() -> None:
-    for ms in (1, 200, 201, 5000):
+    for ms in DURATIONS:
         script = FakeAndroid.vibrate_request(ms)
         assert script.startswith(VIBRATE_SCRIPT_START)
         assert FakeAndroid.VIBRATE_SCRIPT.fullmatch(script)
-    for ms in (0, 5001):
+    for ms in (0, 5001, 5999, 10000):
         assert not FakeAndroid.VIBRATE_SCRIPT.fullmatch(FakeAndroid.vibrate_request(ms))
+
+
+@pytest.mark.parametrize(
+    ("ms", "capped"),
+    [
+        (200, "cmd vibrator vibrate 200 com.android.shell; echo uiprobe-exit:$?"),
+        (201, "echo uiprobe-vibrate:duration_over_limit"),
+    ],
+)
+def test_the_script_is_this_text(ms, capped) -> None:
+    # Typed out: the text that stateset sends, and the only one that is admitted.
+    assert FakeAndroid.vibrate_request(ms) == (
+        "nl=$(echo; echo .); nl=${nl%.};"
+        ' sdk=$(getprop ro.build.version.sdk 2>/dev/null; echo ".$?");'
+        ' case "$sdk" in *"$nl.0") sdk=${sdk%"$nl.0"};; *) sdk=;; esac;'
+        ' case "$sdk" in'
+        f" 2[6-8]) echo uiprobe-api:$sdk; {capped};;"
+        f" 29|30) echo uiprobe-api:$sdk; cmd vibrator vibrate {ms}"
+        " com.android.shell; echo uiprobe-exit:$?;;"
+        " 3[12]) echo uiprobe-api:$sdk; cmd vibrator_manager synced -d uiprobe"
+        f" oneshot {ms}; echo uiprobe-exit:$?;;"
+        " 3[3-9]|[4-9][0-9]|[1-9][0-9][0-9]) echo uiprobe-api:$sdk;"
+        f" cmd vibrator_manager synced -B -d uiprobe oneshot {ms};"
+        " echo uiprobe-exit:$?;;"
+        " [0-9]|1[0-9]|2[0-5]) echo uiprobe-api:$sdk;"
+        " echo uiprobe-vibrate:unsupported;;"
+        " *) echo uiprobe-vibrate:unknown_api;; esac"
+    )
 
 
 @pytest.mark.parametrize(
@@ -123,6 +168,20 @@ def test_the_script_runs_the_command_of_the_api_level(fake_adb, api, form) -> No
     out = device._shell(FakeAndroid.vibrate_request(200))
     assert out == f"uiprobe-api:{api}\nuiprobe-exit:0\n"
     assert vibrations(android) == [("vibrate", form.format(200))]
+
+
+@pytest.mark.parametrize("ms", DURATIONS)
+@pytest.mark.parametrize(
+    ("api", "form"), [(30, SHELL_FORM), (32, MANAGER_FORM), (36, BACKGROUND_FORM)]
+)
+def test_the_command_that_ran_is_recorded_with_its_duration(
+    fake_adb, api, form, ms
+) -> None:
+    android, device = make(fake_adb, api=api, vibrator=True)
+    out = device._shell(FakeAndroid.vibrate_request(ms))
+    assert out == f"uiprobe-api:{api}\nuiprobe-exit:0\n"
+    assert vibrations(android) == [("vibrate", form.format(ms))]
+    assert android.inputs[0].screen == "main"
 
 
 @pytest.mark.parametrize("api", [24, 25])
@@ -238,13 +297,29 @@ def cleanup(boot_id: str) -> str:
     )
 
 
+COPIES = frozenset(
+    {
+        "x86_64/uiprobe-clip.odex",
+        "x86_64/uiprobe-clip.vdex",
+        "arm64/uiprobe-clip.art",
+    }
+)
+
+
 def with_jar(fake_adb: FakeAdbServer) -> tuple[FakeAndroid, Device, str]:
-    """A device that holds the jar and its compiled copy, and the command."""
+    """A device that holds the jar and its compiled copies, and the command."""
     android, device = make(fake_adb, clipboard=True)
     device._client.push(SERIAL, JAR, b"jar")
-    android.oat = {"x86_64/uiprobe-clip.odex", "x86_64/other.odex"}
+    android.oat = {*COPIES, "x86_64/other.odex"}
     assert android.boot_id is not None
     return android, device, cleanup(android.boot_id)
+
+
+def test_a_file_that_is_sent_is_recorded(fake_adb) -> None:
+    android, device, _ = with_jar(fake_adb)
+    device._client.push(SERIAL, JAR, b"another", mode=0o100640)
+    assert android.pushed == [(JAR, 0o100600, b"jar"), (JAR, 0o100640, b"another")]
+    assert android._files[JAR] == b"another"
 
 
 def test_the_clean_up_removes_the_jar_and_its_copies_alone(fake_adb) -> None:
@@ -264,7 +339,7 @@ def test_the_clean_up_of_another_device_removes_nothing(fake_adb, how) -> None:
         android.cleanup_sees_another_device = True
     assert device._shell(command) == "uiprobe-identity:mismatch\n"
     assert JAR in android._files
-    assert len(android.oat) == 2
+    assert android.oat == {*COPIES, "x86_64/other.odex"}
 
 
 @pytest.mark.parametrize("there", [True, False])
@@ -287,7 +362,18 @@ def test_copies_that_cannot_be_removed_are_reported(fake_adb, why) -> None:
     setattr(android, why, True)
     out = device._shell(command)
     assert out == "uiprobe-rm:0\nuiprobe-jar:gone\nuiprobe-oat:present\n"
-    assert len(android.oat) == 2
+    assert JAR not in android._files
+    assert android.oat == {*COPIES, "x86_64/other.odex"}
+
+
+@pytest.mark.parametrize("copy", sorted(COPIES))
+def test_each_kind_of_copy_counts_as_left(fake_adb, copy) -> None:
+    android, device, command = with_jar(fake_adb)
+    android.oat, android.oat_rm_denied = {copy}, True
+    assert device._shell(command).endswith("uiprobe-oat:present\n")
+    android.oat_rm_denied = False
+    assert device._shell(command).endswith("uiprobe-oat:gone\n")
+    assert android.oat == set()
 
 
 def test_only_a_device_with_the_clipboard_helper_admits_its_requests(fake_adb) -> None:
