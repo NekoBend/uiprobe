@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import dataclasses
 import json
 import re
 from datetime import UTC, datetime
@@ -181,6 +180,7 @@ def test_parse_flag_order_and_defaults():
         "password",
         "disabled",
     )
+    assert element.password_false is False
     assert element.class_name == ""
     assert element.text == ""
 
@@ -190,7 +190,7 @@ def test_parse_flag_order_and_defaults():
     [
         ("", False, False),  # a missing attribute is no statement
         ("editable='true' password='false'", True, True),
-        ("editable='false' password='true'", False, False),
+        ("editable='false' password='false'", False, True),
         ("editable='' password=''", False, False),
         ("editable='True' password='False'", False, False),
     ],
@@ -203,9 +203,11 @@ def test_parse_what_the_dump_says_of_a_field_apart_from_the_flags(
     (element,) = parse_uiautomator_xml(xml)
     assert element.editable is editable
     assert element.password_false is password_false
-    # Neither is part of what two elements are compared by, or of the JSON form.
+    assert element.flags == ()
+    # Neither is in the flags, in the JSON form or in what two elements are
+    # compared by, on which fingerprints rest.
     (plain,) = parse_uiautomator_xml(xml.replace(attributes, ""))
-    assert dataclasses.replace(plain, flags=element.flags) == element
+    assert plain == element
     assert not {"editable", "password_false"} & set(element.to_dict())
 
 

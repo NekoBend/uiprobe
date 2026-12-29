@@ -1,4 +1,5 @@
-"""Tests of the read-only readers: foreground, keyboard_shown, is_emulator."""
+"""Tests of the read-only readers: foreground, keyboard_shown, is_emulator, the
+home app, the window at a point and the uid of a package."""
 
 from __future__ import annotations
 
@@ -12,7 +13,9 @@ from tests.adbwire.fake_adb_server import Fail
 from tests.fake_device import El, FakeAndroid, Screen, _hex
 from uiprobe import Device
 from uiprobe.device.focus import FocusedWindow
+from uiprobe.device.screen import _home_package
 from uiprobe.errors import AdbError, AdbServerUnavailableError
+from uiprobe.packageuid import PackageUid
 
 if TYPE_CHECKING:
     from tests.adbwire.fake_adb_server import FakeAdbServer
@@ -610,3 +613,93 @@ def test_braces_in_titles_do_not_make_a_record_readable_otherwise(
     android.override(WINDOWS, windows_text.encode())
     assert device.focused_window() is None
     assert_no_input(fake_adb, android)
+
+
+# --- the home app ---
+
+HOME_INFO = "priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true"
+
+
+@pytest.mark.parametrize(
+    ("output", "package"),
+    [
+        (
+            f"{HOME_INFO}\ncom.android.launcher3/.Launcher\nuiprobe-exit:0\n",
+            "com.android.launcher3",
+        ),
+        ("com.vendor.home/.Home\nuiprobe-exit:0\n", "com.vendor.home"),
+        (
+            "com.vendor.home/com.vendor.home.ui.Main\r\nuiprobe-exit:0\r\n",
+            "com.vendor.home",
+        ),
+        ("\ncom.vendor.home/.Home\n\nuiprobe-exit:0\n\n", "com.vendor.home"),
+    ],
+)
+def test_the_home_package_comes_from_the_one_component_line(output, package):
+    assert _home_package(output) == package
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        "",
+        "uiprobe-exit:0\n",
+        "No activity found\nuiprobe-exit:0\n",
+        "com.vendor.home/.Home\n",  # no marker: output may be cut
+        "com.vendor.home/.Home\nuiprobe-exit:1\n",
+        "com.vendor.home/.Home\nuiprobe-exit:0\nextra\n",
+        # a line that is not an information line, or a second component
+        "some other line\ncom.vendor.home/.Home\nuiprobe-exit:0\n",
+        "com.vendor.home/.Home\ncom.other.home/.Home\nuiprobe-exit:0\n",
+        "error: closed\n",
+        "com.vendor.home\nuiprobe-exit:0\n",  # no component
+        # the system asks which home app to use
+        "android/com.android.internal.app.ResolverActivity\nuiprobe-exit:0\n",
+        "com.vendor.home/bad name\nuiprobe-exit:0\n",
+        "1bad.pkg/.Home\nuiprobe-exit:0\n",
+    ],
+)
+def test_output_that_names_no_home_app_gives_none(output):
+    assert _home_package(output) is None
+
+
+def test_home_package_reads_the_home_app_of_the_device(fake_adb):
+    android, device = make(fake_adb)
+    assert device.home_package() == android.home
+    android.home = "com.vendor.home"
+    assert device.home_package() == "com.vendor.home"
+    assert_no_input(fake_adb, android)
+
+
+# --- the window at a point, and the uid of a package ---
+
+
+@pytest.mark.parametrize("api", [24, 31, 36])
+def test_window_at_gives_the_owner_of_the_topmost_window(fake_adb, api):
+    # The three forms of the window list, by API level.
+    android, device = make(fake_adb, api=api)
+    android.overlays.append(("ChatHead", OTHER, (140, 200, 180, 240)))
+    found = device.window_at((160, 220))
+    assert not isinstance(found, str)
+    assert (found.title, found.owner_uid) == ("ChatHead", android.uid_of(OTHER))
+    found = device.window_at((10, 400))  # beside it
+    assert not isinstance(found, str)
+    assert found.owner_uid == android.uid_of(SHOP)
+    assert found.title.startswith(f"{SHOP}/")
+    assert device.window_at((5000, 5000)) == "no_window"
+    assert_no_input(fake_adb, android)
+
+
+@pytest.mark.parametrize("api", [24, 31, 36])
+def test_package_uid_reads_the_uid_and_whether_it_is_shared(fake_adb, api):
+    # The fake prints another package's stanza first and, for a shared uid, a
+    # "Shared users:" section after; userId= below API 34, appId= from it.
+    android, device = make(fake_adb, api=api)
+    assert device.package_uid(SHOP) == PackageUid(android.uid_of(SHOP), shared=False)
+    android.uids[SHOP] = 1000
+    android.uids[SHOP + "x"] = 10123
+    android.shared_users[SHOP] = "android.uid.system"
+    assert device.package_uid(SHOP) == PackageUid(1000, shared=True)
+    android.shared_users.clear()
+    android.uids[SHOP] = 10500  # the app was installed again
+    assert device.package_uid(SHOP) == PackageUid(10500, shared=False)

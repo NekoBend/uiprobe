@@ -15,6 +15,7 @@ from tests.device.core.helpers import (
     script_dump,
 )
 from uiprobe import Device
+from uiprobe.device.reads import _NoDumpError
 from uiprobe.errors import (
     DumpError,
 )
@@ -96,6 +97,25 @@ def test_dump_bad_xml_is_a_dump_error(phone):
     with pytest.raises(DumpError):
         Device(adb_server=phone.address).dump()
     assert len(requests_of(phone, "shell:rm -f ")) == 1
+
+
+@pytest.mark.parametrize("output", [b"", b"  \n"], ids=["empty", "blank"])
+def test_a_missing_dump_file_is_told_apart_from_bad_xml(phone, output):
+    # A caller of the library can tell that nothing came out; the code and the
+    # message are those of any unusable dump.
+    script_dump(phone)
+    phone._exec[SERIAL].clear()
+    phone.on_exec(SERIAL, re.compile(r"^cat "), output)
+    with pytest.raises(DumpError) as caught:
+        Device(adb_server=phone.address).dump()
+    assert type(caught.value) is _NoDumpError
+    assert caught.value.code == "dump_failed"
+    assert caught.value.message == "UI dump is not well-formed XML"
+    phone._exec[SERIAL].clear()
+    phone.on_exec(SERIAL, re.compile(r"^cat "), b"<other/>")
+    with pytest.raises(DumpError) as caught:
+        Device(adb_server=phone.address).dump()
+    assert type(caught.value) is DumpError
 
 
 def test_dump_empty_hierarchy(phone):

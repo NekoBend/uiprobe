@@ -223,8 +223,11 @@ def read(path, fail):
 
 
 def rules_for(filename: str) -> Rules:
-    """Return the table for an example that stands in for `filename`."""
-    return EXAMPLE_RULES if filename.startswith("pkg/") else PIECE_RULES
+    """Return the table for an example that stands in for `filename`, with the
+    allowed calls of both tables: an allowance is for one path, so it must reach
+    no other file."""
+    rules = EXAMPLE_RULES if filename.startswith("pkg/") else PIECE_RULES
+    return replace(rules, allowed_calls={**ALLOWED_CALLS, **EXAMPLE_CALLS})
 
 
 def file_changes(

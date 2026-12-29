@@ -923,6 +923,58 @@ def test_main_interrupt_with_a_dead_reader_redirects_the_descriptor(monkeypatch,
                 stream.close()
 
 
+# --- parts for the other programs that no command of uiprobe uses ---
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_a_usage_error_with_guidance_is_shown_line_by_line(
+    monkeypatch, capsys, as_json
+):
+    lines = ["no folder was given", "give one now:  add --out DIR", "bad \x1b[31m"]
+    details: dict[str, object] = {"needs": "out"}
+    _fail_with(monkeypatch, clishared._GuidedUsageError(lines, details))
+    code, out, err = invoke(capsys, "dump", *(["--json"] if as_json else []))
+    assert code == 2
+    if as_json:
+        assert err == ""
+        error = {"code": "usage_error", "message": "\n".join(lines)}
+        assert json.loads(out) == {
+            "schema": "uiprobe.error/1",
+            "error": {**error, "details": details},
+        }
+        return
+    assert out == ""
+    # The name stands once, and what a terminal would read is escaped.
+    assert err.splitlines() == [
+        "uiprobe: error: no folder was given",
+        "give one now:  add --out DIR",
+        "bad \\x1b[31m",
+    ]
+
+
+def test_flush_writes_the_stream_out():
+    class Counting(io.StringIO):
+        flushes = 0
+
+        def flush(self) -> None:
+            self.flushes += 1
+
+    stream = Counting()
+    clishared._flush(stream)
+    assert stream.flushes == 1
+
+
+def test_flush_tells_a_closed_output_from_another_error(monkeypatch, pipe_descriptor):
+    monkeypatch.setattr(sys, "platform", "win32")
+    # Windows reports a closed pipe as an invalid argument.
+    with pytest.raises(BrokenPipeError):
+        clishared._flush(_FailingOutput(pipe_descriptor))
+    full = _FailingOutput(pipe_descriptor, error=errno.ENOSPC)
+    with pytest.raises(OSError, match=os.strerror(errno.ENOSPC)) as caught:
+        clishared._flush(full)
+    assert not isinstance(caught.value, BrokenPipeError)
+
+
 def test_every_annotation_in_the_cli_package_resolves():
     # Names that were only imported for type checking in the single module;
     # a test may supply them, nothing else may be missing at run time. The

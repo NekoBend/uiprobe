@@ -42,6 +42,7 @@ from uiprobe.inputwindows import (
     REGION_FORMAT,
     ROTATION,
     InputWindow,
+    _takes_named,
     display_orientation,
     explain_input_windows,
     parse_input_windows,
@@ -2089,3 +2090,22 @@ def test_the_named_parameters_resolve_at_run_time():
     for function in (*functions, Device.window_at):
         hints = typing.get_type_hints(function)
         assert "Callable" in str(hints["named"])
+
+
+def test_takes_named_reads_the_signature_of_an_override():
+    # `Device.window_at` got its `named` parameter later: an override written
+    # before is called without it.
+    class New:
+        def window_at(self, point, *, owned=None, named=None): ...
+
+    class Kwargs:
+        def window_at(self, point, **kwargs): ...
+
+    class Old:
+        def window_at(self, point, *, owned=None): ...
+
+    assert _takes_named(New().window_at)
+    assert _takes_named(Kwargs().window_at)
+    assert not _takes_named(Old().window_at)
+    assert _takes_named(Device.window_at)
+    assert not _takes_named(len)  # no plain function or method
