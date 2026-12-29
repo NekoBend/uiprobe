@@ -13,6 +13,7 @@ import csv
 import hashlib
 import importlib.metadata
 import json
+import os
 import re
 import tomllib
 from pathlib import Path
@@ -162,31 +163,109 @@ def test_the_imported_one_is_the_installed_one(package) -> None:
     assert not loaded.is_relative_to(ROOT / "src")
 
 
+def _placed(path: Path) -> Path:
+    """`path` in one written form, so that two of them can be compared. A link in
+    the place of the file itself is kept: an installer may link to its cache."""
+    path = Path(os.path.normpath(path))
+    return path.parent.resolve() / path.name
+
+
+def record_problems(record: str, site: Path, name: str) -> list[str]:
+    """What differs between the files of the package `name` in the folder `site`
+    and `record`, the text of a RECORD that was installed there.
+
+    A path in it is relative to `site` or absolute, and is written with the
+    separators of the system or with ``/``. Its digest names the algorithm; a file
+    without one only has to be there. Compiled files are left out.
+    """
+    folder = _placed(site / name)
+    recorded = {}
+    for file, digest, _size in csv.reader(record.splitlines()):
+        path = _placed(site / file)
+        if path.is_relative_to(folder) and "__pycache__" not in path.parts:
+            recorded[path] = digest
+    present = {
+        path
+        for path in folder.rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts
+    }
+    problems = [f"missing: {path.name}" for path in recorded.keys() - present]
+    problems += [f"not recorded: {path.name}" for path in present - recorded.keys()]
+    for path in recorded.keys() & present:
+        algorithm, _, expected = recorded[path].partition("=")
+        if not algorithm:
+            continue
+        content = hashlib.new(algorithm, path.read_bytes()).digest()
+        found = base64.urlsafe_b64encode(content).rstrip(b"=").decode("ascii")
+        if found != expected:
+            problems.append(f"changed: {path.name}")
+    return sorted(problems)
+
+
 @pytest.mark.parametrize("package", PACKAGES, ids=lambda package: package.__name__)
 def test_the_installed_files_are_those_of_the_distribution(package) -> None:
     # Another distribution that holds a package of the same name, as older versions
     # of uiprobe do, would write over them.
     # RECORD is read as it is: importlib.metadata.files leaves out missing files.
     name = package.__name__
-    text = importlib.metadata.distribution(name).read_text("RECORD")
-    assert text is not None
-    recorded = {
-        file: digest
-        for file, digest, _size in csv.reader(text.splitlines())
-        if file.startswith(f"{name}/") and "/__pycache__/" not in file
-    }
-    folder = Path(package.__file__).parent
-    present = {
-        path.relative_to(folder.parent).as_posix()
-        for path in folder.rglob("*")
-        if path.is_file() and "__pycache__" not in path.parts
-    }
-    assert f"{name}/__init__.py" in present
-    assert present == set(recorded)
-    for file, digest in recorded.items():
-        content = (folder.parent / file).read_bytes()
-        found = base64.urlsafe_b64encode(hashlib.sha256(content).digest())
-        assert digest == "sha256=" + found.rstrip(b"=").decode("ascii"), file
+    distribution = importlib.metadata.distribution(name)
+    record = distribution.read_text("RECORD")
+    assert record is not None
+    assert f"{name}/__init__.py" in record.replace("\\", "/")
+    site = Path(str(distribution.locate_file("")))
+    assert record_problems(record, site, name) == []
+
+
+def _digest(content: bytes, algorithm: str = "sha256") -> str:
+    digest = hashlib.new(algorithm, content).digest()
+    return f"{algorithm}={base64.urlsafe_b64encode(digest).rstrip(b'=').decode()}"
+
+
+@pytest.fixture
+def site(tmp_path: Path) -> Path:
+    """A made-up folder of installed packages, with the package `pkg` in it."""
+    folder = tmp_path / "site"
+    (folder / "pkg" / "__pycache__").mkdir(parents=True)
+    (folder / "pkg" / "__init__.py").write_bytes(b"a = 1\n")
+    (folder / "pkg" / "part.py").write_bytes(b"b = 2\n")
+    (folder / "pkg" / "__pycache__" / "part.pyc").write_bytes(b"compiled")
+    return folder
+
+
+def test_a_record_may_write_a_path_in_each_way(site: Path) -> None:
+    first, second = _digest(b"a = 1\n"), _digest(b"b = 2\n")
+    for path in (
+        "pkg/part.py",
+        os.path.join("pkg", "part.py"),  # noqa: PTH118 - the system's separator
+        "./pkg/part.py",
+        "../site/pkg/part.py",
+        str(site / "pkg" / "part.py"),
+        (site / "pkg" / "part.py").as_posix(),
+    ):
+        record = f"pkg/__init__.py,{first},6\n{path},{second},6\nother/x.py,,\n"
+        assert record_problems(record, site, "pkg") == [], path
+
+
+@pytest.mark.parametrize("algorithm", ["sha256", "sha384", "sha512"])
+def test_the_digest_is_checked_by_the_algorithm_it_names(
+    site: Path, algorithm: str
+) -> None:
+    good, bad = _digest(b"b = 2\n", algorithm), _digest(b"b = 3\n", algorithm)
+    record = "pkg/__init__.py,,\npkg/part.py,"
+    assert record_problems(f"{record}{good},6\n", site, "pkg") == []
+    assert record_problems(f"{record}{bad},6\n", site, "pkg") == ["changed: part.py"]
+
+
+def test_a_file_without_a_digest_only_has_to_be_there(site: Path) -> None:
+    record = "pkg/__init__.py,,\npkg/part.py,,\n"
+    assert record_problems(record, site, "pkg") == []
+    record += "pkg/gone.py,,\n"
+    assert record_problems(record, site, "pkg") == ["missing: gone.py"]
+
+
+def test_a_file_that_is_not_recorded_is_found(site: Path) -> None:
+    record = "pkg/__init__.py,,\npkg/__pycache__/part.pyc,,\n"
+    assert record_problems(record, site, "pkg") == ["not recorded: part.py"]
 
 
 @pytest.mark.parametrize("name", NAMES)
