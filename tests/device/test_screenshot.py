@@ -662,6 +662,12 @@ def test_on_windows_other_paths_do_not_depend_on_a_drive_folder(monkeypatch, pat
     assert not pngfile.depends_on_a_drive_folder(path)
 
 
+def test_an_empty_path_is_refused_as_empty():
+    # `Path("")` is ``.``, so only a caller that has the text sees this.
+    with pytest.raises(ValueError, match="the path must not be empty"):
+        pngfile.check_new_path("")
+
+
 def test_save_png_refuses_a_null_character_before_creating_anything(tmp_path):
     with pytest.raises(ValueError, match="null"):
         save_png(Path(str(tmp_path / "a") + "\x00b"), PNG)

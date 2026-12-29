@@ -18,7 +18,7 @@ import pytest
 import stateset
 from tests.fake_device import El, FakeAndroid, Screen
 from uiprobe import Device
-from uiprobe.device.focus import FocusedWindow, displays_seen
+from uiprobe.device.focus import FocusedWindow, displays_seen, forget_displays
 from uiprobe.errors import LaunchFailedError
 
 if TYPE_CHECKING:
@@ -684,6 +684,21 @@ def test_one_display_in_every_read_is_not_several(fake_adb):
         fake_adb, GENUINE, windows=ONE_BLOCKS + "  mTopFocusedDisplayId=0\n"
     )
     assert device.focused_window() == APP_WINDOW
+    assert not displays_seen(device)
+
+
+def test_the_note_of_several_displays_stays_until_it_is_taken_back(fake_adb):
+    android, device = make(fake_adb, OPEN)
+    assert not displays_seen(device)
+    device.focused_window()
+    assert displays_seen(device)
+    android.override(WINDOW, GENUINE.encode())  # one display from here on
+    android.override(WINDOWS, ONE_BLOCKS.encode())
+    assert device.focused_window() == APP_WINDOW
+    assert displays_seen(device)
+    forget_displays(device)
+    assert not displays_seen(device)
+    device.focused_window()
     assert not displays_seen(device)
 
 
