@@ -197,8 +197,10 @@ EXAMPLE_RULES = Rules(
 
 
 def rules_for(filename: str) -> Rules:
-    """Return the table that holds for `filename`."""
-    return EXAMPLE_RULES if filename.startswith("pkg/") else RULES
+    """Return the table that holds for `filename`, with the allowed calls of both
+    tables: an allowance is for one path, so it must reach no other file."""
+    rules = EXAMPLE_RULES if filename.startswith("pkg/") else RULES
+    return replace(rules, allowed_calls={**ALLOWED_CALLS, **EXAMPLE_CALLS})
 
 
 def file_changes(
