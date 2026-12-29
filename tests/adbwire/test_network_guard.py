@@ -1,8 +1,10 @@
+# Copied from NekoBend/adbwire, tests/test_network_guard.py, commit 2e00ed0feb2fa780cbfa0f42660838d52d29ccff.
 """Tests for the network guard in conftest.py."""
 
 from __future__ import annotations
 
 import _socket
+import importlib.util
 import os
 import socket
 import subprocess
@@ -13,6 +15,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from .conftest import (
+    _ADDRESS_VARIABLES,
     NetworkAccessBlockedError,
     ProcessLaunchBlockedError,
     _check_process,
@@ -25,7 +28,15 @@ from .helpers import allow_port, recording_adb, unused_port
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-MDNS_OFF = {**os.environ, "ADB_MDNS": "0"}
+
+def mdns_off() -> dict[str, str]:
+    """Return the test's environment with ``ADB_MDNS=0``, as a start needs it.
+
+    A function, not a constant: the module is imported before the guard fixture
+    cleans the environment, so a constant would keep the adb address variables
+    of whoever runs the tests, and the guard refuses a start that has them.
+    """
+    return {**os.environ, "ADB_MDNS": "0"}
 
 
 @pytest.fixture(autouse=True)
@@ -200,13 +211,36 @@ def test_path_is_empty_so_no_real_adb_can_be_found():
 @pytest.mark.skipif(sys.platform == "win32", reason="uses a shell script")
 def test_adb_start_server_is_allowed_and_recorded(tmp_path, processes):
     script, log = recording_adb(tmp_path)
-    subprocess.run([str(script), "start-server"], check=True, env=MDNS_OFF)
+    subprocess.run([str(script), "start-server"], check=True, env=mdns_off())
     assert processes == [[str(script), "start-server"]]
     assert log.read_text().splitlines() == ["start-server"]
     assert (tmp_path / "env.log").read_text().splitlines() == [
         "ADB_MDNS=0",
         "ADDRESS=||",
     ]
+
+
+@pytest.mark.parametrize("variable", sorted(_ADDRESS_VARIABLES))
+def test_an_address_variable_set_before_collection_reaches_no_launch(
+    monkeypatch, tmp_path, variable
+):
+    # As pytest does it: this module is imported while the variable is set, and
+    # the guard fixture removes the variable before the test runs.
+    monkeypatch.setenv(variable, "5038")
+    spec = importlib.util.spec_from_file_location(
+        f"{__package__}.collected_with_an_address", __file__
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    collected = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(collected)
+    # Names only: a failure must not print the values of the environment.
+    assert variable in set(collected.mdns_off())  # set during the import
+    monkeypatch.delenv(variable)
+    env = collected.mdns_off()
+    assert variable not in set(env)
+    command = [str(tmp_path / "adb"), "start-server"]
+    _check_process([], tmp_path.resolve(), command, env, record=True)
 
 
 def _adb_under(tmp_path: Path) -> tuple[Path, Path | None]:
@@ -242,7 +276,7 @@ def test_every_blocked_attempt_is_recorded(blocked_attempts):
 def test_any_other_adb_command_is_blocked(tmp_path, processes, arguments):
     script, log = _adb_under(tmp_path)
     with pytest.raises(ProcessLaunchBlockedError):
-        subprocess.run([str(script), *arguments], check=False, env=MDNS_OFF)
+        subprocess.run([str(script), *arguments], check=False, env=mdns_off())
     assert processes == [[str(script), *arguments]]
     assert log is None or not log.exists()
 
@@ -288,7 +322,7 @@ def test_an_executable_override_outside_the_test_directory_is_blocked(
             [str(script), "start-server"],
             executable="/bin/true",
             check=False,
-            env=MDNS_OFF,
+            env=mdns_off(),
         )
     assert processes == [[str(script), "start-server"]]
     assert not log.exists()
@@ -298,7 +332,7 @@ def test_an_executable_override_outside_the_test_directory_is_blocked(
 def test_an_executable_override_inside_the_test_directory_is_allowed(tmp_path):
     script, log = recording_adb(tmp_path)
     subprocess.run(
-        [str(script), "start-server"], executable=script, check=True, env=MDNS_OFF
+        [str(script), "start-server"], executable=script, check=True, env=mdns_off()
     )
     assert log.read_text().splitlines() == ["start-server"]
 
@@ -314,10 +348,10 @@ def test_a_windows_executable_override_outside_the_test_directory_is_blocked(
     processes: list[list[str]] = []
     root = tmp_path.resolve()
     with pytest.raises(ProcessLaunchBlockedError):
-        _check_process(processes, root, line, MDNS_OFF, str(outside), record=True)
+        _check_process(processes, root, line, mdns_off(), str(outside), record=True)
     # The same launch without an override, or with one under tmp_path, passes.
-    _check_process(processes, root, line, MDNS_OFF, None, record=True)
-    _check_process(processes, root, line, MDNS_OFF, str(adb), record=True)
+    _check_process(processes, root, line, mdns_off(), None, record=True)
+    _check_process(processes, root, line, mdns_off(), str(adb), record=True)
 
 
 def test_posix_spawn_path_outside_the_test_directory_is_blocked(tmp_path):
@@ -363,9 +397,7 @@ def _only_empty_path() -> dict[str, str]:
     """
     path = os.environ["PATH"]
     assert not any(os.scandir(path))
-    # Built at call time: the module-level snapshot predates the guard fixture's
-    # environment clean-up and could carry a developer's adb address variables.
-    return {**os.environ, "ADB_MDNS": "0"}
+    return mdns_off()
 
 
 @pytest.fixture

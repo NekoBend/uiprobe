@@ -1,7 +1,7 @@
 """Tests for constructing a `Device`, `devices()` and the device's small reads.
 
 The rules of building the client and choosing the device are adbwire's; they
-are checked with adbwire alone in tests/adbwire/test_construct.py.
+are checked with adbwire alone in its own tests.
 """
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# Copied from NekoBend/adbwire, tests/test_fake_adb_server.py, commit 2e00ed0feb2fa780cbfa0f42660838d52d29ccff.
 """Tests of the fake adb server itself (raw protocol, no adbwire code)."""
 
 from __future__ import annotations

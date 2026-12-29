@@ -1,3 +1,4 @@
+# Copied from NekoBend/adbwire, tests/test_file_guard.py, commit 2e00ed0feb2fa780cbfa0f42660838d52d29ccff.
 """Tests for the file-change guard in conftest.py (the code only creates files).
 
 The rules are described in the docstring of conftest.py. Each rule has a test
@@ -14,7 +15,7 @@ import shutil
 import sys
 import tempfile
 import tomllib
-from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -33,10 +34,71 @@ def _expect_blocked_attempts(blocked_attempts: list[str]) -> Iterator[None]:
     blocked_attempts.clear()
 
 
+@pytest.fixture(autouse=True)
+def _no_victim_exists(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Iterator[None]:
+    """Fail a test that aims a change at something that exists in the repository.
+
+    With a guard that no longer works, such a test would destroy it. Every path
+    of the repository that the guard judges passes one of these two functions.
+    The folder that holds the tests' temporary folders is fair game: it can lie
+    inside the repository (``--basetemp``).
+    """
+    existing: list[str] = []
+    root = tmp_path.parent.resolve()
+
+    def watch(name: str) -> None:
+        judge = getattr(conftest, name)
+
+        def watched(path: Path, *rest: object) -> bool:
+            in_repository = path.is_relative_to(PROJECT)
+            if (
+                in_repository
+                and not path.is_relative_to(root)
+                and os.path.lexists(path)
+            ):
+                existing.append(str(path))
+            return judge(path, *rest)
+
+        monkeypatch.setattr(conftest, name, watched)
+
+    watch("_is_allowed_file_target")  # delete, rename, truncate
+    watch("_is_cache_path")  # open for writing
+    yield
+    assert existing == []
+
+
 @pytest.fixture
-def outside(tmp_path: Path) -> Path:
-    """A path next to tmp_path, so outside the test's root (and never created)."""
+def outside(repository_elsewhere: None, tmp_path: Path) -> Path:  # noqa: ARG001
+    """A path next to tmp_path, so outside the test's root (and never created).
+
+    With the real repository it could be under a cache folder, where the guard
+    allows changes (``--basetemp=.pytest_cache/tmp``).
+    """
     return tmp_path.parent / f"{tmp_path.name}-outside"
+
+
+@pytest.fixture
+def repository_elsewhere(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Let the guard judge against a made-up repository inside tmp_path.
+
+    What lies next to tmp_path is then outside the repository, also when the
+    tests' temporary folders are inside the real one (``--basetemp``).
+    """
+    monkeypatch.setattr(conftest, "_PROJECT_ROOT", tmp_path.resolve() / "repo")
+
+
+@pytest.fixture
+def temporary_folder(monkeypatch: pytest.MonkeyPatch, outside: Path) -> Path:
+    """A folder (never created) that the guard takes for the temporary directory.
+
+    The real one is shared, so a name in it can exist; and it has no folder
+    above it when it is the root of a drive.
+    """
+    folder = outside.resolve() / "temp"
+    monkeypatch.setattr(conftest, "_TEMP_DIRECTORY", folder)
+    return folder
 
 
 def test_remove_outside_tmp_path_is_blocked(outside, blocked_attempts):
@@ -75,12 +137,14 @@ def test_rmdir_and_truncate_outside_tmp_path_are_blocked(outside):
         os.truncate(outside / "file", 0)
 
 
+@pytest.mark.usefixtures("repository_elsewhere")
 def test_a_relative_path_is_judged_where_it_points(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path.parent)
     with pytest.raises(FileModificationBlockedError):
         os.remove("not-in-tmp-path")  # noqa: PTH107
 
 
+@pytest.mark.usefixtures("repository_elsewhere")
 def test_a_relative_truncate_is_judged_too(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path.parent)
     with pytest.raises(FileModificationBlockedError):
@@ -88,6 +152,7 @@ def test_a_relative_truncate_is_judged_too(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="needs /proc")
+@pytest.mark.usefixtures("repository_elsewhere")
 def test_a_truncate_length_is_never_taken_for_a_dir_fd(tmp_path, monkeypatch):
     # The length of os.truncate is its second argument. Here it equals a valid
     # descriptor of a directory under tmp_path; the name itself is relative to
@@ -102,7 +167,9 @@ def test_a_truncate_length_is_never_taken_for_a_dir_fd(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="needs /proc")
-def test_a_name_relative_to_an_outside_dir_fd_is_blocked(tmp_path):
+@pytest.mark.usefixtures("repository_elsewhere")
+def test_a_name_relative_to_an_outside_dir_fd_is_blocked(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # judging against it would allow
     fd = os.open(tmp_path.parent, os.O_RDONLY)  # exists, outside tmp_path
     try:
         with pytest.raises(FileModificationBlockedError):
@@ -285,17 +352,20 @@ def test_pycache_is_allowed_inside_the_repository():
             os.remove(place)  # noqa: PTH107
 
 
-def test_pycache_and_pytest_cache_are_blocked_outside_the_repository(outside):
+@pytest.mark.usefixtures("repository_elsewhere")
+def test_pycache_and_pytest_cache_are_blocked_outside_the_repository(
+    outside, temporary_folder
+):
     for name in ("__pycache__", ".pytest_cache"):
         with pytest.raises(FileModificationBlockedError):
             os.remove(outside / name / "file")  # noqa: PTH107
         with pytest.raises(FileModificationBlockedError):
-            os.remove(Path(tempfile.gettempdir()) / name / "file")  # noqa: PTH107
+            os.remove(temporary_folder / name / "file")  # noqa: PTH107
 
 
 def test_only_exact_housekeeping_names_inside_the_repository_are_allowed():
     for place in (
-        PROJECT / "README.md",
+        PROJECT / "no-such-file.md",
         PROJECT / "src" / "adbwire" / "no-such-module.py",
         PROJECT / "not__pycache__" / "file",
         PROJECT / "__pycache__x" / "file",
@@ -305,6 +375,38 @@ def test_only_exact_housekeeping_names_inside_the_repository_are_allowed():
             os.remove(place)  # noqa: PTH107
 
 
+def test_existing_files_of_a_repository_are_judged_like_missing_ones(
+    monkeypatch, tmp_path
+):
+    # A made-up repository, and the checks called directly: nothing is changed
+    # even when they let everything by.
+    repository = tmp_path.resolve() / "repo"
+    _layout(repository, "tests/conftest.py")
+    source = repository / "src" / "uiprobe" / "__init__.py"
+    cached = source.parent / "__pycache__" / "__init__.pyc"
+    cached.parent.mkdir()
+    cached.write_bytes(b"")
+    monkeypatch.setattr(conftest, "_PROJECT_ROOT", repository)
+    root = tmp_path.resolve() / "own"
+    change, write = conftest._check_file_event, conftest._check_open_event
+    for victim in (repository / "pyproject.toml", source):
+        assert victim.is_file()
+        for event, arguments in (
+            ("os.remove", (str(victim), -1)),
+            ("os.truncate", (str(victim), 0)),
+            ("os.rename", (str(victim), str(root / "new"), -1, -1)),
+            ("os.rename", (str(root / "new"), str(victim), -1, -1)),
+        ):
+            with pytest.raises(FileModificationBlockedError):
+                change(event, arguments, root)
+        with pytest.raises(FileModificationBlockedError):
+            write((str(victim), "w", 0), root)
+    with pytest.raises(FileModificationBlockedError):
+        change("shutil.rmtree", (str(source.parent), None), root)
+    change("os.remove", (str(cached), -1), root)
+    write((str(cached), "w", 0), root)
+
+
 # (e) tempfile's own names directly inside the temporary directory
 
 
@@ -312,9 +414,11 @@ def temporary_directory() -> Path:
     return Path(tempfile.gettempdir()).resolve()
 
 
-def test_unlinking_a_tempfile_name_in_the_temporary_directory_is_allowed():
+def test_unlinking_a_tempfile_name_in_the_temporary_directory_is_allowed(
+    temporary_folder,
+):
     with pytest.raises(FileNotFoundError):
-        os.remove(temporary_directory() / "tmpzq8_x3k1")  # noqa: PTH107
+        os.remove(temporary_folder / "tmpzq8_x3k1")  # noqa: PTH107
 
 
 @pytest.mark.parametrize(
@@ -331,21 +435,26 @@ def test_unlinking_a_tempfile_name_in_the_temporary_directory_is_allowed():
         "pytest-of-user",
     ],
 )
-def test_other_names_in_the_temporary_directory_are_blocked(name):
+def test_other_names_in_the_temporary_directory_are_blocked(temporary_folder, name):
     with pytest.raises(FileModificationBlockedError):
-        os.remove(temporary_directory() / name)  # noqa: PTH107
+        os.remove(temporary_folder / name)  # noqa: PTH107
 
 
-def test_a_tempfile_name_is_allowed_only_directly_inside_the_directory():
+def test_a_tempfile_name_is_allowed_only_directly_inside_the_directory(
+    temporary_folder,
+):
+    folder = temporary_folder
     name = "tmpzq8_x3k1"
+    with pytest.raises(FileNotFoundError):
+        os.remove(folder / name)  # noqa: PTH107
     with pytest.raises(FileModificationBlockedError):
-        os.remove(temporary_directory() / "sub" / name)  # noqa: PTH107
+        os.remove(folder / "sub" / name)  # noqa: PTH107
     with pytest.raises(FileModificationBlockedError):
-        os.remove(temporary_directory().parent / name)  # noqa: PTH107
+        os.remove(folder.parent / name)  # noqa: PTH107
 
 
-def test_only_unlinking_is_allowed_for_a_tempfile_name():
-    path = temporary_directory() / "tmpzq8_x3k1"
+def test_only_unlinking_is_allowed_for_a_tempfile_name(temporary_folder):
+    path = temporary_folder / "tmpzq8_x3k1"
     with pytest.raises(FileModificationBlockedError):
         os.rmdir(path)  # noqa: PTH106
     with pytest.raises(FileModificationBlockedError):
@@ -396,6 +505,7 @@ def test_capfd_works_without_o_tmpfile(capfd, blocked_attempts):
 
 @needs_proc
 @needs_dir_fd
+@pytest.mark.usefixtures("repository_elsewhere")
 def test_a_rename_into_a_directory_outside_by_dir_fd_is_blocked(
     tmp_path, monkeypatch, directory_descriptors
 ):
@@ -409,6 +519,7 @@ def test_a_rename_into_a_directory_outside_by_dir_fd_is_blocked(
 
 @needs_proc
 @needs_dir_fd
+@pytest.mark.usefixtures("repository_elsewhere")
 def test_a_rename_from_a_directory_outside_by_dir_fd_is_blocked(
     tmp_path, monkeypatch, directory_descriptors
 ):
@@ -421,6 +532,7 @@ def test_a_rename_from_a_directory_outside_by_dir_fd_is_blocked(
 
 @needs_proc
 @needs_dir_fd
+@pytest.mark.usefixtures("repository_elsewhere")
 def test_a_rename_by_dir_fd_inside_is_allowed_from_any_current_directory(
     tmp_path, monkeypatch, blocked_attempts, directory_descriptors
 ):
@@ -513,6 +625,7 @@ def test_truncating_a_descriptor_of_a_file_inside_is_allowed(
 
 @needs_fd_truncate
 @not_on_windows
+@pytest.mark.usefixtures("repository_elsewhere")
 def test_truncating_a_descriptor_that_points_outside_is_blocked(
     tmp_path, directory_descriptors
 ):
@@ -612,6 +725,7 @@ def test_a_name_below_a_symlink_to_outside_is_blocked(link_to_outside):
 # an import during a test may write a .pyc; that must neither fail nor leave one
 
 
+@pytest.mark.usefixtures("repository_elsewhere")
 def test_importing_a_module_outside_the_repository_writes_no_bytecode(
     tmp_path, blocked_attempts, monkeypatch
 ):
@@ -818,6 +932,7 @@ def test_writing_inside_tmp_path_is_allowed(tmp_path, blocked_attempts):
     assert not blocked_attempts
 
 
+@pytest.mark.usefixtures("repository_elsewhere")
 def test_writing_outside_the_repository_is_not_judged(outside, blocked_attempts):
     # The folder does not exist: reaching the OS error means the guard let it by.
     with pytest.raises(FileNotFoundError):
@@ -864,44 +979,13 @@ def test_a_descriptor_given_to_open_is_not_a_path(tmp_path, blocked_attempts):
     assert not blocked_attempts
 
 
-def _temp_root_apart_from[P: PurePath](project: P) -> P:
-    """A folder that neither holds `project` nor lies in it: next to it, or,
-    for a project at the root of a drive or a share (which has nothing next to
-    it), on another drive."""
-    if project.parent != project:
-        return project.parent / f"{project.name}-temp-root"
-    drive = "Y:" if project.drive.upper() == "Z:" else "Z:"
-    return type(project)(f"{drive}/", "guard-temp-root")
-
-
-@pytest.mark.parametrize(
-    "project",
-    [
-        PureWindowsPath("C:/work/project"),
-        PureWindowsPath("D:/"),
-        PureWindowsPath("Z:/"),
-        PureWindowsPath("z:/"),
-        PureWindowsPath("//server/share/"),
-        PureWindowsPath("//server/share/project"),
-        PurePosixPath("/work/project"),
-        PurePosixPath("/project"),
-    ],
-    ids=str,
-)
-def test_the_temporary_root_is_apart_from_the_repository(project):
-    root = _temp_root_apart_from(project)
-    assert not root.is_relative_to(project)
-    assert not project.is_relative_to(root)
-
-
-def test_a_write_open_is_judged_where_the_event_says():
-    # Calls the check directly, with the arguments of the audit event.
+def test_a_write_open_is_judged_where_the_event_says(tmp_path):
+    # Calls the check directly, with the arguments of the audit event. The root
+    # is the test's own folder: the system's temporary directory can hold the
+    # repository, and everything below the root is exempt.
     check = conftest._check_open_event
-    # A temporary root apart from the repository (never created). The system temp
-    # folder will not do: it holds the repository when the copy lies under it.
-    root = _temp_root_apart_from(PROJECT)
-    assert not root.is_relative_to(PROJECT)
-    assert not PROJECT.is_relative_to(root)
+    root = tmp_path.resolve()
+    assert not VICTIM.is_relative_to(root)
     victim = str(VICTIM)
     with pytest.raises(FileModificationBlockedError):
         check((victim, "w", 0), root)

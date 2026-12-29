@@ -8,7 +8,7 @@ the number and writes the error object from the code. For every code of a
 class the table has a number, every program reports each class with it, and
 the pairs of the failures that only the command line reports (`USAGE_ERROR`,
 `INTERRUPTED`, `INTERNAL_ERROR`) agree with the table. adbwire knows neither
-the numbers nor the schema of the error object (tests/adbwire/test_errors.py).
+the numbers nor the schema of the error object (adbwire's own tests check that).
 """
 
 from __future__ import annotations
@@ -83,9 +83,13 @@ def error_classes() -> list[type[UiprobeError]]:
     is defined anywhere in them is found.
     """
     for package in PACKAGES:
-        folder = ROOT / "src" / package
-        for path in sorted(folder.rglob("*.py")):
-            parts = path.relative_to(ROOT / "src").with_suffix("").parts
+        init = importlib.import_module(package).__file__
+        assert init is not None, package
+        folder = Path(init).parent  # in src, or where adbwire is installed
+        files = sorted(folder.rglob("*.py"))
+        assert files, package
+        for path in files:
+            parts = (package, *path.relative_to(folder).with_suffix("").parts)
             if parts[-1] == "__init__":
                 parts = parts[:-1]
             importlib.import_module(".".join(parts))
