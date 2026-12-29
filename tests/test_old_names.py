@@ -4,13 +4,17 @@
 the split and the name to use now (None for one that was private and has no
 successor). For each row the new name resolves, the old one raises
 `ImportError` or `AttributeError` (there is no compatibility layer), and the
-row is in the table of docs/python.md, which lists exactly these rows.
+row is in the table of docs/python.md, which lists exactly these rows. The new
+names in uicrawl are in another repository, whose package is not installed here,
+so they are not resolved here; `test_the_new_names_in_uicrawl_are_plain_paths`
+checks their text.
 
 The table is also checked against the tree before the split (a35fb3f), as
 written down in tests/data/base_modules.json: every module of it that no
 longer imports has a row, and every public name it had is still at its
 module, at the module the table names for a removed one, or in a row of
-its own.
+its own. For a module that is in uicrawl now, the names it had are compared with
+those that the snapshot has for its place there.
 """
 
 from __future__ import annotations
@@ -225,6 +229,15 @@ OLD_NAMES: Final[tuple[tuple[str, str | None], ...]] = (
 )
 
 
+# How many rows lead to uicrawl.
+UICRAWL_ROWS = 46
+
+
+def in_uicrawl(path: str) -> bool:
+    """Whether `path` is in uicrawl, which has a repository of its own."""
+    return path.split(".")[0] == "uicrawl"
+
+
 def resolve(path: str) -> object:
     """Import the longest module prefix of `path`, then get the rest as attributes.
 
@@ -252,10 +265,17 @@ def resolve(path: str) -> object:
 def test_the_new_name_resolves_and_the_old_one_does_not(
     old: str, new: str | None
 ) -> None:
-    if new is not None:
+    if new is not None and not in_uicrawl(new):
         resolve(new)
     with pytest.raises((ImportError, AttributeError)):
         resolve(old)
+
+
+def test_the_new_names_in_uicrawl_are_plain_paths() -> None:
+    news = [new for _, new in OLD_NAMES if new is not None and in_uicrawl(new)]
+    assert len(news) == UICRAWL_ROWS
+    for new in news:
+        assert re.fullmatch(r"uicrawl(\.[A-Za-z_]+)+", new), new
 
 
 def test_the_resolver_tells_a_missing_name_from_a_missing_module() -> None:
@@ -304,7 +324,7 @@ def is_gone(module: str) -> bool:
 
 def test_every_removed_module_of_the_base_is_in_the_table() -> None:
     olds = {old for old, _ in OLD_NAMES}
-    removed = sorted(module for module in BASE if is_gone(module))
+    removed = sorted(m for m in BASE if not in_uicrawl(m) and is_gone(m))
     assert len(removed) > 40
     assert [module for module in removed if module not in olds] == []
 
@@ -315,12 +335,23 @@ def test_every_public_name_of_the_base_still_has_a_place() -> None:
     # own row.
     table = dict(OLD_NAMES)
     missing = []
+    in_uicrawl_now = 0
     for module, names in sorted(BASE.items()):
         if module == NOT_API[0] or module.startswith(NOT_API[0] + "."):
+            continue
+        if in_uicrawl(module):
             continue
         if is_gone(module):
             new = table[module]
             if new is None:
+                continue
+            if in_uicrawl(new):
+                in_uicrawl_now += 1
+                missing += [
+                    f"{module}.{name}"
+                    for name in names
+                    if name not in BASE[new] and f"{module}.{name}" not in table
+                ]
                 continue
             target = resolve(new)
         else:
@@ -331,6 +362,7 @@ def test_every_public_name_of_the_base_still_has_a_place() -> None:
             if not hasattr(target, name) and f"{module}.{name}" not in table
         ]
     assert missing == []
+    assert in_uicrawl_now > 30
 
 
 def test_the_base_snapshot_is_the_whole_tree() -> None:

@@ -1,5 +1,5 @@
 """Command lines of the family run through `tests.family`: cases that reach
-the programs built on uiprobe (stateset, uidrive, uicrawl).
+the programs built on uiprobe (stateset, uidrive).
 
 tests/test_cli.py tests uiprobe's own command line. The help of a command of
 another program is a case of that program too, and the error of the library is
@@ -64,7 +64,6 @@ def phone(fake_adb: FakeAdbServer) -> FakeAdbServer:
     [
         ("launch", "am force-stop --user current"),
         ("launch", "am start -W --user current"),
-        ("crawl", "am force-stop --user current"),
     ],
 )
 def test_help_quotes_the_commands_with_their_user(capsys, command, quoted):

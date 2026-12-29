@@ -127,7 +127,7 @@ class _AppsMixin(_StateSetState):
         or opens that component of the same package on the new device). A
         pinned device keeps its pin's rule.
 
-        `_send_by` and `_epoch` are for uiprobe's crawl, not part of the API:
+        `_send_by` and `_epoch` are for uicrawl's crawl, not part of the API:
         `_send_by` is a value of uiprobe's own clock by which the stop and the
         start must go out, and `_epoch` the `pin_epoch` the crawl approved
         (both checked on the selected connection right before each request
@@ -138,7 +138,7 @@ class _AppsMixin(_StateSetState):
             TypeError: `package` is not a str, `restart` is not a bool, or
                 `timeout` is not a number (a bool is not).
             ValueError: `package` does not follow the Android package rule
-                (see `uicrawl.crawl_preview.PACKAGE_PATTERN`), or `timeout` is
+                (see `adbwire.packagename.PACKAGE_PATTERN`), or `timeout` is
                 not from 0 to 600 seconds. Both are raised before the adb
                 server is contacted.
             LaunchFailedError: ``details`` hold ``package`` and ``reason``:
@@ -439,7 +439,7 @@ class _AppsMixin(_StateSetState):
                 other output (``details["reason"]`` is ``stop_failed``).
             AdbError: The adb protocol or the command failed.
 
-        `_send_by` and `_epoch` are for uiprobe's crawl, not part of the API:
+        `_send_by` and `_epoch` are for uicrawl's crawl, not part of the API:
         a value of uiprobe's own clock by which the request must go out, and
         the `pin_epoch` the crawl approved, both checked on the selected
         connection right before the request is written (``send_stopped``,

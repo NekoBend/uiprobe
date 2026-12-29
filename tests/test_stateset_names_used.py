@@ -2,7 +2,7 @@
 
 stateset keeps the list of the names that the tools built on it use
 (`SOURCE` and `TESTS` in tests/stateset/test_promised_names.py) and checks that
-each one exists. This test reads the source of the packages on stateset and
+each one exists. This test reads the source of the package here on stateset and
 every test outside tests/stateset, tests/adbwire and tests/adbguest with ast,
 and checks that each stateset name they use is on that list, and each one their
 source uses is on its list of the source's names (`SOURCE`).
@@ -41,10 +41,10 @@ if TYPE_CHECKING:
 type Sites = dict[tuple[str, str], tuple[int, str]]
 
 PROMISED = frozenset({*SOURCE, *TESTS})
-# The packages that use stateset. adbwire and adbguest are not among them: they
+# The package here that uses stateset. adbwire and adbguest are not among them: they
 # are dependencies that import nothing of it, so the copies of their tests are
 # left out.
-USERS = ("uicrawl", "uidrive")
+USERS = ("uidrive",)
 STATESET = names_reader.target("stateset")
 VERSION_TESTS = ROOT / "tests" / "test_version.py"
 
@@ -88,7 +88,7 @@ def _stateset_of_the_programs(*sources: str) -> tuple[str, ...]:
 # work those names out from the test's own data (compared with them).
 ESCAPES: Escapes = {
     # The names to read are those of a tuple of another scope.
-    ("tests/test_layer_moves.py", "test_apps_re_exports_the_screen_names", 246): (
+    ("tests/test_layer_moves.py", "test_apps_re_exports_the_screen_names", 238): (
         1,
         (
             "stateset.apps.HOME_COMMAND",
@@ -100,7 +100,7 @@ ESCAPES: Escapes = {
         ),
         _apps_re_exports,
     ),
-    ("tests/test_layer_moves.py", "test_launch_re_exports_the_launcher_parsers", 253): (
+    ("tests/test_layer_moves.py", "test_launch_re_exports_the_launcher_parsers", 245): (
         1,
         (
             "stateset.launch._CLASS_NAME",
@@ -113,7 +113,7 @@ ESCAPES: Escapes = {
         _launch_re_exports,
     ),
     # The stateset package is kept in a tuple inside a dict of the programs.
-    ("tests/test_version.py", "<module>", 52): (
+    ("tests/test_version.py", "<module>", 50): (
         1,
         ("stateset.__name__", "stateset.__version__"),
         _stateset_of_the_programs,
@@ -128,7 +128,7 @@ def read(source: str, **others: str) -> Uses:
 
 
 def users_files() -> list[Path]:
-    """The source of the packages on stateset and every test outside
+    """The source of the package on stateset and every test outside
     tests/stateset, tests/adbwire and tests/adbguest."""
     files = [path for package in USERS for path in (SRC / package).rglob("*.py")]
     missing = [p for p in USERS if not any(f.is_relative_to(SRC / p) for f in files)]
@@ -238,10 +238,6 @@ USER_STRING_IMPORTS: Sites = {
         1,
         "each module of stateset",
     ),
-    ("tests/test_layers.py", "test_each_uicrawl_module_can_be_imported_first"): (
-        1,
-        "each module of uicrawl",
-    ),
     ("tests/test_layers.py", "test_each_uidrive_module_can_be_imported_first"): (
         1,
         "each module of uidrive",
@@ -301,50 +297,6 @@ USER_STRING_IMPORTS: Sites = {
     ("tests/test_type_hints.py", "public_callables"): (
         1,
         "the public modules of the packages",
-    ),
-    (
-        "tests/uicrawl/crawl/test_api.py",
-        "test_only_the_listed_action_types_exist.<setcomp>",
-    ): (
-        1,
-        "the modules of uicrawl.crawl",
-    ),
-    (
-        "tests/uicrawl/test_address_variables_cli.py",
-        "test_every_program_connects_where_the_variable_says",
-    ): (
-        1,
-        "the command line of each program",
-    ),
-    ("tests/uicrawl/test_doc_examples.py", "test_every_import_of_an_example_exists"): (
-        2,
-        "what the examples of the docs import",
-    ),
-    ("tests/uicrawl/test_exit_codes.py", "error_classes"): (
-        2,
-        "every package and module of the source",
-    ),
-    (
-        "tests/uicrawl/test_layers.py",
-        "test_each_uicrawl_module_can_be_imported_first",
-    ): (
-        1,
-        "each module of uicrawl",
-    ),
-    (
-        "tests/uicrawl/test_layers.py",
-        "test_the_command_lines_import_with_the_other_command_lines_blocked",
-    ): (
-        1,
-        "each command line",
-    ),
-    ("tests/uicrawl/test_packages.py", "test_all_packages_load_in_several_orders"): (
-        1,
-        "every package",
-    ),
-    ("tests/uicrawl/test_packages.py", "test_every_package_loads_after_any_other"): (
-        1,
-        "every package",
     ),
     ("tests/uidrive/test_doc_examples.py", "test_every_import_of_an_example_exists"): (
         2,

@@ -18,7 +18,7 @@ import uiprobe
 from tests.adbwire.request_checks import computed_marks, read_only_sites
 
 SOURCE_DIR = Path(uiprobe.__file__).parent
-SRC = SOURCE_DIR.parent  # src/uiprobe, src/stateset, src/uidrive and src/uicrawl
+SRC = SOURCE_DIR.parent  # src/uiprobe, src/stateset and src/uidrive
 
 # (file under src, class and method): how many marked requests
 READ_ONLY = {
@@ -48,7 +48,6 @@ def _tools_source() -> list[Path]:
         *SRC.joinpath("uiprobe").rglob("*.py"),
         *SRC.joinpath("stateset").rglob("*.py"),
         *SRC.joinpath("uidrive").rglob("*.py"),
-        *SRC.joinpath("uicrawl").rglob("*.py"),
     ]
 
 

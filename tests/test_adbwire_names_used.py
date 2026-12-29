@@ -30,21 +30,21 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 # The packages built on adbwire.
-USERS = ("stateset", "uicrawl", "uidrive", "uiprobe")
+USERS = ("stateset", "uidrive", "uiprobe")
 ADBWIRE = names_reader.target("adbwire")
 
 
 def _errors_only_adbwire_has() -> tuple[str, ...]:
     """What test_each_package_offers_the_errors_of_its_api reads from
     adbwire.errors: each class of its table that uiprobe.errors does not
-    hold, but NotEmulatorError (uicrawl's)."""
+    hold."""
     return tuple(
         sorted(
             {
                 f"adbwire.errors.{name}"
                 for names in ERRORS.values()
                 for name in names
-                if name != "NotEmulatorError" and not hasattr(uiprobe.errors, name)
+                if not hasattr(uiprobe.errors, name)
             }
         )
     )
@@ -58,7 +58,7 @@ ESCAPES: Escapes = {
     (
         "tests/test_packages.py",
         "test_each_package_offers_the_errors_of_its_api",
-        64,
+        56,
     ): (1, ("adbwire.errors.InputFailedError",), _errors_only_adbwire_has),
 }
 

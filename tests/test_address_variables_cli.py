@@ -167,7 +167,6 @@ def test_a_six_digit_port_is_a_usage_error(
         ("uiprobe", ["dump"]),
         ("uidrive", ["key", "back"]),
         ("stateset", ["vibrate"]),
-        ("uicrawl", ["crawl", "com.example.shop"]),
     ],
 )
 def test_every_program_connects_where_the_variable_says(
@@ -181,10 +180,7 @@ def test_every_program_connects_where_the_variable_says(
 ) -> None:
     # The device choice is shared, so each program goes to the same address
     # and starts no adb for it.
-    from uicrawl.settings import SETTINGS_FILE, render_default_settings
-
     monkeypatch.chdir(tmp_path)
-    (tmp_path / SETTINGS_FILE).write_text(render_default_settings(), encoding="utf-8")
     port = unused_port()
     monkeypatch.setenv("ANDROID_ADB_SERVER_ADDRESS", "127.0.0.1")
     monkeypatch.setenv("ANDROID_ADB_SERVER_PORT", str(port))

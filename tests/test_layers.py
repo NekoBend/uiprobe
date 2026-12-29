@@ -1,25 +1,24 @@
 """The layers of uiprobe and its sibling packages and the direction of their imports.
 
-Every module under src/uiprobe, src/stateset, src/uidrive and src/uicrawl has
-a layer in `LAYERS`: base (uiprobe's `errors`), read (reads the device and the
-screen: uiprobe itself, its `device` package and the read modules), send
-(changes the device: `stateset`, the app start and stop, the vibration and the
-clipboard helper, and `uidrive`, the input) or above (the crawl and the command
-lines: the `uicrawl` package and uiprobe's `cli` and `_clishared`).
+Every module under src/uiprobe, src/stateset and src/uidrive has a layer in
+`LAYERS`: base (uiprobe's `errors`), read (reads the device and the screen:
+uiprobe itself, its `device` package and the read modules), send (changes the
+device: `stateset`, the app start and stop, the vibration and the clipboard
+helper, and `uidrive`, the input) or above (the command lines: uiprobe's `cli`
+and `_clishared`, `stateset.cli` and `uidrive.cli`).
 A module may import only modules of its own layer or of a layer before it in
 that order. Every import counts: at run time, inside a function, and for
 type checking only; relative imports are resolved first. A module missing
 from the table fails, so a new module has to pick a layer. Names in `LAYERS`
 are below uiprobe ("device.screen", "" for the package), or start with
-``stateset`` ("stateset.apps"), ``uidrive`` ("uidrive.input") or ``uicrawl``
-("uicrawl.settings").
+``stateset`` ("stateset.apps") or ``uidrive`` ("uidrive.input").
 
 The packages: `adbwire`, the adb transport and the pin, is a dependency below
 all layers, and every package here may import it. `adbguest`, the helpers placed
 on a device, is a dependency too, for the packages that change the device: no
 module of uiprobe may import it. uiprobe imports only `adbwire`, uiprobe and the
 standard library, so a cold ``import uiprobe`` loads no module of `stateset`,
-`uidrive`, `uicrawl` or `adbguest`.
+`uidrive` or `adbguest`.
 `stateset` may import `adbwire`, `adbguest`, the standard library and the base
 and read layers of uiprobe; it must import nothing above and no `uidrive`.
 `uidrive` may import `adbwire`, `adbguest`, `stateset`, the standard library and
@@ -28,11 +27,12 @@ Each of the two has a command line of its own (`stateset.cli`, `uidrive.cli`)
 in the above layer, which may also import `uiprobe._clishared`, the parts
 every command line shares, and nothing else of the above layer.
 No module imports the command line of a tool it is not part of
-(`uiprobe.cli`, `stateset.cli`, `uidrive.cli`, `uicrawl.cli`); each command
-line also loads with the others blocked.
-`uicrawl` may import every other package. Nothing outside it may import it.
+(`uiprobe.cli`, `stateset.cli`, `uidrive.cli`); each command line also loads
+with the others blocked.
+The crawler, `uicrawl`, is built on these packages and has a repository of its
+own. No module here may import it.
 The command line of ``uiprobe diagnose`` (`cli.diagnose`) reaches no module
-of `uicrawl` through its imports, nor through theirs.
+of `stateset` or `uidrive` through its imports, nor through theirs.
 
 `uiprobe.Device` is built from the pin and the read mixins only.
 `uidrive.Device` is `uiprobe.Device` plus the input mixins, and
@@ -57,7 +57,6 @@ from pathlib import Path
 import pytest
 
 import stateset
-import uicrawl
 import uidrive
 import uiprobe
 from adbwire.pin import _PinMixin
@@ -75,14 +74,14 @@ from uiprobe.device.screen import _ScreenMixin
 SOURCE_DIR = Path(uiprobe.__file__).parent
 STATESET_DIR = Path(stateset.__file__).parent
 UIDRIVE_DIR = Path(uidrive.__file__).parent
-UICRAWL_DIR = Path(uicrawl.__file__).parent
 SRC_DIR = SOURCE_DIR.parent
 
 ORDER = ("base", "read", "send", "above")
-PACKAGES = frozenset({"adbwire", "adbguest", "stateset", "uidrive", "uicrawl"})
-# The packages here, adbguest and adbwire: a cold import unloads all of them, so
-# that no module of one keeps an object of another from before.
-EVERY_PACKAGE = PACKAGES | {"uiprobe"}
+PACKAGES = frozenset({"adbwire", "adbguest", "stateset", "uidrive"})
+# The packages here, adbguest and adbwire, and uicrawl, which may be installed
+# beside them: a cold import unloads all of them, so that no module of one keeps
+# an object of another from before.
+EVERY_PACKAGE = PACKAGES | {"uiprobe", "uicrawl"}
 
 BASE = ("errors",)
 READ = (
@@ -129,45 +128,8 @@ SEND = (
     *STATESET,
     *UIDRIVE,
 )
-UICRAWL = (
-    "uicrawl",  # the package itself
-    "uicrawl.also_target",
-    "uicrawl.crawl",
-    "uicrawl.crawl.actions",
-    "uicrawl.crawl.engine",
-    "uicrawl.crawl.prints",
-    "uicrawl.crawl.rowpart",
-    "uicrawl.crawl_driver",
-    "uicrawl.crawl_driver.constants",
-    "uicrawl.crawl_driver.driver",
-    "uicrawl.crawl_driver.gate",
-    "uicrawl.crawl_driver.helpers",
-    "uicrawl.crawl_driver.loop",
-    "uicrawl.crawl_driver.observe",
-    "uicrawl.crawl_driver.person",
-    "uicrawl.crawl_driver.run",
-    "uicrawl.crawl_driver.send",
-    "uicrawl.crawl_driver.state",
-    "uicrawl.crawl_preview",
-    "uicrawl.crawl_tree",
-    "uicrawl.desktop",
-    "uicrawl.device",
-    "uicrawl.errors",
-    "uicrawl.guards",
-    "uicrawl.guards.constants",
-    "uicrawl.guards.judge",
-    "uicrawl.guards.matching",
-    "uicrawl.guards.policy",
-    "uicrawl.guards.scroll",
-    "uicrawl.guards.switchrows",
-    "uicrawl.guards.tree",
-    "uicrawl.guards.words",
-    "uicrawl.htmlfile",
-    "uicrawl.runlog",
-    "uicrawl.settings",
-)
 # The command lines: uiprobe's, the parts they all share, and those of
-# stateset, uidrive and uicrawl (each in its own package, in the above layer).
+# stateset and uidrive (each in its own package, in the above layer).
 CLI = (
     "_clishared",  # the parts that the command lines share
     "cli",
@@ -182,17 +144,7 @@ UIDRIVE_CLI = (
     "uidrive.cli.commands",
     "uidrive.cli.parser",
 )
-UICRAWL_CLI = (
-    "uicrawl.cli",
-    "uicrawl.cli.commands",
-    "uicrawl.cli.crawl_dry",
-    "uicrawl.cli.crawl_press",
-    "uicrawl.cli.parser",
-    "uicrawl.cli.tree",
-    "uicrawl.cli.tree_html",
-    "uicrawl.cli.tree_texts",
-)
-ABOVE = (*UICRAWL, *UICRAWL_CLI, *CLI, *STATESET_CLI, *UIDRIVE_CLI)
+ABOVE = (*CLI, *STATESET_CLI, *UIDRIVE_CLI)
 LAYERS = {
     **dict.fromkeys(BASE, "base"),
     **dict.fromkeys(READ, "read"),
@@ -311,8 +263,7 @@ def module_name(path: Path) -> str:
     """Return the name of `path` in `LAYERS`.
 
     Below uiprobe ("device.pin", "" for the package), or starting with
-    ``stateset`` ("stateset.apps"), ``uidrive`` ("uidrive.input") or ``uicrawl``
-    ("uicrawl.settings").
+    ``stateset`` ("stateset.apps") or ``uidrive`` ("uidrive.input").
     """
     parts = list(path.relative_to(SRC_DIR).with_suffix("").parts)
     if parts[-1] == "__init__":
@@ -364,7 +315,7 @@ def imported_modules(source: str, name: str, *, package: bool) -> set[str]:
     """Return every module of the family that `source` (module `name`) imports.
 
     Names come back as in `LAYERS`: below uiprobe ("device.pin"), or starting
-    with ``adbwire``, ``adbguest``, ``stateset``, ``uidrive`` or ``uicrawl``.
+    with ``adbwire``, ``adbguest``, ``stateset`` or ``uidrive``.
     """
     found: set[str] = set()
     for target in imported_names(source, name, package=package):
@@ -403,7 +354,6 @@ def sources() -> list[Path]:
             *SOURCE_DIR.rglob("*.py"),
             *STATESET_DIR.rglob("*.py"),
             *UIDRIVE_DIR.rglob("*.py"),
-            *UICRAWL_DIR.rglob("*.py"),
         ]
     )
 
@@ -534,18 +484,11 @@ def test_uidrive_imports_only_what_the_rule_allows() -> None:
     assert bad == {}
 
 
-# The modules outside uicrawl that may import it: none.
-CLI_IMPORTING_UICRAWL: frozenset[str] = frozenset()
-
-
 def uicrawl_imports(source: str, name: str, *, package: bool) -> list[str]:
-    """Return the imports of uicrawl in `source` (module `name`) that are not allowed.
+    """Return the imports of uicrawl in `source` (module `name`): none is allowed.
 
-    Nothing outside uicrawl may import it.
+    uicrawl is built on the packages here, so an import of it would be a circle.
     """
-    top = name.split(".")[0]
-    if top == "uicrawl" or name in CLI_IMPORTING_UICRAWL:
-        return []
     return sorted(
         target
         for target in imported_names(source, name, package=package)
@@ -617,8 +560,8 @@ def test_a_cold_import_of_uiprobe_loads_no_other_package(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Unload every package (the originals come back when the test ends),
-    # then import uiprobe alone: no module of stateset, uidrive, uicrawl or
-    # adbguest is loaded, so nothing that sends or crawls is.
+    # then import uiprobe alone: no module of stateset, uidrive, adbguest or
+    # uicrawl is loaded, so nothing that sends or crawls is.
     for loaded in [n for n in sys.modules if n.split(".")[0] in EVERY_PACKAGE]:
         monkeypatch.delitem(sys.modules, loaded)
     importlib.import_module("uiprobe")
@@ -658,36 +601,38 @@ def reached_modules(source: str, name: str) -> set[str]:
     return seen
 
 
-def crawl_modules(source: str, name: str) -> list[str]:
-    """Return the modules of `uicrawl` that `source` (module `name`) reaches."""
+def tool_modules(source: str, name: str) -> list[str]:
+    """Return the modules of the tools that change the device (stateset and
+    uidrive) that `source` (module `name`) reaches."""
     return sorted(
-        m for m in reached_modules(source, name) if m.split(".")[0] == "uicrawl"
+        m
+        for m in reached_modules(source, name)
+        if m.split(".")[0] in {"stateset", "uidrive"}
     )
 
 
-def test_the_diagnose_command_imports_no_crawl_module() -> None:
-    # ``uiprobe diagnose`` reads the window list only: the window tests it
-    # shares with the crawl are in the read layer, and nothing it imports
-    # imports `uicrawl`.
+def test_the_diagnose_command_imports_no_other_tool() -> None:
+    # ``uiprobe diagnose`` reads the window list only: the window tests that
+    # the crawl uses too are in the read layer.
     source = source_of("cli.diagnose").read_text(encoding="utf-8")
-    assert crawl_modules(source, "cli.diagnose") == []
+    assert tool_modules(source, "cli.diagnose") == []
     reached = reached_modules(source, "cli.diagnose")
     assert "inputwindows" in reached
     # It takes only the program's name from the command line (`cli.name`).
-    assert not reached & {"cli", "cli.commands", "cli.parser", "crawl_driver"}
+    assert not reached & {"cli", "cli.commands", "cli.parser"}
     assert "cli.name" in reached
 
 
-def test_the_crawl_module_checker_follows_every_import() -> None:
+def test_the_tool_module_checker_follows_every_import() -> None:
     for source in (
-        "from uicrawl.crawl_driver import _app_window",
-        "import uicrawl",
-        "def f():\n    from uicrawl.crawl_preview import check_package",
-        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import uicrawl",
+        "from uidrive.keys import KEY_ALIASES",
+        "import stateset",
+        "def f():\n    from stateset.apps import _AppsMixin",
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import uidrive",
     ):
-        assert crawl_modules(source, "cli.diagnose"), source
+        assert tool_modules(source, "cli.diagnose"), source
     for source in (
-        # uiprobe's command line imports no crawl module, directly or not.
+        # uiprobe's command line imports no other tool, directly or not.
         "from uiprobe.cli.commands import _cmd_dump",
         "from uiprobe.cli.parser import _build_parser",
         "from uiprobe.cli import main",
@@ -697,10 +642,10 @@ def test_the_crawl_module_checker_follows_every_import() -> None:
         "from uiprobe.device import Device",
         "import uiprobe",
     ):
-        assert not crawl_modules(source, "cli.diagnose"), source
+        assert not tool_modules(source, "cli.diagnose"), source
 
 
-def test_the_uicrawl_checker_catches_each_import_below_the_above_layer() -> None:
+def test_the_uicrawl_checker_catches_each_import() -> None:
     for source in (
         "import uicrawl",
         "import uicrawl.settings",
@@ -711,9 +656,7 @@ def test_the_uicrawl_checker_catches_each_import_below_the_above_layer() -> None
     ):
         for name in ("device.screen", "device.input", "model", "uidrive.keys"):
             assert uicrawl_imports(source, name, package=False), (source, name)
-    # uicrawl itself may; no other module may, the command lines included.
-    for name in ("uicrawl.runlog", "uicrawl.crawl", "uicrawl.cli.crawl_press"):
-        assert not uicrawl_imports("import uicrawl.settings", name, package=False)
+    # No module may, the command lines included.
     for name in (
         "",
         "device",
@@ -823,7 +766,7 @@ def test_stateset_modules_import_with_the_send_and_above_modules_blocked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Load stateset afresh while every above module of uiprobe (its command
-    # line) and every module of uidrive and uicrawl is blocked; uiprobe's
+    # line), every module of uidrive and `uicrawl` are blocked; uiprobe's
     # base and read modules and the already loaded `adbwire` and `adbguest`
     # stay.
     blocked = [
@@ -832,8 +775,7 @@ def test_stateset_modules_import_with_the_send_and_above_modules_blocked(
         if layer in {"send", "above"}
         if not is_package_module(n)
     ]
-    for name in [n for n in sys.modules if n.split(".")[0] == "uicrawl"]:
-        monkeypatch.setitem(sys.modules, name, None)
+    monkeypatch.setitem(sys.modules, "uicrawl", None)
     for name in [n for n in sys.modules if n.split(".")[0] == "stateset"]:
         monkeypatch.delitem(sys.modules, name)
     for name in blocked:
@@ -851,7 +793,6 @@ TOOL_CLIS = {
     "uiprobe": "uiprobe.cli",
     "stateset": "stateset.cli",
     "uidrive": "uidrive.cli",
-    "uicrawl": "uicrawl.cli",
 }
 
 
@@ -885,18 +826,18 @@ def test_the_command_line_checker_catches_each_other_tool() -> None:
         ("uidrive.cli.commands", "from stateset.cli import main"),
         ("uidrive.cli", "import stateset.cli.commands"),
         ("stateset.cli.parser", "from uidrive.cli.parser import PROGRAM"),
-        ("uicrawl.cli.crawl_dry", "from uidrive.cli import commands"),
-        ("uicrawl.cli", "def f():\n    from uiprobe.cli import main"),
-        ("cli.commands", "from uicrawl.cli.tree import x"),
-        ("uidrive.input", "from uicrawl.cli import run"),
+        ("stateset.cli.commands", "from uidrive.cli import commands"),
+        ("stateset.cli", "def f():\n    from uiprobe.cli import main"),
+        ("cli.commands", "from uidrive.cli.parser import x"),
+        ("uidrive.input", "from stateset.cli import run"),
     ):
         assert other_cli_imports(source, name, package=False), (name, source)
     for name, source in (
         ("uidrive.cli.commands", "from uidrive.cli.parser import PROGRAM"),
         ("uidrive.cli.commands", "from uiprobe._clishared import _emit"),
-        ("uicrawl.cli.crawl_dry", "from uidrive.configpath import _is_missing"),
+        ("uidrive.cli.commands", "from uidrive.configpath import _is_missing"),
         ("cli", "from uiprobe.cli.commands import _cmd_dump"),
-        ("uicrawl.cli", "from . import tree"),
+        ("uidrive.cli", "from . import parser"),
     ):
         assert not other_cli_imports(source, name, package=False), (name, source)
 
@@ -907,10 +848,11 @@ def test_the_command_lines_import_with_the_other_command_lines_blocked(
 ) -> None:
     # Each tool's command line loads with the command line of every other
     # tool blocked, and with the packages it must not import at all blocked
-    # (uicrawl for stateset and uidrive, uidrive for stateset): of the above
+    # (uicrawl for every tool, uidrive for stateset): of the above
     # layer it needs only its own modules and `uiprobe._clishared`.
     own = TOOL_CLIS[package]
-    banned = {"stateset": {"uidrive", "uicrawl"}, "uidrive": {"uicrawl"}}
+    banned = {"stateset": {"uidrive"}}
+    monkeypatch.setitem(sys.modules, "uicrawl", None)
     # Importing the command line afresh rebinds `cli` on its package; put the
     # loaded one back afterwards, with the entries of sys.modules.
     parent = importlib.import_module(package)
@@ -951,7 +893,7 @@ def test_uidrive_modules_import_with_the_send_and_above_modules_blocked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # As for stateset: load uidrive afresh while every above module of
-    # uiprobe and every module of uicrawl is blocked; uiprobe's base and read
+    # uiprobe and `uicrawl` are blocked; uiprobe's base and read
     # modules and the already loaded `adbwire`, `adbguest` and `stateset` stay.
     blocked = [
         full_name(n)
@@ -959,8 +901,7 @@ def test_uidrive_modules_import_with_the_send_and_above_modules_blocked(
         if layer in {"send", "above"}
         if not is_package_module(n)
     ]
-    for name in [n for n in sys.modules if n.split(".")[0] == "uicrawl"]:
-        monkeypatch.setitem(sys.modules, name, None)
+    monkeypatch.setitem(sys.modules, "uicrawl", None)
     for name in [n for n in sys.modules if n.split(".")[0] == "uidrive"]:
         monkeypatch.delitem(sys.modules, name)
     for name in blocked:
@@ -995,17 +936,6 @@ def test_each_uidrive_module_can_be_imported_first(
     assert "uiprobe.device" in sys.modules
 
 
-@pytest.mark.parametrize("name", sorted(n for n in LAYERS if n.startswith("uicrawl")))
-def test_each_uicrawl_module_can_be_imported_first(
-    name: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # As for stateset: unload every package, then import `name` first.
-    for loaded in [n for n in sys.modules if n.split(".")[0] in EVERY_PACKAGE]:
-        monkeypatch.delitem(sys.modules, loaded)
-    importlib.import_module(name)
-    assert "uiprobe.device" in sys.modules
-
-
 def test_the_checker_catches_each_kind_of_import() -> None:
     # A read module that reaches a later layer in each way an import can.
     cases = [
@@ -1020,7 +950,7 @@ def test_the_checker_catches_each_kind_of_import() -> None:
     ]
     for source in cases:
         assert violations(source, "device.screen", package=False), source
-    assert violations("from uicrawl.crawl import Policy", "errors", package=False)
+    assert violations("from uidrive.cli import run", "errors", package=False)
     # A package's own __init__ is the package, by name or relatively: from a
     # base module, uiprobe (read) is a later layer.
     for source in (
