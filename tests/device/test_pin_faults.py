@@ -6,7 +6,9 @@ number and is the one that was pinned; once the pin failed, nothing goes out at
 all. A session makes each read of ``uiprobe.Device`` and goes on after an error as
 a careless caller would. It fails exactly one call of the adb client (the N-th)
 with one kind of error, for every N of the session without faults. The kind
-``reply_lost`` lets the request reach the server and then fails it.
+``reply_lost`` lets the request reach the server and then fails it. One more read
+follows, which is never the one that fails, so that a proof that got lost in the last
+read of the session shows too.
 
 In the swapped variant the device turns into another one (another boot id) at the
 moment of the failure: then only its identity may be read after it.
@@ -58,7 +60,8 @@ class Session:
         self.fail_at = fail_at
         self.kind = kind
         self.swap = swap
-        self.calls = 0
+        self.calls = 0  # those that can fail: the last read's are not counted
+        self.faults = 0  # how many calls failed
         self.before: list[str] = []  # what the server got up to the fault
         self.after: list[str] = []  # and from it on
         self.late: list[str] = []  # and after a read that found the pin failed
@@ -97,11 +100,14 @@ class Session:
             for method in ("devices", "shell", "exec_out"):
                 patch.setattr(AdbClient, method, wrap(getattr(AdbClient, method)))
             ended: int | None = None
-            for read in READS.values():
+            for number, read in enumerate([*READS.values(), Device.foreground]):
+                if number == len(READS):
+                    patch.undo()  # the last read goes to the client as it is
                 with contextlib.suppress(UiprobeError, ValueError):
                     read(device)
                 if ended is None and device._broken is not None:
                     ended = len(server.requests)
+            self.faults = len(faults)
             [at] = faults or [len(server.requests)]
             self.before, self.after = server.requests[:at], server.requests[at:]
             self.late = [] if ended is None else server.requests[ended:]
@@ -127,6 +133,9 @@ def test_every_request_failed_once_keeps_the_pin_rule(monkeypatch, kind, swap) -
     read_after = 0
     for fail_at in range(1, whole.calls + 1):
         session = Session(fail_at, kind, swap=swap).run(monkeypatch)
+        assert session.faults == 1, fail_at
+        # Whatever failed, the next service that is asked for is the identity.
+        assert through(session.after, TRANSPORT)[:1] == [IDENTITY], fail_at
         if found := session.violations():
             broken[fail_at] = found
         read_after += set(through(session.after, TRANSPORT)) > {IDENTITY}
