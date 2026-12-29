@@ -1,4 +1,6 @@
-"""Static checks: the code talks only to local adb and only creates new files.
+"""Static checks: the code talks only to adb and only creates new files.
+
+It talks to the configured adb server alone, on localhost by default.
 
 The code is src/uiprobe, src/adbwire, src/adbguest, src/stateset, src/uidrive and
 src/uicrawl, held to the same rules. The checks are in
@@ -9,13 +11,15 @@ checks themselves.
 
 Network and process rules: no network library anywhere, `socket` and
 `subprocess` only in adbwire/adb.py, and `subprocess` also in uicrawl/desktop.py
-(the desktop notification), no import by name, no process started through `os`.
+(the desktop notification), no import by name, no process started through `os`,
+and no import that gives `os` another name.
 
 Rules for files:
 
-uiprobe's code (src/uiprobe) must never delete, rename, truncate or overwrite a
-file. It creates files in three places only, each through the call sites listed
-in ALLOWED_CALLS. settings.py creates the settings file through its create-only
+The packages must never delete, rename, truncate or overwrite a file. Four
+modules create files, three in src/uicrawl (settings.py, runlog.py, htmlfile.py)
+and one in src/uiprobe (pngfile.py), each through the call sites listed in
+ALLOWED_CALLS. settings.py creates the settings file through its create-only
 `open(path, 'x', encoding='utf-8', newline='\\n')` (an existing file is an
 error); the one read-only open of a path is in its reader, settingsfile.py (see
 below). runlog.py creates files and folders through four calls, each with
@@ -56,6 +60,7 @@ from __future__ import annotations
 
 import ast
 import os
+import sys
 import tomllib
 from dataclasses import fields, replace
 from pathlib import Path
@@ -1428,6 +1433,50 @@ def test_the_combined_check_reports_each_kind(line, problem):
     assert any(problem in text for text in found), found
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import os as _os\n_os.popen(command)\n",
+        "import os as _os\n_os.startfile(path)\n",
+        "import os as _os\n_os.system(command)\n",
+        "import os as _os\n",
+        "import json, os as _os\n",
+        "from pathlib import os as _os\n",
+    ],
+)
+def test_another_name_for_os_is_a_problem_of_its_own(source):
+    problem = "gives os another name at lines"
+    key = "uiprobe/other.py"
+    assert source_problems(source, RULES, key) == [f"{problem} [1]"]
+    inside = "def f():\n" + "".join(f"    {x}\n" for x in source.splitlines())
+    assert source_problems(inside, RULES, key) == [f"{problem} [2]"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import os\nos.getpid()\n",
+        "import os.path\nos.path.join('a')\n",
+        "from os import fspath\nfspath('a')\n",
+        "from os import fspath as name\n",
+        "def f():\n    import os\n",
+    ],
+)
+def test_the_plain_imports_of_os_are_no_problem(source):
+    approved = {**APPROVED_IMPORTS, "os.path": "path names"}
+    rules = replace(RULES, approved_imports=approved)
+    assert source_problems(source, rules, "uiprobe/other.py") == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["import posix\n", "import nt as x\n", "import os\nx = os\n", "f = [os]\n"],
+)
+def test_other_ways_to_another_name_for_os_are_flagged_already(source):
+    found = source_problems(source, RULES, "uiprobe/other.py")
+    assert any("can open or change files" in text for text in found), found
+
+
 def test_a_file_must_use_exactly_what_its_table_entry_says():
     assert source_problems("x = 1\n", RULES, "uicrawl/desktop.py")
     assert not source_problems("import subprocess\n", RULES, "uicrawl/desktop.py")
@@ -1684,7 +1733,7 @@ def test_the_names_in_an_allowed_call_keep_their_meaning(call, line):
 
 
 def test_a_star_import_may_bind_the_open_of_a_checked_writer(tmp_path):
-    """The sibling module exports an `open` that replaces files."""
+    """The sibling module exports an `open` that shadows the builtin."""
     package = tmp_path / "pkg"
     package.mkdir()
     (package / "storage.py").write_text(
@@ -1707,6 +1756,173 @@ def test_a_star_import_may_bind_the_open_of_a_checked_writer(tmp_path):
     assert "binds one of ['open']: from import *" in found
     # A file that has no name to protect may use one.
     assert source_problems("from .storage import *\n", rules, "pkg/b.py") == []
+
+
+def test_a_star_import_may_bind_the_flags_constant_of_another_file():
+    source = "from .reader import *\n"
+    problem = "touches READ_FLAGS, the flags constant of another file"
+    rules = Rules(Path("src"), ("pkg",), {})
+    assert source_problems(source, rules, "pkg/__init__.py") == []
+    own = replace(rules, read_flags={"pkg/reader.py": "READ_FLAGS"})
+    assert problem in source_problems(source, own, "pkg/__init__.py")
+    sibling = replace(rules, sibling_flags=frozenset({"READ_FLAGS"}))
+    assert problem in source_problems(source, sibling, "pkg/__init__.py")
+
+
+def test_an_allowed_call_that_is_no_python_is_refused_by_name():
+    calls = {"pkg/a.py": frozenset({"open(path, 'x', newline='\n')"})}
+    with pytest.raises(ValueError, match=r"pkg/a\.py: the allowed call .*newline"):
+        Rules(Path("src"), ("pkg",), {}, allowed_calls=calls)
+
+
+def _approvals_of(tmp_path, source: str, approved: dict[str, str]) -> list[str]:
+    """Return the problems of a table with these approvals for one file."""
+    package = tmp_path / "pkg"
+    package.mkdir(exist_ok=True)
+    (package / "a.py").write_text(source, encoding="utf-8")
+    return table_problems(Rules(tmp_path, ("pkg",), approved, siblings=("base",)))
+
+
+def test_an_approval_of_a_name_that_is_no_module_is_spare(tmp_path):
+    source = "from pathlib import Path\nfrom concurrent import futures\n"
+    names = ("pathlib", "concurrent", "concurrent.futures")
+    approved = dict.fromkeys(names, "a reason")
+    assert _approvals_of(tmp_path, source, approved) == []
+    for name in ("pathlib.Path", "json"):
+        spare = {**approved, name: "a reason"}
+        assert _approvals_of(tmp_path, source, spare) == [
+            f"{name} is approved but not imported as a module"
+        ]
+
+
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [
+        ("import madeup.sub", "madeup.sub"),
+        # Not found here, as on a Python version that lacks the submodule.
+        ("from concurrent import madeup", "concurrent.madeup"),
+        # A class and also a submodule: importing it needs the approval.
+        ("from unittest import main", "unittest.main"),
+    ],
+)
+def test_an_approval_that_may_be_of_a_module_is_not_spare(tmp_path, source, name):
+    approved = dict.fromkeys(("concurrent", "unittest", name), "a reason")
+    source = f"import concurrent, unittest\n{source}\n"
+    assert _approvals_of(tmp_path, source, approved) == []
+
+
+def _set_import_traps(tmp_path, monkeypatch) -> None:
+    """Put packages on the path that raise as soon as anything imports them."""
+    monkeypatch.setitem(NEVER_APPROVE, "never", "made up")
+    monkeypatch.syspath_prepend(tmp_path)
+    for name in ("pkg", "base", "never", "requests", "other"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "__init__.py").write_text(
+            f"raise RuntimeError('{name} was imported')\n", encoding="utf-8"
+        )
+
+
+@pytest.mark.parametrize(
+    ("package", "approved", "problems"),
+    [
+        ("pkg", {"pkg": "x"}, ["pkg is an own", "pkg.child is an own"]),
+        ("base", {"base": "x"}, ["base is an own", "base.child is an own"]),
+        ("never", {"never": "x"}, ["never must not", "never.child must not"]),
+        ("requests", {"requests": "x"}, ["requests must", "requests.child must"]),
+        ("other", {"other": " "}, ["other is approved without a reason"]),
+        ("other", {}, []),  # the import itself is flagged in the source
+    ],
+)
+def test_a_wrong_approval_never_runs_the_code_of_a_package(
+    tmp_path, monkeypatch, package, approved, problems
+):
+    _set_import_traps(tmp_path, monkeypatch)
+    source = f"from {package} import child\n"
+    approved = {**approved, f"{package}.child": "a reason"}
+    found = _approvals_of(tmp_path, source, approved)
+    assert len(found) == len(problems)
+    for text, start in zip(found, problems, strict=True):
+        assert text.startswith(start)
+
+
+def test_a_blank_approval_is_not_looked_up_in_an_approved_package(
+    tmp_path, monkeypatch
+):
+    _set_import_traps(tmp_path, monkeypatch)
+    blank = {"other": "a reason", "other.child": " "}
+    found = _approvals_of(tmp_path, "from other import child\n", blank)
+    assert found == ["other.child is approved without a reason"]
+
+
+def test_a_sound_approval_is_looked_up_and_springs_the_trap(tmp_path, monkeypatch):
+    _set_import_traps(tmp_path, monkeypatch)
+    source = "from other import child\n"
+    sound = {"other": "a reason", "other.child": "a reason"}
+    with pytest.raises(RuntimeError, match="other was imported"):
+        _approvals_of(tmp_path, source, sound)
+    rules = Rules(tmp_path, ("pkg",), {"other": "a reason"})
+    with pytest.raises(RuntimeError, match="other was imported"):
+        source_problems(source, rules, "pkg/a.py")
+    key, source = "pkg/a.py", f"{source}{RUNLOG_OPEN_BINARY}\n"
+    (tmp_path / key).write_text(source, encoding="utf-8")
+    with pytest.raises(RuntimeError, match="other was imported"):
+        table_problems(
+            replace(rules, allowed_calls={key: frozenset({RUNLOG_OPEN_BINARY})})
+        )
+
+
+def test_the_getattr_of_a_module_is_not_run(tmp_path, monkeypatch):
+    """A lazy package imports more when it is asked for a name."""
+    monkeypatch.syspath_prepend(tmp_path)
+    (tmp_path / "lazy_made_up").mkdir()
+    (tmp_path / "lazy_made_up" / "__init__.py").write_text(
+        "class Here: ...\ndef __getattr__(name):\n    raise RuntimeError(name)\n",
+        encoding="utf-8",
+    )
+    source = "from lazy_made_up import Here, Later\n"
+    names = ("lazy_made_up", "lazy_made_up.Here", "lazy_made_up.Later")
+    try:
+        found = _approvals_of(tmp_path, source, dict.fromkeys(names, "a reason"))
+    finally:
+        sys.modules.pop("lazy_made_up", None)
+    assert found == ["lazy_made_up.Here is approved but not imported as a module"]
+
+
+@pytest.mark.parametrize(
+    ("package", "reason", "flagged"),
+    [
+        ("never", "a reason", True),
+        ("requests", "a reason", True),
+        ("other", " ", True),
+        ("other", None, True),
+        ("pkg", "a reason", False),
+        ("base", "a reason", False),
+    ],
+)
+def test_an_import_with_a_wrong_approval_is_flagged_and_not_looked_up(
+    tmp_path, monkeypatch, package, reason, flagged
+):
+    _set_import_traps(tmp_path, monkeypatch)
+    source = f"from {package} import child\n{RUNLOG_OPEN_BINARY}\n"
+    (tmp_path / "pkg" / "a.py").write_text(source, encoding="utf-8")
+    key = "pkg/a.py"
+    rules = Rules(
+        tmp_path,
+        ("pkg",),
+        {} if reason is None else {package: reason},
+        allowed_calls={key: frozenset({RUNLOG_OPEN_BINARY})},
+        siblings=("base",),
+    )
+    problem = ["can open or change files at lines [1]"] if flagged else []
+    if package == "requests":
+        problem.insert(0, "imports forbidden modules: ['requests', 'requests.child']")
+    assert source_problems(source, rules, key) == problem
+    table_problems(rules)  # looks at the calls of the same file, and must not raise
+
+
+def test_the_files_held_to_the_plain_imports_are_these():
+    expected = {"uidrive/settingsfile.py", "uicrawl/settings.py"}
+    assert expected == RULES.plain_os_sys
 
 
 def test_only_a_name_in_an_allowed_call_is_protected():

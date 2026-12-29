@@ -1,4 +1,8 @@
-"""Static checks of a package's source: no network, and only new files.
+"""Static checks of a package's source: network, processes and files.
+
+They check which files import network and process modules, and flag every call
+that could open or change a file and is not allowed in the package's table. What
+a package talks to is said in its own tests.
 
 The rules are the same for every package; what differs per package is a table,
 one `Rules`: its folders, the modules it may import, the file calls it may
@@ -22,7 +26,10 @@ call also pins those lists, as the table itself may grow.
 
 Network and process rules: no network library anywhere (FORBIDDEN_MODULES),
 `socket` and `subprocess` only in the files of `Rules.restricted_imports`, no
-import by name, no process started through `os`.
+import by name, no process started through `os`. The last one knows `os` by that
+name only, so an import that gives it another (`import os as x`) is a problem of
+its own, used or not (`os_aliases`). Its other names `posix` and `nt` are in
+NEVER_APPROVE, and `x = os` is flagged as a bare use of `os` (see below).
 
 Rules for files (an allowlist, not a denylist): instead of listing what is
 dangerous after the fact, `file_changes` flags every REFERENCE (a call, but
@@ -53,7 +60,8 @@ the writers in NEVER_APPROVE (shutil, tempfile, cProfile, pstats, wave, zipfile,
 ...) write files through ordinary-looking calls such as ``dump_stats(path)``
 and must stay out. A submodule needs its own entry
 (``xml.etree.ElementTree``); ``from x import y`` needs ``x``, and ``x.y`` as
-well when ``y`` is a submodule.
+well when ``y`` is a submodule. That is asked of the running Python, so a missing
+approval of a submodule that only some versions have shows on those alone.
 
 How to allow a call site: add an entry to `allowed_calls`, keyed by the path
 relative to the source folder (`package/module.py`), holding the call exactly
@@ -121,10 +129,11 @@ import importlib.util
 import sys
 from dataclasses import KW_ONLY, dataclass, field, replace
 from keyword import iskeyword
+from types import ModuleType
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterable, Iterator, Mapping
     from pathlib import Path
 
 
@@ -190,6 +199,13 @@ class Rules:
             if name in _FOREIGN_NAMES or name in sys.stdlib_module_names:
                 msg = f"{name} is a module that must not count as an own package"
                 raise ValueError(msg)
+        for key, calls in self.allowed_calls.items():
+            for call in calls:
+                try:
+                    ast.parse(call)
+                except SyntaxError as error:
+                    msg = f"{key}: the allowed call {call!r} is not Python: {error}"
+                    raise ValueError(msg) from error
         flags = list(self.read_flags.values())
         if len(set(flags)) < len(flags):
             msg = f"two files in read_flags have a constant of one name: {flags}"
@@ -286,6 +302,17 @@ def is_under(module: str, banned: frozenset[str]) -> bool:
 
 def banned_imports(source: str, banned: frozenset[str]) -> list[str]:
     return sorted(m for m in imported_modules(source) if is_under(m, banned))
+
+
+def os_aliases(source: str) -> list[int]:
+    """Return the lines of the imports that give `os` another name."""
+    return [
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.alias)
+        and node.name == "os"
+        and node.asname not in {None, "os"}
+    ]
 
 
 def _is_process_function(name: str) -> bool:
@@ -513,10 +540,10 @@ def _qualified(node: ast.AST, aliases: dict[str, str]) -> str | None:
 
 
 def _is_submodule(name: str) -> bool:
-    """Return True when `name` (``pkg.x``) is a module, not an attribute of pkg.
+    """Return True when `name` (``pkg.x``) is a module.
 
-    Only asked after ``pkg`` is approved, so importing it here runs approved
-    code only.
+    ``pkg`` may have an attribute of the same name as well (``unittest.main``).
+    Asking imports ``pkg`` and all that it needs, so ask only when it is approved.
     """
     try:
         return importlib.util.find_spec(name) is not None
@@ -524,8 +551,37 @@ def _is_submodule(name: str) -> bool:
         return False
 
 
+def _is_no_module(name: str) -> bool:
+    """Return True when `name` (``pkg.x``) is known to be no module, like a class.
+
+    A name that is not found is not known: another Python version or system may
+    have it as a module. Like `_is_submodule`, this imports ``pkg``. The name is
+    then read from what ``pkg`` holds, not through its ``__getattr__``, which may
+    import more.
+    """
+    if _is_submodule(name):
+        return False
+    package, _, member = name.rpartition(".")
+    module = sys.modules.get(package)
+    names = vars(module) if module else {}
+    return member in names and not isinstance(names[member], ModuleType)
+
+
+def _approval_problem(name: str, rules: Rules) -> str:
+    """Return why the approval of `name` does not count, or an empty string."""
+    if not rules.approved_imports[name].strip():
+        return f"{name} is approved without a reason"
+    if is_under(name, FORBIDDEN_MODULES | frozenset(NEVER_APPROVE)):
+        return f"{name} must not be approved"
+    if rules.is_own(name):
+        return f"{name} is an own module and needs no approval"
+    return ""
+
+
 def _unapproved_module(name: str, rules: Rules) -> bool:
-    return not rules.is_own(name) and name not in rules.approved_imports
+    return not rules.is_own(name) and (
+        name not in rules.approved_imports or bool(_approval_problem(name, rules))
+    )
 
 
 def _flagged_import(node: ast.Import | ast.ImportFrom, rules: Rules) -> bool:
@@ -681,7 +737,7 @@ def foreign_bindings(tree: ast.AST, name: str) -> list[str]:
     Parameters, import aliases, except/match captures, def and class names,
     global and nonlocal declarations, attribute stores (`module.NAME = ...`),
     and the name as a string (`setattr(module, "NAME", ...)`) all change or
-    shadow the constant without an `ast.Name` store.
+    shadow the constant without an `ast.Name` store. So may any star import.
     """
     found: list[str] = []
     for node in ast.walk(tree):
@@ -689,6 +745,8 @@ def foreign_bindings(tree: ast.AST, name: str) -> list[str]:
             found.append("parameter")
         elif isinstance(node, ast.alias) and name in (node.asname, node.name):
             found.append("import alias")
+        elif isinstance(node, ast.alias) and node.name == "*":
+            found.append("star import")
         elif isinstance(node, ast.ExceptHandler) and node.name == name:
             found.append("except-as")
         elif isinstance(node, ast.MatchAs | ast.MatchStar) and node.name == name:
@@ -1007,6 +1065,8 @@ def source_problems(source: str, rules: Rules, filename: str) -> list[str]:
         problems.append(f"imports by name at lines {lines}")
     if lines := process_starters(source):
         problems.append(f"starts a process through os at lines {lines}")
+    if lines := os_aliases(source):
+        problems.append(f"gives os another name at lines {lines}")
     if lines := file_changes(source, rules, filename):
         problems.append(f"can open or change files at lines {lines}")
     routes = namespace_routes(source)
@@ -1075,18 +1135,25 @@ def _call_problems(rules: Rules, key: str, source: str) -> list[str]:
     return problems
 
 
-def _approval_problems(rules: Rules, imported: set[str]) -> list[str]:
+def _approval_problems(rules: Rules, sources: Iterable[str]) -> list[str]:
     """Return what is wrong with the approved imports."""
-    problems = []
-    for name, reason in rules.approved_imports.items():
-        if not reason.strip():
-            problems.append(f"{name} is approved without a reason")
-        if is_under(name, frozenset(NEVER_APPROVE)):
-            problems.append(f"{name} must not be approved")
-        if rules.is_own(name):
-            problems.append(f"{name} is an own module and needs no approval")
-        if name not in imported:
-            problems.append(f"{name} is approved but not imported")
+    named: set[str] = set()
+    members: set[str] = set()
+    for node in (node for source in sources for node in ast.walk(ast.parse(source))):
+        if isinstance(node, ast.Import):
+            named.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            named.add(node.module)
+            members.update(f"{node.module}.{alias.name}" for alias in node.names)
+    checked = {name: _approval_problem(name, rules) for name in rules.approved_imports}
+    problems = [problem for problem in checked.values() if problem]
+    # `from a import b` needs an approval of `a.b` only if that is a module.
+    # Asking imports `a`, so only an approved `a` without a problem is asked.
+    sound = {name for name, problem in checked.items() if not problem}
+    for name in sorted(sound - named):
+        askable = name in members and name.rpartition(".")[0] in sound
+        if name not in members or (askable and _is_no_module(name)):
+            problems.append(f"{name} is approved but not imported as a module")
     return problems
 
 
@@ -1096,7 +1163,8 @@ def table_problems(rules: Rules) -> list[str]:
     Each key must name a source file. Each allowed call must have exactly one
     call site and be flagged without its entry, and have a text that is safe or
     a reason in `explained_calls`. Each approved import must have a
-    reason, be used, and be neither an own module nor a writer of NEVER_APPROVE.
+    reason, be used, and be no own module and none of NEVER_APPROVE or
+    FORBIDDEN_MODULES.
     """
     texts = {rules.key(p): p.read_text(encoding="utf-8") for p in rules.sources()}
     keys = {
@@ -1109,9 +1177,7 @@ def table_problems(rules: Rules) -> list[str]:
         *rules.explained_calls,
     }
     problems = [f"{key} names no source file" for key in sorted(keys - set(texts))]
-    imported: set[str] = set()
     for key, source in texts.items():
         problems += _call_problems(rules, key, source)
         problems += _entry_problems(rules, key)
-        imported |= imported_modules(source)
-    return problems + _approval_problems(rules, imported)
+    return problems + _approval_problems(rules, texts.values())
