@@ -11,7 +11,6 @@ from typing import Any
 import pytest
 
 from adbwire._json import dumps
-from tests.adbwire.test_json import ESCAPED_CODE_POINTS, PLAIN_CHARS
 from uiprobe._clishared import _error_object
 from uiprobe.errors import (
     DumpError,
@@ -31,6 +30,22 @@ from uiprobe.model import (
 )
 
 DATA = Path(__file__).parent / "data"
+# The code points that the JSON output escapes, and neighbours of those ranges
+# and plain text that it leaves as they are (adbwire's own tests of
+# `_json.dumps` hold the same lists).
+ESCAPED_RANGES = [
+    (0x7F, 0x9F),
+    (0x061C, 0x061C),
+    (0x200E, 0x200F),
+    (0x2028, 0x2029),
+    (0x202A, 0x202E),
+    (0x2066, 0x2069),
+    (0x206A, 0x206F),
+]
+ESCAPED_CODE_POINTS = [
+    code for low, high in ESCAPED_RANGES for code in range(low, high + 1)
+]
+PLAIN_CHARS = ["\u00a0", "\u00a1", "\u200c", "\u200d", "\u2030", "\u3042", "a", "~"]
 BIDI = "".join(chr(code) for code in (0x202E, 0x2066, 0x2028))
 CAPTURED = datetime(2026, 11, 15, 18, 30, tzinfo=UTC)
 
