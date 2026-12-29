@@ -88,7 +88,7 @@ def _stateset_of_the_programs(*sources: str) -> tuple[str, ...]:
 # work those names out from the test's own data (compared with them).
 ESCAPES: Escapes = {
     # The names to read are those of a tuple of another scope.
-    ("tests/test_layer_moves.py", "test_apps_re_exports_the_screen_names", 238): (
+    ("tests/test_layer_moves.py", "test_apps_re_exports_the_screen_names", 236): (
         1,
         (
             "stateset.apps.HOME_COMMAND",
@@ -100,7 +100,7 @@ ESCAPES: Escapes = {
         ),
         _apps_re_exports,
     ),
-    ("tests/test_layer_moves.py", "test_launch_re_exports_the_launcher_parsers", 245): (
+    ("tests/test_layer_moves.py", "test_launch_re_exports_the_launcher_parsers", 243): (
         1,
         (
             "stateset.launch._CLASS_NAME",

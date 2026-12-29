@@ -12,7 +12,6 @@ import threading
 import pytest
 
 import stateset.cli
-import uidrive.cli
 import uiprobe.cli
 from uiprobe import _clishared
 
@@ -20,8 +19,8 @@ from uiprobe import _clishared
 def test_a_run_that_reports_while_another_is_active_prints_its_own_name(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # stateset starts first and uidrive second; stateset reports while
-    # uidrive is still in the middle of its run, then uidrive reports.
+    # stateset starts first and uiprobe second; stateset reports while
+    # uiprobe is still in the middle of its run, then uiprobe reports.
     first_inside = threading.Event()
     second_inside = threading.Event()
     first_done = threading.Event()
@@ -39,14 +38,14 @@ def test_a_run_that_reports_while_another_is_active_prints_its_own_name(
         raise ValueError(msg)
 
     monkeypatch.setitem(stateset.cli._HANDLERS, "vibrate", first)
-    monkeypatch.setitem(uidrive.cli._HANDLERS, "key", second)
+    monkeypatch.setitem(uiprobe.cli._HANDLERS, "devices", second)
     codes: dict[str, int] = {}
 
     def run_first() -> None:
         codes["stateset"] = stateset.cli.run(["vibrate"])
 
     def run_second() -> None:
-        codes["uidrive"] = uidrive.cli.run(["key", "back"])
+        codes["uiprobe"] = uiprobe.cli.run(["devices"])
 
     one = threading.Thread(target=run_first)
     two = threading.Thread(target=run_second)
@@ -62,10 +61,10 @@ def test_a_run_that_reports_while_another_is_active_prints_its_own_name(
         # shows as itself and not as a join of a thread never started.
         if two.ident is not None:
             two.join(10)
-    assert codes == {"stateset": 2, "uidrive": 2}
+    assert codes == {"stateset": 2, "uiprobe": 2}
     assert capsys.readouterr().err.splitlines() == [
         "stateset: error: from the first run",
-        "uidrive: error: from the second run",
+        "uiprobe: error: from the second run",
     ]
 
 
@@ -91,16 +90,16 @@ def test_two_runs_that_overlap_each_print_their_own_name(
     thread.start()
     try:
         assert inside.wait(10)
-        # While stateset is in the middle of its run, the others report.
+        # While stateset is in the middle of its run, uiprobe reports.
         codes["uiprobe"] = uiprobe.cli.run(["tap"])
-        codes["uidrive"] = uidrive.cli.run(["bad"])
+        codes["uiprobe bad"] = uiprobe.cli.run(["bad"])
     finally:
         go_on.set()
         thread.join(10)
-    assert codes == {"stateset": 2, "uiprobe": 2, "uidrive": 2}
+    assert codes == {"stateset": 2, "uiprobe": 2, "uiprobe bad": 2}
     lines = capsys.readouterr().err.splitlines()
     assert lines[0] == 'uiprobe: error: "uiprobe tap" moved to "uidrive tap"'
-    assert lines[1].startswith("uidrive: error: argument COMMAND: invalid choice")
+    assert lines[1].startswith("uiprobe: error: argument COMMAND: invalid choice")
     assert lines[2] == "stateset: error: bad value"
     assert len(lines) == 3
 
@@ -115,7 +114,6 @@ def test_the_reporting_parts_take_the_name_and_keep_none() -> None:
     ("run", "name"),
     [
         (uiprobe.cli.run, "uiprobe"),
-        (uidrive.cli.run, "uidrive"),
         (stateset.cli.run, "stateset"),
     ],
 )
@@ -125,5 +123,5 @@ def test_each_program_names_itself(
     assert callable(run)
     assert run(["nosuch"]) == 2
     assert capsys.readouterr().err.startswith(f"{name}: error: ")
-    for module in (uiprobe.cli, uidrive.cli, stateset.cli):
+    for module in (uiprobe.cli, stateset.cli):
         assert module._program().name == module.__name__.split(".")[0]

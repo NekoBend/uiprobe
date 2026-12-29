@@ -104,7 +104,7 @@ ESCAPES: Escapes = {
     (
         "tests/test_program_names.py",
         "test_the_reporting_parts_take_the_name_and_keep_none",
-        110,
+        109,
     ): (1, (), _running_names),
     # The uiprobe package is kept in a tuple inside a dict of the programs.
     ("tests/test_version.py", "<module>", 49): (1, (), _version_of_each_program),

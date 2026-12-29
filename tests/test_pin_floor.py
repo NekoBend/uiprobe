@@ -42,7 +42,6 @@ from typing import TYPE_CHECKING, ClassVar
 import pytest
 
 import stateset
-import uidrive
 import uiprobe
 from adbwire.pin import _class_floor, _PinMixin
 from stateset.apps import _AppsMixin
@@ -63,9 +62,8 @@ from tests.adbwire.request_checks import (
     writes,
 )
 from tests.fake_device import El, FakeAndroid, Screen
-from uidrive.clipboard import _ClipboardMixin
-from uidrive.input import _InputMixin
 from uiprobe.device import Device as _ReadDevice
+from uiprobe.device.readstate import _ReadState
 
 if TYPE_CHECKING:
     from tests.adbwire.fake_adb_server import FakeAdbServer
@@ -73,16 +71,25 @@ if TYPE_CHECKING:
 SRC = Path(uiprobe.__file__).parent.parent
 
 
-class Device(uidrive.Device, stateset.Device):
-    """One class with everything uidrive and stateset send, as a tool built on
-    both makes it."""
+class _TapMixin(_ReadState):
+    """A made-up mixin that sends input, as a tool built on uiprobe has one."""
+
+    _CHANGING_PREFIXES: ClassVar[tuple[str, ...]] = ("input ",)
+
+    def tap(self, x: int, y: int) -> None:
+        self._shell_text(f"input tap {x} {y}")
 
 
-# The Device classes of each tool: uiprobe's read-only `Device`, uidrive's and
-# stateset's, one that holds both (`Device` here), and stand-ins made from the
-# mixins (stateset's with the clipboard mixin too). A bare subclass of
-# `_PinMixin` is checked in adbwire's own tests.
-_InputDevice = type("_InputDevice", (_ReadDevice, _InputMixin, _ClipboardMixin), {})
+class Device(stateset.Device, _TapMixin):
+    """One class with everything stateset sends and a tap, as a tool built on
+    stateset makes it."""
+
+
+# The Device classes of each tool: uiprobe's read-only `Device` and stateset's,
+# one with the made-up tap too (`Device` here), and stand-ins made from the
+# mixins (stateset's with the clipboard mixin). A bare subclass of `_PinMixin`
+# is checked in adbwire's own tests.
+_InputDevice = type("_InputDevice", (_ReadDevice, _TapMixin), {})
 _StateSetDevice = type(
     "_StateSetDevice", (_ReadDevice, _ClipboardSetMixin, _AppsMixin, _VibrateMixin), {}
 )
@@ -90,7 +97,6 @@ _BothDevice = type("_BothDevice", (_InputDevice, _StateSetDevice), {})
 
 DEVICE_CLASSES = (
     _ReadDevice,
-    uidrive.Device,
     stateset.Device,
     Device,
     _InputDevice,
@@ -101,8 +107,7 @@ DEVICE_CLASSES = (
 # The mixins that send a command which changes the device through
 # `_shell_text`, with what each declares.
 DECLARED = {
-    _InputMixin: ("input ",),
-    _ClipboardMixin: ("input ",),
+    _TapMixin: ("input ",),
     _AppsMixin: ("am ", "monkey "),
     _VibrateMixin: (VIBRATE_SCRIPT_START,),
 }
@@ -373,16 +378,8 @@ SHOP = "com.example.shop"
 
 
 def _screens() -> tuple[Screen, ...]:
-    field = El(
-        (10, 100, 300, 160),
-        hint="Search",
-        rid=f"{SHOP}:id/query",
-        cls="android.widget.EditText",
-        focusable=True,
-        focused=True,
-    )
     return (
-        Screen("main", f"{SHOP}/.Main", (field, El((10, 300, 300, 600), text="List"))),
+        Screen("main", f"{SHOP}/.Main", (El((10, 300, 300, 600), text="List"),)),
         Screen("launcher", "com.example.launcher/.Home", (El((0, 0, 320, 640)),)),
     )
 
@@ -426,30 +423,21 @@ def _record_requests(
 
 
 def _send_everything(device: Device) -> None:
-    """Every send method once, and the long press and the wheel turn."""
+    """Every send method once."""
     device.dump()
-    device.tap((50, 400))
-    device.tap((50, 400), long=True)
-    device.swipe((50, 500), (50, 300))
-    device.scroll("down")
-    device.scroll_display("down")
-    device.key("BACK")
-    device.type_text("abc")
-    device._wheel_scroll((50, 400), 1)
+    device.tap(50, 400)
     device.launch(SHOP, restart=True)
     device.stop_app(SHOP)
     device.vibrate(100)
     device.launch(SHOP)
-    device.paste_text("x", package=SHOP)
 
 
 def test_every_unmarked_request_starts_with_what_its_mixin_declares(
     fake_adb: FakeAdbServer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     FakeAndroid(
-        fake_adb, SERIAL, _screens(), start="main", transport_id=7,
-        general_swipes=True, wheel=True, clipboard=True, vibrator=True,
-    )  # fmt: skip
+        fake_adb, SERIAL, _screens(), start="main", transport_id=7, vibrator=True
+    )
     records = _record_requests(monkeypatch, Device)
     _send_everything(Device(adb_server=fake_adb.address))
     sending = {}
@@ -461,7 +449,7 @@ def test_every_unmarked_request_starts_with_what_its_mixin_declares(
     # Every declaring mixin sent something, and nothing else sent unmarked.
     assert set(sending) == set(DECLARED)
     assert sending[_AppsMixin] == {"am"}
-    assert sending[_InputMixin] == sending[_ClipboardMixin] == {"input"}
+    assert sending[_TapMixin] == {"input"}
     # The same commands reached the device, and each is in the floor.
     changing = [c for _, kind, c in fake_adb.commands if kind == "shell"]
     for _, command, read_only in records:
