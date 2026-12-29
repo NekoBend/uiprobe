@@ -8,16 +8,18 @@ to a device that is not proven to be the same.
 
 from __future__ import annotations
 
-import itertools
+import dataclasses
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
 
 from adbwire.pin import PIN_WAIT_STOPPED, REPIN_POLL
-from adbwire.select import IDENTITY_COMMAND
 from tests.fake_device import El, FakeAndroid, Screen
+from tests.pin_requests import IDENTITY, LISTING, through, violations
 from uiprobe import Device
 from uiprobe.errors import AdbError, DeviceNotFoundError, DeviceOfflineError
+from uiprobe.model import Screen as ReadScreen
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -30,7 +32,6 @@ TRANSPORT = 7
 RENUMBERED = 8
 OTHER_BOOT = "0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e"
 SCREENS = (Screen("main", f"{SHOP}/.Main", (El((0, 0, 320, 100), text="Shop"),)),)
-IDENTITY = f"shell:{IDENTITY_COMMAND}"
 
 
 class Waits:
@@ -61,17 +62,6 @@ def list_as(fake_adb: FakeAdbServer, *entries: tuple[int, str]) -> None:
     ]
 
 
-def through(fake_adb: FakeAdbServer, number: int, since: int) -> list[str]:
-    """The services asked for right after selecting transport `number`."""
-    requests = fake_adb.requests[since:]
-    selector = f"host:transport-id:{number}"
-    return [
-        service
-        for selected, service in itertools.pairwise(requests)
-        if selected == selector
-    ]
-
-
 @pytest.fixture
 def android(fake_adb: FakeAdbServer) -> FakeAndroid:
     return FakeAndroid(fake_adb, SERIAL, SCREENS, start="main", transport_id=TRANSPORT)
@@ -86,10 +76,13 @@ def pinned(fake_adb: FakeAdbServer, *changes: Callable[[], None]) -> Device:
 
 READS: dict[str, Callable[[Device], object]] = {
     "api_level": lambda d: d.api_level(),
+    "diagnose_tap_window": lambda d: d.diagnose_tap_window(),
+    "display_for_image": lambda d: d.display_for_image(320, 640),
     "dump": lambda d: d.dump(),
     "focused_window": lambda d: d.focused_window(),
     "foreground": lambda d: d.foreground(),
     "home_package": lambda d: d.home_package(),
+    "identity": lambda d: d.identity(),
     "is_emulator": lambda d: d.is_emulator(),
     "keyboard_shown": lambda d: d.keyboard_shown(),
     "launcher_activity": lambda d: d.launcher_activity(SHOP),
@@ -98,7 +91,14 @@ READS: dict[str, Callable[[Device], object]] = {
     "window_at": lambda d: d.window_at((10, 10)),
 }
 # The readers that say "unknown" when their request failed.
-SWALLOWING = {"api_level"}
+SWALLOWING = {"api_level", "display_for_image"}
+
+
+def comparable(found: object) -> object:
+    """What a read returned, without the time a dump was taken at."""
+    if isinstance(found, ReadScreen):
+        return dataclasses.replace(found, captured_at=datetime(2026, 1, 1, tzinfo=UTC))
+    return found
 
 
 @pytest.mark.usefixtures("android")
@@ -109,14 +109,13 @@ def test_a_read_follows_the_device_after_its_identity_was_read(fake_adb, read) -
     list_as(fake_adb, (RENUMBERED, "device"))
     since = len(fake_adb.requests)
     found = read(device)
-    services = through(fake_adb, RENUMBERED, since)
+    assert violations(fake_adb.requests[since:], RENUMBERED) == []
+    services = through(fake_adb.requests[since:], RENUMBERED)
     assert services[0] == IDENTITY
     assert len(services) > 1  # the read itself, after the proof
-    assert through(fake_adb, TRANSPORT, since) == []
     assert device.repins == ((TRANSPORT, RENUMBERED),)
-    if isinstance(found, str | bool | int | tuple):
-        assert found == before
     assert found is not None
+    assert comparable(found) == comparable(before)
 
 
 @pytest.mark.parametrize(("name", "read"), READS.items(), ids=READS)
@@ -134,7 +133,9 @@ def test_no_read_goes_to_a_device_that_is_not_proven(
         with pytest.raises(DeviceNotFoundError) as refused:
             read(device)
         assert refused.value.details["reason"] == "device_changed"
-    assert set(through(fake_adb, RENUMBERED, since)) == {IDENTITY}
+    asked = fake_adb.requests[since:]
+    assert violations(asked, RENUMBERED, same=False) == []
+    assert set(through(asked, RENUMBERED)) == {IDENTITY}
     assert device.transport_id == TRANSPORT
     # The failure is kept, also when the device is listed as before.
     list_as(fake_adb, (TRANSPORT, "device"))
@@ -155,7 +156,7 @@ def test_a_device_pinned_without_a_boot_id_is_not_followed(fake_adb, android) ->
     with pytest.raises(DeviceNotFoundError) as caught:
         device.foreground()
     assert caught.value.details["reason"] == "device_changed"
-    assert through(fake_adb, RENUMBERED, since) == []
+    assert fake_adb.requests[since:] == [LISTING]
 
 
 @pytest.mark.usefixtures("android")
@@ -167,7 +168,9 @@ def test_a_read_waits_for_a_device_that_is_away(fake_adb) -> None:
         lambda: list_as(fake_adb, (RENUMBERED, "device")),
     )
     list_as(fake_adb, (TRANSPORT, "offline"))
+    since = len(fake_adb.requests)
     assert device.keyboard_shown() is False
+    assert violations(fake_adb.requests[since:], RENUMBERED) == []
     assert waits.pauses == [REPIN_POLL, REPIN_POLL]
     assert device.repins == ((TRANSPORT, RENUMBERED),)
 
@@ -205,12 +208,14 @@ def test_a_failure_that_the_dump_swallows_is_followed_by_a_proof(
     [since] = failed_at
     if same:
         assert device.foreground() == SHOP
-        assert through(fake_adb, TRANSPORT, since)[0] == IDENTITY
+        assert violations(fake_adb.requests[since:], TRANSPORT) == []
+        assert through(fake_adb.requests[since:], TRANSPORT)[0] == IDENTITY
         return
     with pytest.raises(DeviceNotFoundError) as caught:
         device.foreground()
     assert caught.value.details["reason"] == "device_changed"
-    assert through(fake_adb, TRANSPORT, since) == [IDENTITY]
+    assert violations(fake_adb.requests[since:], TRANSPORT, same=False) == []
+    assert through(fake_adb.requests[since:], TRANSPORT) == [IDENTITY]
 
 
 # --- check_pin ---
@@ -222,7 +227,7 @@ def test_check_pin_reads_the_identity_and_nothing_else(fake_adb) -> None:
     epoch = device.pin_epoch
     since = len(fake_adb.requests)
     device.check_pin(emulator=True)
-    assert through(fake_adb, TRANSPORT, since) == [IDENTITY]
+    assert through(fake_adb.requests[since:], TRANSPORT) == [IDENTITY]
     assert device.pin_epoch == epoch
 
 

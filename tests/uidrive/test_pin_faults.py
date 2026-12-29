@@ -1,15 +1,16 @@
 """Fail every request of a short session once, in turn, and check the pin rule.
 
-The rule: after a request on the pinned device failed, no input goes out until
-the identity was read again, successfully, through the number that the input
-goes to; once the pin failed, nothing goes out at all. Each session reads the
+The rule: every request selects the pinned number, never the serial. After a
+request failed, no read and no input goes out until the identity was read again
+through that number and is the one that was pinned; once the pin failed,
+nothing goes out at all. Each session reads the
 device and sends each kind of input, and goes on after an error as a careless
 caller would. It fails exactly one call of the adb client (the N-th) with one
 kind of error, for every N of the session without faults and every kind. The
 kind ``reply_lost`` lets the request reach the server and then fails it.
 
 In the swapped variant the device turns into another one (another boot id) at
-the moment of the failure: then no input may go out after it at all.
+the moment of the failure: then only its identity may be read after it.
 
 adbwire's own tests do the same with a bare device. This one shows that no read
 or input method of the tools goes around the pin, a reader that swallows an
@@ -27,6 +28,7 @@ from adbwire.adb import AdbClient
 from adbwire.select import IDENTITY_COMMAND
 from tests.adbwire.fake_adb_server import FakeAdbServer
 from tests.fake_device import El, FakeAndroid, Screen
+from tests.pin_requests import violations
 from uidrive import Device
 from uiprobe.errors import (
     AdbError,
@@ -85,6 +87,8 @@ class Session:
         self.failed_at: int | None = None  # index in `log`
         # (went through, method, command, transport number, the pin had failed)
         self.log: list[tuple[bool, str, str, object, bool]] = []
+        self.identities: dict[int, object] = {}  # index in `log`: the answer
+        self.requests: list[str] = []  # all that the server received
         self.android: FakeAndroid | None = None
         self.device: Device | None = None
 
@@ -104,6 +108,8 @@ class Session:
                 error = KINDS[self.kind]()
                 raise error
             result = original(client, *args, **kwargs)
+            if command == IDENTITY_COMMAND:
+                self.identities[len(self.log)] = result
             self.log.append((True, name, command, number, broken))
             return result
 
@@ -139,30 +145,32 @@ class Session:
             for step in STEPS:
                 with contextlib.suppress(UiprobeError, ValueError):
                     step(device)
+            self.requests = list(server.requests)
         return self
 
     def inputs(self) -> list[str]:
         return [c for ok, _, c, _, _ in self.log if ok and c.startswith("input ")]
 
     def violations(self) -> list[str]:
-        """Inputs that went out after the fault without a fresh proof, and
-        anything that went out after the pin failed."""
-        found: list[str] = []
-        proven: set[object] = set()
+        """Everything in the whole session that the rule forbids.
+
+        The log of the client calls knows which one failed; the requests that
+        the server received also show what went out past these calls.
+        """
+        found = violations(self.requests, TRANSPORT)
+        pinned = next(iter(self.identities.values()), None)
+        proven = False
         for index, (ok, name, command, number, broken) in enumerate(self.log):
-            if not ok:
-                continue
             if broken:
                 found.append(f"#{index} {name} {command!r} after the pin failed")
-            if self.failed_at is None or index < self.failed_at:
-                continue
-            if command == IDENTITY_COMMAND:
-                proven.add(number)
-            elif command.startswith("input "):
-                if self.swap:
-                    found.append(f"#{index} {command!r} to another device")
-                elif number not in proven:
-                    found.append(f"#{index} {command!r} without a new proof")
+            if name != "devices" and number != TRANSPORT:
+                found.append(f"#{index} {command!r} to {number}, not the pinned number")
+            elif command == IDENTITY_COMMAND:
+                proven = proven or (ok and self.identities[index] == pinned)
+            elif name != "devices" and not proven:
+                found.append(f"#{index} {command!r} without a proof")
+            if not ok:
+                proven = False
         return found
 
 
