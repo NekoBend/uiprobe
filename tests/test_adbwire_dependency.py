@@ -8,6 +8,8 @@ that commit cannot be told here.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import importlib.metadata
 import json
 import re
@@ -23,10 +25,24 @@ FOLDER = ROOT / "tests" / "adbwire"
 ADDRESS = "https://github.com/NekoBend/adbwire.git"
 # Kept in this repository, so it is no copy.
 OWN = {"offline_rules.py"}
-COPIES = sorted(
-    path.relative_to(FOLDER).as_posix()
-    for path in FOLDER.rglob("*.py")
-    if path.relative_to(FOLDER).as_posix() not in OWN
+# The copies, each named: one that goes or comes has to be noted here.
+COPIES = (
+    "__init__.py",
+    "conftest.py",
+    "connect_diagnostic.py",
+    "fake_adb_server.py",
+    "helpers.py",
+    "offline_check.py",
+    "pin_device.py",
+    "request_checks.py",
+    "test_connect_diagnostic.py",
+    "test_fake_adb_server.py",
+    "test_file_guard.py",
+    "test_network_guard.py",
+    "test_offline_check.py",
+    "test_open_streams.py",
+    "test_promised_names.py",
+    "test_request_checks.py",
 )
 
 
@@ -46,13 +62,20 @@ def required_commit() -> str:
 
 def test_the_lock_holds_the_required_commit() -> None:
     commit = required_commit()
-    (package,) = [p for p in _toml("uv.lock")["package"] if p["name"] == "adbwire"]
+    packages = _toml("uv.lock")["package"]
+    (package,) = [p for p in packages if p["name"] == "adbwire"]
     assert package["source"] == {"git": f"{ADDRESS}?rev={commit}#{commit}"}
+    # uiprobe's own entry: that it needs adbwire, and which.
+    (own,) = [p for p in packages if p["name"] == "uiprobe"]
+    assert own["dependencies"] == [{"name": "adbwire"}]
+    assert own["metadata"]["requires-dist"] == [
+        {"name": "adbwire", "git": f"{ADDRESS}?rev={commit}"}
+    ]
 
 
-def test_the_copies_were_found() -> None:
-    assert {"__init__.py", "conftest.py", "test_promised_names.py"} <= set(COPIES)
-    assert all((FOLDER / name).is_file() for name in OWN)
+def test_the_folder_holds_the_copies_and_what_is_kept_here() -> None:
+    found = {path.relative_to(FOLDER).as_posix() for path in FOLDER.rglob("*.py")}
+    assert found == {*COPIES, *OWN}
 
 
 @pytest.mark.parametrize("name", COPIES)
@@ -83,6 +106,27 @@ def test_the_imported_adbwire_is_the_installed_one() -> None:
     )
     assert loaded == Path(str(installed)).resolve()
     assert not loaded.is_relative_to(ROOT / "src")
+
+
+def test_the_installed_files_are_those_of_the_distribution() -> None:
+    # Another distribution that holds an adbwire of its own, as older versions of
+    # uiprobe do, would write over them.
+    files = importlib.metadata.files("adbwire") or []
+    recorded = {file.as_posix(): file for file in files if file.parts[0] == "adbwire"}
+    recorded = {n: f for n, f in recorded.items() if "__pycache__" not in f.parts}
+    folder = Path(adbwire.__file__).parent
+    present = {
+        path.relative_to(folder.parent).as_posix()
+        for path in folder.rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts
+    }
+    assert "adbwire/adb.py" in present
+    assert present == set(recorded)
+    for name, file in recorded.items():
+        assert file.hash is not None, name
+        digest = hashlib.new(file.hash.mode, file.read_binary()).digest()
+        shown = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+        assert shown == file.hash.value, name
 
 
 def test_the_wheel_does_not_hold_adbwire() -> None:

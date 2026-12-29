@@ -48,9 +48,9 @@ To use a newer commit of adbwire:
 
 1. Write its full id in `dependencies` in `pyproject.toml`, and its version in the comment there.
 2. Run `uv lock` and `uv sync`.
-3. Copy each file anew, from `tests/` there to `tests/adbwire/` here, and put the line with the new commit above it.
+3. Copy each file anew, from `tests/` there to `tests/adbwire/` here, and put the line with the new commit above it. `COPIES` in `tests/test_adbwire_dependency.py` lists them.
 
-`tests/test_adbwire_dependency.py` fails when `pyproject.toml`, `uv.lock`, the first lines of the copies and the installed adbwire do not name the same commit. It cannot see whether the text of a copy is the one of that commit.
+`tests/test_adbwire_dependency.py` fails when `pyproject.toml`, `uv.lock`, the first lines of the copies and the installed adbwire do not name the same commit, or when the installed files are not the ones that were installed with it. It cannot see whether the text of a copy is the one of that commit.
 
 ## Layers
 
