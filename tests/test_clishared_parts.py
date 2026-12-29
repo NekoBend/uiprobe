@@ -1,0 +1,70 @@
+"""Parts of `uiprobe._clishared` that no command of uiprobe or stateset uses.
+
+They stay there for the command lines in other repositories: `uidrive type` refuses
+the device options after the command, so that no word of the text is read as one,
+and it prints a warning line.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from uiprobe._clishared import _device_option_after_type, _warn
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        ["-s", "word"],
+        ["-sword"],
+        ["-s=word"],
+        ["--s"],
+        ["--serial", "word"],
+        ["--serial=word"],
+        ["--ser", "word"],
+        ["--adb", "word"],
+        ["--adb=word"],
+        ["--ad", "word"],
+        ["--a"],
+        ["--adb-server", "word"],
+        ["--adb-server=word"],
+        ["--adb-s", "word"],
+        # anywhere before a ``--``
+        ["first", "--json", "-s", "word"],
+        ["-s", "--"],
+    ],
+)
+def test_a_device_option_among_the_words_is_seen(words: list[str]) -> None:
+    assert _device_option_after_type(words)
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        [],
+        ["hello"],
+        ["s", "serial", "adb"],
+        ["-"],
+        ["--json", "--no-start-server"],
+        ["--via", "clipboard"],
+        ["-x"],
+        ["--serial-number"],
+        # argparse takes a word with a space for text
+        ["-s word"],
+        ["--serial word"],
+        # after a ``--`` every word is text
+        ["--", "-s"],
+        ["first", "--", "--adb", "word"],
+    ],
+)
+def test_other_words_are_no_device_option(words: list[str]) -> None:
+    assert not _device_option_after_type(words)
+
+
+def test_a_warning_is_one_line_on_stderr_with_the_name_of_the_program(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _warn("the file may remain", program="sometool")
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "sometool: warning: the file may remain\n"

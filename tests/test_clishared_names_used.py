@@ -59,6 +59,7 @@ OUT_OF_SCOPE = {
     "tests/test_cli_find.py": "uiprobe's find command and its output streams",
     "tests/test_errors.py": "the errors of uiprobe and their codes",
     "tests/test_model.py": "the error object of uiprobe's model",
+    "tests/test_clishared_parts.py": "parts that only other repositories use",
     "tests/device/core/test_arguments.py": "the names uiprobe exports",
     "tests/device/core/test_dump_timeouts.py": "uiprobe's dump",
     "tests/device/test_screenshot.py": "uiprobe's screenshot",
