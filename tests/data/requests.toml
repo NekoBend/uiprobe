@@ -1,6 +1,7 @@
 # Every request in src/uiprobe, as it stands in the source, with the reason why it is a
 # read. tests/test_read_only_requests.py says what a row holds and compares them. One
-# row may say `changes`: the removal of the temporary file that the same dump wrote.
+# row may say `changes`: the attempt to remove the temporary file of the same dump. The
+# file is written by `uiautomator dump`, whose row counts as a read of the screen.
 
 [[request]]
 file = 'uiprobe/device/foreground.py'
@@ -83,7 +84,7 @@ names = [
     'start_server: parameter',
     "UIPROBE_ADB = 'UIPROBE_ADB'",
 ]
-why = 'lists the devices and prints two properties of each'
+why = 'lists the devices and asks each ready one with an exact serial for two properties'
 
 [[request]]
 file = 'uiprobe/device/reads.py'
@@ -242,4 +243,4 @@ names = [
     'secrets: module secrets',
 ]
 changes = true
-why = 'removes the file that the same dump had written, by its exact path'
+why = 'tries to remove the file of the same dump, by its exact path; there may be none when the dump failed'

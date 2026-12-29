@@ -7,8 +7,9 @@ the full name of what is imported. Each row says why the request is a read. The 
 (`scan`) and the list have to be equal, so a request that is new, changed or there
 once more fails until its row is written.
 
-One row changes something on the device: `CLEAN_UP`, the removal of the temporary
-file that the same dump had written, by its exact path.
+One row is no read: `CLEAN_UP`, the attempt to remove the temporary file that the
+same dump asked uiautomator to write, by its exact path. That file is the one thing
+uiprobe writes on a device.
 
 What counts as a place that lets something out:
 
@@ -307,7 +308,12 @@ def _statements(function: Function) -> Iterator[ast.stmt]:
             yield ast.copy_location(ast.Expr(node.test), node)
             continue
         if isinstance(node, ast.Match):
-            yield ast.copy_location(ast.Expr(node.subject), node)
+            # A pattern binds names too: the cases stay, without what is in them.
+            cases = [
+                ast.match_case(case.pattern, case.guard, [ast.Pass()])
+                for case in node.cases
+            ]
+            yield ast.copy_location(ast.Match(node.subject, cases), node)
             continue
         if isinstance(node, ast.Try):
             continue
@@ -418,6 +424,8 @@ def _mention(node: ast.AST, watched: frozenset[str]) -> str | None:
         names = [*node.name.split("."), node.asname or ""]
     elif isinstance(node, ast.keyword | ast.arg):
         names = [node.arg or ""]
+    elif isinstance(node, ast.MatchClass):
+        names = list(node.kwd_attrs)
     elif isinstance(node, ast.Constant) and isinstance(node.value, str):
         if all(part.isidentifier() for part in node.value.split(".")):
             names = node.value.split(".")
@@ -509,8 +517,8 @@ def _rows() -> list[tuple[Request, str, bool]]:
 
 
 REQUESTS = tuple((request, why) for request, why, _ in _rows())
-# The one change that uiprobe makes on a device: a dump removes its own temporary
-# file, whose name nothing else has. It may not get wider.
+# A dump tries to remove its own temporary file, whose name nothing else has, also
+# when the dump failed. It may not get wider.
 CLEAN_UP = Request(
     "uiprobe/device/reads.py",
     "_ReadsMixin._dump_xml",
@@ -549,11 +557,14 @@ def _same_form(request: Request) -> Request:
     )
 
 
-def failures(files: Iterable[Path], base: Path) -> list[str]:
-    """Everything in `files` that the list does not hold, everything on the list for
-    these files that is not there, and what cannot be followed."""
+def failures(files: Iterable[Path], base: Path, *, part: bool = False) -> list[str]:
+    """Everything in `files` that the list does not hold, everything on the list that
+    is not there, and what cannot be followed. Of a `part` of the source only the
+    rows for these files have to be there."""
     files = list(files)
-    names = {path.relative_to(base).as_posix() for path in files}
+    names = {r.file for r, _ in REQUESTS}
+    if part:
+        names = {path.relative_to(base).as_posix() for path in files}
     found = Counter(_same_form(row) for row in scan(files, base)[0])
     listed = Counter(_same_form(r) for r, _ in REQUESTS if r.file in names)
     return [
@@ -694,6 +705,12 @@ CHANGES = {
         "    def _shell(self, command, *, read_only=False):\n        return ''\n\n"
         "    def is_emulator(self)",
     ),
+    "a pattern takes the name of the path": (
+        'reason = ""\n',
+        'reason = ""\n                match output.split(": ", 2):\n'
+        '                    case ["ERROR", "Permission denied", path]:\n'
+        '                        details["path"] = path\n',
+    ),
     "a parameter in a private function": (
         "self._run_uiautomator(path)",
         'self._run_uiautomator(path + "; reboot")',
@@ -709,9 +726,14 @@ def test_a_change_is_found(tmp_path: Path, old: str, new: str) -> None:
     path = tmp_path / file
     path.parent.mkdir(parents=True)
     path.write_text(source, encoding="utf-8")
-    assert failures([path], tmp_path) == []
+    assert failures([path], tmp_path, part=True) == []
     path.write_text(source.replace(old, new), encoding="utf-8")
-    assert failures([path], tmp_path) != []
+    assert failures([path], tmp_path, part=True) != []
+
+
+def test_a_source_file_that_is_not_read_is_found() -> None:
+    files = [path for path in _source() if path.name != "listing.py"]
+    assert any("select.devices(" in failure for failure in failures(files, SRC))
 
 
 def test_a_changed_constant_is_found(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -751,7 +773,10 @@ ARRIVING = (
         r" getprop ro\.build\.fingerprint;"
         r' echo "\$\(cat /proc/sys/kernel/random/boot_id 2>/dev/null\)"',
     ),
-    ("shell", rf"{RESOLVE} -c android\.intent\.category\.LAUNCHER {SHOP}{MARK}"),
+    (
+        "shell",
+        rf"{RESOLVE} -c android\.intent\.category\.LAUNCHER {re.escape(SHOP)}{MARK}",
+    ),
     (
         "shell",
         rf"{RESOLVE} -a android\.intent\.action\.MAIN"
@@ -785,18 +810,18 @@ def test_only_known_commands_arrive(fake_adb, tmp_path: Path, capsys) -> None:
     android.override("dumpsys display", make(ID_ALL, ID_ALL).encode())
     android.override(f"screencap -p -d {ID_A}", PNG)
     assert device.screenshot() == PNG
-    for number, argv in enumerate(
-        (
-            ["devices"],
-            ["devices", "--json"],
-            ["dump"],
-            ["dump", "--json"],
-            ["dump", "--brief"],
-            ["find", "--text", "Pay"],
-            ["screenshot", "-o", "PNG"],
-            ["diagnose", "tap-window", "--package", SHOP],
-        )
-    ):
+    lines = (
+        ["devices"],
+        ["devices", "--json"],
+        ["dump"],
+        ["dump", "--json"],
+        ["dump", "--brief"],
+        ["find", "--text", "Pay"],
+        ["screenshot", "-o", "PNG"],
+        ["diagnose", "tap-window", "--package", SHOP],
+    )
+    assert {argv[0] for argv in lines} == set(uiprobe.cli._HANDLERS)
+    for number, argv in enumerate(lines):
         words = [str(tmp_path / f"{number}.png") if w == "PNG" else w for w in argv]
         code = uiprobe.cli.run(["--adb-server", fake_adb.address, *words])
         assert code == 0, (argv, capsys.readouterr())
