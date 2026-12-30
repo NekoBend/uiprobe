@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 IDLE = b"ERROR: could not get idle state.\n"
 NULL_ROOT = b"null root node returned by UiTestAutomationBridge.\n"
-DUMP_COMMAND = re.compile(r"^uiautomator dump ")
+DUMP_COMMAND = re.compile(r"^mkdir -m 700 \S+ && uiautomator dump ")
 
 
 def failing(server: FakeAdbServer, output: bytes) -> None:
@@ -136,11 +136,11 @@ def test_nothing_new_is_sent_to_the_device(phone):
     failing(phone, IDLE)
     dump_error(phone)
     shell = [r for r in phone.requests if r.startswith("shell:")]
-    assert len(requests_of(phone, "shell:uiautomator dump ")) == 1
+    assert len(requests_of(phone, "shell:mkdir ")) == 1
     assert [r for r in shell if "uiautomator" in r] == requests_of(
-        phone, "shell:uiautomator dump "
+        phone, "shell:mkdir "
     )
-    # The same commands as a failing dump made before: the dump, then rm.
+    # A failing dump sends two commands: the dump, then the clean-up.
     assert len(requests_of(phone, "shell:rm -f ")) == 1
     assert not any("logcat" in r or "getevent" in r for r in shell)
 

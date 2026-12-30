@@ -114,8 +114,8 @@ These commands were part of uiprobe once.
   ([overview](docs/safety.md#the-tools-built-on-uiprobe)).
 - **A dump holds the text on the screen,** which may be personal. Check it before
   you share it, also in an issue ([more](docs/safety.md#personal-data-in-dumps)).
-- **A dump has Android write a temporary file on the device** and tries to remove it.
-  `find` dumps the screen too ([when the file can stay](docs/network.md)).
+- **A dump makes a temporary folder with one file on the device** and tries to remove
+  both. `find` dumps the screen too ([when they can stay](docs/network.md)).
 - **Which device?** A command that reads one device takes the one given with `-s`,
   else the one in `ANDROID_SERIAL`, else the only ready one. `uiprobe devices` lists
   them all ([what it asks them](docs/commands.md#listing-devices)).

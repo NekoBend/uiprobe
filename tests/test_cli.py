@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests.adbwire.helpers import unused_address
+from tests.device.core.helpers import dumped
 from uiprobe import _clishared as clishared
 from uiprobe import cli
 from uiprobe._clishared import EXIT_CODES
@@ -55,8 +56,8 @@ def phone(fake_adb: FakeAdbServer) -> FakeAdbServer:
     )
     fake_adb.on_shell(
         SERIAL,
-        re.compile(r"^uiautomator dump "),
-        b"UI hierchary dumped to: /data/local/tmp/x.xml\n",
+        re.compile(r"^mkdir -m 700 \S+ && uiautomator dump "),
+        dumped,
     )
     fake_adb.on_exec(
         SERIAL, re.compile(r"^cat "), (DATA / "dump_login.xml").read_bytes()
@@ -126,7 +127,9 @@ def test_server_unavailable_text(capsys):
 
 
 def test_dump_failure_exit_code(phone, capsys):
-    phone._shell[SERIAL].insert(0, (re.compile(r"^uiautomator dump "), b"ERROR\n"))
+    phone._shell[SERIAL].insert(
+        0, (re.compile(r"^mkdir -m 700 \S+ && uiautomator dump "), b"ERROR\n")
+    )
     code, out, _ = invoke(capsys, "dump", "--json", "--adb-server", phone.address)
     assert (code, error_code(out)) == (11, "dump_failed")
 

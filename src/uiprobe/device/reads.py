@@ -49,6 +49,13 @@ _CONTROL_SEQUENCE: Final = re.compile(
 _ERROR_PREFIX: Final = re.compile(r"^error:\s*", re.IGNORECASE)
 DUMP_REASON_INPUT_LIMIT: Final = 4096
 
+# The whole first line in which mkdir says that it failed, or the shell that it has
+# no mkdir (``/system/bin/sh: mkdir: not found``, also with a line number in it).
+# When mkdir fails nothing else runs, so the output begins with that line.
+_MKDIR_FAILED: Final = re.compile(
+    r"\s*(?:(?:/\S*/)?sh: (?:(?:line )?[^\s:]+: )?)?mkdir: [^\S\n]*\S[^\n]*\n"
+)
+
 
 def dump_failure_reason(output: str) -> str:
     """Return the reason a failed ``uiautomator dump`` printed, made safe to show.
@@ -169,7 +176,8 @@ class _ReadsMixin(_ReadState):
 
         Raises:
             TypeError: `details` is not a bool (nothing is sent).
-            DumpError: uiautomator failed or timed out, or its XML is unusable.
+            DumpError: The folder for the dump could not be made on the device,
+                uiautomator failed or timed out, or its XML is unusable.
                 When it printed a reason, the message ends with ``(the device
                 said: ...)`` and ``details["device_reason"]`` holds the same
                 cleaned text.
@@ -214,14 +222,29 @@ class _ReadsMixin(_ReadState):
         return screen
 
     def _dump_xml(self) -> bytes:
-        path = f"{DUMP_DIRECTORY}/uiprobe-{secrets.token_hex(8)}.xml"
+        """Dump the screen into a new folder of its own, read the file, remove both.
+
+        Only the shell user can enter the folder. The clean-up is the default: the
+        name has 64 random bits made for this dump, so a folder of that name is this
+        dump's own, while a dump that times out or loses its connection is common
+        and would otherwise leave the text of the screen on the device. Only the
+        complete message that mkdir did not make the folder prevents the clean-up.
+        """
+        folder = f"{DUMP_DIRECTORY}/uiprobe-{secrets.token_hex(8)}"
+        path = f"{folder}/screen.xml"
+        made = True
         try:
             output = self._run_uiautomator(path)
             if "dumped to" not in output:
+                made = _MKDIR_FAILED.match(output) is None
                 details: dict[str, object] = {
                     "output": output.strip()[:DUMP_MESSAGE_LIMIT]
                 }
-                message = "uiautomator dump failed"
+                message = (
+                    "uiautomator dump failed"
+                    if made
+                    else "the folder for the dump could not be made on the device"
+                )
                 reason = ""
                 with contextlib.suppress(Exception):
                     reason = dump_failure_reason(output)
@@ -237,18 +260,30 @@ class _ReadsMixin(_ReadState):
                 changing=False,
             )
         finally:
-            with contextlib.suppress(UiprobeError):
-                self._shell(quote_args("rm", "-f", path), read_only=True)
+            if made:
+                with contextlib.suppress(UiprobeError):
+                    self._shell(
+                        quote_args("rm", "-f", path)
+                        + "; "
+                        + quote_args("rmdir", folder),
+                        read_only=True,
+                    )
 
     def _run_uiautomator(self, path: str) -> str:
-        """Run ``uiautomator dump``.
+        """Make the folder of `path` and run ``uiautomator dump`` into `path`.
+
+        Without ``-p`` mkdir fails when the folder exists, and then nothing is
+        dumped.
 
         Only a timeout while reading its output, after the service answered
         OKAY, is a `DumpError`; a stall in the handshake stays an `AdbError`.
         """
+        folder = path.rpartition("/")[0]
         try:
             return self._shell_text(
-                quote_args("uiautomator", "dump", path),
+                quote_args("mkdir", "-m", "700", folder)
+                + " && "
+                + quote_args("uiautomator", "dump", path),
                 timeout=DUMP_TIMEOUT,
                 read_only=True,
             )

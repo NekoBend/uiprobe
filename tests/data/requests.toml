@@ -1,7 +1,8 @@
 # Every request in src/uiprobe, as it stands in the source, with the reason why it is a
 # read. tests/test_read_only_requests.py says what a row holds and compares them. One
-# row may say `changes`: the attempt to remove the temporary file of the same dump. The
-# file is written by `uiautomator dump`, whose row counts as a read of the screen.
+# row may say `changes`: the attempt to remove the folder of the same dump and the one
+# file in it. Both are made by the request that runs `uiautomator dump`, whose row
+# counts as a read of the screen.
 #
 # A row marked "NOT WRITTEN OUT" cannot be taken in: write the default of that parameter
 # out in the source, in place of a name.
@@ -128,7 +129,8 @@ scope = '_ReadsMixin._dump_xml'
 call = "self._call(lambda pin: self._client.exec_out(self.serial, quote_args('cat', path), **pin), strict=False, changing=False)"
 names = [
     'quote_args: adbwire.adb.quote_args',
-    "path = f'{DUMP_DIRECTORY}/uiprobe-{secrets.token_hex(8)}.xml'",
+    "path = f'{folder}/screen.xml'",
+    "folder = f'{DUMP_DIRECTORY}/uiprobe-{secrets.token_hex(8)}'",
     "DUMP_DIRECTORY = '/data/local/tmp'",
     'secrets: module secrets',
 ]
@@ -139,22 +141,24 @@ file = 'uiprobe/device/reads.py'
 scope = '_ReadsMixin._dump_xml'
 call = 'self._run_uiautomator(path)'
 names = [
-    "path = f'{DUMP_DIRECTORY}/uiprobe-{secrets.token_hex(8)}.xml'",
+    "path = f'{folder}/screen.xml'",
+    "folder = f'{DUMP_DIRECTORY}/uiprobe-{secrets.token_hex(8)}'",
     "DUMP_DIRECTORY = '/data/local/tmp'",
     'secrets: module secrets',
 ]
-why = "gives the path of the dump's own file"
+why = "gives the path of the file in the dump's own folder"
 
 [[request]]
 file = 'uiprobe/device/reads.py'
 scope = '_ReadsMixin._run_uiautomator'
-call = "self._shell_text(quote_args('uiautomator', 'dump', path), timeout=DUMP_TIMEOUT, read_only=True)"
+call = "self._shell_text(quote_args('mkdir', '-m', '700', folder) + ' && ' + quote_args('uiautomator', 'dump', path), timeout=DUMP_TIMEOUT, read_only=True)"
 names = [
+    'DUMP_TIMEOUT = 60.0',
     'quote_args: adbwire.adb.quote_args',
     'path: parameter',
-    'DUMP_TIMEOUT = 60.0',
+    "folder = path.rpartition('/')[0]",
 ]
-why = 'reads the screen into a temporary file that the dump tries to remove'
+why = 'reads the screen into a file in a new folder; the dump tries to remove both'
 
 [[request]]
 file = 'uiprobe/device/reads.py'
@@ -238,12 +242,13 @@ why = 'asks which activity would start; it starts none'
 [[request]]
 file = 'uiprobe/device/reads.py'
 scope = '_ReadsMixin._dump_xml'
-call = "self._shell(quote_args('rm', '-f', path), read_only=True)"
+call = "self._shell(quote_args('rm', '-f', path) + '; ' + quote_args('rmdir', folder), read_only=True)"
 names = [
     'quote_args: adbwire.adb.quote_args',
-    "path = f'{DUMP_DIRECTORY}/uiprobe-{secrets.token_hex(8)}.xml'",
+    "folder = f'{DUMP_DIRECTORY}/uiprobe-{secrets.token_hex(8)}'",
+    "path = f'{folder}/screen.xml'",
     "DUMP_DIRECTORY = '/data/local/tmp'",
     'secrets: module secrets',
 ]
 changes = true
-why = 'tries to remove the file of the same dump, by its exact path; there may be none when the dump failed'
+why = 'tries to remove the file and the folder of the same dump, by their exact paths; there may be no file when the dump failed'

@@ -1,12 +1,12 @@
 # Safety
 
-uiprobe is alpha software. It only reads, but for the temporary file of a dump (below); the tools built on it change the device. This page gathers the safety notes. Most notes below restate the other pages in short form; the links lead to the full rules.
+uiprobe is alpha software. It only reads, but for the temporary folder of a dump with one file in it (below); the tools built on it change the device. This page gathers the safety notes. Most notes below restate the other pages in short form; the links lead to the full rules.
 
 ## What is sent
 
 ### uiprobe: reads only
 
-uiprobe sends only reads, with one exception: for a dump (`dump`, `find` and `Device.dump`), `uiautomator` writes its XML to a temporary file on the device, and uiprobe then tries to remove it ([when it can remain](network.md)). Its requests include, for example, `uiautomator dump`, `cat`, `getprop`, `dumpsys`, `screencap`, `wm size` and `cmd package resolve-activity`. No code here sends input, starts or stops an app, changes the clipboard or makes the device vibrate. See [Layers](development.md#layers).
+uiprobe sends only reads, with one exception: for a dump (`dump`, `find` and `Device.dump`), uiprobe makes a temporary folder on the device, `uiautomator` writes its XML to one file in it, and uiprobe then tries to remove the file and the folder ([when they can remain](network.md)). Its requests include, for example, `uiautomator dump`, `cat`, `getprop`, `dumpsys`, `screencap`, `wm size` and `cmd package resolve-activity`. No code here sends input, starts or stops an app, changes the clipboard or makes the device vibrate. See [Layers](development.md#layers).
 
 From Python, a `Device` made with `pin=True` narrows what can happen when another device takes the place of the one that was read. It does not rule everything out: see [What the pin does not see](python.md#what-the-pin-does-not-see).
 

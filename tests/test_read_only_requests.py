@@ -7,9 +7,9 @@ the full name of what is imported. Each row says why the request is a read. The 
 (`scan`) and the list have to be equal, so a request that is new, changed or there
 once more fails until its row is written.
 
-One row is no read: `CLEAN_UP`, the attempt to remove the temporary file that the
-same dump asked uiautomator to write, by its exact path. That file is the one thing
-uiprobe writes on a device.
+One row is no read: `CLEAN_UP`, the attempt to remove the folder that the same dump
+made and the one file that uiautomator wrote in it, by their exact paths. That folder
+with its file is the one thing uiprobe writes on a device.
 
 What counts as a place that lets something out:
 
@@ -31,12 +31,13 @@ What it cannot see: what adbwire itself sends for a listing (also the one that g
 the candidates when a `Device` is made) or for the proof of a pinned device
 (`test_the_routes_of_adbwire_are_these` notices a new way to its client), whether an
 argument is checked before or after the request (for `package_uid()` a test in
-tests/device/test_readers.py looks at that), how `quote_args` and the parsers work
-inside, a name that is changed from outside while uiprobe runs, a value that a
-function changes through another name for it, and whether a command that is listed as
-a read is one on every device. Sockets, other programs and imports by name are refused
-in tests/test_offline_guard.py. A `Device` still has the private ways to send any
-command, for the tools built on it.
+tests/device/test_readers.py looks at that), under which condition a request is sent
+or a part is added to a command (`if display is not None:`), how `quote_args` and
+the parsers work inside, a name that is changed from outside while uiprobe runs, a
+value that a function changes through another name for it, and whether a command that
+is listed as a read is one on every device. Sockets, other programs and imports by
+name are refused in tests/test_offline_guard.py. A `Device` still has the private ways
+to send any command, for the tools built on it.
 
 `test_only_known_commands_arrive` looks from the other side: what the fake device
 receives from every command of uiprobe and every public method of `Device`.
@@ -551,15 +552,17 @@ def _rows() -> list[tuple[Request, str, bool]]:
 
 
 REQUESTS = tuple((request, why) for request, why, _ in _rows())
-# A dump tries to remove its own temporary file, whose name nothing else has, also
-# when the dump failed. It may not get wider.
+# A dump tries to remove the one file in its own folder and then the folder, whose
+# name nothing else has, also when the dump failed. It may not get wider.
 CLEAN_UP = Request(
     "uiprobe/device/reads.py",
     "_ReadsMixin._dump_xml",
-    "self._shell(quote_args('rm', '-f', path), read_only=True)",
+    "self._shell(quote_args('rm', '-f', path) + '; ' + quote_args('rmdir', folder),"
+    " read_only=True)",
     (
         "quote_args: adbwire.adb.quote_args",
-        "path = f'{DUMP_DIRECTORY}/uiprobe-{secrets.token_hex(8)}.xml'",
+        "folder = f'{DUMP_DIRECTORY}/uiprobe-{secrets.token_hex(8)}'",
+        "path = f'{folder}/screen.xml'",
         "DUMP_DIRECTORY = '/data/local/tmp'",
         "secrets: module secrets",
     ),
@@ -643,13 +646,24 @@ def test_every_row_is_marked_as_a_read_and_says_why() -> None:
 _OWN = re.compile(r"^\w+: (uiprobe\..+)")
 
 
-def test_one_row_removes_one_file() -> None:
-    # `rm` stands in no other row, in no spelling of its own word.
-    holds = [
-        r for r, _ in REQUESTS if re.search(r"\brm\b", " ".join([r.call, *r.names]))
-    ]
-    assert holds == [CLEAN_UP]
+def _rows_with(word: str) -> list[Request]:
+    """The rows that hold a word that fits the pattern `word`."""
+    word = rf"\b(?:{word})\b"
+    return [r for r, _ in REQUESTS if re.search(word, " ".join([r.call, *r.names]))]
+
+
+def test_one_row_removes_one_file_and_its_folder() -> None:
+    # `rm` and `rmdir` stand in no other row, in no spelling of their own words.
+    assert _rows_with("rm|rmdir") == [CLEAN_UP]
+    call = _same_form(CLEAN_UP).call
+    assert re.findall(r"\b(?:rm|rmdir)\b", call) == ["rm", "rmdir"]
     assert [request for request, _, changes in _rows() if changes] == [CLEAN_UP]
+
+
+def test_one_row_makes_one_folder() -> None:
+    [row] = _rows_with("mkdir")
+    assert row.scope == "_ReadsMixin._run_uiautomator"
+    assert "quote_args('mkdir', '-m', '700', folder) + ' && ' + " in row.call
 
 
 def test_the_routes_of_adbwire_are_these() -> None:
@@ -669,7 +683,14 @@ def test_the_routes_of_adbwire_are_these() -> None:
 
 # --- changes that have to be found ---
 
-RM = 'self._shell(quote_args("rm", "-f", path), read_only=True)'
+RM = """self._shell(
+                        quote_args("rm", "-f", path)
+                        + "; "
+                        + quote_args("rmdir", folder),
+                        read_only=True,
+                    )"""
+BEFORE_RM = "\n" + " " * 20
+MKDIR = 'quote_args("mkdir", "-m", "700", folder)'
 QEMU = 'return self._shell("getprop ro.kernel.qemu", read_only=True).strip() == "1"'
 CAT = 'self.serial, quote_args("cat", path), **pin'
 IMPORT = "from adbwire.packagename import check_package\n"
@@ -680,16 +701,49 @@ CHANGES = {
     ),
     "the clean-up takes other dumps too": (
         RM,
-        'self._shell(f"rm -f {DUMP_DIRECTORY}/uiprobe-*.xml", read_only=True)',
+        'self._shell(f"rm -f {DUMP_DIRECTORY}/uiprobe-*/screen.xml", read_only=True)',
     ),
     "the clean-up takes one more path": (RM, RM.replace("path)", 'path, "/sdcard/x")')),
+    "the clean-up takes one more folder": (
+        RM,
+        RM.replace("folder)", 'folder, "/sdcard/x")'),
+    ),
+    "the clean-up takes everything in the folder": (
+        RM,
+        'self._shell(quote_args("rm", "-r", folder), read_only=True)',
+    ),
+    "the clean-up takes folders too": (RM, RM.replace('"-f"', '"-rf"')),
+    "the clean-up takes the parent folder": (
+        RM,
+        RM.replace("folder)", "DUMP_DIRECTORY)"),
+    ),
+    "the clean-up takes the parent folders with it": (
+        RM,
+        RM.replace('"rmdir", ', '"rmdir", "-p", '),
+    ),
+    "the dump makes another folder": (
+        'folder = path.rpartition("/")[0]',
+        'folder = path.partition("/uiprobe")[0]',
+    ),
+    "the folder may be there already": (MKDIR, MKDIR.replace('"-m"', '"-p", "-m"')),
+    "others may enter the folder": (MKDIR, MKDIR.replace("700", "755")),
+    "the folder has the usual rights": (MKDIR, MKDIR.replace('"-m", "700", ', "")),
+    "the dump runs also without its folder": ('+ " && "', '+ "; "'),
+    "the name of the folder is the same each time": (
+        "uiprobe-{secrets.token_hex(8)}",
+        "uiprobe-dump",
+    ),
     "a second clean-up after an error": (
         RM,
-        RM + '\n                self._shell("rm -f /sdcard/x", read_only=True)',
+        RM + BEFORE_RM + 'self._shell("rm -f /sdcard/x", read_only=True)',
     ),
     "the path is another one by the time of the clean-up": (
         RM,
-        'path = f"{DUMP_DIRECTORY}/uiprobe-*.xml"\n                ' + RM,
+        'path = f"{DUMP_DIRECTORY}/uiprobe-*.xml"' + BEFORE_RM + RM,
+    ),
+    "the folder is another one by the time of the clean-up": (
+        RM,
+        "folder = DUMP_DIRECTORY" + BEFORE_RM + RM,
     ),
     "another operation of the client in a callback": (
         "lambda pin: self._client.exec_out(\n                    " + CAT + "\n",
@@ -854,14 +908,14 @@ def test_a_changed_constant_is_found(monkeypatch: pytest.MonkeyPatch) -> None:
 
 SERIAL = "emulator-5554"
 SHOP = "com.example.shop"
-TMP = r"/data/local/tmp/uiprobe-[0-9a-f]{16}\.xml"
+FOLDER = r"/data/local/tmp/uiprobe-[0-9a-f]{16}"
 RESOLVE = r"cmd package resolve-activity --brief"
 MARK = r"; echo uiprobe-exit:\$\?"
 # Every command that arrives, as (service, pattern of the whole command).
 ARRIVING = (
-    ("shell", rf"uiautomator dump {TMP}"),
-    ("exec", rf"cat {TMP}"),
-    ("shell", rf"rm -f {TMP}"),
+    ("shell", rf"mkdir -m 700 ({FOLDER}) && uiautomator dump \1/screen\.xml"),
+    ("exec", rf"cat {FOLDER}/screen\.xml"),
+    ("shell", rf"rm -f ({FOLDER})/screen\.xml; rmdir \1"),
     ("exec", r"screencap -p(?: -d [0-9]+)?"),
     ("shell", r"getprop ro\.(?:build\.version\.sdk|kernel\.qemu)"),
     ("shell", r"dumpsys (?:window(?: windows)?|activity activities)"),
@@ -936,8 +990,12 @@ def test_only_known_commands_arrive(fake_adb, tmp_path: Path, capsys) -> None:
     services = {r.partition(":")[0] for r in fake_adb.requests}
     assert services == {"host", "shell", "exec"}
     assert android.pushed == []
-    # Each dump's file is removed once, by its name, and no other file is.
-    sent = [command.split() for _, _, command in fake_adb.commands]
-    written = [words[2] for words in sent if words[0] == "uiautomator"]
-    assert len(set(written)) == len(written) > 4
-    assert [words[2:] for words in sent if words[0] == "rm"] == [[p] for p in written]
+    # Each dump's folder is removed once with its file, by their names, and nothing
+    # else is.
+    sent = [command for _, _, command in fake_adb.commands]
+    made = [command.split()[3] for command in sent if command.startswith("mkdir ")]
+    assert len(set(made)) == len(made) > 4
+    assert [command for command in sent if re.search(r"\brm", command)] == [
+        f"rm -f {folder}/screen.xml; rmdir {folder}" for folder in made
+    ]
+    assert android.folders == {}

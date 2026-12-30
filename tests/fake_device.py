@@ -1,11 +1,18 @@
 """A scripted fake Android device that keeps state on top of `FakeAdbServer`.
 
 Screens are described compactly (`Screen` holding `El` elements) and rendered
-to uiautomator XML. `FakeAndroid` answers the commands uiprobe sends: dump,
-foreground app lines, ``wm size``, ``getprop``, input, the launcher activity
-(``cmd package resolve-activity``), start and stop of an app and screencap.
-Taps follow the transitions written into the screens, so a crawl test can run
-against a small app without any adb, emulator or network.
+to uiautomator XML. `FakeAndroid` answers the commands uiprobe sends (dump,
+foreground app lines, ``wm size``, ``getprop``, the launcher activity with
+``cmd package resolve-activity``, screencap) and those of the tools built on it:
+input (uidrive), start and stop of an app and vibration (stateset). Taps follow
+the transitions written into the screens, so a crawl test can run against a small
+app without any adb, emulator or network.
+
+A dump makes a folder and writes its file into it. What ``mkdir`` prints when the
+folder is there already or its parent is not, what ``rmdir`` prints when the folder
+is not there or not empty, and that ``uiautomator dump`` into a folder that is not
+there says it dumped and writes nothing, are measured on API 24, 36 and 37 emulators.
+Assumed: ``cat`` of a file that is not there gives nothing here.
 
 Formats: the XML attributes and the ``wm size`` and ``mFocusedApp`` /
 ``ResumedActivity`` lines follow real captures from API 24-32 and 36 emulators;
@@ -71,7 +78,8 @@ INPUT_MARKER_SUFFIX = "; echo uiprobe-exit:$?"
 # PKG``, captured on API 24 and 36 emulators and a Samsung API 36 phone (the
 # same text on all three): one line about the match, then the component in
 # its short form; a package that is not installed gets RESOLVE_NONE. uiprobe
-# sends it in the marker form; the emulators printed exit status 0 for both.
+# sends it in the marker form, to read the name (stateset starts the app); the
+# emulators printed exit status 0 for both.
 RESOLVE_INFO = (
     "priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true\n"
 )
@@ -282,9 +290,10 @@ class FakeAndroid:
     Strict mode is on by default: the constructor installs `allowed()` with
     `FakeAdbServer.allow_only` for this device's serial, so any other command,
     or one for another serial, or the wrong service kind, fails the test.
-    It admits ``cmd package resolve-activity`` and ``am start -W`` only in the
-    form uiprobe sends, with the LAUNCHER category, and only for the packages
-    and components of the device's own screens (plus ``extra_packages``).
+    It admits ``cmd package resolve-activity`` only in the form uiprobe sends and
+    ``am start -W`` only in the form stateset sends, with the LAUNCHER category,
+    and only for the packages and components of the device's own screens (plus
+    ``extra_packages``).
     Pass ``strict=False`` for a test that sends other commands; that
     serves every command of this serial (`FakeAdbServer.allow_any`) even when
     another device on the same server is strict.
@@ -337,13 +346,14 @@ class FakeAndroid:
     # Every pattern is matched with `search`, so each ends in \Z (a `$` would
     # also match before a trailing newline). Tokens are spelled out; there is no
     # \S, \w or \d (they admit shell metacharacters or non-ASCII characters).
-    _TMP = r"/data/local/tmp/uiprobe-[0-9a-f]{16}\.xml"
+    # The folder of one dump; the file in it is ``screen.xml``.
+    _FOLDER = r"/data/local/tmp/uiprobe-[0-9a-f]{16}"
     _SEGMENT = r"[A-Za-z][A-Za-z0-9_]*"
     # An extra (missing) package has a dot; a declared screen may also live in
     # a single-segment system package such as ``android``.
     _PACKAGE = rf"{_SEGMENT}(?:\.{_SEGMENT})+"
     _DECLARED_PACKAGE = rf"{_SEGMENT}(?:\.{_SEGMENT})*"
-    # A declared class may hold ``$`` (a nested class): uiprobe sends such a
+    # A declared class may hold ``$`` (a nested class): stateset sends such a
     # component in single quotes, and the allowlist lists each declared
     # spelling quoted as the shell needs it. A missing package's class
     # (`extra_packages`) is admitted only without ``$``, so unquoted.
@@ -357,8 +367,8 @@ class FakeAndroid:
     focus_window: tuple[str, str] | None = None
 
     SHELL_ALLOWED = (
-        re.compile(rf"^uiautomator dump {_TMP}\Z"),
-        re.compile(rf"^rm -f {_TMP}\Z"),
+        re.compile(rf"^mkdir -m 700 ({_FOLDER}) && uiautomator dump \1/screen\.xml\Z"),
+        re.compile(rf"^rm -f ({_FOLDER})/screen\.xml; rmdir \1\Z"),
         re.compile(r"^wm size\Z"),
         re.compile(r"^getprop (?:ro\.build\.version\.sdk|ro\.kernel\.qemu)\Z"),
         re.compile(r"^dumpsys (?:window|activity activities|input_method)\Z"),
@@ -377,7 +387,7 @@ class FakeAndroid:
         re.compile(r"^input\Z"),
         re.compile(r"^input tap [0-9]+ [0-9]+\Z"),
         re.compile(r"^input swipe ([0-9]+) ([0-9]+) \1 \2 800\Z"),
-        # The marker forms ``uiprobe tap`` sends; no other compound command.
+        # The marker forms ``uidrive tap`` sends; no other compound command.
         re.compile(r"^input tap [0-9]+ [0-9]+; echo uiprobe-exit:\$\?\Z"),
         re.compile(
             r"^input swipe ([0-9]+) ([0-9]+) \1 \2 800; echo uiprobe-exit:\$\?\Z"
@@ -391,12 +401,12 @@ class FakeAndroid:
         # ``input text`` with the argument quoted for the device shell: always
         # in single quotes, a quote inside as '"'"'.
         re.compile(r"^input text '(?:[^']|'\"'\"')*'; echo uiprobe-exit:\$\?\Z"),
-        # The marker form ``uiprobe key`` sends (``uiprobe swipe``: SWIPE_ALLOWED).
+        # The marker form ``uidrive key`` sends (``uidrive swipe``: SWIPE_ALLOWED).
         re.compile(
             r"^input keyevent KEYCODE_[A-Z0-9_]{1,40}; echo uiprobe-exit:\$\?\Z"
         ),
     )
-    # The marker form ``uiprobe swipe`` sends, admitted only by a device made
+    # The marker form ``uidrive swipe`` sends, admitted only by a device made
     # with ``general_swipes=True``: it also covers non-press swipes, which the
     # tap tests expect strict mode to refuse. A swipe that does not move, a
     # coordinate over 32767 and a duration outside 1..10000 are never admitted;
@@ -420,8 +430,8 @@ class FakeAndroid:
             r"; echo uiprobe-exit:\$\?\Z"
         ),
     )
-    # The one request of `Device.vibrate`, typed out here (not taken from
-    # uiprobe) so that a change of the script fails the tests. MS is the
+    # The one request that stateset sends to vibrate, typed out here (not taken
+    # from stateset) so that a change of the script fails the tests. MS is the
     # duration, 1 to 5000, the same in every branch; CAPPED is what API 26 to
     # 28 run: the command up to 200 ms, else only a line (`vibrate_request`).
     # Admitted only by a device made with ``vibrator=True``.
@@ -447,7 +457,7 @@ class FakeAndroid:
 
     @classmethod
     def vibrate_request(cls, ms: int) -> str:
-        """The typed-out request of `Device.vibrate` for `ms` ms."""
+        """The typed-out request of stateset's vibration for `ms` ms."""
         capped = cls._VIBRATE_CAPPED if ms <= 200 else cls._VIBRATE_OVER_LIMIT
         return cls._VIBRATE_TEMPLATE.replace("CAPPED", capped).replace("MS", str(ms))
 
@@ -480,7 +490,7 @@ class FakeAndroid:
         "      scroll <x> <y> [--axis VSCROLL,<v>] (Default: mouse)\n"
     )
     EXEC_ALLOWED = (
-        re.compile(rf"^cat {_TMP}\Z"),
+        re.compile(rf"^cat {_FOLDER}/screen\.xml\Z"),
         re.compile(r"^screencap -p\Z"),
         re.compile(r"^screencap -p -d [0-9]+\Z"),
     )
@@ -571,7 +581,7 @@ class FakeAndroid:
                 msg = f"the device already declares package {package!r}"
                 raise ValueError(msg)
         # Every spelling of every declared component (as declared, short and
-        # full), quoted for the shell as uiprobe quotes it.
+        # full), quoted for the shell as stateset quotes it.
         components = sorted(
             {
                 shlex.quote(form)
@@ -689,7 +699,7 @@ class FakeAndroid:
                 clipboard into the focused EditText of the screen showing. See
                 `helper_fault`, `helper_timeout`, `paste_limit` and
                 `paste_transform` for what a test can change.
-            vibrator: Admit the one request `Device.vibrate` sends
+            vibrator: Admit the one request stateset sends to vibrate
                 (`VIBRATE_SCRIPT`, any duration from 1 to 5000 ms) and run
                 it: the case branch that matches the ``ro.build.version.sdk``
                 of `props` runs, and its ``cmd`` is answered as the device's
@@ -724,7 +734,7 @@ class FakeAndroid:
         self.clipboard_enabled = clipboard
         self.vibrator = vibrator
         # What ``getprop ro.build.version.sdk`` prints in the script of
-        # `Device.vibrate`, and its exit status; None: the value in `props`
+        # stateset's vibration, and its exit status; None: the value in `props`
         # and a line feed, status 0.
         self.sdk_getprop: tuple[str, int] | None = None
         # The clipboard text (None: never set), and what happened to it.
@@ -809,6 +819,8 @@ class FakeAndroid:
         }
         self.faults = _Faults()
         self._files: dict[str, bytes] = {}
+        # The folders made under /data/local/tmp, each with its rights.
+        self.folders: dict[str, int] = {}
         self._keyboard_hidden = False
         # Lines appended to a dumpsys service's output ("window", "activity
         # activities", "input_method"), to imitate text an app prints.
@@ -1164,10 +1176,15 @@ class FakeAndroid:
             if script:
                 out = self._vibrate_script(command)
             match words:
+                case ["mkdir", "-m", mode, folder, "&&", "uiautomator", "dump", path]:
+                    out = self._make_folder(folder, mode) or self._dump(path)
                 case ["uiautomator", "dump", path]:
                     out = self._dump(path)
                 case ["cat", path]:
                     out = self._files.get(path, b"")
+                case ["rm", "-f", path, "rmdir", folder] if path.endswith(";"):
+                    self._files.pop(path.removesuffix(";"), None)
+                    out = self._remove_folder(folder)
                 case ["rm", "-f", path]:
                     self._files.pop(path, None)
                 case ["wm", "size"]:
@@ -1285,6 +1302,28 @@ class FakeAndroid:
             return PNG
         return BLACK_PNG if self.secure_screencap == "black" else b""
 
+    def _is_missing(self, folder: str) -> bool:
+        """Whether `folder` is one below /data/local/tmp that nobody made."""
+        return folder.startswith("/data/local/tmp/") and folder not in self.folders
+
+    def _make_folder(self, folder: str, mode: str) -> bytes:
+        """Answer ``mkdir -m``: nothing when the folder was made, else why not."""
+        if folder in self.folders or folder in self._files:
+            return f"mkdir: '{folder}': File exists\n".encode()
+        if self._is_missing(folder.rpartition("/")[0]):
+            return f"mkdir: '{folder}': No such file or directory\n".encode()
+        self.folders[folder] = int(mode, 8)
+        return b""
+
+    def _remove_folder(self, folder: str) -> bytes:
+        """Answer ``rmdir``: nothing when the folder was removed, else why not."""
+        if folder not in self.folders:
+            return f"rmdir: {folder}: No such file or directory\n".encode()
+        if any(path.startswith(f"{folder}/") for path in (*self._files, *self.folders)):
+            return f"rmdir: {folder}: Directory not empty\n".encode()
+        del self.folders[folder]
+        return b""
+
     def _dump(self, path: str) -> bytes:
         self.dumps += 1
         attempt = self.dumps
@@ -1294,7 +1333,7 @@ class FakeAndroid:
             attempt in self.faults.fail_dumps
             or self.stack[-1] in self.faults.unreadable
         )
-        if not failed:
+        if not failed and not self._is_missing(path.rpartition("/")[0]):
             self._files[path] = self.render_xml()
         if attempt in self.faults.after_dump:
             self.show(self.faults.after_dump[attempt])
@@ -1346,7 +1385,7 @@ class FakeAndroid:
                 self.inputs.append(Input("unknown", tuple(args), screen))
 
     def _vibrate_script(self, command: str) -> bytes:
-        """Run the script of `Device.vibrate` as the device shell would.
+        """Run the script of stateset's vibration as the device shell would.
 
         ``getprop`` prints the property of `props` and a line feed, with exit
         status 0, unless `sdk_getprop` says otherwise. The script's start

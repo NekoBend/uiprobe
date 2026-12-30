@@ -17,6 +17,9 @@ SERIAL = "emulator-5554"
 
 # --- dump ---
 
+# The folder of one dump, and the file in it.
+FOLDER = r"/data/local/tmp/uiprobe-[0-9a-f]{16}"
+
 LOGIN_XML = (DATA / "dump_login.xml").read_bytes()
 
 
@@ -24,6 +27,12 @@ DUMPSYS = b"""\
   mCurrentFocus=Window{4f2a1c u0 com.example.shop/com.example.shop.LoginActivity}
   mFocusedApp=ActivityRecord{1 u0 com.example.shop/.LoginActivity t12}
 """
+
+
+def dumped(command: str) -> bytes:
+    """What the device prints when it has dumped: the path that `command` names."""
+    path = command.rsplit(" ", 1)[1]
+    return f"UI hierchary dumped to: {path}\n".encode()
 
 
 def script_dump(
@@ -38,12 +47,12 @@ def script_dump(
     server.on_shell(SERIAL, "dumpsys window", dumpsys)
     server.on_shell(
         SERIAL,
-        re.compile(r"uiautomator dump /data/local/tmp/uiprobe-[0-9a-f]{16}\.xml$"),
-        b"UI hierchary dumped to: /data/local/tmp/x.xml\n",
+        re.compile(rf"^mkdir -m 700 ({FOLDER}) && uiautomator dump \1/screen\.xml\Z"),
+        dumped,
     )
     server.on_exec(
         SERIAL,
-        re.compile(r"^cat /data/local/tmp/uiprobe-[0-9a-f]{16}\.xml$"),
+        re.compile(rf"^cat {FOLDER}/screen\.xml\Z"),
         xml,
     )
 

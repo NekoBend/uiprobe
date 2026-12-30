@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.device.core.helpers import dumped
 from tests.test_cli import SERIAL, invoke
 from uiprobe.model import BRIEF_LABEL_LIMIT, Bounds, Element, Screen
 
@@ -445,8 +446,8 @@ def phone(fake_adb):
     )
     fake_adb.on_shell(
         SERIAL,
-        re.compile(r"^uiautomator dump "),
-        b"UI hierchary dumped to: /data/local/tmp/x.xml\n",
+        re.compile(r"^mkdir -m 700 \S+ && uiautomator dump "),
+        dumped,
     )
     fake_adb.on_exec(SERIAL, re.compile(r"^cat "), hierarchy_xml(settings_elements()))
     return fake_adb

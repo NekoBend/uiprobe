@@ -18,6 +18,6 @@ Any way to make uiprobe break a safety, network or privacy rule that its documen
 
 - uiprobe connects to an address other than the adb server, or makes a DNS lookup ([network and privacy](docs/network.md)).
 - An adb server that uiprobe starts itself gets `ADB_SERVER_SOCKET`, `ANDROID_ADB_SERVER_ADDRESS` or `ANDROID_ADB_SERVER_PORT` from the environment, or sends mDNS queries ([network and privacy](docs/network.md)). The docs record the mDNS check with Platform-Tools 37.0.1.
-- uiprobe sends a request that changes the device: input, an app start or stop, a clipboard change, a vibration, or a change of a file other than the temporary file of its own dump (`dump` and `find`; [what a read sends](docs/safety.md#what-is-sent)).
+- uiprobe sends a request that changes the device: input, an app start or stop, a clipboard change, a vibration, or a change of a file or a folder other than the temporary folder of its own dump and the one file in it (`dump` and `find`; [what a read sends](docs/safety.md#what-is-sent)).
 
 [docs/safety.md](docs/safety.md) also lists known limits. For example, a window title that forges the lines of a `dumpsys` output can make uiprobe name a wrong app as the one in front. A limit as the docs describe it can go in an ordinary issue. If you find a security impact that the docs do not describe, report it privately.
