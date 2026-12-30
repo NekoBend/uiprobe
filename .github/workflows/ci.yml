@@ -66,7 +66,18 @@ jobs:
           bin=smoke/bin
           [ -d "$bin" ] || bin=smoke/Scripts
           "$bin"/python -I -c "import uiprobe; assert 'site-packages' in uiprobe.__file__"
-          "$bin"/uiprobe --help
-          "$bin"/stateset --help
-          "$bin"/uidrive --help
-          "$bin"/uicrawl --help
+          # Every command that the wheel declares has to start.
+          commands=$("$bin"/python -I -c "
+          from importlib.metadata import entry_points
+          for entry in entry_points(group='console_scripts'):
+              if entry.dist.name == 'uiprobe':
+                  print(entry.name)
+          " | tr -d '\r')
+          if [ -z "$commands" ]; then
+            echo "the wheel declares no command" >&2
+            exit 1
+          fi
+          for command in $commands; do
+            echo "$command --help"
+            "$bin/$command" --help
+          done
