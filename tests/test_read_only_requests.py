@@ -312,6 +312,18 @@ def _hands_on(statement: ast.stmt, name: str, requests: set[str]) -> bool:
     return False
 
 
+def _adds_to(statement: ast.stmt, name: str) -> bool:
+    """Whether `statement` calls a method of `name`, as ``name.append(value)`` does:
+    what is given to it may become a part of the request."""
+    return any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == name
+        for node in ast.walk(statement)
+    )
+
+
 def _statement_text(statement: ast.stmt) -> str:
     """The text of a statement; of one that holds others, only its first line."""
     text = ast.unparse(statement)
@@ -405,7 +417,7 @@ def _origins(
             text = _statement_text(statement)
             if text not in found:
                 found.append(text)
-            if statement in binding:
+            if statement in binding or _adds_to(statement, name):
                 todo += [n.id for n in ast.walk(statement) if isinstance(n, ast.Name)]
     return tuple(found), given
 
@@ -565,6 +577,10 @@ OWN_FUNCTIONS = frozenset(
 )
 
 
+def _is_written_out(request: Request) -> bool:
+    return not any(NOT_WRITTEN_OUT in name for name in request.names)
+
+
 def _same_form(request: Request) -> Request:
     """`request` with its texts as this version of Python writes them."""
 
@@ -615,7 +631,7 @@ def test_every_request_in_the_source_is_listed() -> None:
 def test_every_row_is_marked_as_a_read_and_says_why() -> None:
     for request, why in REQUESTS:
         assert why, request
-        assert not any(NOT_WRITTEN_OUT in name for name in request.names), request
+        assert _is_written_out(request), request
         call = ast.parse(request.call, mode="eval").body
         assert isinstance(call, ast.Call)
         if _called(call) in THROUGH_THE_PIN:
@@ -785,6 +801,15 @@ def test_a_changed_default_is_found(tmp_path: Path) -> None:
     assert any(
         "_screencap" in failure and "by default '1'" in failure for failure in found
     )
+    # A name as the default gives a row that the list may not hold, also when it goes
+    # into the command through a method.
+    for more in ('command += ["-d", display]', 'command.extend(["-d", display])'):
+        text = source.replace(old, "display: str | None = LAUNCHER_CATEGORY")
+        text = text.replace('command += ["-d", display]', more)
+        assert more in text
+        path.write_text(text, encoding="utf-8")
+        [row] = [r for r in scan([path], tmp_path)[0] if "exec_out" in r.call]
+        assert not _is_written_out(row)
 
 
 def test_each_kind_of_parameter_is_listed_with_its_default() -> None:

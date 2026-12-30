@@ -18,7 +18,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 FILES = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
 # A block in a list is indented; its lines lose what stands before the fence.
-BLOCK = re.compile(r"^ *```python\n(.*?)^ *```", re.MULTILINE | re.DOTALL)
+BLOCK = re.compile(r"^ *```python\n(.*?)^ *``` *$", re.MULTILINE | re.DOTALL)
 
 
 def blocks(text: str) -> list[str]:
@@ -45,6 +45,11 @@ def test_a_block_in_a_list_is_found_too() -> None:
         "import a\nif a:\n    a.b()\n",
         "import c\n",
     ]
+
+
+def test_a_fence_inside_an_example_does_not_end_it() -> None:
+    code = 'x = """\n ```xml\n"""\n'
+    assert blocks(f"```python\n{code}```\n") == [code]
 
 
 def test_the_docs_have_python_examples() -> None:

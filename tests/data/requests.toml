@@ -2,6 +2,9 @@
 # read. tests/test_read_only_requests.py says what a row holds and compares them. One
 # row may say `changes`: the attempt to remove the temporary file of the same dump. The
 # file is written by `uiautomator dump`, whose row counts as a read of the screen.
+#
+# A row marked "NOT WRITTEN OUT" cannot be taken in: write the default of that parameter
+# out in the source, in place of a name.
 
 [[request]]
 file = 'uiprobe/device/foreground.py'
