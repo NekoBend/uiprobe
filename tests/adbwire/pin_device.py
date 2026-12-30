@@ -1,4 +1,4 @@
-# Copied from NekoBend/adbwire, tests/pin_device.py, commit b29265aca871b58a40096a20645eb40c4e8bb90f.
+# Copied from NekoBend/adbwire, tests/pin_device.py, commit 13afa2ff69147a1beade9d7d19a9d1162163a61c.
 """A small fake device behind the fake adb server, for the tests of the pin.
 
 `Phone` is the device: how the adb server lists it and what it answers to the

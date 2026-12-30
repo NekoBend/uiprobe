@@ -1,4 +1,4 @@
-# Copied from NekoBend/adbwire, tests/test_promised_names.py, commit b29265aca871b58a40096a20645eb40c4e8bb90f.
+# Copied from NekoBend/adbwire, tests/test_promised_names.py, commit 13afa2ff69147a1beade9d7d19a9d1162163a61c.
 """The adbwire names that the tools built on adbwire use.
 
 The tools import these names from adbwire, or reach them through an adbwire
@@ -35,6 +35,7 @@ SOURCE = (
     "adbwire.adb.ExecStream",
     "adbwire.adb.STREAM_RESET",
     "adbwire.adb.ascii_int",
+    "adbwire.adb.parse_devices",
     "adbwire.adb.quote_args",
     "adbwire.errors.AdbError",
     "adbwire.errors.AdbServerUnavailableError",
@@ -71,6 +72,7 @@ SOURCE = (
     "adbwire.select._parse_identity",
     "adbwire.select.device_details",
     "adbwire.select.devices",
+    "adbwire.select.parse_identity",
     "adbwire.select.select_device",
     "adbwire.state._DeviceState",
 )
