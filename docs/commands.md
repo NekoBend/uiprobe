@@ -221,7 +221,7 @@ With `--package` the command sends exactly these reads, in this order, and nothi
 
 When the uid cannot be read (the package is not installed for user 0, or its stanza does not read), no window counts as the app's, so the verdict is the one without `--package`, and the report always says so in its note, whatever the result (still exit 0, no error code): with rule `samsung_flags` the note adds that a crawl of that app would refuse every tap (`cover_unknown`, `target_uid`, with the tap window check on).
 
-The two reads are separate requests. If another device takes the same serial between them (one is unplugged and another plugged in), the uid can come from one device and the window list from the other; the report cannot tell. A crawl pins its device's transport (`Device.pin_transport`), so its requests never reach a device that later takes the serial; this command does not pin it.
+The two reads are separate requests. If another device takes the same serial between them (one is unplugged and another plugged in), the uid can come from one device and the window list from the other; the report cannot tell. This command does not pin its device. A `Device` with `pin=True` narrows this, as a crawl does; what is left is under [What the pin does not see](python.md#what-the-pin-does-not-see).
 
 `result: readable` describes the window list only, not a tap: no tap point is checked. A crawl can still refuse a tap on that device, for example with `target_uid` (the app's uid could not be read, or changed, right before the tap) or `covered_by_other` (a window of another app takes touches at the tap's point).
 
