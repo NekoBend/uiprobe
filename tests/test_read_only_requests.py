@@ -242,10 +242,10 @@ def _outermost(
     ]
 
 
-def _parameters(function: Function) -> dict[str, tuple[str, ...]]:
-    """The parameters of a function, each with how it is listed: its default, which a
-    caller sends who does not give it, as it stands in the source, and where each name
-    in that comes from."""
+def _parameters(function: Function) -> dict[str, str]:
+    """The parameters of a function, each with how it is listed: its default is what a
+    caller sends who does not give it. A default with a name in it could change its
+    value elsewhere, so it is marked, and no row may hold the mark."""
     if isinstance(function.node, ast.Module):
         return {}
     given = function.node.args
@@ -258,16 +258,16 @@ def _parameters(function: Function) -> dict[str, tuple[str, ...]]:
     defaults |= {a.arg: None for a in (given.vararg, given.kwarg) if a is not None}
     listed = {}
     for name, default in defaults.items():
-        if default is None:
-            listed[name] = (f"{name}: parameter",)
-        else:
-            # A default is worked out in the module, so its names are the module's.
-            names = [n.id for n in ast.walk(default) if isinstance(n, ast.Name)]
-            listed[name] = (
-                f"{name}: parameter, by default {ast.unparse(default)}",
-                *(_outer_name(function, n) for n in dict.fromkeys(names)),
-            )
+        text = f"{name}: parameter"
+        if default is not None:
+            text += f", by default {ast.unparse(default)}"
+            if any(isinstance(node, ast.Name) for node in ast.walk(default)):
+                text += NOT_WRITTEN_OUT
+        listed[name] = text
     return {name: text for name, text in listed.items() if name not in {"self", "cls"}}
+
+
+NOT_WRITTEN_OUT = " (NOT WRITTEN OUT)"
 
 
 def _binds(statement: ast.stmt, name: str) -> bool:
@@ -394,7 +394,7 @@ def _origins(
         binding = [s for s in statements if _binds(s, name)]
         handing = [s for s in statements if _hands_on(s, name, requests)]
         if name in parameters:
-            found += [text for text in parameters[name] if text not in found]
+            found.append(parameters[name])
             given = True
         elif not binding:
             found.append(_outer_name(function, name))
@@ -615,6 +615,7 @@ def test_every_request_in_the_source_is_listed() -> None:
 def test_every_row_is_marked_as_a_read_and_says_why() -> None:
     for request, why in REQUESTS:
         assert why, request
+        assert not any(NOT_WRITTEN_OUT in name for name in request.names), request
         call = ast.parse(request.call, mode="eval").body
         assert isinstance(call, ast.Call)
         if _called(call) in THROUGH_THE_PIN:
@@ -786,31 +787,23 @@ def test_a_changed_default_is_found(tmp_path: Path) -> None:
     )
 
 
-def test_a_default_is_listed_with_the_value_of_its_name(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_each_kind_of_parameter_is_listed_with_its_default() -> None:
     source = (
-        "def _f(a, /, b=1, *args, c, d=None, e=DUMP_DIRECTORY, **kwargs): pass\n"
-        "class C:\n    def _g(self, x=(DUMP_DIRECTORY, 2)): pass\n"
+        "def _f(a, /, b=1, *args, c, d=None, e=X, **kwargs): pass\n"
+        "class C:\n    X = 1\n    def _g(self, x=(X, 2)): pass\n"
     )
-    tree = ast.parse(source)
-    f, g = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]
-    module = "uiprobe.device.reads"
-    monkeypatch.setattr(f"{module}.DUMP_DIRECTORY", "/x")
-    assert _parameters(Function("f.py", module, "_f", f)) == {
-        "a": ("a: parameter",),
-        "b": ("b: parameter, by default 1",),
-        "args": ("args: parameter",),
-        "c": ("c: parameter",),
-        "d": ("d: parameter, by default None",),
-        "e": ("e: parameter, by default DUMP_DIRECTORY", "DUMP_DIRECTORY = '/x'"),
-        "kwargs": ("kwargs: parameter",),
+    f, g = [n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.FunctionDef)]
+    assert _parameters(Function("f.py", "f", "_f", f)) == {
+        "a": "a: parameter",
+        "b": "b: parameter, by default 1",
+        "args": "args: parameter",
+        "c": "c: parameter",
+        "d": "d: parameter, by default None",
+        "e": f"e: parameter, by default X{NOT_WRITTEN_OUT}",
+        "kwargs": "kwargs: parameter",
     }
-    assert _parameters(Function("f.py", module, "C._g", g)) == {
-        "x": (
-            "x: parameter, by default (DUMP_DIRECTORY, 2)",
-            "DUMP_DIRECTORY = '/x'",
-        )
+    assert _parameters(Function("f.py", "f", "C._g", g)) == {
+        "x": f"x: parameter, by default (X, 2){NOT_WRITTEN_OUT}"
     }
 
 

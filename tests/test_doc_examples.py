@@ -18,11 +18,11 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 FILES = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
 # A block in a list is indented; its lines lose what stands before the fence.
-BLOCK = re.compile(r"^([ ]*)```python\n(.*?)^\1```", re.MULTILINE | re.DOTALL)
+BLOCK = re.compile(r"^ *```python\n(.*?)^ *```", re.MULTILINE | re.DOTALL)
 
 
 def blocks(text: str) -> list[str]:
-    return [textwrap.dedent(match.group(2)) for match in BLOCK.finditer(text)]
+    return [textwrap.dedent(match.group(1)) for match in BLOCK.finditer(text)]
 
 
 def examples() -> list[tuple[str, str]]:
@@ -40,7 +40,7 @@ MOVED = {"adbguest", "stateset", "uidrive", "uicrawl"}
 
 
 def test_a_block_in_a_list_is_found_too() -> None:
-    text = "- so:\n\n  ```python\n  import a\n  if a:\n      a.b()\n  ```\n"
+    text = "- so:\n\n  ```python\n  import a\n  if a:\n      a.b()\n   ```\n"
     assert blocks(text + "\n```python\nimport c\n```\n") == [
         "import a\nif a:\n    a.b()\n",
         "import c\n",
