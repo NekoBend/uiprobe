@@ -1,4 +1,4 @@
-# Copied from NekoBend/adbwire, tests/test_open_streams.py, commit b29265aca871b58a40096a20645eb40c4e8bb90f.
+# Copied from NekoBend/adbwire, tests/test_open_streams.py, commit 13afa2ff69147a1beade9d7d19a9d1162163a61c.
 """What the fake adb server does with ``exec:`` streams that a test leaves open.
 
 The handler of such a stream waits for input that never comes. On Windows the
@@ -338,7 +338,7 @@ def test_a_handler_keeps_the_stop_of_its_own_run(
 
     def stall(_command: str) -> Stall:
         entered.set()
-        replaced.wait(20)
+        replaced.wait()  # set in any case, see `finally`
         return Stall()
 
     monkeypatch.setattr(own, "wait", noted)
@@ -357,6 +357,7 @@ def test_a_handler_keeps_the_stop_of_its_own_run(
             assert waits.wait(5), "the handler waits for another stop"
             assert problems_of_stop(server) == []
         finally:
+            replaced.set()
             later.set()  # lets a handler go that waits for the wrong one
 
 

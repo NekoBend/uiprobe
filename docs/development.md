@@ -35,17 +35,17 @@ The network rules are in [network.md](network.md).
 
 ## adbwire
 
-`adbwire`, the adb transport and the pin, has a repository of its own, with its tests ([NekoBend/adbwire](https://github.com/NekoBend/adbwire)). `pyproject.toml` names the full commit that uiprobe uses, and `uv sync` installs it from GitHub. Run `uv sync` also after switching to a branch that uses another commit: the tests use the package that is installed.
+`adbwire`, the adb transport and the pin, has a repository of its own, with its tests ([NekoBend/adbwire](https://github.com/NekoBend/adbwire)). `pyproject.toml` names the tag of the version that uiprobe uses, `uv.lock` holds the full id of its commit, and `uv sync` installs that commit from GitHub. Run `uv sync` also after switching to a branch that uses another version: the tests use the package that is installed.
 
 `tests/adbwire/` holds the parts of adbwire's tests that the tests here need: the guards, the fake adb server, the scanners of `request_checks.py`, the list of the names that adbwire promises, and the tests of these parts. They are copies, and the first line of each names the file and the commit it comes from. Do not change a copy here: change the file in adbwire, then copy it. `tests/adbwire/offline_rules.py` is no copy; it is kept here.
 
-To use a newer commit of adbwire:
+To use a newer version of adbwire:
 
-1. Write its full id in `dependencies` in `pyproject.toml`, and its version in the comment there.
-2. Run `uv lock` and `uv sync`.
-3. Copy each file anew, from `tests/` there to `tests/adbwire/` here, and put the line with the new commit above it. `COPIES` in `tests/test_own_dependencies.py` lists them.
+1. Write its tag (`v` and the version) in `dependencies` in `pyproject.toml`.
+2. Run `uv lock` and `uv sync`. Compare the commit in `uv.lock` with the one that the tag names in the repository of adbwire.
+3. Copy each file anew, from `tests/` at that commit there to `tests/adbwire/` here, and put the line with the new commit above it. `COPIES` in `tests/test_own_dependencies.py` lists them.
 
-`tests/test_own_dependencies.py` fails when `pyproject.toml`, `uv.lock`, the first lines of the copies and the installed package do not name the same commit, or when the installed files are not the ones that were installed with it. It cannot see whether the text of a copy is the one of that commit.
+`tests/test_own_dependencies.py` fails when `pyproject.toml` and `uv.lock` do not name the same tag, when the first lines of the copies or the installed package do not name the commit in `uv.lock`, or when the installed files are not the ones that were installed with it. It cannot see whether the text of a copy is the one of that commit.
 
 ## The tools built on uiprobe
 
