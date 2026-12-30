@@ -17,8 +17,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
-# A block in a list is indented; its lines lose what stands before the fence.
-BLOCK = re.compile(r"^ *```python\n(.*?)^ *``` *$", re.MULTILINE | re.DOTALL)
+# A block in a list is indented; its lines lose what stands before the fence. The
+# last fence may be longer than the first and have spaces or tabs after it.
+BLOCK = re.compile(r"^ *```python\n(.*?)^ *`{3,}[ \t]*$", re.MULTILINE | re.DOTALL)
 
 
 def blocks(text: str) -> list[str]:
@@ -50,6 +51,12 @@ def test_a_block_in_a_list_is_found_too() -> None:
 def test_a_fence_inside_an_example_does_not_end_it() -> None:
     code = 'x = """\n ```xml\n"""\n'
     assert blocks(f"```python\n{code}```\n") == [code]
+
+
+@pytest.mark.parametrize("fence", ["```", "````", "``````", "```\t", "```` \t "])
+def test_a_longer_last_fence_or_a_tab_after_it_ends_an_example(fence: str) -> None:
+    text = f"```python\nimport a\n{fence}\n\ntext\n\n```python\nimport b\n```\n"
+    assert blocks(text) == ["import a\n", "import b\n"]
 
 
 def test_the_docs_have_python_examples() -> None:

@@ -1,11 +1,12 @@
 """A scripted fake Android device that keeps state on top of `FakeAdbServer`.
 
 Screens are described compactly (`Screen` holding `El` elements) and rendered
-to uiautomator XML. `FakeAndroid` answers the commands uiprobe sends: dump,
-foreground app lines, ``wm size``, ``getprop``, input, the launcher activity
-(``cmd package resolve-activity``), start and stop of an app and screencap.
-Taps follow the transitions written into the screens, so a crawl test can run
-against a small app without any adb, emulator or network.
+to uiautomator XML. `FakeAndroid` answers the commands uiprobe sends (dump,
+foreground app lines, ``wm size``, ``getprop``, the launcher activity with
+``cmd package resolve-activity``, screencap) and those of the tools built on it:
+input (uidrive), start and stop of an app and vibration (stateset). Taps follow
+the transitions written into the screens, so a crawl test can run against a small
+app without any adb, emulator or network.
 
 Formats: the XML attributes and the ``wm size`` and ``mFocusedApp`` /
 ``ResumedActivity`` lines follow real captures from API 24-32 and 36 emulators;
@@ -71,7 +72,8 @@ INPUT_MARKER_SUFFIX = "; echo uiprobe-exit:$?"
 # PKG``, captured on API 24 and 36 emulators and a Samsung API 36 phone (the
 # same text on all three): one line about the match, then the component in
 # its short form; a package that is not installed gets RESOLVE_NONE. uiprobe
-# sends it in the marker form; the emulators printed exit status 0 for both.
+# sends it in the marker form, to read the name (stateset starts the app); the
+# emulators printed exit status 0 for both.
 RESOLVE_INFO = (
     "priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true\n"
 )
@@ -282,9 +284,10 @@ class FakeAndroid:
     Strict mode is on by default: the constructor installs `allowed()` with
     `FakeAdbServer.allow_only` for this device's serial, so any other command,
     or one for another serial, or the wrong service kind, fails the test.
-    It admits ``cmd package resolve-activity`` and ``am start -W`` only in the
-    form uiprobe sends, with the LAUNCHER category, and only for the packages
-    and components of the device's own screens (plus ``extra_packages``).
+    It admits ``cmd package resolve-activity`` only in the form uiprobe sends and
+    ``am start -W`` only in the form stateset sends, with the LAUNCHER category,
+    and only for the packages and components of the device's own screens (plus
+    ``extra_packages``).
     Pass ``strict=False`` for a test that sends other commands; that
     serves every command of this serial (`FakeAdbServer.allow_any`) even when
     another device on the same server is strict.
@@ -343,7 +346,7 @@ class FakeAndroid:
     # a single-segment system package such as ``android``.
     _PACKAGE = rf"{_SEGMENT}(?:\.{_SEGMENT})+"
     _DECLARED_PACKAGE = rf"{_SEGMENT}(?:\.{_SEGMENT})*"
-    # A declared class may hold ``$`` (a nested class): uiprobe sends such a
+    # A declared class may hold ``$`` (a nested class): stateset sends such a
     # component in single quotes, and the allowlist lists each declared
     # spelling quoted as the shell needs it. A missing package's class
     # (`extra_packages`) is admitted only without ``$``, so unquoted.
@@ -377,7 +380,7 @@ class FakeAndroid:
         re.compile(r"^input\Z"),
         re.compile(r"^input tap [0-9]+ [0-9]+\Z"),
         re.compile(r"^input swipe ([0-9]+) ([0-9]+) \1 \2 800\Z"),
-        # The marker forms ``uiprobe tap`` sends; no other compound command.
+        # The marker forms ``uidrive tap`` sends; no other compound command.
         re.compile(r"^input tap [0-9]+ [0-9]+; echo uiprobe-exit:\$\?\Z"),
         re.compile(
             r"^input swipe ([0-9]+) ([0-9]+) \1 \2 800; echo uiprobe-exit:\$\?\Z"
@@ -391,12 +394,12 @@ class FakeAndroid:
         # ``input text`` with the argument quoted for the device shell: always
         # in single quotes, a quote inside as '"'"'.
         re.compile(r"^input text '(?:[^']|'\"'\"')*'; echo uiprobe-exit:\$\?\Z"),
-        # The marker form ``uiprobe key`` sends (``uiprobe swipe``: SWIPE_ALLOWED).
+        # The marker form ``uidrive key`` sends (``uidrive swipe``: SWIPE_ALLOWED).
         re.compile(
             r"^input keyevent KEYCODE_[A-Z0-9_]{1,40}; echo uiprobe-exit:\$\?\Z"
         ),
     )
-    # The marker form ``uiprobe swipe`` sends, admitted only by a device made
+    # The marker form ``uidrive swipe`` sends, admitted only by a device made
     # with ``general_swipes=True``: it also covers non-press swipes, which the
     # tap tests expect strict mode to refuse. A swipe that does not move, a
     # coordinate over 32767 and a duration outside 1..10000 are never admitted;
@@ -420,8 +423,8 @@ class FakeAndroid:
             r"; echo uiprobe-exit:\$\?\Z"
         ),
     )
-    # The one request of `Device.vibrate`, typed out here (not taken from
-    # uiprobe) so that a change of the script fails the tests. MS is the
+    # The one request that stateset sends to vibrate, typed out here (not taken
+    # from stateset) so that a change of the script fails the tests. MS is the
     # duration, 1 to 5000, the same in every branch; CAPPED is what API 26 to
     # 28 run: the command up to 200 ms, else only a line (`vibrate_request`).
     # Admitted only by a device made with ``vibrator=True``.
@@ -447,7 +450,7 @@ class FakeAndroid:
 
     @classmethod
     def vibrate_request(cls, ms: int) -> str:
-        """The typed-out request of `Device.vibrate` for `ms` ms."""
+        """The typed-out request of stateset's vibration for `ms` ms."""
         capped = cls._VIBRATE_CAPPED if ms <= 200 else cls._VIBRATE_OVER_LIMIT
         return cls._VIBRATE_TEMPLATE.replace("CAPPED", capped).replace("MS", str(ms))
 
@@ -571,7 +574,7 @@ class FakeAndroid:
                 msg = f"the device already declares package {package!r}"
                 raise ValueError(msg)
         # Every spelling of every declared component (as declared, short and
-        # full), quoted for the shell as uiprobe quotes it.
+        # full), quoted for the shell as stateset quotes it.
         components = sorted(
             {
                 shlex.quote(form)
@@ -689,7 +692,7 @@ class FakeAndroid:
                 clipboard into the focused EditText of the screen showing. See
                 `helper_fault`, `helper_timeout`, `paste_limit` and
                 `paste_transform` for what a test can change.
-            vibrator: Admit the one request `Device.vibrate` sends
+            vibrator: Admit the one request stateset sends to vibrate
                 (`VIBRATE_SCRIPT`, any duration from 1 to 5000 ms) and run
                 it: the case branch that matches the ``ro.build.version.sdk``
                 of `props` runs, and its ``cmd`` is answered as the device's
@@ -724,7 +727,7 @@ class FakeAndroid:
         self.clipboard_enabled = clipboard
         self.vibrator = vibrator
         # What ``getprop ro.build.version.sdk`` prints in the script of
-        # `Device.vibrate`, and its exit status; None: the value in `props`
+        # stateset's vibration, and its exit status; None: the value in `props`
         # and a line feed, status 0.
         self.sdk_getprop: tuple[str, int] | None = None
         # The clipboard text (None: never set), and what happened to it.
@@ -1346,7 +1349,7 @@ class FakeAndroid:
                 self.inputs.append(Input("unknown", tuple(args), screen))
 
     def _vibrate_script(self, command: str) -> bytes:
-        """Run the script of `Device.vibrate` as the device shell would.
+        """Run the script of stateset's vibration as the device shell would.
 
         ``getprop`` prints the property of `props` and a line feed, with exit
         status 0, unless `sdk_getprop` says otherwise. The script's start

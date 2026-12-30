@@ -31,12 +31,13 @@ What it cannot see: what adbwire itself sends for a listing (also the one that g
 the candidates when a `Device` is made) or for the proof of a pinned device
 (`test_the_routes_of_adbwire_are_these` notices a new way to its client), whether an
 argument is checked before or after the request (for `package_uid()` a test in
-tests/device/test_readers.py looks at that), how `quote_args` and the parsers work
-inside, a name that is changed from outside while uiprobe runs, a value that a
-function changes through another name for it, and whether a command that is listed as
-a read is one on every device. Sockets, other programs and imports by name are refused
-in tests/test_offline_guard.py. A `Device` still has the private ways to send any
-command, for the tools built on it.
+tests/device/test_readers.py looks at that), under which condition a request is sent
+or a part is added to a command (`if display is not None:`), how `quote_args` and
+the parsers work inside, a name that is changed from outside while uiprobe runs, a
+value that a function changes through another name for it, and whether a command that
+is listed as a read is one on every device. Sockets, other programs and imports by
+name are refused in tests/test_offline_guard.py. A `Device` still has the private ways
+to send any command, for the tools built on it.
 
 `test_only_known_commands_arrive` looks from the other side: what the fake device
 receives from every command of uiprobe and every public method of `Device`.
