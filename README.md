@@ -52,7 +52,11 @@ uv tool install git+https://github.com/NekoBend/uiprobe.git
 | take a screenshot | `uiprobe screenshot -o screen.png` | `device.screenshot()` returns PNG bytes | [Taking a screenshot](docs/commands.md#taking-a-screenshot) |
 | learn why uicrawl's tap window check cannot read a device | `uiprobe diagnose tap-window` | `device.diagnose_tap_window()` | [Diagnosing](docs/commands.md#diagnosing-the-tap-window-check) |
 
+`device` and `screen` are made as in the Python example below.
+
 ## Examples
+
+Put in the serial of your own device, and a text or id that is on its screen.
 
 List the devices, then find a button on one of them:
 
@@ -101,12 +105,12 @@ These commands were part of uiprobe once.
 
 - **Use an emulator, or a test device with test accounts.** Not a phone that holds
   your own accounts, payment methods or messages ([why](docs/safety.md#real-devices-and-test-accounts)).
-- **uidrive and uicrawl send real input,** in any app, also to a button called
-  "Delete" or "Buy". Read their documentation first
-  ([overview](docs/safety.md#the-tools-built-on-uiprobe)).
+- **uidrive and uicrawl send real input.** uidrive presses what you name, in any
+  app, also a button called "Delete" or "Buy"; uicrawl has checks of its own. Read
+  their documentation first ([overview](docs/safety.md#the-tools-built-on-uiprobe)).
 - **A dump holds the text on the screen,** which may be personal. Check it before
   you share it, also in an issue ([more](docs/safety.md#personal-data-in-dumps)).
-- **A dump puts one temporary file on the device** and tries to remove it.
+- **A dump has Android write a temporary file on the device** and tries to remove it.
   `find` dumps the screen too ([when the file can stay](docs/network.md)).
 - **Which device?** A command that reads one device takes the one given with `-s`,
   else the one in `ANDROID_SERIAL`, else the only ready one. `uiprobe devices` lists
