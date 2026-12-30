@@ -262,7 +262,7 @@ def test_the_scope_holds_every_test_that_imports_the_two() -> None:
         for path in all_tests()
         if _IMPORT_LINE.search(path.read_text(encoding="utf-8"))
     }
-    assert len(direct) > 50
+    assert len(direct) > 30
     assert direct - set(OUT_OF_SCOPE) <= found
     assert not found & set(OUT_OF_SCOPE)
     assert not {path for path in found if path.startswith("tests/adbwire/")}

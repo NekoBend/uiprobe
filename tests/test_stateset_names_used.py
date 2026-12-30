@@ -300,53 +300,6 @@ USER_STRING_IMPORTS: Sites = {
         1,
         "the public modules of the packages",
     ),
-    ("tests/uidrive/test_doc_examples.py", "test_every_import_of_an_example_exists"): (
-        2,
-        "what the examples of uidrive's docs import",
-    ),
-    (
-        "tests/uidrive/test_errors.py",
-        "test_uidrive_defines_exactly_these_exception_classes",
-    ): (
-        1,
-        "every module of uidrive",
-    ),
-    ("tests/uidrive/test_exit_codes.py", "error_classes"): (
-        2,
-        "the packages it lists, stateset among them, and their modules",
-    ),
-    (
-        "tests/uidrive/test_layers.py",
-        "test_each_uidrive_module_can_be_imported_first",
-    ): (
-        1,
-        "each module of uidrive",
-    ),
-    (
-        "tests/uidrive/test_layers.py",
-        "test_the_command_line_imports_with_the_other_command_lines_blocked",
-    ): (
-        1,
-        "the command line modules of uidrive",
-    ),
-    (
-        "tests/uidrive/test_layers.py",
-        "test_the_modules_below_the_command_line_load_without_any",
-    ): (
-        1,
-        "the modules of uidrive below its command line",
-    ),
-    ("tests/uidrive/test_packages.py", "test_all_packages_load_in_several_orders"): (
-        1,
-        "the packages it lists, stateset among them",
-    ),
-    (
-        "tests/uidrive/test_packages.py",
-        "test_the_package_loads_before_and_after_each_other",
-    ): (
-        1,
-        "uidrive and one other package, stateset among them",
-    ),
     ("tests/uidrive/test_promised_names.py", "_resolve"): (
         1,
         "the names of uidrive's own list",

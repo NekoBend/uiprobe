@@ -18,7 +18,6 @@ from tests import (
     test_adbwire_names_used,
     test_old_names,
     test_stateset_names_used,
-    test_uidrive_names_used,
 )
 
 if TYPE_CHECKING:
@@ -54,7 +53,6 @@ def watch(monkeypatch: pytest.MonkeyPatch) -> _Watch:
         test_adbguest_names_used.old_names_paths,
         test_adbwire_names_used.old_names_paths,
         test_stateset_names_used.old_names_paths,
-        test_uidrive_names_used.old_names_paths,
         test_old_names.test_every_removed_module_of_the_base_is_in_the_table,
         test_old_names.test_every_public_name_of_the_base_still_has_a_place,
     ],
