@@ -27,15 +27,16 @@ string), and so is reading an attribute by a name that is not a literal or throu
 a namespace, but for the places in `REFLECTION`, and any name of adbwire that is not
 in `ADBWIRE_NAMES`.
 
-What it cannot see: what adbwire itself sends for a listing, which also chooses the
-device when a `Device` is made, or for the proof of a pinned device
+What it cannot see: what adbwire itself sends for a listing (also the one that gives
+the candidates when a `Device` is made) or for the proof of a pinned device
 (`test_the_routes_of_adbwire_are_these` notices a new way to its client), whether an
-argument is checked before or after the request (the tests of the readers do that),
-how `quote_args` and the parsers work inside, a name that is changed from outside
-while uiprobe runs, a value that a function changes through another name for it, and
-whether a command that is listed as a read is one on every device. Sockets, other
-programs and imports by name are refused in tests/test_offline_guard.py. A `Device`
-still has the private ways to send any command, for the tools built on it.
+argument is checked before or after the request (for `package_uid()` a test in
+tests/device/test_readers.py looks at that), how `quote_args` and the parsers work
+inside, a name that is changed from outside while uiprobe runs, a value that a
+function changes through another name for it, and whether a command that is listed as
+a read is one on every device. Sockets, other programs and imports by name are refused
+in tests/test_offline_guard.py. A `Device` still has the private ways to send any
+command, for the tools built on it.
 
 `test_only_known_commands_arrive` looks from the other side: what the fake device
 receives from every command of uiprobe and every public method of `Device`.
@@ -241,9 +242,10 @@ def _outermost(
     ]
 
 
-def _parameters(function: Function) -> dict[str, str]:
-    """The parameters of a function, each with how it is listed: its default is what a
-    caller sends who does not give it."""
+def _parameters(function: Function) -> dict[str, tuple[str, ...]]:
+    """The parameters of a function, each with how it is listed: its default, which a
+    caller sends who does not give it, as it stands in the source, and where each name
+    in that comes from."""
     if isinstance(function.node, ast.Module):
         return {}
     given = function.node.args
@@ -254,13 +256,18 @@ def _parameters(function: Function) -> dict[str, str]:
     named = zip(given.kwonlyargs, given.kw_defaults, strict=True)
     defaults |= {argument.arg: default for argument, default in named}
     defaults |= {a.arg: None for a in (given.vararg, given.kwarg) if a is not None}
-    return {
-        name: f"{name}: parameter"
-        if default is None
-        else f"{name}: parameter, by default {ast.unparse(default)}"
-        for name, default in defaults.items()
-        if name not in {"self", "cls"}
-    }
+    listed = {}
+    for name, default in defaults.items():
+        if default is None:
+            listed[name] = (f"{name}: parameter",)
+        else:
+            # A default is worked out in the module, so its names are the module's.
+            names = [n.id for n in ast.walk(default) if isinstance(n, ast.Name)]
+            listed[name] = (
+                f"{name}: parameter, by default {ast.unparse(default)}",
+                *(_outer_name(function, n) for n in dict.fromkeys(names)),
+            )
+    return {name: text for name, text in listed.items() if name not in {"self", "cls"}}
 
 
 def _binds(statement: ast.stmt, name: str) -> bool:
@@ -387,7 +394,7 @@ def _origins(
         binding = [s for s in statements if _binds(s, name)]
         handing = [s for s in statements if _hands_on(s, name, requests)]
         if name in parameters:
-            found.append(parameters[name])
+            found += [text for text in parameters[name] if text not in found]
             given = True
         elif not binding:
             found.append(_outer_name(function, name))
@@ -773,7 +780,38 @@ def test_a_changed_default_is_found(tmp_path: Path) -> None:
     path.write_text(source, encoding="utf-8")
     assert failures([path], tmp_path, part=True) == []
     path.write_text(source.replace(old, 'display: str | None = "1"'), encoding="utf-8")
-    assert failures([path], tmp_path, part=True) != []
+    found = failures([path], tmp_path, part=True)
+    assert any(
+        "_screencap" in failure and "by default '1'" in failure for failure in found
+    )
+
+
+def test_a_default_is_listed_with_the_value_of_its_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = (
+        "def _f(a, /, b=1, *args, c, d=None, e=DUMP_DIRECTORY, **kwargs): pass\n"
+        "class C:\n    def _g(self, x=(DUMP_DIRECTORY, 2)): pass\n"
+    )
+    tree = ast.parse(source)
+    f, g = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]
+    module = "uiprobe.device.reads"
+    monkeypatch.setattr(f"{module}.DUMP_DIRECTORY", "/x")
+    assert _parameters(Function("f.py", module, "_f", f)) == {
+        "a": ("a: parameter",),
+        "b": ("b: parameter, by default 1",),
+        "args": ("args: parameter",),
+        "c": ("c: parameter",),
+        "d": ("d: parameter, by default None",),
+        "e": ("e: parameter, by default DUMP_DIRECTORY", "DUMP_DIRECTORY = '/x'"),
+        "kwargs": ("kwargs: parameter",),
+    }
+    assert _parameters(Function("f.py", module, "C._g", g)) == {
+        "x": (
+            "x: parameter, by default (DUMP_DIRECTORY, 2)",
+            "DUMP_DIRECTORY = '/x'",
+        )
+    }
 
 
 def test_a_source_file_that_is_not_read_is_found() -> None:

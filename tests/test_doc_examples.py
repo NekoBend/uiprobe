@@ -10,13 +10,19 @@ from __future__ import annotations
 import ast
 import importlib
 import re
+import textwrap
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
-BLOCK = re.compile(r"^```python\n(.*?)^```", re.MULTILINE | re.DOTALL)
+# A block in a list is indented; its lines lose what stands before the fence.
+BLOCK = re.compile(r"^([ ]*)```python\n(.*?)^\1```", re.MULTILINE | re.DOTALL)
+
+
+def blocks(text: str) -> list[str]:
+    return [textwrap.dedent(match.group(2)) for match in BLOCK.finditer(text)]
 
 
 def examples() -> list[tuple[str, str]]:
@@ -24,15 +30,21 @@ def examples() -> list[tuple[str, str]]:
     found = []
     for path in FILES:
         text = path.read_text(encoding="utf-8")
-        for number, match in enumerate(BLOCK.finditer(text), 1):
-            found.append(
-                (f"{path.relative_to(ROOT).as_posix()}#{number}", match.group(1))
-            )
+        where = path.relative_to(ROOT).as_posix()
+        found += [(f"{where}#{n}", code) for n, code in enumerate(blocks(text), 1)]
     return found
 
 
 EXAMPLES = examples()
 MOVED = {"adbguest", "stateset", "uidrive", "uicrawl"}
+
+
+def test_a_block_in_a_list_is_found_too() -> None:
+    text = "- so:\n\n  ```python\n  import a\n  if a:\n      a.b()\n  ```\n"
+    assert blocks(text + "\n```python\nimport c\n```\n") == [
+        "import a\nif a:\n    a.b()\n",
+        "import c\n",
+    ]
 
 
 def test_the_docs_have_python_examples() -> None:
