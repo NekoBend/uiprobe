@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests.adbwire.helpers import unused_address
+from tests.device.core.helpers import dumped
 from uiprobe import _clishared as clishared
 from uiprobe import cli
 from uiprobe._clishared import EXIT_CODES
@@ -56,7 +57,7 @@ def phone(fake_adb: FakeAdbServer) -> FakeAdbServer:
     fake_adb.on_shell(
         SERIAL,
         re.compile(r"^mkdir -m 700 \S+ && uiautomator dump "),
-        b"UI hierchary dumped to: /data/local/tmp/x.xml\n",
+        dumped,
     )
     fake_adb.on_exec(
         SERIAL, re.compile(r"^cat "), (DATA / "dump_login.xml").read_bytes()

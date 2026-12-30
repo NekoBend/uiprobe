@@ -29,6 +29,12 @@ DUMPSYS = b"""\
 """
 
 
+def dumped(command: str) -> bytes:
+    """What the device prints when it has dumped: the path that `command` names."""
+    path = command.rsplit(" ", 1)[1]
+    return f"UI hierchary dumped to: {path}\n".encode()
+
+
 def script_dump(
     server: FakeAdbServer,
     *,
@@ -42,7 +48,7 @@ def script_dump(
     server.on_shell(
         SERIAL,
         re.compile(rf"^mkdir -m 700 ({FOLDER}) && uiautomator dump \1/screen\.xml\Z"),
-        b"UI hierchary dumped to: /data/local/tmp/x.xml\n",
+        dumped,
     )
     server.on_exec(
         SERIAL,

@@ -8,9 +8,11 @@ input (uidrive), start and stop of an app and vibration (stateset). Taps follow
 the transitions written into the screens, so a crawl test can run against a small
 app without any adb, emulator or network.
 
-A dump makes a folder and writes its file into it. That a second ``mkdir`` of a
-name, a dump into a folder that is not there and ``rmdir`` of a folder that is not
-empty fail, and what they print, is assumed, not captured.
+A dump makes a folder and writes its file into it. What ``mkdir`` prints when the
+folder is there already or its parent is not, what ``rmdir`` prints when the folder
+is not there or not empty, and that ``uiautomator dump`` into a folder that is not
+there says it dumped and writes nothing, are measured on API 24, 36 and 37 emulators.
+Assumed: ``cat`` of a file that is not there gives nothing here.
 
 Formats: the XML attributes and the ``wm size`` and ``mFocusedApp`` /
 ``ResumedActivity`` lines follow real captures from API 24-32 and 36 emulators;
@@ -1300,26 +1302,29 @@ class FakeAndroid:
             return PNG
         return BLACK_PNG if self.secure_screencap == "black" else b""
 
+    def _is_missing(self, folder: str) -> bool:
+        """Whether `folder` is one below /data/local/tmp that nobody made."""
+        return folder.startswith("/data/local/tmp/") and folder not in self.folders
+
     def _make_folder(self, folder: str, mode: str) -> bytes:
         """Answer ``mkdir -m``: nothing when the folder was made, else why not."""
         if folder in self.folders or folder in self._files:
             return f"mkdir: '{folder}': File exists\n".encode()
+        if self._is_missing(folder.rpartition("/")[0]):
+            return f"mkdir: '{folder}': No such file or directory\n".encode()
         self.folders[folder] = int(mode, 8)
         return b""
 
     def _remove_folder(self, folder: str) -> bytes:
         """Answer ``rmdir``: nothing when the folder was removed, else why not."""
         if folder not in self.folders:
-            return f"rmdir: '{folder}': No such file or directory\n".encode()
+            return f"rmdir: {folder}: No such file or directory\n".encode()
         if any(path.startswith(f"{folder}/") for path in self._files):
-            return f"rmdir: '{folder}': Directory not empty\n".encode()
+            return f"rmdir: {folder}: Directory not empty\n".encode()
         del self.folders[folder]
         return b""
 
     def _dump(self, path: str) -> bytes:
-        parent = path.rpartition("/")[0]
-        if parent.startswith("/data/local/tmp/") and parent not in self.folders:
-            return f"ERROR: {path}: No such file or directory\n".encode()
         self.dumps += 1
         attempt = self.dumps
         if attempt in self.faults.before_dump:
@@ -1328,7 +1333,7 @@ class FakeAndroid:
             attempt in self.faults.fail_dumps
             or self.stack[-1] in self.faults.unreadable
         )
-        if not failed:
+        if not failed and not self._is_missing(path.rpartition("/")[0]):
             self._files[path] = self.render_xml()
         if attempt in self.faults.after_dump:
             self.show(self.faults.after_dump[attempt])

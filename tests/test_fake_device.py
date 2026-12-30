@@ -482,7 +482,7 @@ def test_a_dump_keeps_its_folder_until_it_is_removed(fake_adb, android):
     assert android.folders == {}
     assert client.exec_out(SERIAL, f"cat {TMP}") == b""
     assert client.shell(SERIAL, REMOVE) == (
-        f"rmdir: '{FOLDER}': No such file or directory\n".encode()
+        f"rmdir: {FOLDER}: No such file or directory\n".encode()
     )
 
 
@@ -491,19 +491,30 @@ def test_a_folder_with_another_file_is_not_removed(fake_adb, android):
     client.shell(SERIAL, DUMP)
     android._files[f"{FOLDER}/other"] = b"x"
     assert client.shell(SERIAL, REMOVE) == (
-        f"rmdir: '{FOLDER}': Directory not empty\n".encode()
+        f"rmdir: {FOLDER}: Directory not empty\n".encode()
     )
     assert android.folders == {FOLDER: 0o700}
     assert android._files == {f"{FOLDER}/other": b"x"}
 
 
-def test_a_dump_needs_the_folder_that_it_names(fake_adb):
+def test_a_dump_into_a_folder_that_is_not_there_writes_nothing(fake_adb):
     phone = FakeAndroid(fake_adb, SERIAL, SCREENS, start="main", strict=False)
     client = Device(adb_server=fake_adb.address)._client
     output = client.shell(SERIAL, f"uiautomator dump {TMP}")
-    assert b"dumped to" not in output
+    assert output == f"UI hierchary dumped to: {TMP}\n".encode()
     assert phone._files == {}
-    assert phone.dumps == 0
+    assert client.exec_out(SERIAL, f"cat {TMP}") == b""
+
+
+def test_a_folder_below_one_that_is_not_there_is_not_made(fake_adb):
+    phone = FakeAndroid(fake_adb, SERIAL, SCREENS, start="main", strict=False)
+    client = Device(adb_server=fake_adb.address)._client
+    below = "/data/local/tmp/no/such"
+    output = client.shell(
+        SERIAL, f"mkdir -m 700 {below} && uiautomator dump {below}/screen.xml"
+    )
+    assert output == f"mkdir: '{below}': No such file or directory\n".encode()
+    assert (phone.folders, phone.dumps) == ({}, 0)
 
 
 def test_every_valid_command_is_admitted(android):

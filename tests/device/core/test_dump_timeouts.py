@@ -12,6 +12,7 @@ from adbwire import adb
 from tests.adbwire.fake_adb_server import Fail, FakeAdbServer, Stall, Trickle
 from tests.device.core.helpers import (
     SERIAL,
+    dumped,
     requests_of,
     script_dump,
 )
@@ -33,7 +34,7 @@ def slow_dump(server: FakeAdbServer, seconds: float) -> list[str]:
 
     def respond(command: str) -> Trickle:
         served.append(command)
-        data = b"UI hierchary dumped to: /data/local/tmp/x.xml\n"
+        data = dumped(command)
         return Trickle(data, chunk_size=len(data), lead=seconds)
 
     server.on_shell(

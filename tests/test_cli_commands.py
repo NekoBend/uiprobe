@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests.adbwire.fake_adb_server import Fail
+from tests.device.core.helpers import dumped
 from uiprobe import cli
 
 if TYPE_CHECKING:
@@ -44,7 +45,7 @@ def phone(fake_adb: FakeAdbServer) -> FakeAdbServer:
     fake_adb.on_shell(
         SERIAL,
         re.compile(r"^mkdir -m 700 \S+ && uiautomator dump "),
-        b"UI hierchary dumped to: /data/local/tmp/x.xml\n",
+        dumped,
     )
     fake_adb.on_exec(
         SERIAL, re.compile(r"^cat "), (DATA / "dump_login.xml").read_bytes()
