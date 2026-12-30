@@ -27,13 +27,15 @@ string), and so is reading an attribute by a name that is not a literal or throu
 a namespace, but for the places in `REFLECTION`, and any name of adbwire that is not
 in `ADBWIRE_NAMES`.
 
-What it cannot see: what adbwire itself sends for a listing or for the proof of a
-pinned device (`test_the_routes_of_adbwire_are_these` notices a new way to its
-client), how `quote_args` and the parsers work inside, a name that is changed from
-outside while uiprobe runs, a value that a function changes through another name for
-it, and whether a command that is listed as a read is one on every device. Sockets,
-other programs and imports by name are refused in tests/test_offline_guard.py. A
-`Device` still has the private ways to send any command, for the tools built on it.
+What it cannot see: what adbwire itself sends for a listing, which also chooses the
+device when a `Device` is made, or for the proof of a pinned device
+(`test_the_routes_of_adbwire_are_these` notices a new way to its client), whether an
+argument is checked before or after the request (the tests of the readers do that),
+how `quote_args` and the parsers work inside, a name that is changed from outside
+while uiprobe runs, a value that a function changes through another name for it, and
+whether a command that is listed as a read is one on every device. Sockets, other
+programs and imports by name are refused in tests/test_offline_guard.py. A `Device`
+still has the private ways to send any command, for the tools built on it.
 
 `test_only_known_commands_arrive` looks from the other side: what the fake device
 receives from every command of uiprobe and every public method of `Device`.
@@ -239,13 +241,26 @@ def _outermost(
     ]
 
 
-def _parameters(function: Function) -> set[str]:
+def _parameters(function: Function) -> dict[str, str]:
+    """The parameters of a function, each with how it is listed: its default is what a
+    caller sends who does not give it."""
     if isinstance(function.node, ast.Module):
-        return set()
-    arguments = function.node.args
-    every = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
-    every += [a for a in (arguments.vararg, arguments.kwarg) if a is not None]
-    return {argument.arg for argument in every} - {"self", "cls"}
+        return {}
+    given = function.node.args
+    placed = [*given.posonlyargs, *given.args]
+    defaults: dict[str, ast.expr | None] = {argument.arg: None for argument in placed}
+    late = placed[len(placed) - len(given.defaults) :]
+    defaults |= {a.arg: d for a, d in zip(late, given.defaults, strict=True)}
+    named = zip(given.kwonlyargs, given.kw_defaults, strict=True)
+    defaults |= {argument.arg: default for argument, default in named}
+    defaults |= {a.arg: None for a in (given.vararg, given.kwarg) if a is not None}
+    return {
+        name: f"{name}: parameter"
+        if default is None
+        else f"{name}: parameter, by default {ast.unparse(default)}"
+        for name, default in defaults.items()
+        if name not in {"self", "cls"}
+    }
 
 
 def _binds(statement: ast.stmt, name: str) -> bool:
@@ -372,7 +387,7 @@ def _origins(
         binding = [s for s in statements if _binds(s, name)]
         handing = [s for s in statements if _hands_on(s, name, requests)]
         if name in parameters:
-            found.append(f"{name}: parameter")
+            found.append(parameters[name])
             given = True
         elif not binding:
             found.append(_outer_name(function, name))
@@ -745,6 +760,19 @@ def test_a_change_is_found(tmp_path: Path, old: str, new: str) -> None:
     path.write_text(source, encoding="utf-8")
     assert failures([path], tmp_path, part=True) == []
     path.write_text(source.replace(old, new), encoding="utf-8")
+    assert failures([path], tmp_path, part=True) != []
+
+
+def test_a_changed_default_is_found(tmp_path: Path) -> None:
+    file = "uiprobe/device/screen.py"
+    source = (SRC / file).read_text(encoding="utf-8")
+    old = "display: str | None = None"
+    assert source.count(old) == 1
+    path = tmp_path / file
+    path.parent.mkdir(parents=True)
+    path.write_text(source, encoding="utf-8")
+    assert failures([path], tmp_path, part=True) == []
+    path.write_text(source.replace(old, 'display: str | None = "1"'), encoding="utf-8")
     assert failures([path], tmp_path, part=True) != []
 
 

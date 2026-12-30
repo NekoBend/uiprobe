@@ -66,9 +66,9 @@ scope = 'devices'
 call = 'select.devices(adb_server=adb_server, adb=adb, start_server=start_server, tool_variable=UIPROBE_ADB)'
 names = [
     'select: module adbwire.select',
-    'adb_server: parameter',
-    'adb: parameter',
-    'start_server: parameter',
+    'adb_server: parameter, by default None',
+    'adb: parameter, by default None',
+    'start_server: parameter, by default True',
     "UIPROBE_ADB = 'UIPROBE_ADB'",
 ]
 why = 'lists the devices; nothing goes to one'
@@ -79,9 +79,9 @@ scope = 'device_details'
 call = 'select.device_details(adb_server=adb_server, adb=adb, start_server=start_server, tool_variable=UIPROBE_ADB)'
 names = [
     'select: module adbwire.select',
-    'adb_server: parameter',
-    'adb: parameter',
-    'start_server: parameter',
+    'adb_server: parameter, by default None',
+    'adb: parameter, by default None',
+    'start_server: parameter, by default True',
     "UIPROBE_ADB = 'UIPROBE_ADB'",
 ]
 why = 'lists the devices and asks each ready one with an exact serial for two properties'
@@ -191,7 +191,7 @@ names = [
     'SCREENSHOT_TIMEOUT = 30.0',
     "command = ['screencap', '-p']",
     "command += ['-d', display]",
-    'display: parameter',
+    'display: parameter, by default None',
 ]
 why = 'prints a picture; without a file name nothing is written'
 
@@ -224,7 +224,7 @@ scope = '_ScreenMixin._launcher_activity'
 call = "self._shell_text(quote_args('cmd', 'package', 'resolve-activity', '--brief', '-c', LAUNCHER_CATEGORY, package) + _EXIT_SUFFIX, strict=strict, read_only=True)"
 names = [
     "_EXIT_SUFFIX = '; echo uiprobe-exit:$?'",
-    'strict: parameter',
+    'strict: parameter, by default False',
     'quote_args: adbwire.adb.quote_args',
     "LAUNCHER_CATEGORY = 'android.intent.category.LAUNCHER'",
     'package: parameter',
