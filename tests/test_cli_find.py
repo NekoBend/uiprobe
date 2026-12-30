@@ -52,6 +52,16 @@ SCREENS = (
         ),
     ),
     Screen("rows", f"{SHOP}/.Rows", ROWS),
+    Screen(
+        "cover",
+        f"{SHOP}/.Cover",
+        (
+            El((20, 100, 300, 160), text="Pay", rid=f"{SHOP}:id/pay", go="cover"),
+            El((100, 110, 200, 150), text="Promo"),  # over the middle of "Pay"
+            El((20, 300, 120, 400), text="Item"),
+            El((20, 633, 120, 640), text="Item"),  # 7 pixels high
+        ),
+    ),
 )
 
 
@@ -63,6 +73,12 @@ def android(fake_adb: FakeAdbServer) -> FakeAndroid:
 @pytest.fixture
 def rows(android: FakeAndroid) -> FakeAndroid:
     android.show("rows")
+    return android
+
+
+@pytest.fixture
+def cover(android: FakeAndroid) -> FakeAndroid:
+    android.show("cover")
     return android
 
 
@@ -168,6 +184,33 @@ def test_find_center_is_that_of_the_visible_part(fake_adb, capsys):
     assert payload["elements"][0]["center"] == [310, 600]
     _, payload = find_json(capsys, fake_adb, "--desc", "odd")
     assert payload["elements"][0]["center"] == [16, 140]  # floor of 16.5 and 140.5
+
+
+@pytest.mark.usefixtures("cover")
+def test_find_lists_a_covered_element_without_a_center(fake_adb, capsys):
+    code, out, err = invoke(capsys, fake_adb, "find", "--text", "Pay")
+    assert (code, err) == (0, "")
+    first, element = out.splitlines()
+    assert first.startswith("1 element matches  (s-")
+    assert element == 'e2 TextView "Pay" id=pay [tap]'
+    code, payload = find_json(capsys, fake_adb, "--text", "Pay")
+    assert code == 0
+    (found,) = payload["elements"]
+    assert found["id"] == "e2"
+    assert "center" not in found
+    _, payload = find_json(capsys, fake_adb, "--text", "Promo")
+    (top,) = payload["elements"]
+    assert top["center"] == [150, 130]
+
+
+@pytest.mark.usefixtures("cover")
+def test_find_lists_only_the_big_one_of_a_big_and_a_thin_match(fake_adb, capsys):
+    code, payload = find_json(capsys, fake_adb, "--text", "Item")
+    assert (code, payload["total"]) == (0, 1)
+    assert [e["id"] for e in payload["elements"]] == ["e4"]
+    code, out, _ = invoke(capsys, fake_adb, "find", "--text", "Item")
+    assert code == 0
+    assert out.splitlines()[1:] == ['e4 TextView "Item" center=70,350']
 
 
 @pytest.mark.usefixtures("android")

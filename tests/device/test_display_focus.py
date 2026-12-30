@@ -15,11 +15,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-import stateset
 from tests.fake_device import El, FakeAndroid, Screen
 from uiprobe import Device
 from uiprobe.device.focus import FocusedWindow, displays_seen, forget_displays
-from uiprobe.errors import LaunchFailedError
 
 if TYPE_CHECKING:
     from tests.adbwire.fake_adb_server import FakeAdbServer
@@ -619,20 +617,6 @@ def test_a_spaced_resumed_line_that_agrees_is_still_not_exact(fake_adb):
     assert device.foreground() is None  # not the exact shape
 
 
-def test_launch_says_when_another_display_has_the_focus(fake_adb):
-    android, _ = make(fake_adb, CLOSED)
-    device = stateset.Device(adb_server=fake_adb.address)
-    android.override(
-        re.compile(r"^cmd package resolve-activity .*"),
-        f"{APP}/.MainActivity\nuiprobe-exit:0\n".encode(),
-    )
-    with pytest.raises(Exception) as caught:  # noqa: PT011 - checked below
-        device.launch(APP, timeout=0)
-    assert "another display, perhaps the cover screen, has the focus" in str(
-        caught.value
-    )
-
-
 # --- round N: the reading is decided once, and seen displays stay seen ---
 
 
@@ -743,20 +727,21 @@ def test_the_owner_read_on_several_displays_cuts_one_cr_only(fake_adb, windows):
     ],
     ids=["top-1", "top-malformed", "top-missing", "top-disagrees", "top-invalid"],
 )
-def test_launch_names_another_display_only_from_an_exact_top_line(
-    fake_adb, window, named
-):
-    android, _ = make(fake_adb, window)
-    device = stateset.Device(adb_server=fake_adb.address)
-    android.override(
-        re.compile(r"^cmd package resolve-activity .*"),
-        f"{APP}/.MainActivity\nuiprobe-exit:0\n".encode(),
-    )
-    with pytest.raises(LaunchFailedError) as caught:
-        device.launch(APP, timeout=0)
-    message = str(caught.value)
-    assert ("another display, perhaps the cover screen" in message) is named
-    assert "not in front" in message
+def test_another_display_is_noted_only_from_an_exact_top_line(fake_adb, window, named):
+    # A tool that waits for an app reads the note to say where the focus is.
+    _, device = make(fake_adb, window)
+    assert device._other_display is False
+    assert device.foreground() is None
+    assert device._other_display is named
+
+
+def test_the_note_of_another_display_follows_the_latest_read(fake_adb):
+    android, device = make(fake_adb, CLOSED)
+    device.foreground()
+    assert device._other_display is True
+    android.override(WINDOW, OPEN.encode())
+    assert device.foreground() == APP
+    assert device._other_display is False
 
 
 @pytest.mark.parametrize(

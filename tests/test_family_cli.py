@@ -1,11 +1,4 @@
-"""Command lines of the family run through `tests.family`: cases that reach
-the programs built on uiprobe (stateset, uidrive).
-
-tests/test_cli.py tests uiprobe's own command line. The help of a command of
-another program is a case of that program too, and the error of the library is
-run beside it; here both count as tests of those programs
-(tests/test_clishared_names_used.py).
-"""
+"""An error that the library raises itself, seen through the command line."""
 
 from __future__ import annotations
 
@@ -16,8 +9,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import family
 from uiprobe import Device
+from uiprobe.cli import run
 
 if TYPE_CHECKING:
     from tests.adbwire.fake_adb_server import FakeAdbServer
@@ -27,7 +20,7 @@ SERIAL = "emulator-5554"
 
 
 def invoke(capsys, *argv: str) -> tuple[int, str, str]:
-    code = family.run(list(argv))
+    code = run(list(argv))
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
@@ -57,20 +50,6 @@ def phone(fake_adb: FakeAdbServer) -> FakeAdbServer:
         SERIAL, re.compile(r"^cat "), (DATA / "dump_login.xml").read_bytes()
     )
     return fake_adb
-
-
-@pytest.mark.parametrize(
-    ("command", "quoted"),
-    [
-        ("launch", "am force-stop --user current"),
-        ("launch", "am start -W --user current"),
-    ],
-)
-def test_help_quotes_the_commands_with_their_user(capsys, command, quoted):
-    # The help names the app stop and start as they are sent.
-    code, out, _ = invoke(capsys, command, "--help")
-    assert code == 0
-    assert quoted in " ".join(out.split())
 
 
 def test_a_type_error_from_the_library_reaches_the_user_as_usage_error(

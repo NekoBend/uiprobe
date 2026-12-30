@@ -32,20 +32,27 @@ def examples() -> list[tuple[str, str]]:
 
 
 EXAMPLES = examples()
+TOOLS = {"stateset", "uidrive", "uicrawl"}
 
 
 def test_the_docs_have_python_examples() -> None:
-    assert len(EXAMPLES) >= 6
+    assert len(EXAMPLES) >= 4
     assert {where.split("#")[0] for where, _ in EXAMPLES} >= {
         "README.md",
         "docs/python.md",
-        "docs/uidrive/python.md",
     }
 
 
 @pytest.mark.parametrize(("where", "code"), EXAMPLES, ids=[w for w, _ in EXAMPLES])
 def test_every_import_of_an_example_exists(where: str, code: str) -> None:
     tree = ast.parse(code, filename=where)
+    # The tools built on uiprobe may be installed beside it: an example of theirs
+    # belongs to their documentation, and is not run here.
+    named = {
+        a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names
+    }
+    named |= {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+    assert not {name.split(".")[0] for name in named} & TOOLS, where
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:

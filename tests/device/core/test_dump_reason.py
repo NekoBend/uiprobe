@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import family
 from tests.device.core.helpers import SERIAL, requests_of, script_dump
 from uiprobe import Device
+from uiprobe.cli import run
 from uiprobe.device.reads import DUMP_REASON_LIMIT, dump_failure_reason
 from uiprobe.errors import DumpError
 
@@ -56,7 +56,7 @@ def test_the_null_root_failure_names_the_reason(phone):
 
 def test_the_json_error_carries_the_reason(phone, capsys):
     failing(phone, IDLE)
-    code = family.run(["--adb-server", phone.address, "dump", "--json"])
+    code = run(["--adb-server", phone.address, "dump", "--json"])
     payload = json.loads(capsys.readouterr().out)
     assert code == 11
     assert payload["error"]["code"] == "dump_failed"
@@ -68,7 +68,7 @@ def test_the_json_error_carries_the_reason(phone, capsys):
 
 def test_the_text_error_shows_the_clause(phone, capsys):
     failing(phone, IDLE)
-    code = family.run(["--adb-server", phone.address, "dump"])
+    code = run(["--adb-server", phone.address, "dump"])
     err = capsys.readouterr().err
     assert code == 11
     assert err == (
@@ -82,14 +82,14 @@ def test_a_hostile_reason_reaches_neither_the_terminal_nor_json_raw(phone, capsy
         b"ERROR: \x1b[31mred\x1b[0m \x1b]0;title\x07bad\x00\x08 \xe2\x80\xaeevil\n"
     )
     failing(phone, hostile)
-    code = family.run(["--adb-server", phone.address, "dump"])
+    code = run(["--adb-server", phone.address, "dump"])
     err = capsys.readouterr().err
     assert code == 11
     assert "\x1b" not in err
     assert err.count("\n") == 1
     assert "(the device said: red bad evil)" in err
     failing(phone, hostile)
-    family.run(["--adb-server", phone.address, "dump", "--json"])
+    run(["--adb-server", phone.address, "dump", "--json"])
     out = capsys.readouterr().out
     assert "\x1b" not in out
     assert json.loads(out)["error"]["details"]["device_reason"] == "red bad evil"

@@ -1,4 +1,4 @@
-"""The floor of the pin on the tools' device classes.
+"""The floor of the pin on device classes: uiprobe's, and those of a tool built on it.
 
 A shell request through `_shell` or `_shell_text` whose command starts with an
 entry of the fixed floor of `adbwire.pin` (the three entries below, written
@@ -7,17 +7,20 @@ out), or with a prefix that a class of the device's MRO declares in
 read-only. Both are checked at every request. (A request sent with `_call`
 directly is classified by its caller alone.) The rule itself is checked with
 a bare subclass of `_PinMixin` in adbwire's own tests; both use the
-parts in tests/adbwire/request_checks.py. These tests show that nothing can make
-the floor of a tool's device weaker than the fixed one:
+parts in tests/adbwire/request_checks.py. uiprobe itself sends reads only, so the
+classes that send are made up here, from three small mixins that send and declare
+what the tools in other repositories do (input, app starts and stops, the vibrate
+script). These tests show that nothing can make the floor of such a device weaker
+than the fixed one:
 
 * every Device class has the three fixed entries, and the classes as they are
   now have exactly those three, plus the start of the vibrate script on a
-  class with stateset's vibrate mixin, which declares it (and only there,
-  even when the request is marked read-only);
+  class with the mixin that declares it (and only there, even when the request
+  is marked read-only);
 * a Device subclass that declares ``()`` keeps the fixed floor; another base
   whose `__init_subclass__` skips ``super()``, a `_floor` on the instance, and
-  a declaration on the instance change nothing; no code in the tools' source
-  stores a floor, or assigns `_CHANGING_PREFIXES` outside a class body;
+  a declaration on the instance change nothing; no code in uiprobe's
+  source stores a floor or declares a prefix;
 * a malformed declaration of a mixin (a descriptor included) fails when a
   Device class is made, and again at every request, marked or not, when the
   class was made without the check;
@@ -41,13 +44,8 @@ from typing import TYPE_CHECKING, ClassVar
 
 import pytest
 
-import stateset
-import uidrive
 import uiprobe
 from adbwire.pin import _class_floor, _PinMixin
-from stateset.apps import _AppsMixin
-from stateset.clipboard import _ClipboardSetMixin
-from stateset.vibrate import _VibrateMixin
 from tests.adbwire.request_checks import (
     EXTRA,
     FIXED,
@@ -63,9 +61,8 @@ from tests.adbwire.request_checks import (
     writes,
 )
 from tests.fake_device import El, FakeAndroid, Screen
-from uidrive.clipboard import _ClipboardMixin
-from uidrive.input import _InputMixin
 from uiprobe.device import Device as _ReadDevice
+from uiprobe.device.readstate import _ReadState
 
 if TYPE_CHECKING:
     from tests.adbwire.fake_adb_server import FakeAdbServer
@@ -73,36 +70,66 @@ if TYPE_CHECKING:
 SRC = Path(uiprobe.__file__).parent.parent
 
 
-class Device(uidrive.Device, stateset.Device):
-    """One class with everything uidrive and stateset send, as a tool built on
-    both makes it."""
+SERIAL = "emulator-5554"
+SHOP = "com.example.shop"
+_MARK = "; echo uiprobe-exit:$?"
 
 
-# The Device classes of each tool: uiprobe's read-only `Device`, uidrive's and
-# stateset's, one that holds both (`Device` here), and stand-ins made from the
-# mixins (stateset's with the clipboard mixin too). A bare subclass of
+class _TapMixin(_ReadState):
+    """A made-up mixin that sends input."""
+
+    _CHANGING_PREFIXES: ClassVar[tuple[str, ...]] = ("input ",)
+
+    def tap(self, x: int, y: int) -> None:
+        self._shell_text(f"input tap {x} {y}")
+
+
+class _AppsMixin(_ReadState):
+    """A made-up mixin that starts and stops an app."""
+
+    _CHANGING_PREFIXES: ClassVar[tuple[str, ...]] = ("am ", "monkey ")
+
+    def start(self, package: str) -> None:
+        activity = self.launcher_activity(package)
+        self._shell_text(
+            "am start -W --user current -a android.intent.action.MAIN"
+            f" -c android.intent.category.LAUNCHER -n {activity}{_MARK}"
+        )
+
+    def stop(self, package: str) -> None:
+        self._shell_text(f"am force-stop --user current {package}{_MARK}")
+
+
+class _VibrateMixin(_ReadState):
+    """A made-up mixin that sends the vibrate script, which the fixed floor does
+    not hold."""
+
+    _CHANGING_PREFIXES: ClassVar[tuple[str, ...]] = (VIBRATE_SCRIPT_START,)
+
+    def vibrate(self, ms: int) -> None:
+        self._shell_text(FakeAndroid.vibrate_request(ms))
+
+
+class _InputDevice(_ReadDevice, _TapMixin):
+    """A device of a tool that sends input."""
+
+
+class _StateDevice(_ReadDevice, _AppsMixin, _VibrateMixin):
+    """A device of a tool that starts apps and vibrates."""
+
+
+class Device(_StateDevice, _InputDevice):
+    """One class made of both, with everything that the mixins send."""
+
+
+# uiprobe's read-only `Device`, and the made-up classes. A bare subclass of
 # `_PinMixin` is checked in adbwire's own tests.
-_InputDevice = type("_InputDevice", (_ReadDevice, _InputMixin, _ClipboardMixin), {})
-_StateSetDevice = type(
-    "_StateSetDevice", (_ReadDevice, _ClipboardSetMixin, _AppsMixin, _VibrateMixin), {}
-)
-_BothDevice = type("_BothDevice", (_InputDevice, _StateSetDevice), {})
-
-DEVICE_CLASSES = (
-    _ReadDevice,
-    uidrive.Device,
-    stateset.Device,
-    Device,
-    _InputDevice,
-    _StateSetDevice,
-    _BothDevice,
-)
+DEVICE_CLASSES = (_ReadDevice, _InputDevice, _StateDevice, Device)
 
 # The mixins that send a command which changes the device through
 # `_shell_text`, with what each declares.
 DECLARED = {
-    _InputMixin: ("input ",),
-    _ClipboardMixin: ("input ",),
+    _TapMixin: ("input ",),
     _AppsMixin: ("am ", "monkey "),
     _VibrateMixin: (VIBRATE_SCRIPT_START,),
 }
@@ -110,7 +137,7 @@ DECLARED = {
 
 def expected_floor(cls: type) -> tuple[str, ...]:
     """The floor of `cls` today: the fixed one, and the start of the vibrate
-    script when stateset's vibrate mixin is in the class."""
+    script when the mixin that declares it is in the class."""
     if issubclass(cls, _VibrateMixin):
         return (*FIXED, VIBRATE_SCRIPT_START)
     return FIXED
@@ -144,17 +171,17 @@ def test_every_device_class_has_the_fixed_floor(cls: type[_PinMixin]) -> None:
 @pytest.mark.parametrize("cls", DEVICE_CLASSES, ids=lambda c: c.__name__)
 def test_today_the_floor_of_every_class_is_known(cls: type[_PinMixin]) -> None:
     # What the mixins declare overlaps the fixed floor, but for the vibrate
-    # script, which only stateset's vibrate mixin declares.
+    # script, which only `_VibrateMixin` declares.
     assert _class_floor(cls) == expected_floor(cls)
     assert _class_floor(_PinMixin) == FIXED
 
 
 @pytest.mark.parametrize("cls", DEVICE_CLASSES, ids=lambda c: c.__name__)
-def test_the_vibrate_script_counts_where_statesets_mixin_is(
+def test_the_vibrate_script_counts_where_a_mixin_declares_it(
     cls: type[_PinMixin],
 ) -> None:
     # Marked read-only or not, the script changes the device on a class with
-    # stateset's vibrate mixin; elsewhere it is an ordinary request.
+    # the mixin that declares it; elsewhere it is an ordinary request.
     with_mixin = issubclass(cls, _VibrateMixin)
     device = _recording(cls)()
     assert flags_of_marked(device, VIBRATE_SCRIPT_START + "x") == [
@@ -168,8 +195,6 @@ def test_the_vibrate_script_counts_where_statesets_mixin_is(
 def test_the_mixins_declare_what_they_send() -> None:
     for mixin, prefixes in DECLARED.items():
         assert vars(mixin)["_CHANGING_PREFIXES"] == prefixes, mixin.__name__
-    # stateset's clipboard sends through `_call` with `changing` given.
-    assert "_CHANGING_PREFIXES" not in vars(_ClipboardSetMixin)
     declaring = {
         klass
         for cls in DEVICE_CLASSES
@@ -214,29 +239,26 @@ def test_a_floor_or_a_declaration_on_a_device_instance_does_not_matter() -> None
     )
 
 
-def _tools_source() -> list[Path]:
-    """Every source file of the three packages here. adbguest and adbwire can lie
-    beside them, when they are installed."""
-    files: list[Path] = []
-    for package in ("stateset", "uidrive", "uiprobe"):
-        found = list((SRC / package).rglob("*.py"))
-        assert found, package
-        files += found
+def _source() -> list[Path]:
+    """Every source file of uiprobe. Other packages can lie beside it, when it is
+    installed."""
+    files = list((SRC / "uiprobe").rglob("*.py"))
+    assert len(files) > 20
     return files
 
 
 def test_no_floor_is_stored() -> None:
     # The floor is worked out at every request, never kept.
-    assert writes("_floor", _tools_source(), SRC) == set()
+    assert writes("_floor", _source(), SRC) == set()
 
 
-def test_prefixes_are_declared_only_in_class_bodies() -> None:
-    assert writes("_CHANGING_PREFIXES", _tools_source(), SRC) == {
-        ("uidrive/input.py", "_InputMixin"),
-        ("uidrive/clipboard.py", "_ClipboardMixin"),
-        ("stateset/apps.py", "_AppsMixin"),
-        ("stateset/vibrate.py", "_VibrateMixin"),
-    }
+def test_uiprobe_declares_no_prefix() -> None:
+    # It sends reads only (tests/test_read_only_requests.py). The scanner does see
+    # the declarations of the made-up mixins above.
+    assert writes("_CHANGING_PREFIXES", _source(), SRC) == set()
+    here = Path(__file__)
+    found = writes("_CHANGING_PREFIXES", [here], here.parent)
+    assert {(here.name, mixin.__name__) for mixin in DECLARED} <= found
 
 
 # --- 3. a malformed declaration fails ---
@@ -276,7 +298,7 @@ def test_a_malformed_declaration_fails_at_the_request_too(
 def test_the_rule_holds_on_every_class(
     cls: type[_PinMixin], command: str, *, read_only: bool, changing: bool
 ) -> None:
-    # stateset's vibrate mixin adds the script to the floor of its classes.
+    # The mixin that declares the script adds it to the floor of its classes.
     if command.startswith(VIBRATE_SCRIPT_START) and issubclass(cls, _VibrateMixin):
         changing = True
     device = _recording(cls)()
@@ -368,21 +390,10 @@ def test_a_str_subclass_is_classified_and_sent_as_a_plain_str() -> None:
 
 # --- 5. every mixin declares what it sends ---
 
-SERIAL = "emulator-5554"
-SHOP = "com.example.shop"
-
 
 def _screens() -> tuple[Screen, ...]:
-    field = El(
-        (10, 100, 300, 160),
-        hint="Search",
-        rid=f"{SHOP}:id/query",
-        cls="android.widget.EditText",
-        focusable=True,
-        focused=True,
-    )
     return (
-        Screen("main", f"{SHOP}/.Main", (field, El((10, 300, 300, 600), text="List"))),
+        Screen("main", f"{SHOP}/.Main", (El((10, 300, 300, 600), text="List"),)),
         Screen("launcher", "com.example.launcher/.Home", (El((0, 0, 320, 640)),)),
     )
 
@@ -426,30 +437,20 @@ def _record_requests(
 
 
 def _send_everything(device: Device) -> None:
-    """Every send method once, and the long press and the wheel turn."""
+    """Every send method once."""
     device.dump()
-    device.tap((50, 400))
-    device.tap((50, 400), long=True)
-    device.swipe((50, 500), (50, 300))
-    device.scroll("down")
-    device.scroll_display("down")
-    device.key("BACK")
-    device.type_text("abc")
-    device._wheel_scroll((50, 400), 1)
-    device.launch(SHOP, restart=True)
-    device.stop_app(SHOP)
+    device.tap(50, 400)
+    device.start(SHOP)
+    device.stop(SHOP)
     device.vibrate(100)
-    device.launch(SHOP)
-    device.paste_text("x", package=SHOP)
 
 
 def test_every_unmarked_request_starts_with_what_its_mixin_declares(
     fake_adb: FakeAdbServer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     FakeAndroid(
-        fake_adb, SERIAL, _screens(), start="main", transport_id=7,
-        general_swipes=True, wheel=True, clipboard=True, vibrator=True,
-    )  # fmt: skip
+        fake_adb, SERIAL, _screens(), start="main", transport_id=7, vibrator=True
+    )
     records = _record_requests(monkeypatch, Device)
     _send_everything(Device(adb_server=fake_adb.address))
     sending = {}
@@ -461,7 +462,7 @@ def test_every_unmarked_request_starts_with_what_its_mixin_declares(
     # Every declaring mixin sent something, and nothing else sent unmarked.
     assert set(sending) == set(DECLARED)
     assert sending[_AppsMixin] == {"am"}
-    assert sending[_InputMixin] == sending[_ClipboardMixin] == {"input"}
+    assert sending[_TapMixin] == {"input"}
     # The same commands reached the device, and each is in the floor.
     changing = [c for _, kind, c in fake_adb.commands if kind == "shell"]
     for _, command, read_only in records:

@@ -69,6 +69,9 @@ def test_dump_display_prefers_the_override_size(phone):
         b"Physical size: 1080x\n",
         b"Physical size: 0x2400\n",
         b"Physical size: 1080x240000\n",
+        # one pixel over the bound, on either side
+        b"Physical size: 32769x2400\n",
+        b"Physical size: 1080x32769\n",
         b"Physical size: \xd9\xa1080x2400\n",
         b"Physical size: 1080x2400\nPhysical size: 720x1600\n",
         b"Physical size: 1080x2400\nsomething else\n",

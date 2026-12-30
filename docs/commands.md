@@ -1,10 +1,10 @@
 # Commands
 
-These are the commands of `uiprobe`, which only read: `devices`, `dump`, `screenshot`, `find` and `diagnose`. The other tools have their own pages: [uidrive](uidrive/commands.md) (`tap`, `swipe`, `key`, `type`) and [stateset](stateset/commands.md) (`launch`, `vibrate`). The crawler, [uicrawl](https://github.com/NekoBend/uicrawl) (`crawl`, `init`, `tree`), is a distribution of its own, with its own documentation. [Options](#options) and [environment variables](#environment-variables), shared by every tool, are at the end of this page.
+These are the commands of `uiprobe`, which only read: `devices`, `dump`, `screenshot`, `find` and `diagnose`. [stateset](https://github.com/NekoBend/stateset) (`launch`, `vibrate`), [uidrive](https://github.com/NekoBend/uidrive) (`tap`, `swipe`, `key`, `type`) and the crawler, [uicrawl](https://github.com/NekoBend/uicrawl) (`crawl`, `init`, `tree`), are distributions of their own, with their own documentation. [Options](#options) and [environment variables](#environment-variables), shared by every tool, are at the end of this page.
 
 ## Commands that moved
 
-`uiprobe tap`, `swipe`, `key` and `type` moved to `uidrive`, `uiprobe launch` and `vibrate` to `stateset`, and `uiprobe crawl`, `init` and `tree` to `uicrawl`, which is [installed from its own repository](https://github.com/NekoBend/uicrawl). Until the first release, `uiprobe` still knows these words and answers each with one line on stderr and exit code 2, for example `uiprobe: error: "uiprobe tap" moved to "uidrive tap"`; with `--json`, the error object has the code `usage_error` and `details.moved_to` (`"uidrive tap"`). Only the command word is read: the arguments are not parsed or shown (also with `--help`), and nothing is sent.
+`uiprobe tap`, `swipe`, `key` and `type` moved to `uidrive`, `uiprobe launch` and `vibrate` to `stateset`, and `uiprobe crawl`, `init` and `tree` to `uicrawl`. [stateset](https://github.com/NekoBend/stateset), [uidrive](https://github.com/NekoBend/uidrive) and [uicrawl](https://github.com/NekoBend/uicrawl) are installed from their own repositories. Until the first release, `uiprobe` still knows these words and answers each with one line on stderr and exit code 2, for example `uiprobe: error: "uiprobe tap" moved to "uidrive tap"`; with `--json`, the error object has the code `usage_error` and `details.moved_to` (`"uidrive tap"`). Only the command word is read: the arguments are not parsed or shown (also with `--help`), and nothing is sent.
 
 ## Listing devices
 
@@ -111,7 +111,7 @@ e4 Button "ログイン" id=login [tap] [disabled] center=540,1860
 
 Only visible elements count. The visible part of an element is its bounds cut to the display, and the element is visible only when that part is at least 8 pixels wide and at least 8 pixels high (`MIN_VISIBLE_PX`). An element whose width or height is zero, whose bounds are the wrong way round (as in `[80,623][203,616]`, seen on API 36), that lies entirely off the display, or of which only a thinner sliver shows (a list row with 2 pixels at the bottom edge, a WebView field scrolled out of view of which Android reports a thin strip) is not visible and never matches. `center` is the middle of the visible part, rounded down; it is the point a tap would use.
 
-`find` still lists an element that is covered, or that has nothing to press at its `center`, but without a `center`, because `tap` refuses it. An element is covered when the topmost meaningful element (of any size) at its `center` is neither the element nor one of its descendants (see [Tapping](uidrive/commands.md#tapping)).
+`find` still lists an element that is covered, or that has nothing to press at its `center`, but without a `center`, because `uidrive tap` refuses it. An element is covered when the topmost meaningful element (of any size) at its `center` is neither the element nor one of its descendants (see [Tapping](https://github.com/NekoBend/uidrive/blob/main/docs/commands.md#tapping)).
 
 Finding nothing is not an error: the command prints `0 elements match` followed by the screen id and exits with 0. With `--json` it prints a `uiprobe.find/1` object (see [Output formats](output.md)) with an empty `elements` list. At most 20 elements are listed; `total` in the JSON says how many matched.
 
@@ -221,7 +221,7 @@ With `--package` the command sends exactly these reads, in this order, and nothi
 
 When the uid cannot be read (the package is not installed for user 0, or its stanza does not read), no window counts as the app's, so the verdict is the one without `--package`, and the report always says so in its note, whatever the result (still exit 0, no error code): with rule `samsung_flags` the note adds that a crawl of that app would refuse every tap (`cover_unknown`, `target_uid`, with the tap window check on).
 
-The two reads are separate requests. If another device takes the same serial between them (one is unplugged and another plugged in), the uid can come from one device and the window list from the other; the report cannot tell. A crawl pins its device's transport (`Device.pin_transport`), so its requests never reach a device that later takes the serial; this command does not pin it.
+The two reads are separate requests. If another device takes the same serial between them (one is unplugged and another plugged in), the uid can come from one device and the window list from the other; the report cannot tell. This command does not pin its device. A `Device` with `pin=True` narrows this, as a crawl does; what is left is under [What the pin does not see](python.md#what-the-pin-does-not-see).
 
 `result: readable` describes the window list only, not a tap: no tap point is checked. A crawl can still refuse a tap on that device, for example with `target_uid` (the app's uid could not be read, or changed, right before the tap) or `covered_by_other` (a window of another app takes touches at the tap's point).
 
@@ -229,7 +229,7 @@ The report does not name `PKG`: it is your own input and is not echoed, in text 
 
 ## Options
 
-These options are shared by every tool (`uiprobe`, `uidrive`, `stateset`). They work before or after the command, except for `uidrive type`, which takes `-s`, `--serial`, `--adb` and `--adb-server` only before the command and refuses them after it (so that no word of the text is read as one of them; `--no-start-server` and `--json` work after it too, see [Typing text](uidrive/commands.md#typing-text)), and `diagnose`, which takes them after its check (`uiprobe diagnose tap-window --json`) or before `diagnose`.
+These options are shared by every tool (`uiprobe`, `uidrive`, `stateset`). They work before or after the command, except for `uidrive type`, which takes `-s`, `--serial`, `--adb` and `--adb-server` only before the command and refuses them after it (so that no word of the text is read as one of them; `--no-start-server` and `--json` work after it too, see [Typing text](https://github.com/NekoBend/uidrive/blob/main/docs/commands.md#typing-text)), and `diagnose`, which takes them after its check (`uiprobe diagnose tap-window --json`) or before `diagnose`.
 
 | Option | Meaning |
 | --- | --- |
@@ -239,7 +239,7 @@ These options are shared by every tool (`uiprobe`, `uidrive`, `stateset`). They 
 | `--no-start-server` | Never start the adb server; fail if it is not running. |
 | `--json` | Print JSON. Errors are printed as JSON on stdout too. |
 
-`uiprobe --version` prints one line of plain text to stdout, such as `uiprobe 0.1.0a1.dev0` (each tool prints its own name: `uidrive --version`, `stateset --version`), also with `--json`, and exits without contacting the adb server. It works only before a command. All development snapshots of one version print the same line, so when you report a problem, also name the commit you installed.
+`uiprobe --version` prints one line of plain text to stdout, such as `uiprobe 0.1.0a1.dev0` (each tool prints its own name, as in `stateset --version`), also with `--json`, and exits without contacting the adb server. It works only before a command. All development snapshots of one version print the same line, so when you report a problem, also name the commit you installed.
 
 ## Environment variables
 

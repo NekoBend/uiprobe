@@ -9,11 +9,7 @@ from pathlib import Path
 
 import pytest
 
-import stateset
-import uidrive
 import uiprobe
-from stateset import cli as stateset_cli
-from uidrive import cli as uidrive_cli
 from uiprobe import cli as uiprobe_cli
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -29,60 +25,41 @@ class _ClosedPipe(io.StringIO):
         raise BrokenPipeError
 
 
-PACKAGES = (uiprobe, stateset, uidrive)
-
-
-@pytest.mark.parametrize("package", PACKAGES, ids=lambda package: package.__name__)
-def test_every_package_version_matches_pyproject(package):
+def _pyproject():
     with (ROOT / "pyproject.toml").open("rb") as handle:
-        project = tomllib.load(handle)["project"]
-    assert package.__version__ == project["version"]
+        return tomllib.load(handle)
 
 
-def test_the_packages_tested_are_the_packages_built():
-    with (ROOT / "pyproject.toml").open("rb") as handle:
-        built = tomllib.load(handle)["tool"]["uv"]["build-backend"]["module-name"]
-    assert sorted(package.__name__ for package in PACKAGES) == sorted(built)
+def test_the_uiprobe_tested_is_the_one_of_this_checkout():
+    # The checks that read the source follow the imported package, which can be the
+    # one of another checkout when the environment was not synced here.
+    assert Path(uiprobe.__file__).resolve() == ROOT / "src" / "uiprobe" / "__init__.py"
 
 
-PROGRAMS = {
-    "uiprobe": (uiprobe, uiprobe_cli.run),
-    "stateset": (stateset, stateset_cli.run),
-    "uidrive": (uidrive, uidrive_cli.run),
-}
+def test_the_package_version_matches_pyproject():
+    assert uiprobe.__version__ == _pyproject()["project"]["version"]
 
 
-def test_the_programs_tested_are_the_programs_installed():
-    with (ROOT / "pyproject.toml").open("rb") as handle:
-        scripts = tomllib.load(handle)["project"]["scripts"]
-    assert sorted(PROGRAMS) == sorted(scripts)
-    for name, (package, _run) in PROGRAMS.items():
-        assert scripts[name] == f"{package.__name__}.cli:main"
+def test_the_wheel_holds_uiprobe_alone():
+    # The build backend takes the package that is named as the project, unless its
+    # table names others; src holds no other package.
+    data = _pyproject()
+    assert data["project"]["name"] == "uiprobe"
+    assert data["build-system"]["build-backend"] == "uv_build"
+    table = data["tool"].get("uv", {}).get("build-backend", {})
+    assert not {"module-name", "module-root", "namespace", "data"} & set(table)
+    packages = [path.parent.name for path in (ROOT / "src").glob("*/__init__.py")]
+    assert packages == ["uiprobe"]
 
 
-def _version_lines(capsys):
-    lines = {}
-    for name, (_package, run) in PROGRAMS.items():
-        assert run(["--version"]) == 0
-        lines[name] = capsys.readouterr().out
-    return lines
+def test_the_one_program_installed_is_uiprobe():
+    assert _pyproject()["project"]["scripts"] == {"uiprobe": "uiprobe.cli:main"}
 
 
-def test_every_program_prints_its_name_and_the_version_today(capsys):
-    with (ROOT / "pyproject.toml").open("rb") as handle:
-        version = tomllib.load(handle)["project"]["version"]
-    assert _version_lines(capsys) == {name: f"{name} {version}\n" for name in PROGRAMS}
-
-
-@pytest.mark.parametrize("name", list(PROGRAMS))
-def test_a_program_prints_the_version_of_its_own_package(name, monkeypatch, capsys):
-    before = _version_lines(capsys)
-    monkeypatch.setattr(PROGRAMS[name][0], "__version__", "9.9.9")
-    after = _version_lines(capsys)
-    assert after[name] == f"{name} 9.9.9\n"
-    assert {n: line for n, line in after.items() if n != name} == {
-        n: line for n, line in before.items() if n != name
-    }
+def test_the_program_prints_the_version_of_its_package(monkeypatch, capsys):
+    monkeypatch.setattr(uiprobe, "__version__", "9.9.9")
+    assert uiprobe_cli.run(["--version"]) == 0
+    assert capsys.readouterr().out == "uiprobe 9.9.9\n"
 
 
 def test_the_readme_names_the_version():

@@ -180,8 +180,35 @@ def test_parse_flag_order_and_defaults():
         "password",
         "disabled",
     )
+    assert element.password_false is False
     assert element.class_name == ""
     assert element.text == ""
+
+
+@pytest.mark.parametrize(
+    ("attributes", "editable", "password_false"),
+    [
+        ("", False, False),  # a missing attribute is no statement
+        ("editable='true' password='false'", True, True),
+        ("editable='false' password='false'", False, True),
+        ("editable='' password=''", False, False),
+        ("editable='True' password='False'", False, False),
+    ],
+)
+def test_parse_what_the_dump_says_of_a_field_apart_from_the_flags(
+    attributes, editable, password_false
+):
+    # uidrive pastes only into a field whose dump says that it is no password.
+    xml = f"<hierarchy><node bounds='[0,0][1,1]' {attributes}/></hierarchy>"
+    (element,) = parse_uiautomator_xml(xml)
+    assert element.editable is editable
+    assert element.password_false is password_false
+    assert element.flags == ()
+    # Neither is in the flags, in the JSON form or in what two elements are
+    # compared by, on which fingerprints rest.
+    (plain,) = parse_uiautomator_xml(xml.replace(attributes, ""))
+    assert plain == element
+    assert not {"editable", "password_false"} & set(element.to_dict())
 
 
 @pytest.mark.parametrize(
@@ -1488,7 +1515,7 @@ def test_a_sibling_label_on_top_covers_the_button():
         "covered_by": "e2",
         "point": [100, 50],
     }
-    assert "e1 is covered by e2" in str(info.value)
+    assert "e1 is covered by e2 at 100,50" in str(info.value)
     assert screen.tap_point(screen.elements[1]) == (100, 50)
 
 
@@ -1648,19 +1675,3 @@ def test_a_parent_cycle_does_not_hang_the_descendant_walk():
     with pytest.raises(ElementNotVisibleError) as info:
         screen.tap_point(screen.elements[0])
     assert info.value.details["covered_by"] == "e3"
-
-
-def test_the_editable_attribute_is_kept_apart_from_the_flags():
-    xml = (
-        '<?xml version="1.0"?><hierarchy rotation="0">'
-        '<node class="android.widget.TextView" package="p" enabled="true"'
-        ' focusable="true" editable="true" bounds="[0,0][10,10]"/></hierarchy>'
-    )
-    [element] = parse_uiautomator_xml(xml)
-    assert element.editable is True
-    # Not in the JSON form, the flags or equality, on which fingerprints rest.
-    assert element.flags == ("focusable",)
-    assert "editable" not in element.to_dict()
-    [plain] = parse_uiautomator_xml(xml.replace('editable="true"', ""))
-    assert plain.editable is False
-    assert plain == element

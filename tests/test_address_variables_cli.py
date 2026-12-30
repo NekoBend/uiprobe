@@ -1,10 +1,9 @@
-"""``ANDROID_ADB_SERVER_ADDRESS`` and the port rules end to end, for each program.
+"""``ANDROID_ADB_SERVER_ADDRESS`` and the port rules end to end, for uiprobe.
 
 The variable is read as the host of the adb server, as adb reads it: a
 command connects there and never starts adb for it, and a value that is not
-an accepted host is a usage error before anything is contacted. The device
-choice is shared by the four programs, so each program is run once on the
-same rule.
+an accepted host is a usage error before anything is contacted. The tools
+built on uiprobe share the device choice and check it in their own repositories.
 """
 
 from __future__ import annotations
@@ -165,8 +164,6 @@ def test_a_six_digit_port_is_a_usage_error(
     ("program", "argv"),
     [
         ("uiprobe", ["dump"]),
-        ("uidrive", ["key", "back"]),
-        ("stateset", ["vibrate"]),
     ],
 )
 def test_every_program_connects_where_the_variable_says(

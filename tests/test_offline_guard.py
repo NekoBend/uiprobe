@@ -2,14 +2,13 @@
 
 It talks to the configured adb server alone, on localhost by default.
 
-The code is src/uiprobe, src/stateset and src/uidrive, held to the same rules.
+The code is src/uiprobe.
 The checks are in tests/adbwire/offline_rules.py, whose docstring says what is
 flagged and how to approve an import or allow a call. This file holds the table
-of the three packages (`RULES`), applies the checks to every source file, and
+of uiprobe (`RULES`), applies the checks to every source file, and
 tests the checks themselves, some of them with the table of a made-up package
-(`EXAMPLE_RULES`). The source of adbwire, which does the talking, and that of
-adbguest, which builds the clipboard helper, are checked by the tests in their
-own repositories.
+(`EXAMPLE_RULES`). The source of adbwire, which does the talking, is
+checked by the tests in its own repository.
 
 Network and process rules: no network library anywhere, no `socket`, no
 `subprocess`, no import by name, no process started through `os`, and no import
@@ -17,7 +16,7 @@ that gives `os` another name.
 
 Rules for files:
 
-The packages must never delete, rename, truncate or overwrite a file. One module
+uiprobe must never delete, rename, truncate or overwrite a file. One module
 creates a file, src/uiprobe/pngfile.py (the screenshot file), through the two
 call sites listed in ALLOWED_CALLS: `open(path, 'xb')` (create-only: an existing
 file is an error) and `handle.write(data)` (the write into the file that was just
@@ -27,13 +26,13 @@ exactly one call site: a second identical call is flagged, and
 `test_each_allowed_call_has_exactly_one_site` fails. A stale entry (one that no
 longer matches any call) fails `test_allowed_calls_are_used`.
 
-The settings reader has one read-only call, `os.open(path, _READ_FLAGS)`, in
-uidrive/settingsfile.py only. It is allowed because its flags cannot write:
-the flags are passed through the module constant `_READ_FLAGS`, whose
-definition is checked by AST (`read_flags_problems`) and whose runtime value is
-checked to hold none of O_WRONLY, O_RDWR, O_CREAT, O_TRUNC, O_APPEND, O_EXCL and
-O_TEMPORARY. In the reader, `os` and `sys` may be bound only by the top-level
-`import os` and `import sys` (`unapproved_bindings`).
+A table can also allow a file one read-only call, `os.open(path, _READ_FLAGS)`.
+It is allowed because its flags cannot write: they are passed through the module
+constant `_READ_FLAGS`, whose definition is checked by AST
+(`read_flags_problems`) and may name read-only flags alone. In such a file, `os`
+and `sys` may be bound only by the top-level `import os` and `import sys`
+(`unapproved_bindings`). These checks are tested with the reader of the made-up
+package (`EXAMPLE_READER`).
 
 After approving a module, add a regression vector to
 `test_file_changes_are_found` or `test_a_never_approved_import_is_flagged`.
@@ -48,7 +47,6 @@ and also blocks write-mode opens inside the repository.
 from __future__ import annotations
 
 import ast
-import os
 import sys
 import tomllib
 from dataclasses import fields, replace
@@ -66,7 +64,6 @@ from tests.adbwire.offline_rules import (
     Rules,
     banned_imports,
     dynamic_imports,
-    foreign_bindings,
     imported_modules,
     is_under,
     module_attribute_changes,
@@ -80,15 +77,9 @@ from tests.adbwire.offline_rules import (
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE_DIR = ROOT / "src" / "uiprobe"
-# The app start and stop and the vibration: held to the same rules too.
-STATESET_DIR = ROOT / "src" / "stateset"
-# The input that is sent to a device: held to the same rules too.
-UIDRIVE_DIR = ROOT / "src" / "uidrive"
-# The settings file reader, the one place with a read-only open of a path.
-READER = UIDRIVE_DIR / "settingsfile.py"
 
-# The only modules the packages may import (relative imports and their own
-# modules aside): full dotted name -> why it cannot write a file except through
+# The only modules uiprobe may import (relative imports and its own modules
+# aside): full dotted name -> why it cannot write a file except through
 # names this check already flags. Anything else is flagged, whatever it is.
 APPROVED_IMPORTS: dict[str, str] = {
     "__future__": "compiler flags only",
@@ -102,17 +93,14 @@ APPROVED_IMPORTS: dict[str, str] = {
     "io": "its openers (open, FileIO, open_code) are flagged; BytesIO is memory",
     "json": "dump() writes only to a stream that something else opened",
     "os": "every opener, writer and remover is in FLAGGED_NAMES; bare use is flagged",
-    "pathlib": "its writers are in PATH_METHODS and matched on any receiver",
     "re": "regular expressions",
     "secrets": "random values",
-    "shlex": "string quoting",
     "stat": "mode constants",
     "sys": (
         "streams; .write/.truncate are flagged on any receiver (sys.stdout.write "
         "too), but print(..., file=sys.stdout) is not flagged and only reaches "
         "streams that are already open"
     ),
-    "tomllib": "parses TOML text that the caller already read; no file access",
     "typing": "annotations",
     "unicodedata": "character tables",
     "xml.etree.ElementTree": "parses text; write() and write_c14n() are flagged",
@@ -140,10 +128,6 @@ ALLOWED_CALLS: dict[str, frozenset[str]] = {
     "uiprobe/model.py": frozenset(
         {"raw.replace(b'\\x00', b'')", "getattr(element, field)"}
     ),
-    # The settings file's reader, which `uidrive key` uses: the
-    # one read-only open, whose flags are the constant `_READ_FLAGS`, whose
-    # definition and value are checked below (`test_the_read_flags_are_read_only_*`).
-    "uidrive/settingsfile.py": frozenset({"os.open(path, _READ_FLAGS)"}),
     # The screenshot writer creates one new file and writes the image into it:
     # mode 'xb' fails when anything is at the path, a link and a folder
     # included. It makes no folder and opens no text file.
@@ -152,13 +136,11 @@ ALLOWED_CALLS: dict[str, frozenset[str]] = {
 
 RULES = Rules(
     src=ROOT / "src",
-    packages=("uiprobe", "stateset", "uidrive"),
+    packages=("uiprobe",),
     approved_imports=APPROVED_IMPORTS,
     allowed_calls=ALLOWED_CALLS,
-    # Each checked in its own repository.
-    siblings=("adbguest", "adbwire"),
-    read_flags={"uidrive/settingsfile.py": "_READ_FLAGS"},
-    plain_os_sys=frozenset({"uidrive/settingsfile.py"}),
+    # Checked in its own repository.
+    siblings=("adbwire",),
     write_handles={"uiprobe/pngfile.py": ("save_png", CREATE_BINARY)},
     explained_calls={
         "uiprobe/device/reads.py": {
@@ -171,35 +153,76 @@ RULES = Rules(
     },
 )
 SOURCES = RULES.sources()
-source_id = RULES.key  # a test id that tells the packages apart
+source_id = RULES.key  # the test ids
 allowlist_key = RULES.key
 key_path = RULES.path
+
+# Modules that no source here imports, but the examples of the tests do. They are
+# approved for the examples, so that what is flagged there is the call and not
+# the import.
+EXAMPLE_IMPORTS: dict[str, str] = {
+    **APPROVED_IMPORTS,
+    "pathlib": "its writers are in PATH_METHODS and matched on any receiver",
+    "tomllib": "parses TOML text that the caller already read; no file access",
+}
+PIECE_RULES = replace(RULES, approved_imports=EXAMPLE_IMPORTS)
 
 # The table of a made-up package, `pkg`, with the kinds of allowance that no
 # package here has: a store that makes folders and both kinds of file, a file
 # with a create-only text open alone, one with such an open and the write after
-# it, and one that may import `subprocess`. The tests of the checks use it; its
-# files do not exist.
+# it, a reader that opens a path read-only, and one that may import
+# `subprocess`. The tests of the checks use it; its files do not exist. The text
+# of the reader is `EXAMPLE_READER`.
 STORE_CALLS = (MAKE_FOLDER, CREATE_TEXT, CREATE_BINARY, WRITE_DATA)
 PAGE_CALLS = (CREATE_TEXT, WRITE_DATA)
+# The one read-only open of the reader; its flags are the constant `_READ_FLAGS`.
+READ_ONLY_OPEN = "os.open(path, _READ_FLAGS)"
+READER = "pkg/reader.py"
 EXAMPLE_CALLS: dict[str, frozenset[str]] = {
     "pkg/page.py": frozenset(PAGE_CALLS),
+    READER: frozenset({READ_ONLY_OPEN}),
     "pkg/settings.py": frozenset({CREATE_TEXT}),
     "pkg/store.py": frozenset(STORE_CALLS),
 }
 EXAMPLE_RULES = Rules(
     src=ROOT / "src",
     packages=("pkg",),
-    approved_imports={**APPROVED_IMPORTS, "subprocess": "starts processes, not files"},
+    approved_imports={**EXAMPLE_IMPORTS, "subprocess": "starts processes, not files"},
     allowed_calls=EXAMPLE_CALLS,
     restricted_imports={"pkg/desktop.py": ("subprocess",)},
+    read_flags={READER: "_READ_FLAGS"},
+    plain_os_sys=frozenset({READER}),
 )
+EXAMPLE_READER = """\
+import os
+import sys
+
+_READ_FLAGS: int
+if sys.platform == "win32":
+    _READ_FLAGS = os.O_RDONLY | os.O_BINARY | os.O_NOINHERIT
+else:
+    _READ_FLAGS = os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOCTTY
+
+_READ_CHUNK = 65536
+
+
+def read(path, fail):
+    try:
+        fd = os.open(path, _READ_FLAGS)
+    except OSError:
+        raise fail("cannot be read") from None
+    try:
+        return os.read(fd, _READ_CHUNK)
+    finally:
+        os.close(fd)
+"""
 
 
 def rules_for(filename: str) -> Rules:
-    """Return the table that holds for `filename`, with the allowed calls of both
-    tables: an allowance is for one path, so it must reach no other file."""
-    rules = EXAMPLE_RULES if filename.startswith("pkg/") else RULES
+    """Return the table for an example that stands in for `filename`, with the
+    allowed calls of both tables: an allowance is for one path, so it must reach
+    no other file."""
+    rules = EXAMPLE_RULES if filename.startswith("pkg/") else PIECE_RULES
     return replace(rules, allowed_calls={**ALLOWED_CALLS, **EXAMPLE_CALLS})
 
 
@@ -231,9 +254,7 @@ def write_handle_problems(
 def test_sources_were_found():
     assert SOURCE_DIR.joinpath("errors.py") in SOURCES
     assert SOURCE_DIR.joinpath("model.py") in SOURCES
-    assert STATESET_DIR.joinpath("apps.py") in SOURCES
-    assert UIDRIVE_DIR.joinpath("input.py") in SOURCES
-    assert READER in SOURCES
+    assert SOURCE_DIR.joinpath("cli", "commands.py") in SOURCES
 
 
 @pytest.mark.parametrize("path", SOURCES, ids=source_id)
@@ -263,7 +284,8 @@ def test_no_process_is_started_through_os(path):
 @pytest.mark.parametrize("path", SOURCES, ids=source_id)
 def test_sources_only_create_new_files(path):
     key = allowlist_key(path)
-    lines = file_changes(path.read_text(encoding="utf-8"), key)
+    source = path.read_text(encoding="utf-8")
+    lines = offline_rules.file_changes(source, RULES, key)
     assert not lines, f"{path.name} can open or change files at lines {lines}"
 
 
@@ -285,7 +307,7 @@ def test_an_allowance_does_not_reach_a_file_of_the_same_name_elsewhere():
         "uiprobe/pkg/store.py",
         "pkg/sub/store.py",
         "uiprobe/store.py",
-        "uidrive/store.py",
+        "stateset/store.py",
     ):
         assert file_changes(source, other), other
 
@@ -372,10 +394,10 @@ def test_relative_and_own_imports_are_not_flagged():
     assert not file_changes("import uiprobe.model", "other.py")
 
 
-def test_adbguest_and_adbwire_are_the_only_runtime_dependencies():
+def test_adbwire_is_the_only_runtime_dependency():
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     names = [text.partition("@")[0].strip() for text in data["project"]["dependencies"]]
-    assert names == ["adbguest", "adbwire"]
+    assert names == ["adbwire"]
 
 
 # --- the checks themselves ---
@@ -802,10 +824,7 @@ def test_ordinary_code_is_not_flagged(source):
     assert not file_changes(source, "other.py")
 
 
-# The settings reader's read-only open and the flags it passes.
-READ_ONLY_OPEN = "os.open(path, _READ_FLAGS)"
-
-
+# The flags that the reader of the made-up package passes to its open.
 GOOD_FLAGS = (
     "import os\nimport sys\n_READ_FLAGS: int\n"
     "if sys.platform == 'win32':\n"
@@ -816,18 +835,8 @@ GOOD_FLAGS = (
 
 
 def test_the_read_flags_are_read_only_by_definition():
-    source = READER.read_text(encoding="utf-8")
-    assert read_flags_problems(source) == []
+    assert read_flags_problems(EXAMPLE_READER) == []
     assert read_flags_problems(GOOD_FLAGS) == []
-
-
-def test_the_read_flags_are_read_only_at_runtime():
-    from uidrive import settingsfile
-
-    for name in WRITE_FLAG_NAMES:
-        bit = getattr(os, name, 0)
-        assert not settingsfile._READ_FLAGS & bit, name
-    assert os.O_RDONLY == 0  # so no access-mode bit is set
 
 
 @pytest.mark.parametrize(
@@ -932,21 +941,11 @@ def test_sources_have_no_routes_to_module_globals(path):
     assert namespace_routes(path.read_text(encoding="utf-8")) == [], path
 
 
-def test_no_other_source_file_touches_the_read_flags():
-    for path in SOURCES:
-        if path == READER:
-            continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
-        assert "_READ_FLAGS" not in names, path
-        assert not foreign_bindings(tree, "_READ_FLAGS"), path
-
-
 def test_the_read_only_open_is_accepted_only_in_the_reader():
     source = f"import os\n{READ_ONLY_OPEN}"
-    assert not file_changes(source, "uidrive/settingsfile.py")
+    assert not file_changes(source, READER)
     assert file_changes(source, "pkg/settings.py")
-    assert file_changes(source, "sub/settingsfile.py")
+    assert file_changes(source, "sub/reader.py")
     assert file_changes(source, "cli.py")
     assert file_changes(source, "uiprobe/device/reads.py")
     assert file_changes(source, "sub/settings.py")
@@ -956,9 +955,9 @@ def test_the_read_only_open_is_accepted_only_in_the_reader():
 def test_a_second_read_only_open_is_flagged():
     one = f"import os\ndef a(path):\n    return {READ_ONLY_OPEN}\n"
     two = one + f"\n\ndef b(path):\n    return {READ_ONLY_OPEN}\n"
-    assert not file_changes(one, "uidrive/settingsfile.py")
-    assert allowed_call_counts(two, "uidrive/settingsfile.py")[READ_ONLY_OPEN] == 2
-    assert file_changes(two, "uidrive/settingsfile.py") == [7]
+    assert not file_changes(one, READER)
+    assert allowed_call_counts(two, READER)[READ_ONLY_OPEN] == 2
+    assert file_changes(two, READER) == [7]
 
 
 @pytest.mark.parametrize(
@@ -979,12 +978,12 @@ def test_a_second_read_only_open_is_flagged():
     ],
 )
 def test_a_changed_read_only_open_is_flagged_in_the_reader(call):
-    assert file_changes(f"import os\n{call}", "uidrive/settingsfile.py")
+    assert file_changes(f"import os\n{call}", READER)
 
 
 def test_the_read_only_open_does_not_cover_other_calls_around_it():
     source = f"import os\n{READ_ONLY_OPEN}\nopen(path, 'w')\nos.open(path, os.O_WRONLY)"
-    assert file_changes(source, "uidrive/settingsfile.py") == [3, 4]
+    assert file_changes(source, READER) == [3, 4]
 
 
 MODULE_ATTRIBUTE_VECTORS = [
@@ -1072,7 +1071,7 @@ def test_the_plain_top_level_imports_of_os_and_sys_are_approved():
 
 
 def test_the_reader_binds_os_and_sys_only_by_the_plain_imports():
-    assert unapproved_bindings(READER.read_text(encoding="utf-8")) == []
+    assert unapproved_bindings(EXAMPLE_READER) == []
 
 
 BYPASS_ANCHORS = {
@@ -1138,18 +1137,18 @@ BYPASS_VECTORS = {
 
 def _flagged_by_any_check(source: str) -> bool:
     return bool(
-        file_changes(source, "uidrive/settingsfile.py")
+        file_changes(source, READER)
         or read_flags_problems(source)
         or namespace_routes(source)
         or module_attribute_changes(source)
         or unapproved_bindings(source)
-        or allowed_call_counts(source, "uidrive/settingsfile.py")[READ_ONLY_OPEN] != 1
+        or allowed_call_counts(source, READER)[READ_ONLY_OPEN] != 1
     )
 
 
 @pytest.mark.parametrize("name", sorted(BYPASS_VECTORS))
 def test_each_route_to_the_read_flags_is_flagged_in_the_reader(name):
-    source = READER.read_text(encoding="utf-8")
+    source = EXAMPLE_READER
     assert not _flagged_by_any_check(source)
     anchor, text = BYPASS_VECTORS[name]
     where = BYPASS_ANCHORS[anchor]
@@ -1443,7 +1442,7 @@ def test_the_combined_check_passes_for_every_source():
     ],
 )
 def test_the_combined_check_reports_each_kind(line, problem):
-    found = source_problems(f"import os\n{line}\n", RULES, "uiprobe/other.py")
+    found = source_problems(f"import os\n{line}\n", PIECE_RULES, "uiprobe/other.py")
     assert any(problem in text for text in found), found
 
 
@@ -1461,9 +1460,9 @@ def test_the_combined_check_reports_each_kind(line, problem):
 def test_another_name_for_os_is_a_problem_of_its_own(source):
     problem = "gives os another name at lines"
     key = "uiprobe/other.py"
-    assert source_problems(source, RULES, key) == [f"{problem} [1]"]
+    assert source_problems(source, PIECE_RULES, key) == [f"{problem} [1]"]
     inside = "def f():\n" + "".join(f"    {x}\n" for x in source.splitlines())
-    assert source_problems(inside, RULES, key) == [f"{problem} [2]"]
+    assert source_problems(inside, PIECE_RULES, key) == [f"{problem} [2]"]
 
 
 @pytest.mark.parametrize(
@@ -1487,7 +1486,7 @@ def test_the_plain_imports_of_os_are_no_problem(source):
     ["import posix\n", "import nt as x\n", "import os\nx = os\n", "f = [os]\n"],
 )
 def test_other_ways_to_another_name_for_os_are_flagged_already(source):
-    found = source_problems(source, RULES, "uiprobe/other.py")
+    found = source_problems(source, PIECE_RULES, "uiprobe/other.py")
     assert any("can open or change files" in text for text in found), found
 
 
@@ -1548,13 +1547,13 @@ def test_a_wrong_table_is_reported(tmp_path):
 
 @pytest.mark.parametrize("name", sorted(BYPASS_VECTORS))
 def test_the_combined_checks_flag_each_route_to_the_read_flags(name):
-    source = READER.read_text(encoding="utf-8")
+    assert source_problems(EXAMPLE_READER, EXAMPLE_RULES, READER) == []
     anchor, text = BYPASS_VECTORS[name]
     where = BYPASS_ANCHORS[anchor]
-    changed = source.replace(where, text + where)
-    key = RULES.key(READER)
-    counts = allowed_call_counts(changed, key)
-    assert source_problems(changed, RULES, key) or counts[READ_ONLY_OPEN] != 1
+    changed = EXAMPLE_READER.replace(where, text + where)
+    counts = allowed_call_counts(changed, READER)
+    problems = source_problems(changed, EXAMPLE_RULES, READER)
+    assert problems or counts[READ_ONLY_OPEN] != 1
 
 
 READ_FLAGS_SOURCE = "import os\n_READ_FLAGS = os.O_RDONLY\nos.open(path, _READ_FLAGS)\n"
@@ -1934,11 +1933,6 @@ def test_an_import_with_a_wrong_approval_is_flagged_and_not_looked_up(
         problem.insert(0, "imports forbidden modules: ['requests', 'requests.child']")
     assert source_problems(source, rules, key) == problem
     table_problems(rules)  # looks at the calls of the same file, and must not raise
-
-
-def test_the_files_held_to_the_plain_imports_are_these():
-    expected = {"uidrive/settingsfile.py"}
-    assert expected == RULES.plain_os_sys
 
 
 def test_only_a_name_in_an_allowed_call_is_protected():

@@ -1,7 +1,7 @@
 """The annotations of the public API resolve at run time.
 
-For every name in `__all__` of uiprobe, stateset and uidrive, and of
-their command line packages (`uiprobe.cli` and the others: `main` and `run`):
+For every name in `__all__` of uiprobe and of its command line package
+(`uiprobe.cli`: `main` and `run`):
 `typing.get_type_hints` works on a function, on a class, and on each public
 method and property of a class (``__init__`` included), so tools that read
 the annotations (documentation builders, argument checkers) keep working.
@@ -15,14 +15,7 @@ import typing
 
 import pytest
 
-PACKAGES = (
-    "uiprobe",
-    "stateset",
-    "uidrive",
-    "uiprobe.cli",
-    "stateset.cli",
-    "uidrive.cli",
-)
+PACKAGES = ("uiprobe", "uiprobe.cli")
 
 
 def public_callables() -> list[tuple[str, object]]:
@@ -49,18 +42,14 @@ CALLABLES = public_callables()
 
 def test_there_are_many() -> None:
     names = {name for name, _ in CALLABLES}
-    assert len(CALLABLES) > 200
+    assert len(CALLABLES) > 80
     assert {
         "uiprobe.devices",
         "uiprobe.select_device",
         "uiprobe.Device.info",
         "uiprobe.Screen",
-        "uidrive.Device.tap",
-        "stateset.Device.launch",
         "uiprobe.cli.run",
         "uiprobe.cli.main",
-        "stateset.cli.run",
-        "uidrive.cli.run",
     } <= names
 
 

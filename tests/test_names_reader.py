@@ -1,7 +1,13 @@
-"""Where tests/names_reader.py reads the source of a target from."""
+"""Where tests/names_reader.py reads the source of a target from, and forms of source
+that no file of this checkout has.
+
+The other forms are tested in tests/test_adbwire_names_used.py and
+tests/test_clishared_names_used.py.
+"""
 
 from __future__ import annotations
 
+import ast
 from typing import TYPE_CHECKING
 
 import pytest
@@ -76,3 +82,118 @@ def test_a_package_that_is_nowhere_raises(checkout) -> None:
         names_reader.target("made_up_missing")
     assert str(checkout) in str(error.value)
     assert "none is installed" in str(error.value)
+
+
+ADBWIRE = names_reader.target("adbwire")
+
+
+def test_a_relative_import_is_resolved_from_its_package() -> None:
+    def file(module: str, source: str) -> names_reader.File:
+        package = module.rpartition(".")[0]
+        return names_reader.File(f"<{module}>", module, package, ast.parse(source))
+
+    uses = names_reader.read_files(
+        ADBWIRE,
+        [
+            file("pkg.helpers", "from adbwire import pin as held\n"),
+            file("pkg.near", "from .helpers import held\nheld.NEAR\n"),
+            file("pkg.sub.far", "from ..helpers import held\nheld.FAR\n"),
+            file("pkg.sub.whole", "from .. import helpers\nhelpers.held.WHOLE\n"),
+        ],
+    )
+    names = names_reader.names(uses)
+    assert {f"adbwire.pin.{name}" for name in ("NEAR", "FAR", "WHOLE")} <= names
+
+
+def test_a_global_name_is_read_in_the_module() -> None:
+    uses = names_reader.read(
+        ADBWIRE,
+        """\
+from adbwire import pin as held
+
+def outer():
+    from adbwire import errors as held
+    def inner():
+        global held
+        held.OF_THE_MODULE
+""",
+    )
+    names = names_reader.names(uses)
+    assert "adbwire.pin.OF_THE_MODULE" in names
+    assert "adbwire.errors.OF_THE_MODULE" not in names
+
+
+def test_a_collection_changed_through_nonlocal_is_not_known() -> None:
+    uses = names_reader.read(
+        ADBWIRE,
+        """\
+def test(monkeypatch):
+    names = ["AdbError"]
+    def add():
+        nonlocal names
+        names.append("other")
+    for name in names:
+        monkeypatch.setattr(f"adbwire.errors.{name}", None)
+""",
+    )
+    assert names_reader.names(uses) == set()
+    assert names_reader.escapes(uses) == {("test", 7): 1}
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        'give("adbwire.errors.AdbError")',  # a call
+        '"adbwire.errors." + name',  # known only up to a point
+        '"adb" + name',
+        "name",
+        '"no_such_package_here.adbwire"',  # cannot be walked
+    ],
+)
+def test_a_path_that_cannot_be_worked_out_escapes(path: str) -> None:
+    source = f"def test(monkeypatch, name):\n    monkeypatch.setattr({path}, None)\n"
+    uses = names_reader.read(ADBWIRE, source)
+    assert names_reader.names(uses) == set()
+    assert names_reader.escapes(uses) == {("test", 2): 1}
+
+
+def test_a_path_that_surely_starts_elsewhere_does_not_escape() -> None:
+    source = "def test(patch, x):\n    patch.setattr('json.decoder.' + x, None)\n"
+    uses = names_reader.read(ADBWIRE, source)
+    assert names_reader.names(uses) == set()
+    assert names_reader.escapes(uses) == {}
+
+
+@pytest.mark.parametrize(
+    "loop",
+    [
+        "for name in give():",  # elements of a call
+        'for name in [n for n in ("AdbError",)]:',
+        "for names in (ALL,):\n        for name in names:",  # elements of an element
+    ],
+)
+def test_elements_that_cannot_be_worked_out_escape(loop: str) -> None:
+    source = f"""\
+ALL = ("AdbError",)
+def test(monkeypatch):
+    {loop}
+            monkeypatch.setattr(f"adbwire.errors.{{name}}", None)
+"""
+    uses = names_reader.read(ADBWIRE, source)
+    assert names_reader.names(uses) == set()
+    assert len(names_reader.escapes(uses)) == 1
+
+
+def test_a_decorator_that_is_no_parametrize_binds_nothing() -> None:
+    uses = names_reader.read(
+        ADBWIRE,
+        """\
+from adbwire import pin
+
+@other("package", (pin,))
+def test(package):
+    package.NOT_KNOWN
+""",
+    )
+    assert "adbwire.pin.NOT_KNOWN" not in names_reader.names(uses)
+    assert names_reader.escapes(uses) == {("<module>", 3): 1}

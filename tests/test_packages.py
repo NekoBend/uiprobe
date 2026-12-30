@@ -1,8 +1,7 @@
-"""The public names of each package of the distribution, and how they load.
+"""The errors that uiprobe offers, and how it loads beside adbwire.
 
-Each package offers the errors its API raises as the very classes of
-`uiprobe.errors` and `adbwire.errors`; the lists are written out here. Every
-package imports on its own and in any order after the others, in a cold
+uiprobe offers the errors its API raises as the very classes of `uiprobe.errors`;
+the list is written out here. It and adbwire import in either order, in a cold
 import.
 """
 
@@ -17,7 +16,7 @@ import pytest
 import adbwire.errors
 import uiprobe.errors
 
-PACKAGES = ("uiprobe", "adbwire", "adbguest", "stateset", "uidrive")
+PACKAGES = ("uiprobe", "adbwire")
 
 # The errors of uiprobe's API: every device read can raise them.
 READ_ERRORS = (
@@ -35,36 +34,23 @@ READ_ERRORS = (
     "ScreenshotFailedError",
     "UiprobeError",
 )
-ERRORS = {
-    "uiprobe": READ_ERRORS,
-    "stateset": (*READ_ERRORS, "InputFailedError"),
-    "uidrive": (*READ_ERRORS, "InputFailedError"),
-}
 
 
-@pytest.mark.parametrize("package", sorted(ERRORS))
-def test_each_package_offers_the_errors_of_its_api(package: str) -> None:
-    module = importlib.import_module(package)
+def test_uiprobe_offers_the_errors_of_its_api() -> None:
     offered = sorted(
         name
-        for name in module.__all__
-        if isinstance(getattr(module, name), type)
-        and issubclass(getattr(module, name), uiprobe.errors.UiprobeError)
+        for name in uiprobe.__all__
+        if isinstance(getattr(uiprobe, name), type)
+        and issubclass(getattr(uiprobe, name), uiprobe.errors.UiprobeError)
     )
-    assert offered == sorted(ERRORS[package])
-    for name in ERRORS[package]:
-        home = uiprobe.errors if hasattr(uiprobe.errors, name) else adbwire.errors
-        assert getattr(module, name) is getattr(home, name), (package, name)
+    assert offered == sorted(READ_ERRORS)
+    for name in READ_ERRORS:
+        assert getattr(uiprobe, name) is getattr(uiprobe.errors, name), name
 
 
-def test_input_failed_is_one_class_everywhere() -> None:
-    stateset = importlib.import_module("stateset")
-    uidrive = importlib.import_module("uidrive")
-    assert (
-        stateset.InputFailedError
-        is uidrive.InputFailedError
-        is adbwire.errors.InputFailedError
-    )
+def test_uiprobe_offers_no_error_of_an_input() -> None:
+    # adbwire holds the class, for the tools that send something.
+    assert isinstance(adbwire.errors.InputFailedError, type)
     assert not hasattr(uiprobe, "InputFailedError")
     assert not hasattr(uiprobe.errors, "InputFailedError")
 
@@ -83,12 +69,3 @@ def test_every_package_loads_after_any_other(pair: tuple[str, str]) -> None:
         importlib.import_module(name)
     for name in pair:
         assert name in sys.modules
-
-
-@pytest.mark.usefixtures("unloaded")
-@pytest.mark.parametrize(
-    "order", [PACKAGES, tuple(reversed(PACKAGES)), PACKAGES[3:] + PACKAGES[:3]]
-)
-def test_all_packages_load_in_several_orders(order: tuple[str, ...]) -> None:
-    for name in order:
-        importlib.import_module(name)

@@ -1,15 +1,15 @@
-"""Every adbwire name the other packages use is on adbwire's promised list.
+"""Every adbwire name that uiprobe and its tests use is on adbwire's promised list.
 
 adbwire, a dependency, keeps the list of the names that the tools built on it
 use. tests/adbwire/test_promised_names.py is a copy of it (`PROMISED`), and
 checks that each name exists in the adbwire that is installed. This test reads
-the source of the four packages here and every test outside tests/adbwire with
+the source of uiprobe and every test outside tests/adbwire with
 ast, and checks that each adbwire name they use is on that list, and each one
-their source uses is on its list of the source's names (`SOURCE`).
+the source uses is on its list of the source's names (`SOURCE`).
 
 The reader (tests/names_reader.py, with adbwire as its target) fails closed:
 a use of an adbwire module that it cannot follow is an escape, and the
-escapes must be exactly those in `ESCAPES`, which names what each one
+escapes must be exactly those in `ESCAPES` (none so far), which names what each one
 reaches and works those names out again from the test's own data. The paths
 that tests/test_old_names.py looks up from its tables are checked against the
 list too.
@@ -19,48 +19,23 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import uiprobe.errors
 from tests import names_reader
 from tests.adbwire.test_promised_names import PROMISED, SOURCE
 from tests.names_reader import ROOT, SRC, Escapes, Uses
-from tests.test_old_names import BASE, NOT_API, OLD_NAMES, in_uicrawl, is_gone
-from tests.test_packages import ERRORS
+from tests.test_old_names import BASE, NOT_API, OLD_NAMES, is_gone
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-# The packages built on adbwire.
-USERS = ("stateset", "uidrive", "uiprobe")
+# The packages here that are built on adbwire.
+USERS = ("uiprobe",)
 ADBWIRE = names_reader.target("adbwire")
-
-
-def _errors_only_adbwire_has() -> tuple[str, ...]:
-    """What test_each_package_offers_the_errors_of_its_api reads from
-    adbwire.errors: each class of its table that uiprobe.errors does not
-    hold."""
-    return tuple(
-        sorted(
-            {
-                f"adbwire.errors.{name}"
-                for names in ERRORS.values()
-                for name in names
-                if not hasattr(uiprobe.errors, name)
-            }
-        )
-    )
 
 
 # Each place where an adbwire module escapes the reader: (file, scope, line),
 # with how many escapes it holds, the adbwire names reached there, and how to
 # work those names out from the test's own data (compared with them).
-ESCAPES: Escapes = {
-    # The home of an error class is uiprobe.errors, else adbwire.errors.
-    (
-        "tests/test_packages.py",
-        "test_each_package_offers_the_errors_of_its_api",
-        56,
-    ): (1, ("adbwire.errors.InputFailedError",), _errors_only_adbwire_has),
-}
+ESCAPES: Escapes = {}
 
 
 def read(source: str, **others: str) -> Uses:
@@ -98,8 +73,6 @@ def old_names_paths() -> set[str]:
     for module, names in BASE.items():
         if module == NOT_API[0] or module.startswith(NOT_API[0] + "."):
             continue
-        if in_uicrawl(module):  # not looked up: it may be installed beside uiprobe
-            continue
         target = table.get(module) if is_gone(module) else module
         if target is None or target.split(".")[0] != "adbwire":
             continue
@@ -111,11 +84,31 @@ def old_names_paths() -> set[str]:
 
 def test_every_adbwire_name_used_is_promised() -> None:
     used = names_used(users_files()).names
+    # The scan did read both: names that each surely uses, and how many at least.
+    of_source, of_tests = (
+        {name for name, files in used.items() if any(f.startswith(top) for f in files)}
+        for top in ("src/uiprobe/", "tests/")
+    )
+    assert {
+        "adbwire.adb.quote_args",
+        "adbwire.errors.AdbwireError",
+        "adbwire.pin._PinMixin",
+        "adbwire.select.devices",
+        "adbwire.select.select_device",
+        "adbwire.state._DeviceState",
+    } <= of_source
+    assert {
+        "adbwire.adb.AdbClient",
+        "adbwire.pin._class_floor",
+        "adbwire.select.IDENTITY_COMMAND",
+    } <= of_tests
+    assert len(of_source) > 25
+    assert len(of_tests) > 20
     missing = {
         name: sorted(files) for name, files in used.items() if name not in PROMISED
     }
     assert missing == {}
-    # A name the tools' source uses is on the list of the source's names.
+    # A name uiprobe's source uses is on the list of the source's names.
     in_source = {
         name: sorted(files)
         for name, files in used.items()
