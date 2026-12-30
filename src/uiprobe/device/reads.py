@@ -49,6 +49,13 @@ _CONTROL_SEQUENCE: Final = re.compile(
 _ERROR_PREFIX: Final = re.compile(r"^error:\s*", re.IGNORECASE)
 DUMP_REASON_INPUT_LIMIT: Final = 4096
 
+# The whole first line in which mkdir says that it failed, or the shell that it has
+# no mkdir (``/system/bin/sh: mkdir: not found``, also with a line number in it).
+# When mkdir fails nothing else runs, so the output begins with that line.
+_MKDIR_FAILED: Final = re.compile(
+    r"\s*(?:(?:/\S*/)?sh: (?:(?:line )?[^\s:]+: )?)?mkdir: [^\S\n]*\S[^\n]*\n"
+)
+
 
 def dump_failure_reason(output: str) -> str:
     """Return the reason a failed ``uiautomator dump`` printed, made safe to show.
@@ -217,9 +224,11 @@ class _ReadsMixin(_ReadState):
     def _dump_xml(self) -> bytes:
         """Dump the screen into a new folder of its own, read the file, remove both.
 
-        Only the shell user can enter the folder. The clean-up is tried whatever
-        happened, but for one case: mkdir said that it could not make the folder.
-        Then there is nothing of this dump to remove.
+        Only the shell user can enter the folder. The clean-up is the default: the
+        name has 64 random bits made for this dump, so a folder of that name is this
+        dump's own, while a dump that times out or loses its connection is common
+        and would otherwise leave the text of the screen on the device. Only the
+        complete message that mkdir did not make the folder prevents the clean-up.
         """
         folder = f"{DUMP_DIRECTORY}/uiprobe-{secrets.token_hex(8)}"
         path = f"{folder}/screen.xml"
@@ -227,9 +236,7 @@ class _ReadsMixin(_ReadState):
         try:
             output = self._run_uiautomator(path)
             if "dumped to" not in output:
-                # The shell service gives no exit status here, but mkdir and the
-                # shell name mkdir in what they print, and uiautomator does not.
-                made = "mkdir: " not in output
+                made = _MKDIR_FAILED.match(output) is None
                 details: dict[str, object] = {
                     "output": output.strip()[:DUMP_MESSAGE_LIMIT]
                 }
