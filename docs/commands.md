@@ -17,6 +17,8 @@ emulator-5554     device        sdk_gphone64_x86_64
 0123456789ABCDEF  unauthorized
 ```
 
+The text comes from the adb server alone. With `--json`, uiprobe also asks the ready devices whose serial it could read exactly for their API level and whether they are emulators; a field that cannot be read is left out ([details](output.md)). `-s` does not narrow the list.
+
 ## Dumping a screen
 
 Print the screen that is showing on the device as a tree:
