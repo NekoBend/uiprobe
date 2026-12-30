@@ -1,3 +1,4 @@
+# Copied from NekoBend/adbguest, tests/test_promised_names.py, commit 52dbe9e9b03c69a9ed001f0ffc5286fb782bfff0.
 """The adbguest names that code built on adbguest uses.
 
 The programs import these names from adbguest, or reach them through an
@@ -21,8 +22,8 @@ SOURCE = (
     "adbguest.clipjar.require_pinned",
 )
 # Used only by the programs' tests: values they patch, the module they reach
-# into, and the paths their table of moved names looks up
-# (tests/test_old_names.py).
+# into, and the paths that uiprobe's table of moved names looks up
+# (tests/test_old_names.py there).
 TESTS = (
     "adbguest",
     "adbguest.__file__",

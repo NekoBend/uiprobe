@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 
-import adbguest
 import stateset
 import uicrawl
 import uidrive
@@ -32,7 +31,7 @@ class _ClosedPipe(io.StringIO):
         raise BrokenPipeError
 
 
-PACKAGES = (adbguest, uiprobe, stateset, uidrive, uicrawl)
+PACKAGES = (uiprobe, stateset, uidrive, uicrawl)
 
 
 @pytest.mark.parametrize("package", PACKAGES, ids=lambda package: package.__name__)

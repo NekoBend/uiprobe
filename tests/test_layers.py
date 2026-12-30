@@ -1,27 +1,25 @@
 """The layers of uiprobe and its sibling packages and the direction of their imports.
 
-Every module under src/uiprobe, src/adbguest, src/stateset, src/uidrive and
-src/uicrawl has a layer in `LAYERS`: base (uiprobe's `errors`),
-read (reads the device and the screen: uiprobe itself, its `device` package
-and the read modules), send (changes the device: `adbguest`, the helpers
-placed on a device, `stateset`, the app start and stop, the vibration and
-the clipboard helper, and `uidrive`, the input) or above (the crawl and the
-command lines: the `uicrawl` package and uiprobe's `cli` and `_clishared`).
+Every module under src/uiprobe, src/stateset, src/uidrive and src/uicrawl has
+a layer in `LAYERS`: base (uiprobe's `errors`), read (reads the device and the
+screen: uiprobe itself, its `device` package and the read modules), send
+(changes the device: `stateset`, the app start and stop, the vibration and the
+clipboard helper, and `uidrive`, the input) or above (the crawl and the command
+lines: the `uicrawl` package and uiprobe's `cli` and `_clishared`).
 A module may import only modules of its own layer or of a layer before it in
 that order. Every import counts: at run time, inside a function, and for
 type checking only; relative imports are resolved first. A module missing
 from the table fails, so a new module has to pick a layer. Names in `LAYERS`
 are below uiprobe ("device.screen", "" for the package), or start with
-``adbguest`` ("adbguest.clipjar"), ``stateset``
-("stateset.apps"), ``uidrive`` ("uidrive.input") or ``uicrawl``
+``stateset`` ("stateset.apps"), ``uidrive`` ("uidrive.input") or ``uicrawl``
 ("uicrawl.settings").
 
 The packages: `adbwire`, the adb transport and the pin, is a dependency below
-all layers, and every package here may import it. `adbguest` imports nothing of
-uiprobe, whatever the layers say, and nothing but `adbwire` and the standard
-library. uiprobe imports only `adbwire`, uiprobe
-and the standard library, so a cold ``import uiprobe`` loads no module of
-`stateset`, `uidrive`, `uicrawl` or `adbguest`.
+all layers, and every package here may import it. `adbguest`, the helpers placed
+on a device, is a dependency too, for the packages that change the device: no
+module of uiprobe may import it. uiprobe imports only `adbwire`, uiprobe and the
+standard library, so a cold ``import uiprobe`` loads no module of `stateset`,
+`uidrive`, `uicrawl` or `adbguest`.
 `stateset` may import `adbwire`, `adbguest`, the standard library and the base
 and read layers of uiprobe; it must import nothing above and no `uidrive`.
 `uidrive` may import `adbwire`, `adbguest`, `stateset`, the standard library and
@@ -58,7 +56,6 @@ from pathlib import Path
 
 import pytest
 
-import adbguest
 import stateset
 import uicrawl
 import uidrive
@@ -77,7 +74,6 @@ from uiprobe.device.reads import _ReadsMixin
 from uiprobe.device.screen import _ScreenMixin
 
 SOURCE_DIR = Path(uiprobe.__file__).parent
-ADBGUEST_DIR = Path(adbguest.__file__).parent
 STATESET_DIR = Path(stateset.__file__).parent
 UIDRIVE_DIR = Path(uidrive.__file__).parent
 UICRAWL_DIR = Path(uicrawl.__file__).parent
@@ -85,7 +81,7 @@ SRC_DIR = SOURCE_DIR.parent
 
 ORDER = ("base", "read", "send", "above")
 PACKAGES = frozenset({"adbwire", "adbguest", "stateset", "uidrive", "uicrawl"})
-# The packages here and adbwire: a cold import unloads all of them, so
+# The packages here, adbguest and adbwire: a cold import unloads all of them, so
 # that no module of one keeps an object of another from before.
 EVERY_PACKAGE = PACKAGES | {"uiprobe"}
 
@@ -107,10 +103,6 @@ READ = (
     "packageuid",
     "pngfile",
     "windowdiag",
-)
-ADBGUEST = (
-    "adbguest",  # the package itself
-    "adbguest.clipjar",
 )
 STATESET = (
     "stateset",  # the package itself
@@ -135,7 +127,6 @@ UIDRIVE = (
     "uidrive.text",
 )
 SEND = (
-    *ADBGUEST,
     *STATESET,
     *UIDRIVE,
 )
@@ -321,8 +312,8 @@ def module_name(path: Path) -> str:
     """Return the name of `path` in `LAYERS`.
 
     Below uiprobe ("device.pin", "" for the package), or starting with
-    ``adbguest`` ("adbguest.clipjar"), ``stateset`` ("stateset.apps"), ``uidrive``
-    ("uidrive.input") or ``uicrawl`` ("uicrawl.settings").
+    ``stateset`` ("stateset.apps"), ``uidrive`` ("uidrive.input") or ``uicrawl``
+    ("uicrawl.settings").
     """
     parts = list(path.relative_to(SRC_DIR).with_suffix("").parts)
     if parts[-1] == "__init__":
@@ -371,7 +362,7 @@ def imported_names(source: str, name: str, *, package: bool) -> set[str]:
 
 
 def imported_modules(source: str, name: str, *, package: bool) -> set[str]:
-    """Return every module of `LAYERS` that `source` (module `name`) imports.
+    """Return every module of the family that `source` (module `name`) imports.
 
     Names come back as in `LAYERS`: below uiprobe ("device.pin"), or starting
     with ``adbwire``, ``adbguest``, ``stateset``, ``uidrive`` or ``uicrawl``.
@@ -385,15 +376,6 @@ def imported_modules(source: str, name: str, *, package: bool) -> set[str]:
         elif is_package_module(target):
             found.add(target)
     return found
-
-
-def uiprobe_imports(source: str, name: str, *, package: bool) -> list[str]:
-    """Return every import of uiprobe (or of a module in it) in `source`."""
-    return sorted(
-        target
-        for target in imported_names(source, name, package=package)
-        if target == "uiprobe" or target.startswith("uiprobe.")
-    )
 
 
 def layer_of(module: str) -> str | None:
@@ -420,7 +402,6 @@ def sources() -> list[Path]:
     return sorted(
         [
             *SOURCE_DIR.rglob("*.py"),
-            *ADBGUEST_DIR.rglob("*.py"),
             *STATESET_DIR.rglob("*.py"),
             *UIDRIVE_DIR.rglob("*.py"),
             *UICRAWL_DIR.rglob("*.py"),
@@ -443,37 +424,6 @@ def test_no_module_imports_a_later_layer() -> None:
             path.read_text(encoding="utf-8"), name, package=path.name == "__init__.py"
         )
     assert bad == []
-
-
-def test_adbguest_imports_nothing_from_uiprobe() -> None:
-    bad = {}
-    for path in sorted(ADBGUEST_DIR.rglob("*.py")):
-        name = module_name(path)
-        found = uiprobe_imports(
-            path.read_text(encoding="utf-8"), name, package=path.name == "__init__.py"
-        )
-        if found:
-            bad[name] = found
-    assert bad == {}
-
-
-def test_adbguest_imports_only_adbwire_and_the_standard_library() -> None:
-    bad = {}
-    for path in sorted(ADBGUEST_DIR.rglob("*.py")):
-        name = module_name(path)
-        found = sorted(
-            target
-            for target in imported_names(
-                path.read_text(encoding="utf-8"),
-                name,
-                package=path.name == "__init__.py",
-            )
-            if target.split(".")[0] not in {"adbwire", "adbguest"}
-            and target.split(".")[0] not in sys.stdlib_module_names
-        )
-        if found:
-            bad[name] = found
-    assert bad == {}
 
 
 # The layers of uiprobe that stateset and uidrive may import from.
@@ -1057,48 +1007,6 @@ def test_each_uicrawl_module_can_be_imported_first(
     assert "uiprobe.device" in sys.modules
 
 
-def test_the_checker_finds_each_kind_of_uiprobe_import() -> None:
-    for source in (
-        "import uiprobe",
-        "import uiprobe.errors",
-        "from uiprobe import errors",
-        "from uiprobe.errors import UiprobeError",
-        "from uiprobe.device.pin import REPIN_WAIT",
-        "def f():\n    import uiprobe.model",
-        "if TYPE_CHECKING:\n    from uiprobe.model import Screen",
-    ):
-        assert uiprobe_imports(source, "adbguest.clipjar", package=False), source
-    for source in (
-        "from adbwire.errors import UiprobeError",
-        "from . import errors",
-        "import os",
-    ):
-        assert not uiprobe_imports(source, "adbguest.clipjar", package=False), source
-    # The same rule holds for the package's own __init__.
-    assert uiprobe_imports("from uiprobe import x", "adbguest", package=True)
-    assert not uiprobe_imports(
-        "from adbwire.errors import UiprobeError", "adbguest.clipjar", package=False
-    )
-
-
-def test_adbguest_modules_import_without_uiprobe(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Import every adbguest module afresh while uiprobe cannot
-    # be imported at all. adbwire stays loaded, since adbguest may use it.
-    for name in [n for n in sys.modules if n.split(".")[0] in EVERY_PACKAGE]:
-        if name.split(".")[0] == "adbwire":
-            continue
-        if name.startswith("adbguest"):
-            monkeypatch.delitem(sys.modules, name)
-        else:
-            monkeypatch.setitem(sys.modules, name, None)
-    monkeypatch.setitem(sys.modules, "uiprobe", None)
-    for name in sorted(n for n in LAYERS if n.startswith("adbguest")):
-        importlib.import_module(name)
-    assert not [m for m, v in sys.modules.items() if m.startswith("uiprobe") and v]
-
-
 def test_the_checker_catches_each_kind_of_import() -> None:
     # A read module that reaches a later layer in each way an import can.
     cases = [
@@ -1107,7 +1015,7 @@ def test_the_checker_catches_each_kind_of_import() -> None:
         "from uidrive import clipboard",
         "from ..cli import commands",
         "from .. import _clishared",
-        "def f():\n    from adbguest.clipjar import DEVICE_JAR",
+        "def f():\n    from stateset.clipboard import _ClipboardSetMixin",
         "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n"
         "    from uidrive.sendstate import _SendState",
     ]

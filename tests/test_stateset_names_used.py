@@ -42,8 +42,8 @@ type Sites = dict[tuple[str, str], tuple[int, str]]
 
 PROMISED = frozenset({*SOURCE, *TESTS})
 # The packages that use stateset. adbwire and adbguest are not among them: they
-# sit below stateset and import nothing of it (tests/test_layers.py), so their
-# tests are left out.
+# are dependencies that import nothing of it, so the copies of their tests are
+# left out.
 USERS = ("uicrawl", "uidrive")
 STATESET = names_reader.target("stateset")
 VERSION_TESTS = ROOT / "tests" / "test_version.py"
@@ -113,7 +113,7 @@ ESCAPES: Escapes = {
         _launch_re_exports,
     ),
     # The stateset package is kept in a tuple inside a dict of the programs.
-    ("tests/test_version.py", "<module>", 53): (
+    ("tests/test_version.py", "<module>", 52): (
         1,
         ("stateset.__name__", "stateset.__version__"),
         _stateset_of_the_programs,
@@ -233,10 +233,6 @@ USER_STRING_IMPORTS: Sites = {
     ("tests/test_exit_codes.py", "test_every_program_reports_a_class_by_the_table"): (
         1,
         "the command line of each program",
-    ),
-    ("tests/test_layers.py", "test_adbguest_modules_import_without_uiprobe"): (
-        1,
-        "the modules of adbguest",
     ),
     ("tests/test_layers.py", "test_each_stateset_module_can_be_imported_first"): (
         1,
@@ -408,13 +404,6 @@ USER_STRING_IMPORTS: Sites = {
 USER_LOADED_MODULES: Sites = {}
 BELOW_LOADED_MODULES: Sites = {}
 BELOW_STRING_IMPORTS: Sites = {
-    (
-        "tests/adbguest/test_imports.py",
-        "test_every_module_imports_afresh_without_the_programs_above_it",
-    ): (
-        2,
-        "names it expects to be blocked, and adbguest's own",
-    ),
     ("tests/adbguest/test_promised_names.py", "_resolve"): (
         1,
         "the names of adbguest's own list",
@@ -427,7 +416,6 @@ BELOW_STRING_IMPORTS: Sites = {
 
 # Their files that hold the word, with what it is there. None of these is a use.
 MENTIONS = {
-    "tests/adbguest/test_imports.py": "a name it blocks, and its checker's examples",
     "tests/adbwire/request_checks.py": "comments on a script stateset declares",
 }
 
@@ -543,7 +531,7 @@ def test_no_test_below_stateset_uses_it() -> None:
     # above, as those packages sit below stateset. That holds only while none of
     # them uses it.
     files = lower_tests()
-    assert len(files) > 20
+    assert len(files) > 16
     for folder in LOWER_TESTS:
         assert any(path.is_relative_to(folder) for path in files), folder
     # Every import: at module level, in a function, and by a string.
@@ -575,7 +563,7 @@ def test_no_test_below_stateset_uses_it() -> None:
 
 # Left out of both groups on purpose, with tests/stateset (stateset's own tests): the
 # source of stateset itself and of the packages below it (tests/test_layers.py).
-SOURCE_LEFT_OUT = ("adbguest", "stateset", "uiprobe")
+SOURCE_LEFT_OUT = ("stateset", "uiprobe")
 
 
 def test_the_two_groups_and_what_is_left_out_cover_every_file() -> None:
@@ -641,14 +629,12 @@ def test_one_more_import_by_a_string_in_a_listed_test_is_counted() -> None:
     assert found[scope] == counts(USER_STRING_IMPORTS)[path, scope] + 1
 
 
-def test_one_more_blocked_import_below_is_counted() -> None:
-    path = "tests/adbguest/test_imports.py"
-    scope = "test_every_module_imports_afresh_without_the_programs_above_it"
+def test_one_more_import_by_a_string_below_is_counted() -> None:
+    path, scope = "tests/adbguest/test_promised_names.py", "_resolve"
     found = string_imports_with(
         path,
-        "        for name in BLOCKED:\n            monkeypatch.setitem",
-        "        for name in BLOCKED:\n"
-        "            assert importlib.import_module(name).__name__ == name\n",
+        '    parts = name.split(".")\n',
+        "    assert importlib.import_module(name).__name__ == name\n",
     )
     assert found[scope] == counts(BELOW_STRING_IMPORTS)[path, scope] + 1
 

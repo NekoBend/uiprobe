@@ -1,4 +1,4 @@
-# Copied from NekoBend/adbwire, tests/conftest.py, commit 2e00ed0feb2fa780cbfa0f42660838d52d29ccff.
+# Copied from NekoBend/adbwire, tests/conftest.py, commit b29265aca871b58a40096a20645eb40c4e8bb90f.
 """Shared fixtures: a clean environment, network, process and file guards, fake adb.
 
 This is the one source of the guards and the fake adb server. A suite of tools
@@ -126,7 +126,13 @@ class FileModificationBlockedError(RuntimeError):
 
 
 class _GuardState:
-    """What the audit hook needs; None while no test is running."""
+    """What the audit hook needs; None while the guards are not armed.
+
+    They are armed from the setup of the fixture `_guards` to its teardown, and
+    refuse nothing outside of that. Fixtures of class, module and session scope
+    usually run outside, so they must not start a process, connect or change a
+    file of the repository.
+    """
 
     connections: list[tuple[object, ...]] | None = None
     processes: list[list[str]] | None = None

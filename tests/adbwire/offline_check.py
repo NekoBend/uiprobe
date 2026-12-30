@@ -1,4 +1,4 @@
-# Copied from NekoBend/adbwire, tests/offline_check.py, commit 2e00ed0feb2fa780cbfa0f42660838d52d29ccff.
+# Copied from NekoBend/adbwire, tests/offline_check.py, commit b29265aca871b58a40096a20645eb40c4e8bb90f.
 """Opt-in check that the test process has no route out of the machine.
 
 With ``UIPROBE_TEST_REQUIRE_OFFLINE=1`` the test session refuses to start

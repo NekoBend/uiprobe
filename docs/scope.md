@@ -4,7 +4,7 @@ This page is a map of what uiprobe does in its first alpha, to be tagged 0.1.0a1
 
 ## What it is
 
-uiprobe is a command line tool and a Python library. It uses only the Python standard library and [adbwire](https://github.com/NekoBend/adbwire), which itself uses only the standard library. It talks to the adb server (by default `127.0.0.1:5037`) and, through it, to one Android device or emulator. It reads the screen with `uiautomator dump`, and it can send input to the device. See [Network and privacy](network.md).
+uiprobe is a command line tool and a Python library. It uses only the Python standard library, [adbwire](https://github.com/NekoBend/adbwire) and [adbguest](https://github.com/NekoBend/adbguest), which themselves use only the standard library. It talks to the adb server (by default `127.0.0.1:5037`) and, through it, to one Android device or emulator. It reads the screen with `uiautomator dump`, and it can send input to the device. See [Network and privacy](network.md).
 
 ## Commands
 

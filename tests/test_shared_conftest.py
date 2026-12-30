@@ -74,7 +74,7 @@ def test_every_collected_test_runs_the_guards_of_the_source(request) -> None:
     assert wrong == {}
 
 
-# The packages built on adbwire, which adbwire's tests must not need.
+# The other packages of the family, which adbwire's tests must not need.
 OTHERS = ("adbguest", "stateset", "uicrawl", "uidrive", "uiprobe")
 
 

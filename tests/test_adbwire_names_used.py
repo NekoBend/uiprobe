@@ -3,7 +3,7 @@
 adbwire, a dependency, keeps the list of the names that the tools built on it
 use. tests/adbwire/test_promised_names.py is a copy of it (`PROMISED`), and
 checks that each name exists in the adbwire that is installed. This test reads
-the source of the five packages here and every test outside tests/adbwire with
+the source of the four packages here and every test outside tests/adbwire with
 ast, and checks that each adbwire name they use is on that list, and each one
 their source uses is on its list of the source's names (`SOURCE`).
 
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 # The packages built on adbwire.
-USERS = ("adbguest", "stateset", "uicrawl", "uidrive", "uiprobe")
+USERS = ("stateset", "uicrawl", "uidrive", "uiprobe")
 ADBWIRE = names_reader.target("adbwire")
 
 
