@@ -60,7 +60,9 @@ def test_a_failed_dump_keeps_the_screen_and_its_flag_together(
     android.override("wm size", before)
     screen = device.dump()
     android.override("wm size", after)
-    android.override(re.compile(r"^uiautomator dump "), b"ERROR: boom\n")
+    android.override(
+        re.compile(r"^mkdir -m 700 \S+ && uiautomator dump "), b"ERROR: boom\n"
+    )
     with pytest.raises(UiprobeError):
         device.dump()
     assert device._latest_screen is screen

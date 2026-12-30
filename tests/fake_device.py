@@ -8,6 +8,10 @@ input (uidrive), start and stop of an app and vibration (stateset). Taps follow
 the transitions written into the screens, so a crawl test can run against a small
 app without any adb, emulator or network.
 
+A dump makes a folder and writes its file into it. That a second ``mkdir`` of a
+name, a dump into a folder that is not there and ``rmdir`` of a folder that is not
+empty fail, and what they print, is assumed, not captured.
+
 Formats: the XML attributes and the ``wm size`` and ``mFocusedApp`` /
 ``ResumedActivity`` lines follow real captures from API 24-32 and 36 emulators;
 API 33-35 are modeled on API 36, except that the activity record in the
@@ -340,7 +344,8 @@ class FakeAndroid:
     # Every pattern is matched with `search`, so each ends in \Z (a `$` would
     # also match before a trailing newline). Tokens are spelled out; there is no
     # \S, \w or \d (they admit shell metacharacters or non-ASCII characters).
-    _TMP = r"/data/local/tmp/uiprobe-[0-9a-f]{16}\.xml"
+    # The folder of one dump; the file in it is ``screen.xml``.
+    _FOLDER = r"/data/local/tmp/uiprobe-[0-9a-f]{16}"
     _SEGMENT = r"[A-Za-z][A-Za-z0-9_]*"
     # An extra (missing) package has a dot; a declared screen may also live in
     # a single-segment system package such as ``android``.
@@ -360,8 +365,8 @@ class FakeAndroid:
     focus_window: tuple[str, str] | None = None
 
     SHELL_ALLOWED = (
-        re.compile(rf"^uiautomator dump {_TMP}\Z"),
-        re.compile(rf"^rm -f {_TMP}\Z"),
+        re.compile(rf"^mkdir -m 700 ({_FOLDER}) && uiautomator dump \1/screen\.xml\Z"),
+        re.compile(rf"^rm -f ({_FOLDER})/screen\.xml; rmdir \1\Z"),
         re.compile(r"^wm size\Z"),
         re.compile(r"^getprop (?:ro\.build\.version\.sdk|ro\.kernel\.qemu)\Z"),
         re.compile(r"^dumpsys (?:window|activity activities|input_method)\Z"),
@@ -483,7 +488,7 @@ class FakeAndroid:
         "      scroll <x> <y> [--axis VSCROLL,<v>] (Default: mouse)\n"
     )
     EXEC_ALLOWED = (
-        re.compile(rf"^cat {_TMP}\Z"),
+        re.compile(rf"^cat {_FOLDER}/screen\.xml\Z"),
         re.compile(r"^screencap -p\Z"),
         re.compile(r"^screencap -p -d [0-9]+\Z"),
     )
@@ -812,6 +817,8 @@ class FakeAndroid:
         }
         self.faults = _Faults()
         self._files: dict[str, bytes] = {}
+        # The folders made under /data/local/tmp, each with its rights.
+        self.folders: dict[str, int] = {}
         self._keyboard_hidden = False
         # Lines appended to a dumpsys service's output ("window", "activity
         # activities", "input_method"), to imitate text an app prints.
@@ -1167,10 +1174,15 @@ class FakeAndroid:
             if script:
                 out = self._vibrate_script(command)
             match words:
+                case ["mkdir", "-m", mode, folder, "&&", "uiautomator", "dump", path]:
+                    out = self._make_folder(folder, mode) or self._dump(path)
                 case ["uiautomator", "dump", path]:
                     out = self._dump(path)
                 case ["cat", path]:
                     out = self._files.get(path, b"")
+                case ["rm", "-f", path, "rmdir", folder] if path.endswith(";"):
+                    self._files.pop(path.removesuffix(";"), None)
+                    out = self._remove_folder(folder)
                 case ["rm", "-f", path]:
                     self._files.pop(path, None)
                 case ["wm", "size"]:
@@ -1288,7 +1300,26 @@ class FakeAndroid:
             return PNG
         return BLACK_PNG if self.secure_screencap == "black" else b""
 
+    def _make_folder(self, folder: str, mode: str) -> bytes:
+        """Answer ``mkdir -m``: nothing when the folder was made, else why not."""
+        if folder in self.folders or folder in self._files:
+            return f"mkdir: '{folder}': File exists\n".encode()
+        self.folders[folder] = int(mode, 8)
+        return b""
+
+    def _remove_folder(self, folder: str) -> bytes:
+        """Answer ``rmdir``: nothing when the folder was removed, else why not."""
+        if folder not in self.folders:
+            return f"rmdir: '{folder}': No such file or directory\n".encode()
+        if any(path.startswith(f"{folder}/") for path in self._files):
+            return f"rmdir: '{folder}': Directory not empty\n".encode()
+        del self.folders[folder]
+        return b""
+
     def _dump(self, path: str) -> bytes:
+        parent = path.rpartition("/")[0]
+        if parent.startswith("/data/local/tmp/") and parent not in self.folders:
+            return f"ERROR: {path}: No such file or directory\n".encode()
         self.dumps += 1
         attempt = self.dumps
         if attempt in self.faults.before_dump:

@@ -17,6 +17,9 @@ SERIAL = "emulator-5554"
 
 # --- dump ---
 
+# The folder of one dump, and the file in it.
+FOLDER = r"/data/local/tmp/uiprobe-[0-9a-f]{16}"
+
 LOGIN_XML = (DATA / "dump_login.xml").read_bytes()
 
 
@@ -38,12 +41,12 @@ def script_dump(
     server.on_shell(SERIAL, "dumpsys window", dumpsys)
     server.on_shell(
         SERIAL,
-        re.compile(r"uiautomator dump /data/local/tmp/uiprobe-[0-9a-f]{16}\.xml$"),
+        re.compile(rf"^mkdir -m 700 ({FOLDER}) && uiautomator dump \1/screen\.xml\Z"),
         b"UI hierchary dumped to: /data/local/tmp/x.xml\n",
     )
     server.on_exec(
         SERIAL,
-        re.compile(r"^cat /data/local/tmp/uiprobe-[0-9a-f]{16}\.xml$"),
+        re.compile(rf"^cat {FOLDER}/screen\.xml\Z"),
         xml,
     )
 

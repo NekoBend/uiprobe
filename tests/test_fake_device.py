@@ -422,11 +422,16 @@ def allowed(
     return any(p.search(command) for p in patterns)
 
 
-TMP = "/data/local/tmp/uiprobe-0123456789abcdef.xml"
+FOLDER = "/data/local/tmp/uiprobe-0123456789abcdef"
+OTHER = "/data/local/tmp/uiprobe-fedcba9876543210"
+TMP = f"{FOLDER}/screen.xml"
+MAKE = f"mkdir -m 700 {FOLDER}"
+DUMP = f"{MAKE} && uiautomator dump {TMP}"
+REMOVE = f"rm -f {TMP}; rmdir {FOLDER}"
 VALID = (
-    f"uiautomator dump {TMP}",
+    DUMP,
     f"cat {TMP}",
-    f"rm -f {TMP}",
+    REMOVE,
     "wm size",
     "getprop ro.build.version.sdk",
     "getprop ro.kernel.qemu",
@@ -459,6 +464,46 @@ INJECTIONS = (
     " < /sdcard/x",
     " &",
 )
+
+
+def test_a_dump_keeps_its_folder_until_it_is_removed(fake_adb, android):
+    client = Device(adb_server=fake_adb.address)._client
+    exists = f"mkdir: '{FOLDER}': File exists\n".encode()
+    assert client.shell(SERIAL, DUMP) == f"UI hierchary dumped to: {TMP}\n".encode()
+    assert android.folders == {FOLDER: 0o700}
+    xml = client.exec_out(SERIAL, f"cat {TMP}")
+    assert xml.startswith(b"<?xml")
+    # A folder of that name is there: no second one, and no second dump.
+    android.show("settings")
+    assert client.shell(SERIAL, DUMP) == exists
+    assert android.dumps == 1
+    assert client.exec_out(SERIAL, f"cat {TMP}") == xml
+    assert client.shell(SERIAL, REMOVE) == b""
+    assert android.folders == {}
+    assert client.exec_out(SERIAL, f"cat {TMP}") == b""
+    assert client.shell(SERIAL, REMOVE) == (
+        f"rmdir: '{FOLDER}': No such file or directory\n".encode()
+    )
+
+
+def test_a_folder_with_another_file_is_not_removed(fake_adb, android):
+    client = Device(adb_server=fake_adb.address)._client
+    client.shell(SERIAL, DUMP)
+    android._files[f"{FOLDER}/other"] = b"x"
+    assert client.shell(SERIAL, REMOVE) == (
+        f"rmdir: '{FOLDER}': Directory not empty\n".encode()
+    )
+    assert android.folders == {FOLDER: 0o700}
+    assert android._files == {f"{FOLDER}/other": b"x"}
+
+
+def test_a_dump_needs_the_folder_that_it_names(fake_adb):
+    phone = FakeAndroid(fake_adb, SERIAL, SCREENS, start="main", strict=False)
+    client = Device(adb_server=fake_adb.address)._client
+    output = client.shell(SERIAL, f"uiautomator dump {TMP}")
+    assert b"dumped to" not in output
+    assert phone._files == {}
+    assert phone.dumps == 0
 
 
 def test_every_valid_command_is_admitted(android):
@@ -509,8 +554,29 @@ def test_strict_mode_rejects_chains_and_quoting_in_every_command_family(
         "input keyevent 4;reboot",
         f"cat {TMP};reboot",
         f"cat {TMP}\n",
-        "cat /data/local/tmp/uiprobe-xyz.xml",
-        "cat /data/local/tmp/../uiprobe-0123456789abcdef.xml",
+        "cat /data/local/tmp/uiprobe-xyz/screen.xml",
+        "cat /data/local/tmp/../uiprobe-0123456789abcdef/screen.xml",
+        f"cat {FOLDER}/other.xml",
+        # The forms with a file and no folder are not sent.
+        f"uiautomator dump {FOLDER}.xml",
+        f"cat {FOLDER}.xml",
+        f"rm -f {FOLDER}.xml",
+        # Nor is a part of a form, or one with other words in it.
+        MAKE,
+        f"uiautomator dump {TMP}",
+        f"rm -f {TMP}",
+        f"rmdir {FOLDER}",
+        DUMP.replace("-m 700", "-p -m 700"),
+        DUMP.replace("-m 700 ", ""),
+        DUMP.replace("700", "755"),
+        DUMP.replace("&&", ";"),
+        DUMP.replace(TMP, f"{OTHER}/screen.xml"),
+        REMOVE.replace("rm -f", "rm -rf"),
+        REMOVE.replace("rm -f", "rm -r"),
+        REMOVE.replace("screen.xml", "*"),
+        REMOVE.replace(f"rmdir {FOLDER}", f"rmdir {OTHER}"),
+        REMOVE.replace(f"rmdir {FOLDER}", "rmdir /data/local/tmp"),
+        REMOVE.replace("rmdir", "rmdir -p"),
         "wm size;reboot",
         "wm size\n",
         "dumpsys window;reboot",
@@ -887,20 +953,17 @@ def test_strict_false_serves_any_command(fake_adb):
 def test_cat_and_screencap_need_exec_and_the_rest_needs_shell(fake_adb):
     client = Device(adb_server=fake_adb.address)._client
     assert client.exec_out(SERIAL, "screencap -p") == PNG
-    assert (
-        client.exec_out(SERIAL, "cat /data/local/tmp/uiprobe-0123456789abcdef.xml")
-        == b""
-    )
+    assert client.exec_out(SERIAL, f"cat {TMP}") == b""
     assert fake_adb.unexpected == []
     with pytest.raises(AdbError):
         client.shell(SERIAL, "screencap -p")
     with pytest.raises(AdbError):
-        client.shell(SERIAL, "cat /data/local/tmp/uiprobe-0123456789abcdef.xml")
+        client.shell(SERIAL, f"cat {TMP}")
     with pytest.raises(AdbError):
         client.exec_out(SERIAL, "wm size")
     assert fake_adb.unexpected == [
         "shell:screencap -p",
-        "shell:cat /data/local/tmp/uiprobe-0123456789abcdef.xml",
+        f"shell:cat {TMP}",
         "exec:wm size",
     ]
     fake_adb.unexpected.clear()

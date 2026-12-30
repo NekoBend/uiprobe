@@ -445,7 +445,7 @@ def phone(fake_adb):
     )
     fake_adb.on_shell(
         SERIAL,
-        re.compile(r"^uiautomator dump "),
+        re.compile(r"^mkdir -m 700 \S+ && uiautomator dump "),
         b"UI hierchary dumped to: /data/local/tmp/x.xml\n",
     )
     fake_adb.on_exec(SERIAL, re.compile(r"^cat "), hierarchy_xml(settings_elements()))

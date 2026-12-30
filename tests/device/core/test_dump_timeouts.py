@@ -38,7 +38,7 @@ def slow_dump(server: FakeAdbServer, seconds: float) -> list[str]:
 
     server.on_shell(
         SERIAL,
-        re.compile(r"^uiautomator dump /data/local/tmp/uiprobe-"),
+        re.compile(r"^mkdir -m 700 \S+ && uiautomator dump /data/local/tmp/uiprobe-"),
         respond,
         first=True,
     )
@@ -68,7 +68,9 @@ def test_a_dump_that_never_finishes_is_a_dump_error_not_an_adb_error(
 ):
     monkeypatch.setattr("uiprobe.device.reads.DUMP_TIMEOUT", 0.2)
     script_dump(phone)
-    phone.on_shell(SERIAL, re.compile(r"^uiautomator dump "), Stall())
+    phone.on_shell(
+        SERIAL, re.compile(r"^mkdir -m 700 \S+ && uiautomator dump "), Stall()
+    )
     phone._shell[SERIAL].insert(0, phone._shell[SERIAL].pop())
     with pytest.raises(DumpError) as caught:
         Device(adb_server=phone.address).dump()
@@ -99,7 +101,8 @@ def test_a_stalled_shell_okay_during_the_dump_stays_an_adb_error(phone, monkeypa
     monkeypatch.setitem(adb.AdbClient.__init__.__kwdefaults__, "timeout", 0.2)
     monkeypatch.setattr("secrets.token_hex", lambda _nbytes: "0123456789abcdef")
     script_dump(phone)
-    request = "shell:uiautomator dump /data/local/tmp/uiprobe-0123456789abcdef.xml"
+    folder = "/data/local/tmp/uiprobe-0123456789abcdef"
+    request = f"shell:mkdir -m 700 {folder} && uiautomator dump {folder}/screen.xml"
     phone.stall(request)
     device = Device(adb_server=phone.address)
     with pytest.raises(uiprobe.AdbError) as caught:
@@ -114,7 +117,9 @@ def test_a_stalled_shell_okay_during_the_dump_stays_an_adb_error(phone, monkeypa
 
 def test_other_adb_errors_during_the_dump_stay_adb_errors(phone):
     script_dump(phone)
-    phone.on_shell(SERIAL, re.compile(r"^uiautomator dump "), Fail("closed"))
+    phone.on_shell(
+        SERIAL, re.compile(r"^mkdir -m 700 \S+ && uiautomator dump "), Fail("closed")
+    )
     phone._shell[SERIAL].insert(0, phone._shell[SERIAL].pop())
     with pytest.raises(uiprobe.AdbError) as caught:
         Device(adb_server=phone.address).dump()
@@ -135,7 +140,7 @@ def test_the_dump_command_gets_the_dump_timeout_and_other_commands_do_not(
 
     monkeypatch.setattr(device._client, "shell", spy)
     device.dump()
-    assert seen["uiautomator"] == 60.0
+    assert seen["mkdir"] == 60.0  # the request that runs uiautomator
     assert seen["dumpsys"] is None
     assert seen["rm"] is None
 

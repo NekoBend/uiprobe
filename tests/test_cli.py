@@ -55,7 +55,7 @@ def phone(fake_adb: FakeAdbServer) -> FakeAdbServer:
     )
     fake_adb.on_shell(
         SERIAL,
-        re.compile(r"^uiautomator dump "),
+        re.compile(r"^mkdir -m 700 \S+ && uiautomator dump "),
         b"UI hierchary dumped to: /data/local/tmp/x.xml\n",
     )
     fake_adb.on_exec(
@@ -126,7 +126,9 @@ def test_server_unavailable_text(capsys):
 
 
 def test_dump_failure_exit_code(phone, capsys):
-    phone._shell[SERIAL].insert(0, (re.compile(r"^uiautomator dump "), b"ERROR\n"))
+    phone._shell[SERIAL].insert(
+        0, (re.compile(r"^mkdir -m 700 \S+ && uiautomator dump "), b"ERROR\n")
+    )
     code, out, _ = invoke(capsys, "dump", "--json", "--adb-server", phone.address)
     assert (code, error_code(out)) == (11, "dump_failed")
 
