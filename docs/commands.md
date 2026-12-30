@@ -17,6 +17,8 @@ emulator-5554     device        sdk_gphone64_x86_64
 0123456789ABCDEF  unauthorized
 ```
 
+The text comes from the adb server alone. With `--json`, each ready device is also asked for its API level and whether it is an emulator. `-s` does not narrow the list.
+
 ## Dumping a screen
 
 Print the screen that is showing on the device as a tree:
