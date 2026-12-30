@@ -27,13 +27,16 @@ string), and so is reading an attribute by a name that is not a literal or throu
 a namespace, but for the places in `REFLECTION`, and any name of adbwire that is not
 in `ADBWIRE_NAMES`.
 
-What it cannot see: what adbwire itself sends for a listing or for the proof of a
-pinned device (`test_the_routes_of_adbwire_are_these` notices a new way to its
-client), how `quote_args` and the parsers work inside, a name that is changed from
-outside while uiprobe runs, a value that a function changes through another name for
-it, and whether a command that is listed as a read is one on every device. Sockets,
-other programs and imports by name are refused in tests/test_offline_guard.py. A
-`Device` still has the private ways to send any command, for the tools built on it.
+What it cannot see: what adbwire itself sends for a listing (also the one that gives
+the candidates when a `Device` is made) or for the proof of a pinned device
+(`test_the_routes_of_adbwire_are_these` notices a new way to its client), whether an
+argument is checked before or after the request (for `package_uid()` a test in
+tests/device/test_readers.py looks at that), how `quote_args` and the parsers work
+inside, a name that is changed from outside while uiprobe runs, a value that a
+function changes through another name for it, and whether a command that is listed as
+a read is one on every device. Sockets, other programs and imports by name are refused
+in tests/test_offline_guard.py. A `Device` still has the private ways to send any
+command, for the tools built on it.
 
 `test_only_known_commands_arrive` looks from the other side: what the fake device
 receives from every command of uiprobe and every public method of `Device`.
@@ -239,13 +242,32 @@ def _outermost(
     ]
 
 
-def _parameters(function: Function) -> set[str]:
+def _parameters(function: Function) -> dict[str, str]:
+    """The parameters of a function, each with how it is listed: its default is what a
+    caller sends who does not give it. A default with a name in it could change its
+    value elsewhere, so it is marked, and no row may hold the mark."""
     if isinstance(function.node, ast.Module):
-        return set()
-    arguments = function.node.args
-    every = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
-    every += [a for a in (arguments.vararg, arguments.kwarg) if a is not None]
-    return {argument.arg for argument in every} - {"self", "cls"}
+        return {}
+    given = function.node.args
+    placed = [*given.posonlyargs, *given.args]
+    defaults: dict[str, ast.expr | None] = {argument.arg: None for argument in placed}
+    late = placed[len(placed) - len(given.defaults) :]
+    defaults |= {a.arg: d for a, d in zip(late, given.defaults, strict=True)}
+    named = zip(given.kwonlyargs, given.kw_defaults, strict=True)
+    defaults |= {argument.arg: default for argument, default in named}
+    defaults |= {a.arg: None for a in (given.vararg, given.kwarg) if a is not None}
+    listed = {}
+    for name, default in defaults.items():
+        text = f"{name}: parameter"
+        if default is not None:
+            text += f", by default {ast.unparse(default)}"
+            if any(isinstance(node, ast.Name) for node in ast.walk(default)):
+                text += NOT_WRITTEN_OUT
+        listed[name] = text
+    return {name: text for name, text in listed.items() if name not in {"self", "cls"}}
+
+
+NOT_WRITTEN_OUT = " (NOT WRITTEN OUT)"
 
 
 def _binds(statement: ast.stmt, name: str) -> bool:
@@ -288,6 +310,18 @@ def _hands_on(statement: ast.stmt, name: str, requests: set[str]) -> bool:
                 return True
         todo += ast.iter_child_nodes(node)
     return False
+
+
+def _adds_to(statement: ast.stmt, name: str) -> bool:
+    """Whether `statement` calls a method of `name`, as ``name.append(value)`` does:
+    what is given to it may become a part of the request."""
+    return any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == name
+        for node in ast.walk(statement)
+    )
 
 
 def _statement_text(statement: ast.stmt) -> str:
@@ -372,7 +406,7 @@ def _origins(
         binding = [s for s in statements if _binds(s, name)]
         handing = [s for s in statements if _hands_on(s, name, requests)]
         if name in parameters:
-            found.append(f"{name}: parameter")
+            found.append(parameters[name])
             given = True
         elif not binding:
             found.append(_outer_name(function, name))
@@ -383,7 +417,7 @@ def _origins(
             text = _statement_text(statement)
             if text not in found:
                 found.append(text)
-            if statement in binding:
+            if statement in binding or _adds_to(statement, name):
                 todo += [n.id for n in ast.walk(statement) if isinstance(n, ast.Name)]
     return tuple(found), given
 
@@ -543,6 +577,10 @@ OWN_FUNCTIONS = frozenset(
 )
 
 
+def _is_written_out(request: Request) -> bool:
+    return not any(NOT_WRITTEN_OUT in name for name in request.names)
+
+
 def _same_form(request: Request) -> Request:
     """`request` with its texts as this version of Python writes them."""
 
@@ -593,6 +631,7 @@ def test_every_request_in_the_source_is_listed() -> None:
 def test_every_row_is_marked_as_a_read_and_says_why() -> None:
     for request, why in REQUESTS:
         assert why, request
+        assert _is_written_out(request), request
         call = ast.parse(request.call, mode="eval").body
         assert isinstance(call, ast.Call)
         if _called(call) in THROUGH_THE_PIN:
@@ -746,6 +785,51 @@ def test_a_change_is_found(tmp_path: Path, old: str, new: str) -> None:
     assert failures([path], tmp_path, part=True) == []
     path.write_text(source.replace(old, new), encoding="utf-8")
     assert failures([path], tmp_path, part=True) != []
+
+
+def test_a_changed_default_is_found(tmp_path: Path) -> None:
+    file = "uiprobe/device/screen.py"
+    source = (SRC / file).read_text(encoding="utf-8")
+    old = "display: str | None = None"
+    assert source.count(old) == 1
+    path = tmp_path / file
+    path.parent.mkdir(parents=True)
+    path.write_text(source, encoding="utf-8")
+    assert failures([path], tmp_path, part=True) == []
+    path.write_text(source.replace(old, 'display: str | None = "1"'), encoding="utf-8")
+    found = failures([path], tmp_path, part=True)
+    assert any(
+        "_screencap" in failure and "by default '1'" in failure for failure in found
+    )
+    # A name as the default gives a row that the list may not hold, also when it goes
+    # into the command through a method.
+    for more in ('command += ["-d", display]', 'command.extend(["-d", display])'):
+        text = source.replace(old, "display: str | None = LAUNCHER_CATEGORY")
+        text = text.replace('command += ["-d", display]', more)
+        assert more in text
+        path.write_text(text, encoding="utf-8")
+        [row] = [r for r in scan([path], tmp_path)[0] if "exec_out" in r.call]
+        assert not _is_written_out(row)
+
+
+def test_each_kind_of_parameter_is_listed_with_its_default() -> None:
+    source = (
+        "def _f(a, /, b=1, *args, c, d=None, e=X, **kwargs): pass\n"
+        "class C:\n    X = 1\n    def _g(self, x=(X, 2)): pass\n"
+    )
+    f, g = [n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.FunctionDef)]
+    assert _parameters(Function("f.py", "f", "_f", f)) == {
+        "a": "a: parameter",
+        "b": "b: parameter, by default 1",
+        "args": "args: parameter",
+        "c": "c: parameter",
+        "d": "d: parameter, by default None",
+        "e": f"e: parameter, by default X{NOT_WRITTEN_OUT}",
+        "kwargs": "kwargs: parameter",
+    }
+    assert _parameters(Function("f.py", "f", "C._g", g)) == {
+        "x": f"x: parameter, by default (X, 2){NOT_WRITTEN_OUT}"
+    }
 
 
 def test_a_source_file_that_is_not_read_is_found() -> None:
