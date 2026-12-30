@@ -38,6 +38,15 @@ def test_a_selection_of_anything_else_is_found(selector, service) -> None:
     assert found == f"#1 {selector!r} is not the pinned number"
 
 
+@pytest.mark.parametrize("selector", ["host:transport:emulator-5554", f"{PINNED}1"])
+def test_an_identity_read_through_anything_else_is_no_proof(selector) -> None:
+    found = violations([LISTING, selector, IDENTITY, *ONE_READ], NUMBER)
+    assert found == [
+        f"#1 {selector!r} is not the pinned number",
+        f"#5 {READ!r} without a proof",
+    ]
+
+
 @pytest.mark.parametrize(
     "requests", [[READ], [*ONE_READ, READ], [PINNED, LISTING, READ]]
 )
