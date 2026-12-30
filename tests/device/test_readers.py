@@ -703,3 +703,21 @@ def test_package_uid_reads_the_uid_and_whether_it_is_shared(fake_adb, api):
     android.shared_users.clear()
     android.uids[SHOP] = 10500  # the app was installed again
     assert device.package_uid(SHOP) == PackageUid(10500, shared=False)
+
+
+@pytest.mark.parametrize(
+    ("package", "error"),
+    [
+        ("shop", ValueError),
+        ("com.example.shop; reboot", ValueError),
+        ("", ValueError),
+        (None, TypeError),
+        (b"com.example.shop", TypeError),
+    ],
+)
+def test_package_uid_checks_the_name_before_it_asks(fake_adb, package, error):
+    _, device = make(fake_adb)
+    before = list(fake_adb.requests)
+    with pytest.raises(error):
+        device.package_uid(package)
+    assert fake_adb.requests == before
