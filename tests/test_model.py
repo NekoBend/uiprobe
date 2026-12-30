@@ -1648,3 +1648,19 @@ def test_a_parent_cycle_does_not_hang_the_descendant_walk():
     with pytest.raises(ElementNotVisibleError) as info:
         screen.tap_point(screen.elements[0])
     assert info.value.details["covered_by"] == "e3"
+
+
+def test_the_editable_attribute_is_kept_apart_from_the_flags():
+    xml = (
+        '<?xml version="1.0"?><hierarchy rotation="0">'
+        '<node class="android.widget.TextView" package="p" enabled="true"'
+        ' focusable="true" editable="true" bounds="[0,0][10,10]"/></hierarchy>'
+    )
+    [element] = parse_uiautomator_xml(xml)
+    assert element.editable is True
+    # Not in the JSON form, the flags or equality, on which fingerprints rest.
+    assert element.flags == ("focusable",)
+    assert "editable" not in element.to_dict()
+    [plain] = parse_uiautomator_xml(xml.replace('editable="true"', ""))
+    assert plain.editable is False
+    assert plain == element

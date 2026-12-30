@@ -12,7 +12,6 @@ import threading
 import pytest
 
 import stateset.cli
-import uicrawl.cli
 import uidrive.cli
 import uiprobe.cli
 from uiprobe import _clishared
@@ -95,17 +94,15 @@ def test_two_runs_that_overlap_each_print_their_own_name(
         # While stateset is in the middle of its run, the others report.
         codes["uiprobe"] = uiprobe.cli.run(["tap"])
         codes["uidrive"] = uidrive.cli.run(["bad"])
-        codes["uicrawl"] = uicrawl.cli.run(["bad"])
     finally:
         go_on.set()
         thread.join(10)
-    assert codes == {"stateset": 2, "uiprobe": 2, "uidrive": 2, "uicrawl": 2}
+    assert codes == {"stateset": 2, "uiprobe": 2, "uidrive": 2}
     lines = capsys.readouterr().err.splitlines()
     assert lines[0] == 'uiprobe: error: "uiprobe tap" moved to "uidrive tap"'
     assert lines[1].startswith("uidrive: error: argument COMMAND: invalid choice")
-    assert lines[2].startswith("uicrawl: error: argument COMMAND: invalid choice")
-    assert lines[3] == "stateset: error: bad value"
-    assert len(lines) == 4
+    assert lines[2] == "stateset: error: bad value"
+    assert len(lines) == 3
 
 
 def test_the_reporting_parts_take_the_name_and_keep_none() -> None:
@@ -120,7 +117,6 @@ def test_the_reporting_parts_take_the_name_and_keep_none() -> None:
         (uiprobe.cli.run, "uiprobe"),
         (uidrive.cli.run, "uidrive"),
         (stateset.cli.run, "stateset"),
-        (uicrawl.cli.run, "uicrawl"),
     ],
 )
 def test_each_program_names_itself(
@@ -129,5 +125,5 @@ def test_each_program_names_itself(
     assert callable(run)
     assert run(["nosuch"]) == 2
     assert capsys.readouterr().err.startswith(f"{name}: error: ")
-    for module in (uiprobe.cli, uidrive.cli, stateset.cli, uicrawl.cli):
+    for module in (uiprobe.cli, uidrive.cli, stateset.cli):
         assert module._program().name == module.__name__.split(".")[0]

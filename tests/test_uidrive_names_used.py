@@ -1,11 +1,11 @@
-"""Every uidrive name the other packages use is on uidrive's promised list.
+"""Every uidrive name the shared tests use is on uidrive's promised list.
 
 uidrive keeps the list of the names that the tools built on it use
 (`SOURCE` and `TESTS` in tests/uidrive/test_promised_names.py) and checks that
-each one exists. This test reads the source of the packages on uidrive and
-every test outside tests/uidrive, tests/adbwire, tests/adbguest and
-tests/stateset with ast, and checks that each uidrive name they use is on that
-list, and each one their source uses is on its list of the source's names (`SOURCE`).
+each one exists. The tool built on it, uicrawl, has a repository of its own, and
+no source here uses uidrive but its own. This test reads every test outside
+tests/uidrive, tests/adbwire, tests/adbguest and tests/stateset with ast, and
+checks that each uidrive name they use is on that list.
 
 The reader (tests/names_reader.py, with uidrive as its target) fails closed:
 a use of a uidrive module that it cannot follow is an escape, and the
@@ -27,7 +27,7 @@ import pytest
 
 from tests import names_reader
 from tests.names_reader import ROOT, SRC, Escapes, Uses
-from tests.test_old_names import BASE, NOT_API, OLD_NAMES, is_gone
+from tests.test_old_names import BASE, NOT_API, OLD_NAMES, in_uicrawl, is_gone
 from tests.test_version import PROGRAMS
 from tests.uidrive.test_promised_names import SOURCE, TESTS
 
@@ -40,10 +40,6 @@ if TYPE_CHECKING:
 type Sites = dict[tuple[str, str], tuple[int, str]]
 
 PROMISED = frozenset({*SOURCE, *TESTS})
-# The package that uses uidrive. adbwire, adbguest and stateset are not users:
-# they sit below uidrive and import nothing of it (for stateset see
-# tests/test_layers.py), so their tests are left out.
-USERS = ("uicrawl",)
 UIDRIVE = names_reader.target("uidrive")
 VERSION_TESTS = ROOT / "tests" / "test_version.py"
 
@@ -76,7 +72,7 @@ def _uidrive_of_the_programs(*sources: str) -> tuple[str, ...]:
 # work those names out from the test's own data (compared with them).
 ESCAPES: Escapes = {
     # The uidrive package is kept in a tuple inside a dict of the programs.
-    ("tests/test_version.py", "<module>", 53): (
+    ("tests/test_version.py", "<module>", 51): (
         1,
         ("uidrive.__name__", "uidrive.__version__"),
         _uidrive_of_the_programs,
@@ -91,19 +87,16 @@ def read(source: str, **others: str) -> Uses:
 
 
 def users_files() -> list[Path]:
-    """The source of the package on uidrive and every test outside
-    tests/uidrive, tests/adbwire, tests/adbguest and tests/stateset."""
-    files = [path for package in USERS for path in (SRC / package).rglob("*.py")]
-    missing = [p for p in USERS if not any(f.is_relative_to(SRC / p) for f in files)]
-    assert not missing, f"no source found for {missing}"
+    """Every test outside tests/uidrive, tests/adbwire, tests/adbguest and
+    tests/stateset. adbwire, adbguest and stateset sit below uidrive and import
+    nothing of it (for stateset see tests/test_layers.py)."""
     tests = ROOT / "tests"
     left_out = [tests / name for name in ("uidrive", "adbwire", "adbguest", "stateset")]
-    files += [
+    return [
         path
         for path in tests.rglob("*.py")
         if not any(path.is_relative_to(folder) for folder in left_out)
     ]
-    return files
 
 
 def old_names_paths() -> set[str]:
@@ -116,6 +109,8 @@ def old_names_paths() -> set[str]:
     for module, names in BASE.items():
         if module == NOT_API[0] or module.startswith(NOT_API[0] + "."):
             continue
+        if in_uicrawl(module):  # not looked up: it may be installed beside uiprobe
+            continue
         target = table.get(module) if is_gone(module) else module
         if target is None or target.split(".")[0] != "uidrive":
             continue
@@ -127,17 +122,11 @@ def old_names_paths() -> set[str]:
 
 def test_every_uidrive_name_used_is_promised() -> None:
     used = users_uses().names
+    assert len(used) > 25
     missing = {
         name: sorted(files) for name, files in used.items() if name not in PROMISED
     }
     assert missing == {}
-    # A name the tools' source uses is on the list of the source's names.
-    in_source = {
-        name: sorted(files)
-        for name, files in used.items()
-        if name not in SOURCE and any(file.startswith("src/") for file in files)
-    }
-    assert in_source == {}
 
 
 def test_the_escapes_are_exactly_the_listed_ones() -> None:
@@ -165,7 +154,7 @@ _MENTION = re.compile(r"\buidrive\b")
 
 # The calls that import by a string that may be uidrive, with the reason. A
 # string that is not worked out cannot be shown not to be it, so each call is
-# counted by where it is: in the source and the tests that are checked above,
+# counted by where it is: in the tests that are checked above,
 # and in the tests below uidrive.
 USER_STRING_IMPORTS: Sites = {
     ("tests/names_reader.py", "_Reader._dotted_path"): (
@@ -202,10 +191,6 @@ USER_STRING_IMPORTS: Sites = {
     ("tests/test_layers.py", "test_each_stateset_module_can_be_imported_first"): (
         1,
         "each module of stateset",
-    ),
-    ("tests/test_layers.py", "test_each_uicrawl_module_can_be_imported_first"): (
-        1,
-        "each module of uicrawl",
     ),
     ("tests/test_layers.py", "test_each_uidrive_module_can_be_imported_first"): (
         1,
@@ -274,53 +259,9 @@ USER_STRING_IMPORTS: Sites = {
         1,
         "the public modules of the packages",
     ),
-    (
-        "tests/uicrawl/crawl/test_api.py",
-        "test_only_the_listed_action_types_exist.<setcomp>",
-    ): (
-        1,
-        "the modules of uicrawl.crawl",
-    ),
-    (
-        "tests/uicrawl/test_address_variables_cli.py",
-        "test_every_program_connects_where_the_variable_says",
-    ): (
-        1,
-        "the command line of each program",
-    ),
-    ("tests/uicrawl/test_doc_examples.py", "test_every_import_of_an_example_exists"): (
-        2,
-        "what the examples of the docs import",
-    ),
-    ("tests/uicrawl/test_exit_codes.py", "error_classes"): (
-        2,
-        "every package and module of the source",
-    ),
-    (
-        "tests/uicrawl/test_layers.py",
-        "test_each_uicrawl_module_can_be_imported_first",
-    ): (
-        1,
-        "each module of uicrawl",
-    ),
-    (
-        "tests/uicrawl/test_layers.py",
-        "test_the_command_lines_import_with_the_other_command_lines_blocked",
-    ): (
-        1,
-        "each command line",
-    ),
-    ("tests/uicrawl/test_packages.py", "test_all_packages_load_in_several_orders"): (
-        1,
-        "every package",
-    ),
-    ("tests/uicrawl/test_packages.py", "test_every_package_loads_after_any_other"): (
-        1,
-        "every package",
-    ),
 }
 # The places that take a module of uidrive out of the interpreter's table by a
-# literal key, with the reason: in the source and the tests that are checked
+# literal key, with the reason: in the tests that are checked
 # above, and in the tests below uidrive. What is read there is not followed.
 USER_LOADED_MODULES: Sites = {}
 BELOW_LOADED_MODULES: Sites = {}

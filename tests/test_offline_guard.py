@@ -2,50 +2,38 @@
 
 It talks to the configured adb server alone, on localhost by default.
 
-The code is src/uiprobe, src/stateset, src/uidrive and src/uicrawl, held to the
-same rules. The checks are in tests/adbwire/offline_rules.py, whose docstring says
-what is flagged and how to approve an import or allow a call. This file holds the
-table of the four packages (`RULES`), applies the checks to every source file, and
-tests the checks themselves. The source of adbwire, which does the talking, and
-that of adbguest, which builds the clipboard helper, are checked by the tests in
-their own repositories.
+The code is src/uiprobe, src/stateset and src/uidrive, held to the same rules.
+The checks are in tests/adbwire/offline_rules.py, whose docstring says what is
+flagged and how to approve an import or allow a call. This file holds the table
+of the three packages (`RULES`), applies the checks to every source file, and
+tests the checks themselves, some of them with the table of a made-up package
+(`EXAMPLE_RULES`). The source of adbwire, which does the talking, and that of
+adbguest, which builds the clipboard helper, are checked by the tests in their
+own repositories.
 
-Network and process rules: no network library anywhere, no `socket`,
-`subprocess` only in uicrawl/desktop.py (the desktop notification), no import by
-name, no process started through `os`, and no import that gives `os` another name.
+Network and process rules: no network library anywhere, no `socket`, no
+`subprocess`, no import by name, no process started through `os`, and no import
+that gives `os` another name.
 
 Rules for files:
 
-The packages must never delete, rename, truncate or overwrite a file. Four
-modules create files, three in src/uicrawl (settings.py, runlog.py,
-htmlfile.py) and one in src/uiprobe (pngfile.py), each through the call sites
-listed in ALLOWED_CALLS. settings.py creates the settings file through its
-create-only `open(path, 'x', encoding='utf-8', newline='\\n')` (an existing
-file is an error); the one read-only open of a path is in its reader,
-settingsfile.py (see below). runlog.py creates files and folders through four
-calls, each with exactly one call site there: `os.mkdir(path, 0o700)` (a new
-folder with mode 0o700, on which src/uicrawl/runlog.py says more; no
-`exist_ok`, no parents), `open(path, 'x', encoding='utf-8', newline='\\n')` and
-`open(path, 'xb')` (create-only: an existing file is an error), and
-`handle.write(data)` (the write into a file that was just created). pngfile.py
-(the screenshot file) has only two of them, `open(path, 'xb')` and
-`handle.write(data)`, each with exactly one call site there. htmlfile.py (the
-page of `uicrawl tree --html`) has the other two, the create-only text
-`open(path, 'x', encoding='utf-8', newline='\\n')` and `handle.write(data)`,
-each with exactly one call site there. Each allowance holds only in its own
-file: a changed call, or an allowed call in a file whose entry does not list
-it, is flagged. An entry covers exactly one call site: a second identical call
-is flagged, and `test_each_allowed_call_has_exactly_one_site` fails. A stale
-entry (one that no longer matches any call) fails
-`test_allowed_calls_are_used`.
+The packages must never delete, rename, truncate or overwrite a file. One module
+creates a file, src/uiprobe/pngfile.py (the screenshot file), through the two
+call sites listed in ALLOWED_CALLS: `open(path, 'xb')` (create-only: an existing
+file is an error) and `handle.write(data)` (the write into the file that was just
+created). Each allowance holds only in its own file: a changed call, or an
+allowed call in a file whose entry does not list it, is flagged. An entry covers
+exactly one call site: a second identical call is flagged, and
+`test_each_allowed_call_has_exactly_one_site` fails. A stale entry (one that no
+longer matches any call) fails `test_allowed_calls_are_used`.
 
 The settings reader has one read-only call, `os.open(path, _READ_FLAGS)`, in
 uidrive/settingsfile.py only. It is allowed because its flags cannot write:
 the flags are passed through the module constant `_READ_FLAGS`, whose
 definition is checked by AST (`read_flags_problems`) and whose runtime value is
 checked to hold none of O_WRONLY, O_RDWR, O_CREAT, O_TRUNC, O_APPEND, O_EXCL and
-O_TEMPORARY. In the reader and in settings.py, `os` and `sys` may be bound only
-by the top-level `import os` and `import sys` (`unapproved_bindings`).
+O_TEMPORARY. In the reader, `os` and `sys` may be bound only by the top-level
+`import os` and `import sys` (`unapproved_bindings`).
 
 After approving a module, add a regression vector to
 `test_file_changes_are_found` or `test_a_never_approved_import_is_flagged`.
@@ -96,21 +84,14 @@ SOURCE_DIR = ROOT / "src" / "uiprobe"
 STATESET_DIR = ROOT / "src" / "stateset"
 # The input that is sent to a device: held to the same rules too.
 UIDRIVE_DIR = ROOT / "src" / "uidrive"
-# The crawler, the settings file, the run folder and the tree: held to the same
-# rules too; its per-file allowances are keyed "uicrawl/<file>".
-UICRAWL_DIR = ROOT / "src" / "uicrawl"
 # The settings file reader, the one place with a read-only open of a path.
 READER = UIDRIVE_DIR / "settingsfile.py"
-# desktop.py starts the desktop notification tool: `subprocess`, not `socket`.
-DESKTOP_MODULE = "desktop.py"  # in src/uicrawl
-DESKTOP_ALLOWED = ["subprocess"]
 
 # The only modules the packages may import (relative imports and their own
 # modules aside): full dotted name -> why it cannot write a file except through
 # names this check already flags. Anything else is flagged, whatever it is.
 APPROVED_IMPORTS: dict[str, str] = {
     "__future__": "compiler flags only",
-    "html": "html.escape() returns a string; the module has no file access",
     "argparse": "reads arguments; FileType is flagged, output goes to given streams",
     "collections.abc": "abstract base classes",
     "contextlib": "context-manager helpers; no file access",
@@ -126,30 +107,23 @@ APPROVED_IMPORTS: dict[str, str] = {
     "secrets": "random values",
     "shlex": "string quoting",
     "stat": "mode constants",
-    "subprocess": (
-        "starts processes, not files (uicrawl/desktop.py only, and the process guard)"
-    ),
     "sys": (
         "streams; .write/.truncate are flagged on any receiver (sys.stdout.write "
         "too), but print(..., file=sys.stdout) is not flagged and only reaches "
         "streams that are already open"
     ),
-    "time": "clocks",
     "tomllib": "parses TOML text that the caller already read; no file access",
     "typing": "annotations",
     "unicodedata": "character tables",
     "xml.etree.ElementTree": "parses text; write() and write_c14n() are flagged",
 }
 
-RUNLOG_MKDIR = offline_rules.MAKE_FOLDER
-RUNLOG_OPEN_TEXT = offline_rules.CREATE_TEXT
-RUNLOG_OPEN_BINARY = offline_rules.CREATE_BINARY
-RUNLOG_WRITE = offline_rules.WRITE_DATA
-RUNLOG_CALLS = (RUNLOG_MKDIR, RUNLOG_OPEN_TEXT, RUNLOG_OPEN_BINARY, RUNLOG_WRITE)
+MAKE_FOLDER = offline_rules.MAKE_FOLDER
+CREATE_TEXT = offline_rules.CREATE_TEXT
+CREATE_BINARY = offline_rules.CREATE_BINARY
+WRITE_DATA = offline_rules.WRITE_DATA
 # The screenshot file: one create-only binary open and the one write after it.
-PNGFILE_CALLS = (RUNLOG_OPEN_BINARY, RUNLOG_WRITE)
-# The page of `tree --html`: one create-only text open and the one write after it.
-HTMLFILE_CALLS = (RUNLOG_OPEN_TEXT, RUNLOG_WRITE)
+PNGFILE_CALLS = (CREATE_BINARY, WRITE_DATA)
 
 # The permitted call sites: path under src -> calls as `ast.unparse`
 # prints them. Each has a reason; keep the list short.
@@ -166,45 +140,26 @@ ALLOWED_CALLS: dict[str, frozenset[str]] = {
     "uiprobe/model.py": frozenset(
         {"raw.replace(b'\\x00', b'')", "getattr(element, field)"}
     ),
-    # Settings file. Creates the file for `uicrawl init`: mode "x" fails
-    # when the path exists, so an existing file is never opened for writing.
-    "uicrawl/settings.py": frozenset(
-        {"open(path, 'x', encoding='utf-8', newline='\\n')"}
-    ),
-    # The settings file's reader, shared by `uidrive key` and the crawl: the
+    # The settings file's reader, which `uidrive key` uses: the
     # one read-only open, whose flags are the constant `_READ_FLAGS`, whose
     # definition and value are checked below (`test_the_read_flags_are_read_only_*`).
     "uidrive/settingsfile.py": frozenset({"os.open(path, _READ_FLAGS)"}),
-    # The run folder writer creates new files and one folder per call site, and
-    # never opens an existing one: mode 'x' fails when the file exists and
-    # os.mkdir fails when the folder exists or its parent is missing.
-    "uicrawl/runlog.py": frozenset(RUNLOG_CALLS),
     # The screenshot writer creates one new file and writes the image into it:
     # mode 'xb' fails when anything is at the path, a link and a folder
     # included. It makes no folder and opens no text file.
     "uiprobe/pngfile.py": frozenset(PNGFILE_CALLS),
-    # The page writer of `uicrawl tree --html` creates one new text file and
-    # writes the page into it: mode 'x' fails when anything is at the path, a
-    # link included. It makes no folder and opens no binary file.
-    "uicrawl/htmlfile.py": frozenset(HTMLFILE_CALLS),
 }
 
 RULES = Rules(
     src=ROOT / "src",
-    packages=("uiprobe", "stateset", "uidrive", "uicrawl"),
+    packages=("uiprobe", "stateset", "uidrive"),
     approved_imports=APPROVED_IMPORTS,
     allowed_calls=ALLOWED_CALLS,
-    restricted_imports={
-        "uicrawl/desktop.py": ("subprocess",),
-    },
     # Each checked in its own repository.
     siblings=("adbguest", "adbwire"),
     read_flags={"uidrive/settingsfile.py": "_READ_FLAGS"},
-    plain_os_sys=frozenset({"uidrive/settingsfile.py", "uicrawl/settings.py"}),
-    write_handles={
-        "uiprobe/pngfile.py": ("save_png", RUNLOG_OPEN_BINARY),
-        "uicrawl/htmlfile.py": ("save_html", RUNLOG_OPEN_TEXT),
-    },
+    plain_os_sys=frozenset({"uidrive/settingsfile.py"}),
+    write_handles={"uiprobe/pngfile.py": ("save_png", CREATE_BINARY)},
     explained_calls={
         "uiprobe/device/reads.py": {
             "datetime.now(UTC).astimezone().replace(microsecond=0)": "a date, no file"
@@ -213,12 +168,6 @@ RULES = Rules(
             "raw.replace(b'\\x00', b'')": "bytes, no file",
             "getattr(element, field)": "reads one of three text fields of an element",
         },
-        "uicrawl/runlog.py": {
-            RUNLOG_WRITE: (
-                "one helper writes to the handle that it is given; its callers open"
-                " that handle with the two create-only helpers of the file"
-            ),
-        },
     },
 )
 SOURCES = RULES.sources()
@@ -226,24 +175,54 @@ source_id = RULES.key  # a test id that tells the packages apart
 allowlist_key = RULES.key
 key_path = RULES.path
 
+# The table of a made-up package, `pkg`, with the kinds of allowance that no
+# package here has: a store that makes folders and both kinds of file, a file
+# with a create-only text open alone, one with such an open and the write after
+# it, and one that may import `subprocess`. The tests of the checks use it; its
+# files do not exist.
+STORE_CALLS = (MAKE_FOLDER, CREATE_TEXT, CREATE_BINARY, WRITE_DATA)
+PAGE_CALLS = (CREATE_TEXT, WRITE_DATA)
+EXAMPLE_CALLS: dict[str, frozenset[str]] = {
+    "pkg/page.py": frozenset(PAGE_CALLS),
+    "pkg/settings.py": frozenset({CREATE_TEXT}),
+    "pkg/store.py": frozenset(STORE_CALLS),
+}
+EXAMPLE_RULES = Rules(
+    src=ROOT / "src",
+    packages=("pkg",),
+    approved_imports={**APPROVED_IMPORTS, "subprocess": "starts processes, not files"},
+    allowed_calls=EXAMPLE_CALLS,
+    restricted_imports={"pkg/desktop.py": ("subprocess",)},
+)
+
+
+def rules_for(filename: str) -> Rules:
+    """Return the table that holds for `filename`, with the allowed calls of both
+    tables: an allowance is for one path, so it must reach no other file."""
+    rules = EXAMPLE_RULES if filename.startswith("pkg/") else RULES
+    return replace(rules, allowed_calls={**ALLOWED_CALLS, **EXAMPLE_CALLS})
+
 
 def file_changes(
     source: str,
     filename: str = "",
     allowed: dict[str, frozenset[str]] | None = None,
 ) -> list[int]:
-    """Apply `offline_rules.file_changes` with this table, or with `allowed`."""
-    rules = RULES if allowed is None else replace(RULES, allowed_calls=allowed)
+    """Apply `offline_rules.file_changes` with the table for `filename`, or with
+    `allowed`."""
+    rules = rules_for(filename)
+    if allowed is not None:
+        rules = replace(rules, allowed_calls=allowed)
     return offline_rules.file_changes(source, rules, filename)
 
 
 def allowed_call_counts(source: str, filename: str) -> dict[str, int]:
-    """Apply `offline_rules.allowed_call_counts` with this table."""
-    return offline_rules.allowed_call_counts(source, RULES, filename)
+    """Apply `offline_rules.allowed_call_counts` with the table for `filename`."""
+    return offline_rules.allowed_call_counts(source, rules_for(filename), filename)
 
 
 def write_handle_problems(
-    source: str, saver: str = "save_png", opener: str = RUNLOG_OPEN_BINARY
+    source: str, saver: str = "save_png", opener: str = CREATE_BINARY
 ) -> list[str]:
     """Apply `offline_rules.write_handle_problems`, to pngfile.py by default."""
     return offline_rules.write_handle_problems(source, saver, opener)
@@ -254,7 +233,6 @@ def test_sources_were_found():
     assert SOURCE_DIR.joinpath("model.py") in SOURCES
     assert STATESET_DIR.joinpath("apps.py") in SOURCES
     assert UIDRIVE_DIR.joinpath("input.py") in SOURCES
-    assert UICRAWL_DIR.joinpath("settings.py") in SOURCES
     assert READER in SOURCES
 
 
@@ -265,12 +243,9 @@ def test_no_network_libraries(path):
 
 
 @pytest.mark.parametrize("path", SOURCES, ids=source_id)
-def test_no_socket_and_subprocess_only_for_the_desktop_notification(path):
+def test_no_socket_and_no_subprocess(path):
     found = banned_imports(path.read_text(encoding="utf-8"), RESTRICTED_MODULES)
-    if path == UICRAWL_DIR / DESKTOP_MODULE:
-        assert found == DESKTOP_ALLOWED, f"{path.name} imports {found}"
-    else:
-        assert not found, f"{path.name} imports {found}"
+    assert not found, f"{path.name} imports {found}"
 
 
 @pytest.mark.parametrize("path", SOURCES, ids=source_id)
@@ -305,12 +280,12 @@ def test_every_allowlist_key_names_one_existing_file():
 def test_an_allowance_does_not_reach_a_file_of_the_same_name_elsewhere():
     call = "os.mkdir(path, 448)"
     source = f"import os\n\n\ndef f(path):\n    {call}\n"
-    assert not file_changes(source, "uicrawl/runlog.py")
+    assert not file_changes(source, "pkg/store.py")
     for other in (
-        "uiprobe/uicrawl/runlog.py",
-        "uicrawl/sub/runlog.py",
-        "uiprobe/runlog.py",
-        "uidrive/runlog.py",
+        "uiprobe/pkg/store.py",
+        "pkg/sub/store.py",
+        "uiprobe/store.py",
+        "uidrive/store.py",
     ):
         assert file_changes(source, other), other
 
@@ -339,9 +314,9 @@ def test_a_second_identical_allowed_call_is_flagged():
     call = "open(path, 'x', encoding='utf-8', newline='\\n')"
     one = f"def a(path):\n    return {call}\n"
     two = one + f"\n\ndef b(path):\n    return {call}\n"
-    assert not file_changes(one, "uicrawl/settings.py")
-    assert allowed_call_counts(two, "uicrawl/settings.py")[call] == 2
-    assert file_changes(two, "uicrawl/settings.py") == [6]
+    assert not file_changes(one, "pkg/settings.py")
+    assert allowed_call_counts(two, "pkg/settings.py")[call] == 2
+    assert file_changes(two, "pkg/settings.py") == [6]
 
 
 @pytest.mark.parametrize(
@@ -792,11 +767,11 @@ CREATE_ONLY = "open(path, 'x', encoding='utf-8', newline='\\n')"
     ],
 )
 def test_a_changed_create_only_open_is_flagged_in_settings(source):
-    assert file_changes(source, "uicrawl/settings.py")
+    assert file_changes(source, "pkg/settings.py")
 
 
 def test_the_create_only_open_is_accepted_only_in_settings():
-    assert not file_changes(CREATE_ONLY, "uicrawl/settings.py")
+    assert not file_changes(CREATE_ONLY, "pkg/settings.py")
     assert file_changes(CREATE_ONLY, "cli.py")
     assert file_changes(CREATE_ONLY, "sub/settings.py")
     assert file_changes(CREATE_ONLY)
@@ -970,7 +945,7 @@ def test_no_other_source_file_touches_the_read_flags():
 def test_the_read_only_open_is_accepted_only_in_the_reader():
     source = f"import os\n{READ_ONLY_OPEN}"
     assert not file_changes(source, "uidrive/settingsfile.py")
-    assert file_changes(source, "uicrawl/settings.py")
+    assert file_changes(source, "pkg/settings.py")
     assert file_changes(source, "sub/settingsfile.py")
     assert file_changes(source, "cli.py")
     assert file_changes(source, "uiprobe/device/reads.py")
@@ -1096,10 +1071,8 @@ def test_the_plain_top_level_imports_of_os_and_sys_are_approved():
     assert unapproved_bindings("import os\nimport os\n") == []
 
 
-def test_settings_binds_os_and_sys_only_by_the_plain_imports():
-    for path in (READER, UICRAWL_DIR / "settings.py"):
-        source = path.read_text(encoding="utf-8")
-        assert unapproved_bindings(source) == [], path
+def test_the_reader_binds_os_and_sys_only_by_the_plain_imports():
+    assert unapproved_bindings(READER.read_text(encoding="utf-8")) == []
 
 
 BYPASS_ANCHORS = {
@@ -1184,19 +1157,11 @@ def test_each_route_to_the_read_flags_is_flagged_in_the_reader(name):
     assert _flagged_by_any_check(source.replace(where, text + where))
 
 
-# --- the run folder writer: each allowed call has exactly one call site ---
-
-
-def test_each_runlog_call_has_exactly_one_call_site():
-    tree = ast.parse(UICRAWL_DIR.joinpath("runlog.py").read_text(encoding="utf-8"))
-    texts = [ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.Call)]
-    for call in RUNLOG_CALLS:
-        assert texts.count(call) == 1, call
-    assert ALLOWED_CALLS["uicrawl/runlog.py"] == frozenset(RUNLOG_CALLS)
+# --- a store of the made-up package: four allowed calls ---
 
 
 # Each variant changes one allowed call: the same file name does not help.
-RUNLOG_VARIANTS = [
+CHANGED_CALLS = [
     "import os\nos.mkdir(path, exist_ok=True)",
     "import os\nos.mkdir(path, 0o777)",
     "import os\nos.mkdir(path)",
@@ -1233,56 +1198,53 @@ RUNLOG_VARIANTS = [
 ]
 
 
-@pytest.mark.parametrize("source", RUNLOG_VARIANTS)
-@pytest.mark.parametrize("filename", ["uicrawl/runlog.py", "other.py"])
-def test_a_changed_runlog_call_is_flagged(source, filename):
+@pytest.mark.parametrize("source", CHANGED_CALLS)
+@pytest.mark.parametrize("filename", ["pkg/store.py", "other.py"])
+def test_a_changed_store_call_is_flagged(source, filename):
     assert file_changes(source, filename)
 
 
-# Where each runlog call is accepted, written out by hand. settings.py has its
-# own allowance for the identical create-only text open (the settings file),
-# pngfile.py for the binary open and the write (the screenshot file), and
-# htmlfile.py for the text open and the write (the page of `tree --html`).
-RUNLOG_CALL_FILES = {
-    RUNLOG_MKDIR: {"uicrawl/runlog.py"},
-    RUNLOG_OPEN_TEXT: {
-        "uicrawl/runlog.py",
-        "uicrawl/settings.py",
-        "uicrawl/htmlfile.py",
+# Where each store call is accepted, written out by hand: pngfile.py has an
+# allowance of its own for the binary open and the write (the screenshot file).
+STORE_CALL_FILES = {
+    MAKE_FOLDER: {"pkg/store.py"},
+    CREATE_TEXT: {
+        "pkg/store.py",
+        "pkg/settings.py",
+        "pkg/page.py",
     },
-    RUNLOG_OPEN_BINARY: {"uicrawl/runlog.py", "uiprobe/pngfile.py"},
-    RUNLOG_WRITE: {"uicrawl/runlog.py", "uiprobe/pngfile.py", "uicrawl/htmlfile.py"},
+    CREATE_BINARY: {"pkg/store.py", "uiprobe/pngfile.py"},
+    WRITE_DATA: {"pkg/store.py", "uiprobe/pngfile.py", "pkg/page.py"},
 }
 
 
-@pytest.mark.parametrize("call", RUNLOG_CALLS)
-def test_a_runlog_call_is_accepted_only_where_listed(call):
+@pytest.mark.parametrize("call", STORE_CALLS)
+def test_a_store_call_is_accepted_only_where_listed(call):
     source = "import os\n" + call
     files = (
         *sorted(ALLOWED_CALLS),
-        "sub/runlog.py",
+        *sorted(EXAMPLE_CALLS),
+        "sub/store.py",
         "sub/settings.py",
         "sub/pngfile.py",
-        "sub/htmlfile.py",
+        "sub/page.py",
         "other.py",
     )
     accepted = {name for name in files if not file_changes(source, name)}
-    assert accepted == RUNLOG_CALL_FILES[call]
+    assert accepted == STORE_CALL_FILES[call]
     assert file_changes(source)
 
 
-def test_a_runlog_call_still_has_its_arguments_checked():
+def test_a_store_call_still_has_its_arguments_checked():
     # The outer call is allowed as a whole; only its argument can be flagged.
     outer = "os.mkdir(os.remove('x'))"
-    allowed = {"uicrawl/runlog.py": frozenset({outer})}
+    allowed = {"pkg/store.py": frozenset({outer})}
     nested = "import os\nos.mkdir(\n    os.remove('x'))"
     assert ast.unparse(ast.parse(nested).body[1]) == outer
-    assert file_changes(nested, "uicrawl/runlog.py", allowed) == [3]
-    assert not file_changes(
-        "import os\nos.mkdir(\n    path, 0o700)", "uicrawl/runlog.py"
-    )
+    assert file_changes(nested, "pkg/store.py", allowed) == [3]
+    assert not file_changes("import os\nos.mkdir(\n    path, 0o700)", "pkg/store.py")
     two = "import os\nos.mkdir(path, 0o700)\nopen(path, 'w')"
-    assert file_changes(two, "uicrawl/runlog.py") == [3]
+    assert file_changes(two, "pkg/store.py") == [3]
 
 
 # --- the screenshot file writer: two allowed calls, each with one call site ---
@@ -1391,11 +1353,11 @@ def test_a_write_to_another_handle_is_caught(source):
     )  # the call guard alone misses it
 
 
-# What runlog.py may do beyond this stays forbidden in pngfile.py.
-PNGFILE_ONLY_VARIANTS = [RUNLOG_MKDIR, RUNLOG_OPEN_TEXT]
+# What a store may do beyond this stays forbidden in pngfile.py.
+PNGFILE_ONLY_VARIANTS = [MAKE_FOLDER, CREATE_TEXT]
 
 
-@pytest.mark.parametrize("source", [*RUNLOG_VARIANTS, *PNGFILE_ONLY_VARIANTS])
+@pytest.mark.parametrize("source", [*CHANGED_CALLS, *PNGFILE_ONLY_VARIANTS])
 @pytest.mark.parametrize("filename", ["uiprobe/pngfile.py", "other.py"])
 def test_a_changed_pngfile_call_is_flagged(source, filename):
     source = source if source.startswith(("import", "from")) else "import os\n" + source
@@ -1422,20 +1384,7 @@ def test_a_pngfile_call_still_has_its_arguments_checked():
     assert file_changes(two, "uiprobe/pngfile.py") == [3]
 
 
-# --- the page writer of `tree --html`: two allowed calls, one site each ---
-
-
-def test_each_htmlfile_call_has_exactly_one_call_site():
-    tree = ast.parse(UICRAWL_DIR.joinpath("htmlfile.py").read_text(encoding="utf-8"))
-    texts = [ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.Call)]
-    for call in HTMLFILE_CALLS:
-        assert texts.count(call) == 1, call
-    assert ALLOWED_CALLS["uicrawl/htmlfile.py"] == frozenset(HTMLFILE_CALLS)
-
-
-def test_the_htmlfile_write_goes_to_the_file_it_created():
-    source = UICRAWL_DIR.joinpath("htmlfile.py").read_text(encoding="utf-8")
-    assert write_handle_problems(source, "save_html", RUNLOG_OPEN_TEXT) == []
+# --- a page writer of the made-up package: two allowed calls ---
 
 
 @pytest.mark.parametrize(
@@ -1446,27 +1395,27 @@ def test_the_htmlfile_write_goes_to_the_file_it_created():
         WRITE_AFTER_WITH.replace("save_png", "save_html").replace("'xb'", "'x'"),
     ],
 )
-def test_a_write_to_another_handle_in_htmlfile_is_caught(source):
+def test_a_write_to_another_handle_in_a_page_writer_is_caught(source):
     opener = "open(path, 'x')"
     assert write_handle_problems(source, "save_html", opener)
 
 
-# The binary open and the folder call stay forbidden in htmlfile.py.
-HTMLFILE_ONLY_VARIANTS = [RUNLOG_MKDIR, RUNLOG_OPEN_BINARY]
+# The binary open and the folder call stay forbidden in page.py.
+PAGE_ONLY_VARIANTS = [MAKE_FOLDER, CREATE_BINARY]
 
 
-@pytest.mark.parametrize("source", [*RUNLOG_VARIANTS, *HTMLFILE_ONLY_VARIANTS])
-def test_a_changed_htmlfile_call_is_flagged(source):
+@pytest.mark.parametrize("source", [*CHANGED_CALLS, *PAGE_ONLY_VARIANTS])
+def test_a_changed_page_call_is_flagged(source):
     source = source if source.startswith(("import", "from")) else "import os\n" + source
-    assert file_changes(source, "uicrawl/htmlfile.py")
+    assert file_changes(source, "pkg/page.py")
     assert file_changes(source, "other.py")
 
 
-@pytest.mark.parametrize("call", HTMLFILE_CALLS)
-def test_an_htmlfile_call_is_accepted_only_in_its_files(call):
+@pytest.mark.parametrize("call", PAGE_CALLS)
+def test_a_page_call_is_accepted_only_in_its_files(call):
     source = "import os\n" + call
-    assert not file_changes(source, "uicrawl/htmlfile.py")
-    for other in ("cli.py", "device.py", "sub/htmlfile.py", "other.py"):
+    assert not file_changes(source, "pkg/page.py")
+    for other in ("cli.py", "device.py", "sub/page.py", "other.py"):
         assert file_changes(source, other)
     assert file_changes(source)
 
@@ -1543,10 +1492,12 @@ def test_other_ways_to_another_name_for_os_are_flagged_already(source):
 
 
 def test_a_file_must_use_exactly_what_its_table_entry_says():
-    assert source_problems("x = 1\n", RULES, "uicrawl/desktop.py")
-    assert not source_problems("import subprocess\n", RULES, "uicrawl/desktop.py")
-    assert source_problems("import socket\n", RULES, "uicrawl/desktop.py")
-    assert source_problems("from subprocess import run\n", RULES, "uicrawl/desktop.py")
+    assert source_problems("x = 1\n", EXAMPLE_RULES, "pkg/desktop.py")
+    assert not source_problems("import subprocess\n", EXAMPLE_RULES, "pkg/desktop.py")
+    assert source_problems("import socket\n", EXAMPLE_RULES, "pkg/desktop.py")
+    assert source_problems(
+        "from subprocess import run\n", EXAMPLE_RULES, "pkg/desktop.py"
+    )
 
 
 def test_a_wrong_table_is_reported(tmp_path):
@@ -1742,7 +1693,7 @@ def test_the_open_with_a_flags_constant_is_safe_only_with_its_entry(tmp_path):
 
 
 def test_further_calls_beside_a_checked_write_need_a_reason(tmp_path):
-    key, opener = "pkg/a.py", RUNLOG_OPEN_BINARY
+    key, opener = "pkg/a.py", CREATE_BINARY
     saver = (
         "import os\ndef save(path, data):\n    handle = open(path, 'xb')\n"
         "    with handle:\n        handle.write(data)\n"
@@ -1753,36 +1704,36 @@ def test_further_calls_beside_a_checked_write_need_a_reason(tmp_path):
         table = {"allowed_calls": {key: frozenset(calls)}, **created, **table}
         return _table_problems_of(tmp_path, source, **table)
 
-    assert problems(saver, opener, RUNLOG_WRITE) == ""
+    assert problems(saver, opener, WRITE_DATA) == ""
     for extra in (
         "out.writelines(lines)",
         "os.pwrite(fd, data, 0)",
         "os.writev(fd, [data])",
-        RUNLOG_MKDIR,
+        MAKE_FOLDER,
     ):
         source = f"{saver}{extra}\n"
-        found = problems(source, opener, RUNLOG_WRITE, extra)
+        found = problems(source, opener, WRITE_DATA, extra)
         assert found == f"pkg/a.py: {extra!r} needs a reason in explained_calls"
         reason = {"explained_calls": {key: {extra: "a reason"}}}
-        assert problems(source, opener, RUNLOG_WRITE, extra, **reason) == ""
+        assert problems(source, opener, WRITE_DATA, extra, **reason) == ""
     assert "write_handles needs ['handle.write(data)']" in problems(saver, opener)
-    assert f"write_handles needs [{opener!r}]" in problems(saver, RUNLOG_WRITE)
+    assert f"write_handles needs [{opener!r}]" in problems(saver, WRITE_DATA)
     for wrong in ("open(path, 'wb')", "open(path, 'xb', opener=opener)"):
         source = saver.replace(opener, wrong)
         entry = {"write_handles": {key: ("save", wrong)}}
-        found = problems(source, wrong, RUNLOG_WRITE, **entry)
+        found = problems(source, wrong, WRITE_DATA, **entry)
         assert found == f"pkg/a.py: the opener {wrong} may replace a file"
 
 
 @pytest.mark.parametrize(
     ("call", "line"),
     [
-        (RUNLOG_MKDIR, "import errno as os"),
-        (RUNLOG_MKDIR, "def f(os): ..."),
-        (RUNLOG_OPEN_BINARY, "from base import replace_file as open"),
-        (RUNLOG_OPEN_BINARY, "def f(open): ..."),
-        (RUNLOG_OPEN_BINARY, "from base import *"),
-        (RUNLOG_MKDIR, "from .storage import *"),
+        (MAKE_FOLDER, "import errno as os"),
+        (MAKE_FOLDER, "def f(os): ..."),
+        (CREATE_BINARY, "from base import replace_file as open"),
+        (CREATE_BINARY, "def f(open): ..."),
+        (CREATE_BINARY, "from base import *"),
+        (MAKE_FOLDER, "from .storage import *"),
     ],
 )
 def test_the_names_in_an_allowed_call_keep_their_meaning(call, line):
@@ -1815,8 +1766,8 @@ def test_a_star_import_may_bind_the_open_of_a_checked_writer(tmp_path):
         tmp_path,
         ("pkg",),
         {},
-        allowed_calls={key: frozenset({RUNLOG_OPEN_BINARY, RUNLOG_WRITE})},
-        write_handles={key: ("save", RUNLOG_OPEN_BINARY)},
+        allowed_calls={key: frozenset({CREATE_BINARY, WRITE_DATA})},
+        write_handles={key: ("save", CREATE_BINARY)},
     )
     assert source_problems(saver, rules, key) == []
     found = source_problems(f"from .storage import *\n{saver}", rules, key)
@@ -1930,12 +1881,10 @@ def test_a_sound_approval_is_looked_up_and_springs_the_trap(tmp_path, monkeypatc
     rules = Rules(tmp_path, ("pkg",), {"other": "a reason"})
     with pytest.raises(RuntimeError, match="other was imported"):
         source_problems(source, rules, "pkg/a.py")
-    key, source = "pkg/a.py", f"{source}{RUNLOG_OPEN_BINARY}\n"
+    key, source = "pkg/a.py", f"{source}{CREATE_BINARY}\n"
     (tmp_path / key).write_text(source, encoding="utf-8")
     with pytest.raises(RuntimeError, match="other was imported"):
-        table_problems(
-            replace(rules, allowed_calls={key: frozenset({RUNLOG_OPEN_BINARY})})
-        )
+        table_problems(replace(rules, allowed_calls={key: frozenset({CREATE_BINARY})}))
 
 
 def test_the_getattr_of_a_module_is_not_run(tmp_path, monkeypatch):
@@ -1970,14 +1919,14 @@ def test_an_import_with_a_wrong_approval_is_flagged_and_not_looked_up(
     tmp_path, monkeypatch, package, reason, flagged
 ):
     _set_import_traps(tmp_path, monkeypatch)
-    source = f"from {package} import child\n{RUNLOG_OPEN_BINARY}\n"
+    source = f"from {package} import child\n{CREATE_BINARY}\n"
     (tmp_path / "pkg" / "a.py").write_text(source, encoding="utf-8")
     key = "pkg/a.py"
     rules = Rules(
         tmp_path,
         ("pkg",),
         {} if reason is None else {package: reason},
-        allowed_calls={key: frozenset({RUNLOG_OPEN_BINARY})},
+        allowed_calls={key: frozenset({CREATE_BINARY})},
         siblings=("base",),
     )
     problem = ["can open or change files at lines [1]"] if flagged else []
@@ -1988,7 +1937,7 @@ def test_an_import_with_a_wrong_approval_is_flagged_and_not_looked_up(
 
 
 def test_the_files_held_to_the_plain_imports_are_these():
-    expected = {"uidrive/settingsfile.py", "uicrawl/settings.py"}
+    expected = {"uidrive/settingsfile.py"}
     assert expected == RULES.plain_os_sys
 
 

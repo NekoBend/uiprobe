@@ -10,11 +10,9 @@ from pathlib import Path
 import pytest
 
 import stateset
-import uicrawl
 import uidrive
 import uiprobe
 from stateset import cli as stateset_cli
-from uicrawl import cli as uicrawl_cli
 from uidrive import cli as uidrive_cli
 from uiprobe import cli as uiprobe_cli
 
@@ -31,7 +29,7 @@ class _ClosedPipe(io.StringIO):
         raise BrokenPipeError
 
 
-PACKAGES = (uiprobe, stateset, uidrive, uicrawl)
+PACKAGES = (uiprobe, stateset, uidrive)
 
 
 @pytest.mark.parametrize("package", PACKAGES, ids=lambda package: package.__name__)
@@ -51,7 +49,6 @@ PROGRAMS = {
     "uiprobe": (uiprobe, uiprobe_cli.run),
     "stateset": (stateset, stateset_cli.run),
     "uidrive": (uidrive, uidrive_cli.run),
-    "uicrawl": (uicrawl, uicrawl_cli.run),
 }
 
 

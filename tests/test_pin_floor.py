@@ -63,7 +63,6 @@ from tests.adbwire.request_checks import (
     writes,
 )
 from tests.fake_device import El, FakeAndroid, Screen
-from uicrawl import Device
 from uidrive.clipboard import _ClipboardMixin
 from uidrive.input import _InputMixin
 from uiprobe.device import Device as _ReadDevice
@@ -73,15 +72,21 @@ if TYPE_CHECKING:
 
 SRC = Path(uiprobe.__file__).parent.parent
 
-# The Device classes of each tool: uiprobe's read-only `Device`, uidrive's,
-# stateset's and uicrawl's (`Device` here, which holds both), and stand-ins
-# made from the mixins (stateset's with the clipboard mixin too). A bare
-# subclass of `_PinMixin` is checked in adbwire's own tests.
+
+class Device(uidrive.Device, stateset.Device):
+    """One class with everything uidrive and stateset send, as a tool built on
+    both makes it."""
+
+
+# The Device classes of each tool: uiprobe's read-only `Device`, uidrive's and
+# stateset's, one that holds both (`Device` here), and stand-ins made from the
+# mixins (stateset's with the clipboard mixin too). A bare subclass of
+# `_PinMixin` is checked in adbwire's own tests.
 _InputDevice = type("_InputDevice", (_ReadDevice, _InputMixin, _ClipboardMixin), {})
 _StateSetDevice = type(
     "_StateSetDevice", (_ReadDevice, _ClipboardSetMixin, _AppsMixin, _VibrateMixin), {}
 )
-_CrawlDevice = type("_CrawlDevice", (_InputDevice, _StateSetDevice), {})
+_BothDevice = type("_BothDevice", (_InputDevice, _StateSetDevice), {})
 
 DEVICE_CLASSES = (
     _ReadDevice,
@@ -90,7 +95,7 @@ DEVICE_CLASSES = (
     Device,
     _InputDevice,
     _StateSetDevice,
-    _CrawlDevice,
+    _BothDevice,
 )
 
 # The mixins that send a command which changes the device through
@@ -210,10 +215,10 @@ def test_a_floor_or_a_declaration_on_a_device_instance_does_not_matter() -> None
 
 
 def _tools_source() -> list[Path]:
-    """Every source file of the four packages here. adbguest and adbwire can lie
+    """Every source file of the three packages here. adbguest and adbwire can lie
     beside them, when they are installed."""
     files: list[Path] = []
-    for package in ("stateset", "uicrawl", "uidrive", "uiprobe"):
+    for package in ("stateset", "uidrive", "uiprobe"):
         found = list((SRC / package).rglob("*.py"))
         assert found, package
         files += found

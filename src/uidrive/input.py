@@ -270,7 +270,7 @@ class _InputMixin(_SendState):
 
         The first two are raised before anything is sent to the adb server.
 
-        `_send_by` and `_epoch` are for uiprobe's crawl, not part of the API:
+        `_send_by` and `_epoch` are for uicrawl's crawl, not part of the API:
         a value of uiprobe's own clock by which the request must go out, and
         the `pin_epoch` the crawl approved, both checked on the selected
         connection right before the request is written (``send_stopped``,
@@ -320,7 +320,7 @@ class _InputMixin(_SendState):
     ) -> tuple[int, int]:
         """Turn a mouse wheel one way (content further down) at one point.
 
-        For uiprobe's crawl only, not part of the API; `scroll` and `swipe` are
+        For uicrawl's crawl only, not part of the API; `scroll` and `swipe` are
         unchanged. It sends ``input mouse scroll X Y --axis VSCROLL,-N`` once,
         with `_send_by` and `_epoch` checked on the request's own connection
         right before it is written, exactly as `tap` does. Unlike a touch, the
@@ -589,7 +589,7 @@ class _InputMixin(_SendState):
 
         The first two are raised before anything is sent to the adb server.
 
-        `_send_by` and `_epoch` are for uiprobe's crawl, not part of the API:
+        `_send_by` and `_epoch` are for uicrawl's crawl, not part of the API:
         a value of uiprobe's own clock by which the request must go out, and
         the `pin_epoch` the crawl approved, both checked on the selected
         connection right before the request is written (``send_stopped``,

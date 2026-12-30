@@ -16,7 +16,7 @@ tapped e3 EditText id=email hint="メールアドレス" [tap] at 540,660
 
 **Each of these commands changes the device**: they press what you name, in whatever app is in front, also a button called "Delete" or "Buy", and each press is sent once and never resent. See [Safety](../safety.md#what-is-sent).
 
-`uidrive key` reads the `[keys]` lists of the settings file `uiprobe.toml` when there is one (only that table and the two version numbers are checked; see [Settings file](../settings.md)).
+`uidrive key` reads the `[keys]` lists of the settings file `uiprobe.toml` when there is one (only that table and the two version numbers are checked; see [Settings file](https://github.com/NekoBend/uicrawl/blob/main/docs/settings.md)).
 
 - [Commands](commands.md): every command of uidrive. The options and environment variables are shared by every tool: [Options](../commands.md#options), [Environment variables](../commands.md#environment-variables).
 - [Python](python.md): `uidrive.Device`.

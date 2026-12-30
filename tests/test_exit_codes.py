@@ -3,8 +3,9 @@
 The table holds every error code that docs/output.md lists, with its number,
 and nothing else; its values are also written out below (`EXPECTED`). It is
 the only place of the numbers: the error classes carry their code only, and
-every command line of the family (uiprobe, uidrive, stateset, uicrawl) takes
-the number and writes the error object from the code. For every code of a
+every command line of the family (uiprobe, uidrive and stateset here, and
+uicrawl in its own repository) takes the number and writes the error object from
+the code. For every code of a
 class the table has a number, every program reports each class with it, and
 the pairs of the failures that only the command line reports (`USAGE_ERROR`,
 `INTERRUPTED`, `INTERNAL_ERROR`) agree with the table. adbwire knows neither
@@ -32,7 +33,7 @@ from uiprobe._clishared import (
 from uiprobe.errors import UiprobeError
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGES = ("adbwire", "adbguest", "stateset", "uicrawl", "uidrive", "uiprobe")
+PACKAGES = ("adbwire", "adbguest", "stateset", "uidrive", "uiprobe")
 
 # docs/output.md, "Exit codes": the code of every error and its number.
 EXPECTED = {
@@ -59,6 +60,10 @@ EXPECTED = {
 
 # The failures that no error class stands for: the command line reports them.
 CLI_PAIRS = (USAGE_ERROR, INTERRUPTED, INTERNAL_ERROR)
+
+# The codes that only the crawler has. Their classes are in the repository of
+# uicrawl, which takes their numbers from the table here.
+UICRAWL_CODES = {"run_folder_error", "not_emulator"}
 
 
 def documented_codes() -> dict[str, int]:
@@ -120,10 +125,7 @@ def test_every_error_class_is_found() -> None:
     assert {
         "adbwire.errors.AdbwireError",
         "adbwire.errors.AdbServerUnavailableError",
-        "uicrawl.errors.NotEmulatorError",
         "uiprobe.pngfile.PngFileError",
-        "uicrawl.htmlfile.HtmlFileError",
-        "uicrawl.runlog.RunFolderError",
     } <= names
 
 
@@ -134,7 +136,7 @@ def test_the_table_has_the_code_of_every_class(cls: type[UiprobeError]) -> None:
     assert not hasattr(cls, "to_dict")
 
 
-PROGRAMS = ("uiprobe", "uidrive", "stateset", "uicrawl")
+PROGRAMS = ("uiprobe", "uidrive", "stateset")
 
 
 @pytest.mark.parametrize("program", PROGRAMS)
@@ -180,6 +182,7 @@ def test_the_pairs_of_the_command_line_and_the_table_agree(
     assert EXIT_CODES[code] == status
 
 
-def test_every_code_of_the_table_has_a_class_or_a_pair() -> None:
+def test_every_code_of_the_table_has_a_class_or_a_pair_or_is_the_crawlers() -> None:
     codes = {cls.code for cls in ERROR_CLASSES} | {code for code, _ in CLI_PAIRS}
-    assert codes == set(EXIT_CODES)
+    assert codes | UICRAWL_CODES == set(EXIT_CODES)
+    assert not codes & UICRAWL_CODES

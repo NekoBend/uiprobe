@@ -23,28 +23,28 @@ import uiprobe.errors
 from tests import names_reader
 from tests.adbwire.test_promised_names import PROMISED, SOURCE
 from tests.names_reader import ROOT, SRC, Escapes, Uses
-from tests.test_old_names import BASE, NOT_API, OLD_NAMES, is_gone
+from tests.test_old_names import BASE, NOT_API, OLD_NAMES, in_uicrawl, is_gone
 from tests.test_packages import ERRORS
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 # The packages built on adbwire.
-USERS = ("stateset", "uicrawl", "uidrive", "uiprobe")
+USERS = ("stateset", "uidrive", "uiprobe")
 ADBWIRE = names_reader.target("adbwire")
 
 
 def _errors_only_adbwire_has() -> tuple[str, ...]:
     """What test_each_package_offers_the_errors_of_its_api reads from
     adbwire.errors: each class of its table that uiprobe.errors does not
-    hold, but NotEmulatorError (uicrawl's)."""
+    hold."""
     return tuple(
         sorted(
             {
                 f"adbwire.errors.{name}"
                 for names in ERRORS.values()
                 for name in names
-                if name != "NotEmulatorError" and not hasattr(uiprobe.errors, name)
+                if not hasattr(uiprobe.errors, name)
             }
         )
     )
@@ -58,7 +58,7 @@ ESCAPES: Escapes = {
     (
         "tests/test_packages.py",
         "test_each_package_offers_the_errors_of_its_api",
-        64,
+        56,
     ): (1, ("adbwire.errors.InputFailedError",), _errors_only_adbwire_has),
 }
 
@@ -97,6 +97,8 @@ def old_names_paths() -> set[str]:
     needed = {new for _, new in OLD_NAMES if new and new.split(".")[0] == "adbwire"}
     for module, names in BASE.items():
         if module == NOT_API[0] or module.startswith(NOT_API[0] + "."):
+            continue
+        if in_uicrawl(module):  # not looked up: it may be installed beside uiprobe
             continue
         target = table.get(module) if is_gone(module) else module
         if target is None or target.split(".")[0] != "adbwire":

@@ -12,7 +12,6 @@ import pytest
 
 import uiprobe
 from adbwire.errors import AdbwireError, InputFailedError
-from uicrawl.errors import NotEmulatorError
 from uiprobe import errors
 from uiprobe._clishared import (
     EXIT_CODES,
@@ -52,7 +51,6 @@ TABLE = [
     (InputFailedError, "input_failed", 14),
     (LaunchFailedError, "launch_failed", 15),
     (ScreenshotFailedError, "screenshot_failed", 16),
-    (NotEmulatorError, "not_emulator", 17),
 ]
 
 
@@ -77,16 +75,17 @@ def test_codes_are_unique_per_class():
 
 
 def test_every_error_class_is_in_the_table():
-    # uiprobe's errors, with the two that moved out with the tools that raise
-    # them: input_failed (uidrive and stateset) and not_emulator (uicrawl).
+    # uiprobe's errors, with the one that moved out with the tools that raise
+    # it: input_failed (uidrive and stateset).
     classes = {
         obj
         for obj in vars(errors).values()
         if isinstance(obj, type) and issubclass(obj, UiprobeError)
     }
-    assert classes | {InputFailedError, NotEmulatorError} == {row[0] for row in TABLE}
+    assert classes | {InputFailedError} == {row[0] for row in TABLE}
     assert InputFailedError not in classes
-    assert NotEmulatorError not in classes
+    # The refusal to press on a device that is no emulator is uicrawl's.
+    assert "not_emulator" not in {cls.code for cls in classes}
 
 
 def test_message_and_str():

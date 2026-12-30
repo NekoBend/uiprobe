@@ -2,8 +2,8 @@
 
 uiprobe only reads: `Device` dumps the screen and reads the device, and sends
 no input. Input is `uidrive`, the app start and stop and the vibration are
-`stateset`, and the crawler is `uicrawl`, each a package of the same
-distribution.
+`stateset`, both packages of the same distribution. The crawler, `uicrawl`, is
+a distribution of its own that is built on these three.
 """
 
 # Also written in pyproject.toml; tests/test_version.py checks that the two match.

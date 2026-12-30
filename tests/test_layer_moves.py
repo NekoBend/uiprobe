@@ -19,12 +19,8 @@ from importlib.util import resolve_name
 from pathlib import Path
 
 import adbwire
-import adbwire.packagename
 import stateset.apps
 import stateset.launch
-import uicrawl
-import uicrawl.also_target
-import uicrawl.crawl_preview
 import uidrive
 import uiprobe.device.screen
 
@@ -33,7 +29,6 @@ DEVICE_DIR = PACKAGE_DIR / "device"
 ADBWIRE_DIR = Path(adbwire.__file__).parent
 STATESET_DIR = Path(stateset.__file__).parent
 UIDRIVE_DIR = Path(uidrive.__file__).parent
-UICRAWL_DIR = Path(uicrawl.__file__).parent
 SEND_NAMES = {
     "tap",
     "_wheel_scroll",
@@ -108,19 +103,8 @@ LAUNCH_RE_EXPORTS = (
 )
 
 
-def test_package_rule_is_one_object_under_both_names() -> None:
-    crawl_preview = uicrawl.crawl_preview
-    packagename = adbwire.packagename
-    assert crawl_preview.check_package is packagename.check_package
-    assert crawl_preview.PACKAGE_PATTERN is packagename.PACKAGE_PATTERN
-    assert crawl_preview.MAX_PACKAGE_LENGTH is packagename.MAX_PACKAGE_LENGTH
-    for name in ("check_package", "PACKAGE_PATTERN", "MAX_PACKAGE_LENGTH"):
-        assert name in crawl_preview.__all__
-
-
-def test_home_command_is_the_one_in_screen() -> None:
-    assert uicrawl.also_target.HOME_COMMAND == uiprobe.device.screen.HOME_COMMAND
-    assert uicrawl.also_target.HOME_COMMAND == (
+def test_home_command_asks_for_the_home_app() -> None:
+    assert uiprobe.device.screen.HOME_COMMAND == (
         "cmd package resolve-activity --brief"
         " -a android.intent.action.MAIN -c android.intent.category.HOME"
     )
@@ -199,15 +183,23 @@ def test_script_start_is_assigned_in_stateset_vibrate_only() -> None:
 def test_home_command_is_assigned_in_screen_only() -> None:
     assert "HOME_COMMAND" in module_assigns(DEVICE_DIR / "screen.py")
     assert "HOME_COMMAND" not in module_assigns(STATESET_DIR / "apps.py")
-    assert "HOME_COMMAND" not in module_assigns(UICRAWL_DIR / "also_target.py")
 
 
 def test_package_rule_is_defined_in_packagename_only() -> None:
-    home, old = ADBWIRE_DIR / "packagename.py", UICRAWL_DIR / "crawl_preview.py"
+    home = ADBWIRE_DIR / "packagename.py"
     assert "check_package" in module_defs(home)
     assert {"PACKAGE_PATTERN", "MAX_PACKAGE_LENGTH"} <= module_assigns(home)
-    assert "check_package" not in module_defs(old)
-    assert not {"PACKAGE_PATTERN", "MAX_PACKAGE_LENGTH"} & module_assigns(old)
+    others = [
+        path
+        for folder in (PACKAGE_DIR, STATESET_DIR, UIDRIVE_DIR)
+        for path in folder.rglob("*.py")
+    ]
+    assert len(others) > 40
+    for path in others:
+        assert "check_package" not in module_defs(path), path
+        assert not {"PACKAGE_PATTERN", "MAX_PACKAGE_LENGTH"} & module_assigns(path), (
+            path
+        )
 
 
 def test_send_declarations_are_in_sendstate_only() -> None:

@@ -280,7 +280,7 @@ class _ScreenMixin(_ReadState):
     def home_package(self) -> str | None:
         """Return the package of the device's home app, None when not readable.
 
-        It sends `uicrawl.also_target.HOME_COMMAND` followed by ``; echo
+        It sends `HOME_COMMAND` followed by ``; echo
         uiprobe-exit:$?`` (a read: nothing on the device changes) and takes
         the package of the last line before the marker (``pkg/.Activity``).
         None means the output was not of that form (another exit status, no

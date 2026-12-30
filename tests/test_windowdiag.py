@@ -26,13 +26,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from uicrawl import crawl_driver
-from uicrawl.cli import crawl_press
-from uicrawl.crawl_driver import CrawlResult, _app_window, _Run
 from uiprobe import Device, cli
 from uiprobe.inputwindows import (
     RULES,
     Unreadable,
+    _app_named,
+    _app_window,
     explain_input_windows,
     parse_input_windows,
     read_window_at,
@@ -1355,30 +1354,6 @@ def test_without_one_dispatcher_lines_count_from_the_top():
     assert "of the output part" in found.to_text()
 
 
-@pytest.mark.parametrize(
-    ("unknown", "rule", "named"),
-    [
-        ("rotation", None, False),
-        ("rotation", "rotated", True),
-        ("line_format", None, False),
-    ],
-)
-def test_the_crawl_hint_names_diagnose_only_with_a_reader_rule(unknown, rule, named):
-    result = CrawlResult(
-        Path("run"),
-        "not_sent",
-        1,
-        1,
-        not_sent=(("cover_unknown", 1),),
-        repin=True,
-        cover_unknown=unknown,
-        cover_rule=rule,
-    )
-    [hint] = crawl_press._press_hints(result, package="com.example.shop", back=False)
-    assert ("diagnose tap-window" in hint) is named
-    assert (f"rule {rule}" in hint) is named
-
-
 def test_the_opt_in_notice_says_device_text_appears():
     for words in (
         "text and numbers from the device",
@@ -1440,7 +1415,7 @@ def _package_stanza(package: str, uid: int, *, shared: bool = False) -> str:
 
 
 def _crawl_test(package: str, app: PackageUid) -> Callable[[InputWindow], bool]:
-    """The crawl's test (`_Run.app_window` calls it with the run's package)."""
+    """The crawl's test (uicrawl calls it with the package of the run)."""
     return lambda window: _app_window(package, window, app)
 
 
@@ -1631,36 +1606,16 @@ def test_the_short_uid_note_is_the_given_sentence():
         assert diagnose_tap_window(SAMSUNG36, owned=owned).note is None
 
 
-def test_the_crawl_and_diagnose_share_one_app_window_test(monkeypatch):
-    # diagnose calls the very function the crawl's _Run.app_window calls.
-    gate_module = sys.modules[_Run.app_window.__module__]
-    assert cli.diagnose._app_window is vars(gate_module)["_app_window"]
-    assert cli.diagnose._app_window is crawl_driver._app_window
-    calls: list[str] = []
-
-    def spy(package: str, _window: InputWindow, _app: PackageUid) -> bool:
-        calls.append(package)
-        return True
-
-    # `_Run.app_window` reads `_app_window` in the module that holds it.
-    monkeypatch.setattr(gate_module, "_app_window", spy)
-    run = _Run.__new__(_Run)
-    run.package = LAUNCHER
-    window = parse_input_windows(SAMSUNG36)
-    assert not isinstance(window, str)
-    assert run.app_window(window[0], PackageUid(LAUNCHER_UID, shared=False))
-    assert calls == [LAUNCHER]
-
-
 def test_package_runs_the_crawls_own_test(fake_adb, capsys, monkeypatch):
     calls: list[tuple[str, int]] = []
-    original = crawl_driver._app_window
+    original = _app_window
+    assert cli.diagnose._app_window is original
 
     def spy(package: str, window: InputWindow, app: PackageUid) -> bool:
         calls.append((package, app.uid))
         return original(package, window, app)
 
-    # cli imported the function itself (the identity is checked above).
+    # cli imported the function itself.
     monkeypatch.setattr(cli.diagnose, "_app_window", spy)
     _samsung_phone(fake_adb, OWN_ROW, LAUNCHER)
     argv = [*TAP_WINDOW, "--package", LAUNCHER, "--json"]
@@ -2207,7 +2162,7 @@ def test_the_note_of_a_new_value_names_it_and_the_test_that_refused(value):
 def test_the_note_of_a_new_value_with_the_crawls_tests(value):
     app = PackageUid(LAUNCHER_UID, shared=False)
     owned = _crawl_test(LAUNCHER, app)
-    named = crawl_driver._app_named
+    named = _app_named
 
     # The crawl's tests, as `--package` builds them.
     def named_test(window):
