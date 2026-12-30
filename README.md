@@ -46,11 +46,11 @@ uv tool install git+https://github.com/NekoBend/uiprobe.git
 
 | You want to | Command | Python | More |
 | --- | --- | --- | --- |
-| see which devices there are | `uiprobe devices` | `uiprobe.devices()` | [Listing devices](docs/commands.md#listing-devices) |
-| read the screen showing now | `uiprobe dump` | `Device.dump()` | [Dumping a screen](docs/commands.md#dumping-a-screen) |
-| find elements by text, id or description | `uiprobe find` | `Screen.find()` | [Finding elements](docs/commands.md#finding-elements) |
-| save a screenshot as PNG | `uiprobe screenshot` | `Device.screenshot()` | [Taking a screenshot](docs/commands.md#taking-a-screenshot) |
-| learn why uicrawl's tap window check cannot read a device | `uiprobe diagnose tap-window` | `Device.diagnose_tap_window()` | [Diagnosing](docs/commands.md#diagnosing-the-tap-window-check) |
+| list the devices | `uiprobe devices` | `uiprobe.devices()` | [Listing devices](docs/commands.md#listing-devices) |
+| read the screen showing now | `uiprobe dump` | `device.dump()` | [Dumping a screen](docs/commands.md#dumping-a-screen) |
+| find elements by text, id or description | `uiprobe find --id login` | `screen.find(resource_id="login")` | [Finding elements](docs/commands.md#finding-elements) |
+| take a screenshot | `uiprobe screenshot -o screen.png` | `device.screenshot()` returns PNG bytes | [Taking a screenshot](docs/commands.md#taking-a-screenshot) |
+| learn why uicrawl's tap window check cannot read a device | `uiprobe diagnose tap-window` | `device.diagnose_tap_window()` | [Diagnosing](docs/commands.md#diagnosing-the-tap-window-check) |
 
 ## Examples
 
@@ -69,8 +69,8 @@ e4 Button "ログイン" id=login [tap] [disabled] center=540,1860
 The screen as JSON, or as a shorter text:
 
 ```sh
-uiprobe dump --json
-uiprobe dump --brief
+uiprobe -s emulator-5554 dump --json
+uiprobe -s emulator-5554 dump --brief
 ```
 
 The same button from Python, with the point to press:
@@ -78,7 +78,7 @@ The same button from Python, with the point to press:
 ```python
 from uiprobe import Device
 
-device = Device()  # or Device("emulator-5554")
+device = Device("emulator-5554")
 screen = device.dump()
 login = screen.find_one(resource_id="login")  # exactly one match, or an error
 print(login.text, screen.tap_point(login))
@@ -92,7 +92,7 @@ They change the device, and each is installed from its own repository.
 | --- | --- | --- |
 | [stateset](https://github.com/NekoBend/stateset) | starts and stops apps, makes the device vibrate | `launch`, `vibrate` |
 | [uidrive](https://github.com/NekoBend/uidrive) | sends taps, swipes, keys and text | `tap`, `swipe`, `key`, `type` |
-| [uicrawl](https://github.com/NekoBend/uicrawl) | crawls an app: previews, or presses when you ask | `crawl`, `init`, `tree` |
+| [uicrawl](https://github.com/NekoBend/uicrawl) | crawls an app: previews, or presses when you ask; shows a run as a tree | `crawl`, `init`, `tree` |
 
 These commands were part of uiprobe once.
 [It still says where they went](docs/commands.md#commands-that-moved).
@@ -106,7 +106,7 @@ These commands were part of uiprobe once.
   ([overview](docs/safety.md#the-tools-built-on-uiprobe)).
 - **A dump holds the text on the screen,** which may be personal. Check it before
   you share it, also in an issue ([more](docs/safety.md#personal-data-in-dumps)).
-- **Each dump writes one temporary file on the device** and tries to remove it.
+- **A dump puts one temporary file on the device** and tries to remove it.
   `find` dumps the screen too ([when the file can stay](docs/network.md)).
 - **Which device?** A command that reads one device takes the one given with `-s`,
   else the one in `ANDROID_SERIAL`, else the only ready one. `uiprobe devices` lists
@@ -120,7 +120,7 @@ These commands were part of uiprobe once.
 
 ## Requirements
 
-- Python 3.12 or newer. Tested on Linux and Windows, not on macOS.
+- Python 3.12 or newer. CI tests Linux and Windows, not macOS.
 - `adb` from the Android SDK Platform-Tools.
 - A device or an emulator that adb can see.
 
