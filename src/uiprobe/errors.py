@@ -37,7 +37,8 @@ __all__ = [
 
 
 class DumpError(UiprobeError):
-    """The uiautomator dump failed or its XML is unusable."""
+    """The folder for a dump could not be made, or the uiautomator dump failed, or its
+    XML is unusable."""
 
     code = "dump_failed"
 
