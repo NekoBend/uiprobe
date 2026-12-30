@@ -4,11 +4,11 @@ This page is a map of what uiprobe does in its first alpha, to be tagged 0.1.0a1
 
 ## What it is
 
-uiprobe is a command line tool and a Python library. It uses only the Python standard library and [adbwire](https://github.com/NekoBend/adbwire), which itself uses only the standard library. It talks to the adb server (by default `127.0.0.1:5037`) and, through it, to one Android device or emulator. It reads the screen with `uiautomator dump`. It sends no input and starts no app; the only thing it writes on the device is a temporary file for each dump of the screen. See [Network and privacy](network.md).
+uiprobe is a command line tool and a Python library. It uses only the Python standard library and [adbwire](https://github.com/NekoBend/adbwire), which itself uses only the standard library. It talks to the adb server (by default `127.0.0.1:5037`) and, through it, to one Android device or emulator. It reads the screen with `uiautomator dump`. It sends no input and starts no app; the only thing it writes on the device is a temporary folder with one file for each dump of the screen. See [Network and privacy](network.md).
 
 ## Commands
 
-Five commands exist. They read the device and send no input (`dump` and `find` both dump the screen: that writes one temporary file on the device, with the text on the screen, and tries to remove it; see [Network and privacy](network.md)):
+Five commands exist. They read the device and send no input (`dump` and `find` both dump the screen: that makes a temporary folder on the device with one file, which holds the text on the screen, and tries to remove both; see [Network and privacy](network.md)):
 
 - `devices` lists the devices adb knows.
 - `dump` prints the screen showing now (text tree, or JSON with `--json`; `--brief` is a shorter text view).
