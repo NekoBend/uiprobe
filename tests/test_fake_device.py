@@ -497,6 +497,16 @@ def test_a_folder_with_another_file_is_not_removed(fake_adb, android):
     assert android._files == {f"{FOLDER}/other": b"x"}
 
 
+def test_a_folder_with_a_folder_in_it_is_not_removed(fake_adb, android):
+    client = Device(adb_server=fake_adb.address)._client
+    client.shell(SERIAL, DUMP)
+    android.folders[f"{FOLDER}/child"] = 0o700
+    assert client.shell(SERIAL, REMOVE) == (
+        f"rmdir: {FOLDER}: Directory not empty\n".encode()
+    )
+    assert android.folders == {FOLDER: 0o700, f"{FOLDER}/child": 0o700}
+
+
 def test_a_dump_into_a_folder_that_is_not_there_writes_nothing(fake_adb):
     phone = FakeAndroid(fake_adb, SERIAL, SCREENS, start="main", strict=False)
     client = Device(adb_server=fake_adb.address)._client

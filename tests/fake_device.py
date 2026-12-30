@@ -1319,7 +1319,7 @@ class FakeAndroid:
         """Answer ``rmdir``: nothing when the folder was removed, else why not."""
         if folder not in self.folders:
             return f"rmdir: {folder}: No such file or directory\n".encode()
-        if any(path.startswith(f"{folder}/") for path in self._files):
+        if any(path.startswith(f"{folder}/") for path in (*self._files, *self.folders)):
             return f"rmdir: {folder}: Directory not empty\n".encode()
         del self.folders[folder]
         return b""
