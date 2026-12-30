@@ -50,8 +50,9 @@ uv tool install git+https://github.com/NekoBend/uiprobe.git
 | read the screen showing now | `uiprobe dump` | `device.dump()` | [Dumping a screen](docs/commands.md#dumping-a-screen) |
 | find elements by text, id or description | `uiprobe find --id login` | `screen.find(resource_id="login")` | [Finding elements](docs/commands.md#finding-elements) |
 | take a screenshot | `uiprobe screenshot -o screen.png` | `device.screenshot()` returns PNG bytes | [Taking a screenshot](docs/commands.md#taking-a-screenshot) |
-| see why uicrawl cannot check its taps in an app | `uiprobe diagnose tap-window --package PKG` | `device.diagnose_tap_window()`, without the app | [Diagnosing](docs/commands.md#diagnosing-the-tap-window-check) |
+| see whether uiprobe can read the window list that uicrawl checks before a tap | `uiprobe diagnose tap-window` | `device.diagnose_tap_window()` | [Diagnosing](docs/commands.md#diagnosing-the-tap-window-check) |
 
+To choose the device, put `-s SERIAL` before the command (`uiprobe -s SERIAL dump`).
 `device` and `screen` are made as in the Python example below.
 
 ## Examples
@@ -107,9 +108,9 @@ These commands were part of uiprobe once.
 - **Use an emulator, or a test device with test accounts.** Not a phone that holds
   your own accounts, payment methods or messages ([why](docs/safety.md#real-devices-and-test-accounts)).
 - **uidrive and uicrawl send real input.** uidrive presses what you name, in any
-  app, also a button called "Delete" or "Buy". uicrawl presses on its own when you
-  ask, and by default restarts the app, which can lose unsaved work. Read their documentation
-  first ([overview](docs/safety.md#the-tools-built-on-uiprobe)).
+  app, also a button called "Delete" or "Buy". A crawl with
+  `--press` presses on its own and by default restarts the app, which can lose
+  unsaved work. Read their documentation first ([overview](docs/safety.md#the-tools-built-on-uiprobe)).
 - **A dump holds the text on the screen,** which may be personal. Check it before
   you share it, also in an issue ([more](docs/safety.md#personal-data-in-dumps)).
 - **A dump has Android write a temporary file on the device** and tries to remove it.
