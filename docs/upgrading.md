@@ -14,7 +14,7 @@ A package that is installed beside an old uiprobe that contains it shares its fi
 
 ## Security fixes that older snapshots lack
 
-All snapshots before the first release share one version number, so compare the commit that you installed.
+All snapshots before the first release share one version number, so compare the commit that you installed. If you do not know it, install uiprobe again as described above.
 
-- **Before `6c55087` (2026-12-31):** each dump of the screen was written to a file in `/data/local/tmp` whose mode (666) lets every user of the device read and change it until uiprobe removed it. This was seen on emulators with Android 7, 16 and 17; whether an ordinary app can reach the file was not tried. Each dump has a folder of its own now that only the shell user can enter.
+- **Before `6c55087` (2026-12-31):** every command that reads the screen, such as `dump` and `find`, had the device write it to a file in `/data/local/tmp`, and uiprobe then tried to remove that file. On emulators with Android 7, 16 and 17 its mode was 666, which gives every user of the device the right to read and change it. Another user, tried through `su`, could change it on all three and read it on Android 16 and 17 (not tried on 7). Whether an ordinary app can reach the file was not tried. Now each dump has a folder of its own that only the shell user can enter. [Network and privacy](network.md) says how to remove a file that stayed.
 - **From `8258ac0` (2026-12-08) to before `c30b642` (2026-12-31):** these snapshots could paste text through the device clipboard (`type --via clipboard`, `Device.paste_text()`) with a helper that another app on the device could have changed before it started. Do not use them for that; [stateset's changelog](https://github.com/NekoBend/stateset/blob/main/CHANGELOG.md#security) says what to do.
