@@ -35,7 +35,7 @@ print(login.bounds, screen.tap_point(login))
 
 ## Platforms
 
-- Python 3.12 or newer. CI runs Linux and Windows with Python 3.12, 3.13 and 3.14. macOS is not tested in CI. The tests that run a fake adb shell script are skipped on Windows, so there no test runs `adb start-server` as a real program (see [Development](development.md)).
+- Python 3.12 or newer. CI runs Linux and Windows with Python 3.12, 3.13, 3.14 and 3.15, and tries the free-threaded builds 3.14t and 3.15t, where failing tests give a warning only. macOS is not tested in CI. The tests that run a fake adb shell script are skipped on Windows, so there no test runs `adb start-server` as a real program (see [Development](development.md)).
 - Needs `adb` and a device or emulator that adb sees.
 - The tools have been checked mostly on Android emulators, and in a few supervised runs on Samsung Galaxy phones (Android 16 and 17, including a foldable); other devices and Android versions may behave differently. The docs name no supported range of Android versions. They mention API levels 24 to 37. The window list is read in two older forms, API 24 to 28 and API 29 to 30, besides the current one. Typing was checked at API 24, 30 and 36. Samsung phones were checked at API 36 and, on a foldable, Android 17.
 
