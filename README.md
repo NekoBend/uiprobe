@@ -107,8 +107,8 @@ These commands were part of uiprobe once.
 
 - **Use an emulator, or a test device with test accounts.** Not a phone that holds
   your own accounts, payment methods or messages ([why](docs/safety.md#real-devices-and-test-accounts)).
-- **uidrive and uicrawl send real input,** in any app. uidrive presses what you
-  name, also a button called "Delete" or "Buy". uicrawl presses on its own when you
+- **uidrive and uicrawl send real input.** uidrive presses what you name, in any
+  app, also a button called "Delete" or "Buy". uicrawl presses on its own when you
   say so, with `--press` or in its settings file, and by default restarts the app,
   which can lose unsaved work. Read their documentation first
   ([overview](docs/safety.md#the-tools-built-on-uiprobe)).
