@@ -34,7 +34,8 @@ FILES = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
 LOGIN_XML = (Path(__file__).parent / "data" / "dump_login.xml").read_bytes()
 
 BLOCK = re.compile(r"^```console\n(.*?)^```$", re.MULTILINE | re.DOTALL)
-# Every fence that says console, in whatever form and place.
+# A prompt with uiprobe, and a fence that says console, in whatever form and place.
+PROMPT = re.compile(r"\$[ \t]+uiprobe\b")
 FENCE = re.compile(r"(?:`{3}|~{3})[ \t]*console\b", re.IGNORECASE)
 COMMAND = re.compile(r"\$ (uiprobe [^\n$`\\|&;<>*?~#]*)\n((?:(?!\$).*\n)*)")
 
@@ -49,6 +50,7 @@ def samples(text: str) -> list[list[tuple[str, str]]]:
         assert commands, "a console block without a command"
         assert "".join(m.group() for m in commands) == block, f"not read: {block!r}"
         found.append([(m.group(1), m.group(2)) for m in commands])
+    assert sum(map(len, found)) == len(PROMPT.findall(text)), "a prompt is not read"
     return found
 
 
@@ -142,13 +144,17 @@ def test_the_samples_are_found() -> None:
         "```console\n  $ uiprobe a\n```\n",
         "```console\n$ uiprobe a\n$\tuiprobe b\n```\n",
         "```console\n$ uiprobe a\n$ other\n```\n",
+        "```sh\n$ uiprobe a\n```\n",
+        "```\n$ uiprobe a\n```\n",
         "```console\n$ uiprobe a > b\n```\n",
         "```console\n$ uiprobe a | b\n```\n",
         "```console\n$ uiprobe $A\n```\n",
     ],
 )
 def test_a_block_of_another_form_is_an_error(text: str) -> None:
-    with pytest.raises(AssertionError, match=r"another form|without a command|not rea"):
+    with pytest.raises(
+        AssertionError, match=r"another form|without a command|not read"
+    ):
         samples("```console\n$ uiprobe first\n```\n\n" + text)
 
 
