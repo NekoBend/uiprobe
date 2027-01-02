@@ -1,12 +1,13 @@
 """The sample output in README.md and docs/ is what the commands print.
 
-Each ```console block there shows commands (`$ uiprobe ...`) with their output. Every
-one runs here against a fake device, and has to print the same lines. The device shows
+Each ```console block there shows commands (`$ uiprobe ...`) with their output. They
+run here in order, against a fake device, and each has to print the same lines. The
+device shows
 the login screen of tests/data/dump_login.xml, but for the commands in `OTHER_SCREENS`.
 
 The blocks have one form: the fences are at the start of their lines with nothing
-after them, and each command begins with `$ uiprobe `. Any other form is an error, so
-that no sample is left out unseen.
+after them, and each command begins with `$ uiprobe ` and needs nothing of a shell but
+quotes. Any other form is an error, so that no sample is left out unseen.
 """
 
 from __future__ import annotations
@@ -35,11 +36,11 @@ LOGIN_XML = (Path(__file__).parent / "data" / "dump_login.xml").read_bytes()
 BLOCK = re.compile(r"^```console\n(.*?)^```$", re.MULTILINE | re.DOTALL)
 # Every fence that says console, in whatever form and place.
 FENCE = re.compile(r"(?:`{3}|~{3})[ \t]*console\b", re.IGNORECASE)
-COMMAND = re.compile(r"\$ (uiprobe .*)\n((?:(?!\$).*\n)*)")
+COMMAND = re.compile(r"\$ (uiprobe [^\n$`\\|&;<>*?~#]*)\n((?:(?!\$).*\n)*)")
 
 
-def samples(text: str) -> list[tuple[str, str]]:
-    """Each command in the console blocks of `text`, with the output shown for it."""
+def samples(text: str) -> list[list[tuple[str, str]]]:
+    """The console blocks of `text`: each command, with the output shown for it."""
     blocks = BLOCK.findall(text)
     assert len(blocks) == len(FENCE.findall(text)), "a console block has another form"
     found = []
@@ -47,7 +48,7 @@ def samples(text: str) -> list[tuple[str, str]]:
         commands = list(COMMAND.finditer(block))
         assert commands, "a console block without a command"
         assert "".join(m.group() for m in commands) == block, f"not read: {block!r}"
-        found += [(m.group(1), m.group(2)) for m in commands]
+        found.append([(m.group(1), m.group(2)) for m in commands])
     return found
 
 
@@ -110,17 +111,18 @@ OTHER_SCREENS = {
 }
 
 ALL = [
-    (path.relative_to(ROOT).as_posix(), command, output)
+    (f"{path.relative_to(ROOT).as_posix()}#{number}", block)
     for path in FILES
-    for command, output in samples(path.read_text(encoding="utf-8"))
+    for number, block in enumerate(samples(path.read_text(encoding="utf-8")), 1)
 ]
 
 
 def test_the_samples_are_found() -> None:
-    assert {"README.md", "docs/commands.md"} <= {where for where, _, _ in ALL}
-    assert set(OTHER_SCREENS) <= {command for _, command, _ in ALL}
+    assert {"README.md#1", "docs/commands.md#1"} <= {where for where, _ in ALL}
+    there = {command for _, block in ALL for command, _ in block}
+    assert set(OTHER_SCREENS) <= there
     text = "```console\n$ uiprobe a\n1\n  2\n$ uiprobe b\n```\n\n```sh\n$ c\n```\n"
-    assert samples(text) == [("uiprobe a", "1\n  2\n"), ("uiprobe b", "")]
+    assert samples(text) == [[("uiprobe a", "1\n  2\n"), ("uiprobe b", "")]]
 
 
 @pytest.mark.parametrize(
@@ -140,6 +142,9 @@ def test_the_samples_are_found() -> None:
         "```console\n  $ uiprobe a\n```\n",
         "```console\n$ uiprobe a\n$\tuiprobe b\n```\n",
         "```console\n$ uiprobe a\n$ other\n```\n",
+        "```console\n$ uiprobe a > b\n```\n",
+        "```console\n$ uiprobe a | b\n```\n",
+        "```console\n$ uiprobe $A\n```\n",
     ],
 )
 def test_a_block_of_another_form_is_an_error(text: str) -> None:
@@ -161,25 +166,25 @@ def add_phone(server: FakeAdbServer, serial: str, app: str, xml: bytes) -> None:
     server.on_exec(serial, "screencap -p", _picture(1080, 2400, 84213))
 
 
-@pytest.mark.parametrize(
-    ("command", "output"),
-    [pytest.param(c, output, id=f"{where}: {c}") for where, c, output in ALL],
-)
-def test_a_sample_shows_what_the_command_prints(
-    command: str,
-    output: str,
+@pytest.mark.parametrize("block", [pytest.param(b, id=where) for where, b in ALL])
+def test_a_sample_shows_what_the_commands_print(
+    block: list[tuple[str, str]],
     fake_adb: FakeAdbServer,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     monkeypatch.chdir(tmp_path)  # a screenshot is saved in the current folder
-    argv = shlex.split(command)[1:]
-    serial = "SERIAL" if "SERIAL" in argv else "emulator-5554"
+    # Not as an option: that would take the place of an address in the sample.
+    monkeypatch.setenv("ADB_SERVER_SOCKET", fake_adb.address)
     login = ("com.example.shop/.LoginActivity", LOGIN_XML)
-    add_phone(fake_adb, serial, *OTHER_SCREENS.get(command, login))
-    fake_adb.add_device("0123456789ABCDEF", "unauthorized")
-    code = cli.run([*argv, "--adb-server", fake_adb.address])
-    captured = capsys.readouterr()
-    assert (code, captured.err) == (0, "")
-    assert captured.out == output
+    for command, output in block:
+        argv = shlex.split(command)[1:]
+        serial = "SERIAL" if "SERIAL" in argv else "emulator-5554"
+        fake_adb.devices.clear()
+        add_phone(fake_adb, serial, *OTHER_SCREENS.get(command, login))
+        fake_adb.add_device("0123456789ABCDEF", "unauthorized")
+        code = cli.run(argv)
+        captured = capsys.readouterr()
+        assert (code, captured.err) == (0, ""), command
+        assert captured.out == output, command
