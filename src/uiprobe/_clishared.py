@@ -66,6 +66,7 @@ EXIT_CODES: Final[dict[str, int]] = {
     "launch_failed": 15,
     "screenshot_failed": 16,
     "not_emulator": 17,
+    "state_failed": 18,
     "interrupted": 130,
 }
 

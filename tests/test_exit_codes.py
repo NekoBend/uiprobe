@@ -55,15 +55,16 @@ EXPECTED = {
     "launch_failed": 15,
     "screenshot_failed": 16,
     "not_emulator": 17,
+    "state_failed": 18,
     "interrupted": 130,
 }
 
 # The failures that no error class stands for: the command line reports them.
 CLI_PAIRS = (USAGE_ERROR, INTERRUPTED, INTERNAL_ERROR)
 
-# The codes that only the crawler has. Their classes are in the repository of
-# uicrawl, which takes their numbers from the table here.
-UICRAWL_CODES = {"run_folder_error", "not_emulator"}
+# The codes that only the crawler or stateset has. Their classes are in the
+# repositories of these tools, which take the numbers from the table here.
+OTHER_TOOLS_CODES = {"run_folder_error", "not_emulator", "state_failed"}
 
 
 def documented_codes() -> dict[str, int]:
@@ -175,7 +176,7 @@ def test_the_pairs_of_the_command_line_and_the_table_agree(
     assert EXIT_CODES[code] == status
 
 
-def test_every_code_of_the_table_has_a_class_or_a_pair_or_is_the_crawlers() -> None:
+def test_every_code_of_the_table_has_a_class_or_a_pair_or_is_of_another_tool() -> None:
     codes = {cls.code for cls in ERROR_CLASSES} | {code for code, _ in CLI_PAIRS}
-    assert codes | UICRAWL_CODES == set(EXIT_CODES)
-    assert not codes & UICRAWL_CODES
+    assert codes | OTHER_TOOLS_CODES == set(EXIT_CODES)
+    assert not codes & OTHER_TOOLS_CODES
