@@ -110,8 +110,8 @@ These commands were part of uiprobe once.
 - **uidrive and uicrawl send real input.** uidrive presses what you name, in any
   app, also a button called "Delete" or "Buy". uicrawl presses on its own when you
   say so, with `--press` or in its settings file: in the app you name, and in other
-  apps too if its settings allow that. By default it restarts the app, which can
-  lose unsaved work. Read their documentation first
+  apps too if its settings or options allow that. By default such a crawl restarts
+  the app, which can lose unsaved work. Read their documentation first
   ([overview](docs/safety.md#the-tools-built-on-uiprobe)).
 - **A dump holds the text on the screen,** which may be personal. Check it before
   you share it, also in an issue ([more](docs/safety.md#personal-data-in-dumps)).

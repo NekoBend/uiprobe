@@ -1,23 +1,28 @@
 """The sample output in README.md and docs/ is what the commands print.
 
-Each ```console block there shows commands (`$ uiprobe ...`) with their output. They
-run here against a fake device that shows the login screen of
-tests/data/dump_login.xml, and have to print the same lines. The samples that need
-another screen are named in `NOT_RUN`, each with its file.
+Each ```console block there shows commands (`$ uiprobe ...`) with their output. Every
+one runs here against a fake device, and has to print the same lines. The device shows
+the login screen of tests/data/dump_login.xml, but for the commands in `OTHER_SCREENS`.
+
+The blocks have one form: the fences are at the start of their lines with nothing
+after them, and each command begins with `$ uiprobe `. Any other form is an error, so
+that no sample is left out unseen.
 """
 
 from __future__ import annotations
 
 import re
 import shlex
-import textwrap
-from collections import Counter
+import struct
+import zlib
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
 from tests.device.core.helpers import dumped
+from tests.fake_device import _chunk
+from tests.test_windowdiag import CASES
 from uiprobe import cli
 
 if TYPE_CHECKING:
@@ -26,111 +31,155 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parents[1]
 FILES = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
 LOGIN_XML = (Path(__file__).parent / "data" / "dump_login.xml").read_bytes()
-SERIAL = "emulator-5554"
-# A block in a list is indented; its lines lose what stands before the fence.
-BLOCK = re.compile(
-    r"^ *```console[ \t]*\n(.*?)^ *`{3,}[ \t]*$", re.MULTILINE | re.DOTALL
-)
-# Every line that could begin such a block, also in a form that `BLOCK` does not read.
-FENCE = re.compile(
-    r"^[ \t>]*(?:`{3,}|~{3,})[ \t]*console\b", re.MULTILINE | re.IGNORECASE
-)
-NOT_RUN = {
-    # A settings screen; test_dump_brief.py makes it.
-    ("docs/commands.md", "uiprobe -s emulator-5554 dump --brief"),
-    # A picture of 84213 bytes.
-    ("docs/commands.md", "uiprobe -s emulator-5554 screenshot -o login.png"),
-    # A window list that cannot be read; test_windowdiag.py has it.
-    ("docs/commands.md", "uiprobe -s SERIAL diagnose tap-window"),
-}
+
+BLOCK = re.compile(r"^```console\n(.*?)^```$", re.MULTILINE | re.DOTALL)
+# Every fence that says console, in whatever form and place.
+FENCE = re.compile(r"(?:`{3}|~{3})[ \t]*console\b", re.IGNORECASE)
+COMMAND = re.compile(r"\$ (uiprobe .*)\n((?:(?!\$).*\n)*)")
 
 
 def samples(text: str) -> list[tuple[str, str]]:
     """Each command in the console blocks of `text`, with the output shown for it."""
-    found = []
     blocks = BLOCK.findall(text)
-    assert len(blocks) == len(FENCE.findall(text)), "a console block is not read"
+    assert len(blocks) == len(FENCE.findall(text)), "a console block has another form"
+    found = []
     for block in blocks:
-        code = textwrap.dedent(block)
-        before, *parts = re.split(r"^\$ ", code, flags=re.MULTILINE)
-        assert before == "", f"output without a command: {before!r}"
-        for part in parts:
-            command, _, output = part.partition("\n")
-            found.append((command, output))
+        commands = list(COMMAND.finditer(block))
+        assert commands, "a console block without a command"
+        assert "".join(m.group() for m in commands) == block, f"not read: {block!r}"
+        found += [(m.group(1), m.group(2)) for m in commands]
     return found
 
+
+def _node(cls: str, text: str = "", *flags: str, inside: str = "") -> str:
+    on = " ".join(f'{flag}="true"' for flag in flags)
+    return (
+        f'<node class="android.widget.{cls}" package="com.example.settings"'
+        f' text="{text}" {on} bounds="[0,0][1080,2400]">{inside}</node>'
+    )
+
+
+SETTINGS_XML = (
+    '<hierarchy rotation="0">'
+    + _node(
+        "FrameLayout",
+        inside=_node("ImageButton", "", "clickable")
+        + _node("TextView", "Settings")
+        + _node(
+            "ScrollView",
+            "",
+            "scrollable",
+            inside=_node(
+                "LinearLayout",
+                "",
+                "clickable",
+                inside=_node("ImageView")
+                + _node("TextView", "Network &amp; internet")
+                + _node("TextView", "Mobile, Wi-Fi, hotspot"),
+            )
+            + _node(
+                "LinearLayout",
+                "",
+                "clickable",
+                inside=_node("TextView", "Battery") + _node("TextView", "100%"),
+            ),
+        ),
+    )
+    + "</hierarchy>"
+).encode()
+
+
+def _picture(width: int, height: int, size: int) -> bytes:
+    """A gray PNG of exactly `size` bytes."""
+    start = b"\x89PNG\r\n\x1a\n" + _chunk(
+        b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
+    )
+    end = _chunk(b"IDAT", zlib.compress(bytes((width + 1) * height)))
+    end += _chunk(b"IEND", b"")
+    comment = b"Comment\0"
+    fill = size - len(start) - len(end) - len(_chunk(b"tEXt", comment))
+    return start + _chunk(b"tEXt", comment + b"x" * fill) + end
+
+
+# What is in front, and its dump, for the commands that do not show the login screen.
+OTHER_SCREENS = {
+    "uiprobe -s emulator-5554 dump --brief": (
+        "com.example.settings/.Settings",
+        SETTINGS_XML,
+    ),
+}
 
 ALL = [
     (path.relative_to(ROOT).as_posix(), command, output)
     for path in FILES
     for command, output in samples(path.read_text(encoding="utf-8"))
 ]
-SAMPLES = [
-    pytest.param(command, output, id=f"{where}: {command}")
-    for where, command, output in ALL
-    if (where, command) not in NOT_RUN
-]
 
 
-def test_the_blocks_are_read() -> None:
-    text = "```console\n$ a b\n1\n2\n$ c\n```\n\n```sh\n$ d\n```\n"
-    assert samples(text) == [("a b", "1\n2\n"), ("c", "")]
-    assert samples("- so:\n\n  ```console \n  $ a\n  1\n    2\n  ````\t\n") == [
-        ("a", "1\n  2\n")
-    ]
+def test_the_samples_are_found() -> None:
+    assert {"README.md", "docs/commands.md"} <= {where for where, _, _ in ALL}
+    assert set(OTHER_SCREENS) <= {command for _, command, _ in ALL}
+    text = "```console\n$ uiprobe a\n1\n  2\n$ uiprobe b\n```\n\n```sh\n$ c\n```\n"
+    assert samples(text) == [("uiprobe a", "1\n  2\n"), ("uiprobe b", "")]
 
 
 @pytest.mark.parametrize(
     "text",
     [
-        "~~~console\n$ a\n~~~\n",
-        "````console\n$ a\n````\n",
-        "``` console\n$ a\n```\n",
-        "```console title\n$ a\n```\n",
-        "```console\n$ a\n",
-        "```console\n1\n$ a\n```\n",
+        "~~~console\n$ uiprobe a\n~~~\n",
+        "````console\n$ uiprobe a\n````\n",
+        "``` console\n$ uiprobe a\n```\n",
+        "```console \n$ uiprobe a\n```\n",
+        "```console title\n$ uiprobe a\n```\n",
+        "  ```console\n  $ uiprobe a\n  ```\n",
+        "- ```console\n  $ uiprobe a\n  ```\n",
+        "> ```console\n> $ uiprobe a\n> ```\n",
+        "```console\n$ uiprobe a\n",
+        "```console\n```\n",
+        "```console\n1\n$ uiprobe a\n```\n",
+        "```console\n  $ uiprobe a\n```\n",
+        "```console\n$ uiprobe a\n$\tuiprobe b\n```\n",
+        "```console\n$ uiprobe a\n$ other\n```\n",
     ],
 )
-def test_a_block_that_cannot_be_read_is_an_error(text: str) -> None:
-    with pytest.raises(AssertionError, match=r"is not read|without a command"):
-        samples(text)
+def test_a_block_of_another_form_is_an_error(text: str) -> None:
+    with pytest.raises(AssertionError, match=r"another form|without a command|not rea"):
+        samples("```console\n$ uiprobe first\n```\n\n" + text)
 
 
-def test_each_sample_that_does_not_run_is_there_once() -> None:
-    there = Counter((where, command) for where, command, _ in ALL)
-    assert {key: there[key] for key in NOT_RUN} == dict.fromkeys(NOT_RUN, 1)
-    assert {"README.md", "docs/commands.md"} <= {where for where, _, _ in ALL}
+def add_phone(server: FakeAdbServer, serial: str, app: str, xml: bytes) -> None:
+    server.add_device(serial, model="sdk_gphone64_x86_64")
+    for command, answer in {
+        "getprop ro.build.version.sdk": b"36\n",
+        "getprop ro.kernel.qemu": b"1\n",
+        "dumpsys window": f"  mFocusedApp=ActivityRecord{{1 u0 {app} t3}}\n".encode(),
+        "dumpsys input": CASES["unknown_flag"][0].encode(),
+        re.compile(r"^mkdir -m 700 \S+ && uiautomator dump "): dumped,
+    }.items():
+        server.on_shell(serial, command, answer)
+    server.on_exec(serial, re.compile(r"^cat "), xml)
+    server.on_exec(serial, "screencap -p", _picture(1080, 2400, 84213))
 
 
-@pytest.fixture
-def phone(fake_adb: FakeAdbServer) -> FakeAdbServer:
-    """The two devices of the samples; the ready one shows the login screen."""
-    fake_adb.add_device(SERIAL, model="sdk_gphone64_x86_64")
-    fake_adb.add_device("0123456789ABCDEF", "unauthorized")
-    fake_adb.on_shell(SERIAL, "getprop ro.build.version.sdk", b"36\n")
-    fake_adb.on_shell(SERIAL, "getprop ro.kernel.qemu", b"1\n")
-    fake_adb.on_shell(
-        SERIAL,
-        "dumpsys window",
-        b"  mFocusedApp=ActivityRecord{1 u0 com.example.shop/.LoginActivity t3}\n",
-    )
-    fake_adb.on_shell(
-        SERIAL, re.compile(r"^mkdir -m 700 \S+ && uiautomator dump "), dumped
-    )
-    fake_adb.on_exec(SERIAL, re.compile(r"^cat "), LOGIN_XML)
-    return fake_adb
-
-
-@pytest.mark.parametrize(("command", "output"), SAMPLES)
+@pytest.mark.parametrize(
+    ("command", "output"),
+    [pytest.param(c, output, id=f"{where}: {c}") for where, c, output in ALL],
+)
 def test_a_sample_shows_what_the_command_prints(
     command: str,
     output: str,
-    phone: FakeAdbServer,
+    fake_adb: FakeAdbServer,
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
-    program, *argv = shlex.split(command)
-    assert program == "uiprobe"
-    code = cli.run([*argv, "--adb-server", phone.address])
+    monkeypatch.chdir(tmp_path)  # a screenshot is saved in the current folder
+    argv = shlex.split(command)[1:]
+    serial = "SERIAL" if "SERIAL" in argv else "emulator-5554"
+    login = ("com.example.shop/.LoginActivity", LOGIN_XML)
+    add_phone(fake_adb, serial, *OTHER_SCREENS.get(command, login))
+    fake_adb.add_device("0123456789ABCDEF", "unauthorized")
+    code = cli.run([*argv, "--adb-server", fake_adb.address])
     captured = capsys.readouterr()
     assert (code, captured.err) == (0, "")
     assert captured.out == output
